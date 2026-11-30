@@ -18,6 +18,9 @@ enum DebuggerStdio {
   }
 
   static func makeNonBlocking(_ fd: Int32) {
+    // A detached debugger can also close its read end. Return EPIPE on this
+    // descriptor instead of delivering a process-terminating SIGPIPE.
+    _ = fcntl(fd, F_SETNOSIGPIPE, 1)
     let flags = fcntl(fd, F_GETFL)
     guard flags >= 0 else { return }
     _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
