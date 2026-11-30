@@ -1,7 +1,6 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import PVContinuity
 import SwiftUI
 
 /// The sending side, reached from the in-game pause menu: offer the running
@@ -56,7 +55,7 @@ struct ContinuityHandoffSheet: View {
     NavigationStack {
       List {
         Section {
-          ContinuitySecurityNotice()
+          Text(ContinuityHandoffModelBuilder.sharingNotice)
         }
 
         Section(header: Text(L("Game"))) {

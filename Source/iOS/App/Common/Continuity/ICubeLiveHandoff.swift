@@ -50,7 +50,7 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
       temporary = folder
       let staged = folder.appendingPathComponent("state")
       try FileManager.default.copyItem(at: source, to: staged)
-      let digest = try ContinuityFileDigestCache.shared.digest(at: staged)
+      let digest = try ContinuityFileDigestCache().digest(at: staged)
       guard let size = UInt64(exactly: digest.fingerprint.size), size > 0 else { return nil }
       let path = "states/" + source.lastPathComponent
       files.append(.init(path: path, kind: stateKind, sizeBytes: size, sha256: digest.sha256, required: false))

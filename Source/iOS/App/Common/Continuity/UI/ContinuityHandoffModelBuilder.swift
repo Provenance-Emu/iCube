@@ -8,6 +8,7 @@ import SwiftUI
 /// Apple TV left the notice and status as unfocusable footnote text and the three buttons
 /// as the only thing the remote could reach.
 enum ContinuityHandoffModelBuilder {
+  static let sharingNotice = L("Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN.")
   static let offerItemID = "offer"
   static let stopItemID = "stop"
   static let doneItemID = "done"
@@ -15,10 +16,8 @@ enum ContinuityHandoffModelBuilder {
   static func make(gameTitle: String, gameID: String, isOffering: Bool, error: String?,
                    begin: @escaping () -> Void, stop: @escaping () -> Void, done: @escaping () -> Void) -> MenuModel {
     var sections: [MenuSection] = []
-    // A row, not a footer: "your saves cross the network unencrypted" is easy to miss as a
-    // footnote on a TV (see `ContinuitySecurityNotice`).
     sections.append(MenuSection(id: "notice", items: [
-      SettingsRow.caption("notice", ContinuityManager.transportSecurityNotice),
+      SettingsRow.caption("notice", sharingNotice),
     ]))
     sections.append(MenuSection(id: "game", header: L("Game"), items: [
       SettingsRow.caption("game-title", gameTitle),
