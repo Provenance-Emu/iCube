@@ -3323,9 +3323,9 @@ struct TVLibraryView: View {
   private func saveCheat(_ ctx: (item: TVGameItem, type: CheatType)) {
 #if os(tvOS)
     if ctx.type == .gecko {
-      if !TVCheatsBridge.addGeckoCode(forGameId: ctx.item.gameID, revision: ctx.item.revision, name: cheatName, creator: cheatCreator, codeText: cheatBody, notesText: cheatNotes) { showCheatError = L("Failed to add Gecko code"); return }
+      if !TVCheatsBridge.addGeckoCode(forGameId: ctx.item.gameID, revision: ctx.item.revision, name: cheatName, creator: cheatCreator, codeText: cheatBody, notesText: cheatNotes, enabled: false) { showCheatError = L("Failed to add Gecko code"); return }
     } else {
-      if !TVCheatsBridge.addActionReplayCode(forGameId: ctx.item.gameID, revision: ctx.item.revision, name: cheatName, codeText: cheatBody) { showCheatError = L("Failed to add AR code"); return }
+      if !TVCheatsBridge.addActionReplayCode(forGameId: ctx.item.gameID, revision: ctx.item.revision, name: cheatName, codeText: cheatBody, enabled: false) { showCheatError = L("Failed to add AR code"); return }
     }
     cheatInputFor = nil
 #endif

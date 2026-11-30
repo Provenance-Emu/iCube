@@ -5423,7 +5423,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "The download contains another archive (%@). Extract it with the Files app and import the contents." = "ダウンロードに別のアーカイブ（%@）が含まれています。ファイルAppで展開し、中身を読み込んでください。";
 "The download server answered with HTTP %d." = "ダウンロードサーバーがHTTP %d を返しました。";
 "The downloaded file does not match GameBanana's checksum, so it was discarded." = "ダウンロードしたファイルがGameBananaのチェックサムと一致しなかったため、破棄しました。";
-"The file has no Gecko codes in Dolphin's format." = "このファイルにはDolphin形式のGeckoコードがありません。";
+"The file has no cheat codes in Dolphin's format." = "このファイルにはDolphin形式のチートコードがありません。";
 "The file name “%@” is not safe to save." = "ファイル名「%@」は安全に保存できません。";
 "The original disc file will be overwritten with the patched one. This cannot be undone." = "元のディスクファイルがパッチ適用済みのもので上書きされます。この操作は取り消せません。";
 "The original is only replaced by a patch that was checked against it. Save a copy instead." = "元のファイルは、それに対して確認済みのパッチでのみ置き換えられます。代わりにコピーを保存してください。";
@@ -6056,7 +6056,23 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Compact" = "コンパクト";
 "Comfortable" = "標準";
 "Large" = "大";
+"Installation Instructions" = "インストール手順";
+"This download contains documentation (%@). Check the author’s instructions on the mod page." = "このダウンロードにはドキュメント（%@）が含まれています。Mod ページで作者の手順を確認してください。";
+"Action Replay Codes" = "アクションリプレイコード";
+"Added %d cheat code to %@ and turned it on." = "%d 個のチートコードを %@ に追加して有効にしました。";
+"Added %d cheat codes to %@ and turned them on." = "%d 個のチートコードを %@ に追加して有効にしました。";
+"Cheat codes only run while cheats are enabled in the settings." = "チートコードを使用するには設定でチートを有効にしてください。";
+"Add the game to your library first; cheat codes are stored per game." = "先にゲームをライブラリに追加してください。チートコードはゲームごとに保存されます。";
+"%@: Dolphin could not add %d code(s). Check these entries: %@" = "%1$@：Dolphin は %2$d 件のコードを追加できませんでした。次の項目を確認してください：%3$@";
+"Search code names" = "コード名を検索";
+"No matching codes" = "一致するコードはありません";
+"Install All Matches (%d)" = "一致するコードをすべてインストール（%d）";
 
+"The selected cheat codes are no longer available." = "選択したチートコードは利用できなくなりました。";
+
+"Could not delete “%@”. %@" = "「%1$@」を削除できませんでした。%2$@";
+
+"Could not rename “%@”. %@" = "「%1$@」の名前を変更できませんでした。%2$@";
 "Cannot Load Save State" = "ステートを読み込めません";
 
 "Add the original game to your library to load this save state." = "このステートを読み込むには、元のゲームをライブラリに追加してください。";

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #if os(iOS)
+import GameController
 import SwiftUI
 
 /// One choice in the Controller menu's Player 1 section.
@@ -84,6 +85,7 @@ struct EmulationTopBar: View {
   let overscanFullscreen: Bool
   /// True while anything the bar opened (or the pause menu) is up. When it goes away the bar re-reads its toggles.
   var childPresented = false
+  var padNavigation = false
   /// Where mute and fast-forward are read from; the live state unless a snapshot says otherwise.
   var readToggles: () -> TopBarToggles = TopBarToggles.live
   let open: (TopBarDestination) -> Void
@@ -116,12 +118,20 @@ struct EmulationTopBar: View {
   @State private var volume: Double = 100
   @State private var values = TopBarValues()
 
+  @State private var popoverRows: [UUID] = []
+  @State private var rowPad = PopoverPadState()
+  @State private var padFocus = TopBarControl.menu
+  @Environment(\.isEnabled) private var isEnabled
+
   private static let popoverWidth: CGFloat = 320
 
   var body: some View {
     GeometryReader { geometry in
       VStack(spacing: 0) {
         toolbar(width: geometry.size.width, height: geometry.size.height)
+          .task(id: padLayout(size: geometry.size)) {
+            if let layout = padLayout(size: geometry.size) { await navigateWithPad(layout: layout) }
+          }
           .padding(.horizontal, TopBarLayout.horizontalPadding)
           .padding(.vertical, TopBarLayout.verticalPadding)
           .background(.ultraThinMaterial)
@@ -130,9 +140,20 @@ struct EmulationTopBar: View {
           }
           .background(GeometryReader { Color.clear.preference(key: TopBarHeightKey.self, value: $0.size.height) })
           .popover(isPresented: popoverPresented) {
-            ScrollView {
-              popoverContents
-                .padding(.vertical, ICubeDesign.Spacing.xs.rawValue)
+            ScrollViewReader { proxy in
+              ScrollView {
+                popoverContents
+                  .id(popover)
+                  .environment(\.popoverPad, padNavigation ? rowPad : PopoverPadState())
+                  .padding(.vertical, ICubeDesign.Spacing.xs.rawValue)
+              }
+              .onPreferenceChange(PopoverRows.self) { rows in
+                popoverRows = rows
+                if !rows.contains(where: { $0 == rowPad.focus }) { rowPad.focus = rows.first }
+              }
+              .onChange(of: rowPad.focus) { _, id in
+                if let id { proxy.scrollTo(id) }
+              }
             }
             .frame(width: min(Self.popoverWidth, max(TopBarLayout.minimumTarget, geometry.size.width - 2 * ICubeDesign.Spacing.m.rawValue)))
             .frame(maxHeight: max(TopBarLayout.minimumTarget, geometry.size.height - TopBarLayout.standardHeight - 2 * ICubeDesign.Spacing.m.rawValue))
@@ -185,45 +206,131 @@ struct EmulationTopBar: View {
   private func toolbarControl(_ control: TopBarControl) -> some View {
     switch control {
     case .menu:
-      toolButton(control, "line.3.horizontal", title: L("Menu"), accessibility: L("Game Menu"), selected: true) { openDirect(.menu) }
+      toolButton(control, "line.3.horizontal", title: L("Menu"), accessibility: L("Game Menu"), selected: true)
     case .save:
-      toolButton(control, "square.and.arrow.down", title: L("Save"), accessibility: L("Quick Save")) {
-        if let onQuickSave { onQuickSave() } else { openDirect(.saves) }
-      }
+      toolButton(control, "square.and.arrow.down", title: L("Save"), accessibility: L("Quick Save"))
     case .load:
-      toolButton(control, "square.and.arrow.up", title: L("Load"), accessibility: L("Quick Load")) {
-        if let onQuickLoad { onQuickLoad() } else { openDirect(.saves) }
-      }
+      toolButton(control, "square.and.arrow.up", title: L("Load"), accessibility: L("Quick Load"))
     case .saves:
-      toolButton(control, "clock.arrow.circlepath", title: L("Saves"), accessibility: L("Save States")) { openDirect(.saves) }
+      toolButton(control, "clock.arrow.circlepath", title: L("Saves"), accessibility: L("Save States"))
     case .fastForward:
-      toolButton(control, "forward.fill", title: L("Speed"), accessibility: L("Fast Forward"), selected: fastForwardEnabled) {
-        fastForwardEnabled = runtime.toggleFastForward()
-        refreshValues()
-      }
+      toolButton(control, "forward.fill", title: L("Speed"), accessibility: L("Fast Forward"), selected: fastForwardEnabled)
     case .audio:
-      toolButton(control, isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", title: L("Audio")) { popover = .audio }
+      toolButton(control, isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", title: L("Audio"))
     case .controller:
-      toolButton(control, "gamecontroller", title: L("Controller")) { popover = .controller }
+      toolButton(control, "gamecontroller", title: L("Controller"))
     case .display:
-      toolButton(control, "display", title: L("Display")) { popover = .display }
+      toolButton(control, "display", title: L("Display"))
     case .shaders:
-      toolButton(control, "square.3.layers.3d", title: L("Shaders"), selected: values.shaderName != nil) { openDirect(.shaders) }
+      toolButton(control, "square.3.layers.3d", title: L("Shaders"), selected: values.shaderName != nil)
     case .options:
-      toolButton(control, "ellipsis.circle", title: L("More")) { popover = .options }
+      toolButton(control, "ellipsis.circle", title: L("More"))
     case .exit:
-      toolButton(control, "xmark.circle", title: L("Exit"), accessibility: L("Exit Game"), destructive: true) { openDirect(.exit) }
+      toolButton(control, "xmark.circle", title: L("Exit"), accessibility: L("Exit Game"), destructive: true)
+    }
+  }
+
+  private func activate(_ control: TopBarControl) {
+    switch control {
+    case .menu: openDirect(.menu)
+    case .save: if let onQuickSave { onQuickSave() } else { openDirect(.saves) }
+    case .load: if let onQuickLoad { onQuickLoad() } else { openDirect(.saves) }
+    case .saves: openDirect(.saves)
+    case .fastForward:
+      fastForwardEnabled = runtime.toggleFastForward()
+      refreshValues()
+    case .audio: popover = .audio
+    case .controller: popover = .controller
+    case .display: popover = .display
+    case .shaders: openDirect(.shaders)
+    case .options: popover = .options
+    case .exit: openDirect(.exit)
     }
   }
 
   private func toolButton(_ control: TopBarControl, _ symbol: String, title: String, accessibility: String? = nil,
-                          selected: Bool = false, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+                          selected: Bool = false, destructive: Bool = false) -> some View {
     TopBarButton(
       symbol: symbol, title: title, caption: values.caption(for: control), accessibility: accessibility ?? title,
       selected: selected, destructive: destructive,
       holdTitle: control.longPressTitle,
-      tap: { act(action) },
+      tap: { act { activate(control) } },
       hold: control.longPress.map { longPress in { act { perform(longPress) } } })
+      .overlay {
+        if padNavigation && padFocus == control {
+          RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue).strokeBorder(Color.accentColor, lineWidth: ICubeDesign.Line.focus.rawValue)
+            .allowsHitTesting(false)
+        }
+      }
+  }
+
+  private struct PadLayout: Equatable {
+    let controls: [TopBarControl]
+    let grid: Bool
+  }
+
+  private func padLayout(size: CGSize) -> PadLayout? {
+    guard padNavigation, !childPresented, isEnabled else { return nil }
+    let grid = dynamicTypeSize.isAccessibilitySize
+    let wide = TopBarLayout.usesWideRow(width: size.width, height: size.height, accessibilityType: grid)
+    return PadLayout(controls: wide ? TopBarLayout.wideControls : TopBarLayout.compactControls, grid: grid)
+  }
+
+  /// Poll only during an explicit controller handoff. Adopt the opening A press
+  /// and any input held while a child owns focus before accepting new edges.
+  @MainActor
+  private func navigateWithPad(layout: PadLayout) async {
+    let controls = layout.controls
+    if !controls.contains(padFocus) { padFocus = .menu }
+    var nav = MenuControllerNav()
+    var resync = true
+    while !Task.isCancelled {
+      guard let pad = ControllerManager.shared.navigationGamepad else {
+        visibility.hideNow()
+        return
+      }
+      let input = MenuControllerNav.Input(up: pad.dpad.up.isPressed, down: pad.dpad.down.isPressed,
+                                          stickY: pad.leftThumbstick.yAxis.value, a: pad.buttonA.isPressed, b: pad.buttonB.isPressed,
+                                          left: pad.dpad.left.isPressed || pad.leftThumbstick.xAxis.value < -0.5,
+                                          right: pad.dpad.right.isPressed || pad.leftThumbstick.xAxis.value > 0.5)
+      let time = ProcessInfo.processInfo.systemUptime
+      if resync {
+        nav.resync(input, at: time)
+        resync = false
+      } else {
+        for event in nav.update(input, at: time) {
+          if popover != nil {
+            handlePopoverInput(event)
+            continue
+          }
+          let index = controls.firstIndex(of: padFocus) ?? 0
+          switch event {
+          case .adjust(let step), .adjustRepeat(let step):
+            padFocus = controls[min(max(0, index + step), controls.count - 1)]
+          case .move(let step) where layout.grid:
+            padFocus = controls[min(max(0, index + 2 * step), controls.count - 1)]
+          case .activate: act { activate(padFocus) }
+          case .back: visibility.hideNow()
+            return
+          default: break
+          }
+        }
+      }
+      try? await Task.sleep(for: .milliseconds(25))
+    }
+  }
+
+  private func handlePopoverInput(_ event: MenuControllerNav.Event) {
+    switch event {
+    case .move(let step):
+      guard !popoverRows.isEmpty else { return }
+      let index = rowPad.focus.flatMap { popoverRows.firstIndex(of: $0) } ?? 0
+      rowPad.focus = popoverRows[min(max(0, index + step), popoverRows.count - 1)]
+    case .activate: rowPad.send(.activate)
+    case .adjust(let step), .adjustRepeat(let step): rowPad.send(.adjust(step))
+    case .back: popover = nil
+    default: break
+    }
   }
 
   /// A held button's second action.
@@ -266,19 +373,25 @@ struct EmulationTopBar: View {
       }
       VStack(alignment: .leading, spacing: ICubeDesign.Spacing.xxs.rawValue) {
         Text(L("Volume")).icubeText(.body)
-        Slider(value: Binding(get: { volume }, set: { value in
-          act { volume = value
-            runtime.setVolume(Int(value))
-            isMuted = value <= 0
-            refreshValues()
-          }
-        }), in: 0 ... 100, step: 1)
+        Slider(value: Binding(get: { volume }, set: setBarVolume), in: 0 ... 100, step: 1)
+          .modifier(PopoverPadRow { command in
+            if case .adjust(let step) = command { setBarVolume(min(100, max(0, volume + Double(step)))) }
+          })
           .accessibilityLabel(L("Volume"))
           .accessibilityValue("\(Int(volume))%")
           .frame(minHeight: TopBarLayout.minimumTarget)
       }
       .padding(.horizontal, ICubeDesign.Spacing.m.rawValue)
       PopoverRow(title: L("Audio Effects"), systemImage: "slider.horizontal.3") { closeThenOpen(.audioEffects) }
+    }
+  }
+
+  private func setBarVolume(_ value: Double) {
+    act {
+      volume = value
+      runtime.setVolume(Int(value))
+      isMuted = value <= 0
+      refreshValues()
     }
   }
 
@@ -629,6 +742,62 @@ private struct HoldAccessibilityAction: ViewModifier {
 // MARK: - Popover building blocks
 
 /// A setting with a few values, chosen in place: the popover stays open and the row shows the choice.
+private enum PopoverCommand: Equatable {
+  case activate, adjust(Int)
+}
+
+private struct PopoverPadState: Equatable {
+  var focus: UUID?
+  var command = PopoverCommand.activate
+  var recipient: UUID?
+  var sequence = 0
+
+  mutating func send(_ command: PopoverCommand) {
+    self.command = command
+    recipient = focus
+    sequence += 1
+  }
+}
+
+private struct PopoverPadKey: EnvironmentKey {
+  static let defaultValue = PopoverPadState()
+}
+
+private extension EnvironmentValues {
+  var popoverPad: PopoverPadState {
+    get { self[PopoverPadKey.self] }
+    set { self[PopoverPadKey.self] = newValue }
+  }
+}
+
+// Collect only rendered rows, in display order, including optional controller and bezel choices.
+private struct PopoverRows: PreferenceKey {
+  static let defaultValue: [UUID] = []
+  static func reduce(value: inout [UUID], nextValue: () -> [UUID]) { value += nextValue() }
+}
+
+private struct PopoverPadRow: ViewModifier {
+  @State private var id = UUID()
+  @Environment(\.popoverPad) private var pad
+  let run: (PopoverCommand) -> Void
+
+  func body(content: Content) -> some View {
+    content
+      .id(id)
+      .preference(key: PopoverRows.self, value: [id])
+      .overlay {
+        if pad.focus == id {
+          RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue)
+            .strokeBorder(Color.accentColor, lineWidth: ICubeDesign.Line.focus.rawValue)
+            .allowsHitTesting(false)
+        }
+      }
+      .onChange(of: pad.sequence) { _, _ in
+        if pad.recipient == id { run(pad.command) }
+      }
+  }
+}
+
 private struct PopoverChoiceRow: View {
   let title: String
   let options: [(title: String, value: Int)]
@@ -657,6 +826,16 @@ private struct PopoverChoiceRow: View {
     }
     .padding(.horizontal, ICubeDesign.Spacing.m.rawValue)
     .padding(.vertical, ICubeDesign.Spacing.xxs.rawValue)
+    .modifier(PopoverPadRow { command in
+      guard !options.isEmpty else { return }
+      let index = options.firstIndex { $0.value == selection } ?? 0
+      let step: Int
+      switch command {
+      case .activate: step = 1
+      case .adjust(let direction): step = direction
+      }
+      onSelect(options[(index + step + options.count) % options.count].value)
+    })
   }
 }
 
@@ -694,6 +873,7 @@ private struct PopoverRow: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .modifier(PopoverPadRow { if $0 == .activate { action() } })
     .accessibilityValue(value ?? "")
     .accessibilityAddTraits(isChecked ? .isSelected : [])
   }

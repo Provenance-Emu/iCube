@@ -5405,7 +5405,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "The download contains another archive (%@). Extract it with the Files app and import the contents." = "The download contains another archive (%@). Extract it with the Files app and import the contents.";
 "The download server answered with HTTP %d." = "The download server answered with HTTP %d.";
 "The downloaded file does not match GameBanana's checksum, so it was discarded." = "The downloaded file does not match GameBanana's checksum, so it was discarded.";
-"The file has no Gecko codes in Dolphin's format." = "The file has no Gecko codes in Dolphin's format.";
+"The file has no cheat codes in Dolphin's format." = "The file has no cheat codes in Dolphin's format.";
 "The file name “%@” is not safe to save." = "The file name “%@” is not safe to save.";
 "The original disc file will be overwritten with the patched one. This cannot be undone." = "The original disc file will be overwritten with the patched one. This cannot be undone.";
 "The original is only replaced by a patch that was checked against it. Save a copy instead." = "The original is only replaced by a patch that was checked against it. Save a copy instead.";
@@ -6111,7 +6111,25 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Compact" = "Compact";
 "Comfortable" = "Comfortable";
 "Large" = "Large";
+"Installation Instructions" = "Installation Instructions";
+"This download contains documentation (%@). Check the author’s instructions on the mod page." = "This download contains documentation (%@). Check the author’s instructions on the mod page.";
+"Action Replay Codes" = "Action Replay Codes";
+"Added %d cheat code to %@ and turned it on." = "Added %d cheat code to %@ and turned it on.";
+"Added %d cheat codes to %@ and turned them on." = "Added %d cheat codes to %@ and turned them on.";
+"Cheat codes only run while cheats are enabled in the settings." = "Cheat codes only run while cheats are enabled in the settings.";
+"Add the game to your library first; cheat codes are stored per game." = "Add the game to your library first; cheat codes are stored per game.";
+"%@: Dolphin could not add %d code(s). Check these entries: %@" = "%@: Dolphin could not add %d code(s). Check these entries: %@";
+"Search code names" = "Search code names";
+"No matching codes" = "No matching codes";
+"Install All Matches (%d)" = "Install All Matches (%d)";
 
+"The selected cheat codes are no longer available." = "The selected cheat codes are no longer available.";
+
+"Could not delete “%@”. %@" = "Could not delete “%@”. %@";
+
+"Could not rename “%@”. %@" = "Could not rename “%@”. %@";
 "Cannot Load Save State" = "Cannot Load Save State";
 
 "Add the original game to your library to load this save state." = "Add the original game to your library to load this save state.";
+
+"Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";

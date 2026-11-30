@@ -38,29 +38,10 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
       // Skip directories, thumbnail PNGs, and metadata JSON sidecars.
       if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { continue }
       guard Self.isCommittedStateFileName(url.lastPathComponent) else { continue }
-      let ext = url.pathExtension.lowercased()
-
-      // Sidecar metadata (title / savedAt / version), when present.
+      let identity = SaveStateService.SlotFileIdentity(at: url)
       let meta = SaveStateMetadataStore.read(forStateFile: url)
-
-      // The dedicated resume auto-state ({GameID}.auto) is surfaced as "Continue".
-      let isAuto = (ext == "auto")
-
-      // Parse save state info; the filename is the fallback label.
       let name = url.deletingPathExtension().lastPathComponent
-      let historyID = QuickSaveHistoryPolicy.historyGameID(for: url)
-      // Numbered and resume filenames carry the entire core ID, including short channel IDs
-      // and homebrew executable names. Only arbitrary .sav exports need the legacy heuristic.
-      let gameID = meta?.gameID ?? historyID ?? (ext == "sav" ? Self.extractGameID(from: name) : name)
-      // History files without a matching sidecar remain visible as legacy/foreign
-      // manual saves, but can never become automatic retention candidates.
-      let isQuickSave = historyID == gameID &&
-        meta?.gameID == gameID && meta?.isQuickSave == true &&
-        meta?.isAuto == false && !isAuto
-      // A history filename never names a classic slot, even if sync has not delivered its sidecar.
-      // The metadata check above is still required before rotating or keeping it as history.
-      let slot = (isAuto || QuickSaveHistoryPolicy.historyGameID(for: url) != nil) ? nil :
-        (Self.extractSlot(fromExtension: ext) ?? Self.extractSlot(from: name))
+      let (gameID, slot, isAuto, isQuickSave) = Self.association(for: url, metadata: meta)
       let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey, .fileSizeKey])
       let created = values?.creationDate
       let modified = meta?.savedAt ?? values?.contentModificationDate
@@ -85,7 +66,7 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
       // Real compatibility: a state from a different build's save format reports false.
       let isCompatible = TVEmulationBridge.stateFileIsCompatible(atPath: url.path)
 
-      let info = SaveStateInfo(
+      var info = SaveStateInfo(
         gameID: gameID,
         displayName: meta?.title ?? fallbackLabel,
         slot: slot,
@@ -101,6 +82,7 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
         isQuickSave: isQuickSave,
         isKept: isQuickSave && meta?.isKept == true
       )
+      info.slotFileIdentity = identity
       result[gameID, default: []].append(info)
     }
 
@@ -155,6 +137,29 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
     if ext == "auto" || ext == "sav" { return true }
     guard let slot = extractSlot(fromExtension: ext) else { return false }
     return slot > 0 && UInt64(slot) <= UInt64(UInt32.max)
+  }
+
+  func matchesSlot(_ state: SaveStateInfo, gameID: String) -> Bool {
+    guard state.gameID == gameID, let slot = state.slot, slot > 0,
+          state.path.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path ==
+            root.standardizedFileURL.resolvingSymlinksInPath().path,
+          Self.isCommittedStateFileName(state.path.lastPathComponent) else { return false }
+    let (fileGameID, fileSlot, _, _) = Self.association(
+      for: state.path, metadata: SaveStateMetadataStore.read(forStateFile: state.path))
+    return fileGameID == gameID && fileSlot == slot
+  }
+
+  private static func association(for url: URL, metadata: SaveStateMetadata?) -> (String, Int?, Bool, Bool) {
+    let ext = url.pathExtension.lowercased()
+    let name = url.deletingPathExtension().lastPathComponent
+    let historyID = QuickSaveHistoryPolicy.historyGameID(for: url)
+    let gameID = metadata?.gameID ?? historyID ?? (ext == "sav" ? extractGameID(from: name) : name)
+    let isAuto = ext == "auto"
+    // Keep history classification and legacy slot fallback consistent with scanning.
+    let isQuickSave = historyID == gameID &&
+      metadata?.gameID == gameID && metadata?.isQuickSave == true && metadata?.isAuto == false && !isAuto
+    let slot = (isAuto || historyID != nil) ? nil : (extractSlot(fromExtension: ext) ?? extractSlot(from: name))
+    return (gameID, slot, isAuto, isQuickSave)
   }
 
   private static func extractGameID(from baseName: String) -> String {

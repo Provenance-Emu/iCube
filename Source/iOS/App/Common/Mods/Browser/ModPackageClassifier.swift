@@ -12,7 +12,7 @@ enum ModPackageKind: Equatable {
   /// A Dolphin texture pack. `root`'s contents belong in `Load/Textures/<gameID>/`.
   case textures(gameID: String, root: URL)
   /// A Dolphin-format Gecko codes file.
-  case gecko(file: URL)
+  case codes(file: URL, format: ModCodeFormat)
   /// Replacement game files with no Riivolution XML of their own. iCube writes the XML.
   case gameFiles(ModGameFilePack)
   case unsupported(reason: String)
@@ -64,6 +64,7 @@ struct ModPackageClassification: Equatable {
   var kinds: [ModPackageKind]
   /// Program files (`.exe` and the like) that were found and are never run or installed.
   var skippedPrograms: [String]
+  var instructions: String? = nil
 }
 
 /// Looks at an extracted download and says what it holds. Pure file-system inspection: it
@@ -119,11 +120,12 @@ enum ModPackageClassifier {
   /// it names loose textures that carry no game folder and is offered to the disc-patch flow.
   static func classify(extractedRoot: URL, gameID: String? = nil) -> ModPackageClassification {
     let items = collectFiles(under: extractedRoot)
+    let preview = instructions(in: items)
     let programs = items.filter { programExtensions.contains($0.ext) }.map { $0.components.joined(separator: "/") }
 
     if let image = items.first(where: { discImageExtensions.contains($0.ext) }) {
       let reason = String(format: L("The download contains a disc image (%@). iCube never installs game images from mods."), image.name)
-      return ModPackageClassification(kinds: [.unsupported(reason: reason)], skippedPrograms: programs)
+      return ModPackageClassification(kinds: [.unsupported(reason: reason)], skippedPrograms: programs, instructions: preview)
     }
 
     let suggested = gameID.flatMap { $0.isEmpty ? nil : $0.uppercased() }
@@ -142,17 +144,23 @@ enum ModPackageClassifier {
     kinds += textureKinds
     remaining.removeAll { item in textureItems.contains { item.components.starts(with: $0) } }
 
-    let geckoFiles = remaining.filter { geckoExtensions.contains($0.ext) && isGeckoFile($0.url) }
-      .sorted { $0.url.path < $1.url.path }
-    kinds += geckoFiles.map { .gecko(file: $0.url) }
-    remaining.removeAll { item in geckoFiles.contains { $0.components == item.components } }
+    let codeFiles = remaining.filter { geckoExtensions.contains($0.ext) && discTreeRoot(of: $0) == nil }.sorted { $0.url.path < $1.url.path }
+    var consumed: Set<URL> = []
+    for item in codeFiles {
+      guard let text = codeFileText(item.url) else { continue }
+      for format in ModCodeFormat.allCases where !GeckoCodeParser.parse(text, format: format).isEmpty {
+        kinds.append(.codes(file: item.url, format: format))
+        consumed.insert(item.url)
+      }
+    }
+    remaining.removeAll { consumed.contains($0.url) }
 
     kinds += findGameFiles(remaining, extractedRoot: extractedRoot)
 
     if kinds.isEmpty {
       kinds = [.unsupported(reason: unsupportedReason(items: items, programs: programs))]
     }
-    return ModPackageClassification(kinds: kinds, skippedPrograms: programs)
+    return ModPackageClassification(kinds: kinds, skippedPrograms: programs, instructions: preview)
   }
 
   // MARK: - Riivolution
@@ -281,6 +289,12 @@ enum ModPackageClassifier {
 
   /// Loose disc files, a `files` tree and replacement programs, plus the reasons for what looks
   /// like game data and still cannot be installed (saves, files for inside a disc archive).
+  private static func discTreeRoot(of item: Item) -> [String]? {
+    guard let index = item.parent.firstIndex(where: { $0.lowercased() == discTreeFolderName }),
+          index <= maxDiscTreeDepth else { return nil }
+    return Array(item.components.prefix(index + 1))
+  }
+
   private static func findGameFiles(_ items: [Item], extractedRoot: URL) -> [ModPackageKind] {
     var kinds: [ModPackageKind] = []
     var remaining = items
@@ -300,8 +314,7 @@ enum ModPackageClassifier {
     var groups: [ModGameFilePack.Group] = []
     var treeRoots: [[String]] = []
     for item in remaining {
-      guard let index = item.parent.firstIndex(where: { $0.lowercased() == discTreeFolderName }), index <= maxDiscTreeDepth else { continue }
-      let root = Array(item.components.prefix(index + 1))
+      guard let root = discTreeRoot(of: item) else { continue }
       if !treeRoots.contains(root) { treeRoots.append(root) }
     }
     for root in treeRoots.sorted(by: { $0.joined(separator: "/") < $1.joined(separator: "/") }) {
@@ -340,11 +353,11 @@ enum ModPackageClassifier {
 
   // MARK: - Gecko
 
-  private static func isGeckoFile(_ url: URL) -> Bool {
+  private static func codeFileText(_ url: URL) -> String? {
     guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0, size <= maxGeckoFileBytes,
           let data = try? Data(contentsOf: url),
-          let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return false }
-    return !GeckoCodeParser.parse(text).isEmpty
+          let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
+    return text
   }
 
   // MARK: - Unsupported
@@ -361,7 +374,7 @@ enum ModPackageClassifier {
       return String(format: L("This mod is a program for another operating system (%@), which iCube never runs."), programs[0])
     }
     if !items.isEmpty, items.allSatisfy({ noteExtensions.contains($0.ext) }) {
-      return String(format: L("This download only holds a note (%@). The mod itself is hosted somewhere else: see its page on GameBanana."),
+      return String(format: L("This download contains documentation (%@). Check the author’s instructions on the mod page."),
                     items[0].name)
     }
     if items.isEmpty { return L("The download is empty.") }
@@ -371,6 +384,110 @@ enum ModPackageClassifier {
       .map { "\($0.value) × \($0.key)" }.joined(separator: ", ")
     return String(format: L("Nothing here is a texture pack, Gecko code, Riivolution pack, patch or game file that iCube can install. The download holds: %@."),
                   listed)
+  }
+
+  /// Prefer the outermost readme so a bundled tool's instructions do not hide the mod author's.
+  private static func instructions(in items: [Item]) -> String? {
+    let candidates = items.filter { item in
+      let stem = (item.name as NSString).deletingPathExtension.lowercased()
+        .split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace })
+        .joined(separator: " ")
+      return ["", "md", "txt", "nfo"].contains(item.ext) &&
+        (["readme", "read me", "install", "installation", "instructions", "open me", "how to install", "install guide", "install instructions", "install notes", "installation notes", "installation guide", "installation instructions"].contains(stem) ||
+          stem.hasPrefix("readme") || stem.hasPrefix("read me "))
+    }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
+    let limit = 16 * 1024
+    for item in candidates {
+      guard let handle = try? FileHandle(forReadingFrom: item.url) else { continue }
+      defer { try? handle.close() }
+      guard let data = try? handle.read(upToCount: limit + 1) else { continue }
+      let truncated = data.count > limit
+      guard let decoded = decodeInstructions(data.prefix(limit), truncated: truncated) else { continue }
+      let preview = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !preview.isEmpty { return truncated ? preview + "…" : preview }
+    }
+    return nil
+  }
+
+  private static func decodeInstructions(_ data: Data, truncated: Bool) -> String? {
+    let encoding: String.Encoding
+    let payload: Data
+    if data.starts(with: [0xFF, 0xFE]) {
+      encoding = .utf16LittleEndian
+      payload = data.dropFirst(2)
+    } else if data.starts(with: [0xFE, 0xFF]) {
+      encoding = .utf16BigEndian
+      payload = data.dropFirst(2)
+    } else {
+      // Count ASCII text code units in each byte order. Non-ASCII characters can
+      // have a zero low byte too (for example U+0100).
+      var littleEndianASCII = 0
+      var bigEndianASCII = 0
+      for offset in stride(from: data.startIndex, to: data.endIndex - 1, by: 2) {
+        let first = data[offset]
+        let second = data[offset + 1]
+        if second == 0, isTextASCII(first) { littleEndianASCII += 1 }
+        if first == 0, isTextASCII(second) { bigEndianASCII += 1 }
+      }
+      if bigEndianASCII >= 2, bigEndianASCII > littleEndianASCII {
+        encoding = .utf16BigEndian
+      } else if littleEndianASCII >= 2, littleEndianASCII > bigEndianASCII {
+        encoding = .utf16LittleEndian
+      } else {
+        encoding = .utf8
+      }
+      payload = data
+    }
+    if encoding == .utf8, let text = plausibleUTF16(payload) { return text }
+    // A capped read can end mid-scalar. Retry after removing only the possible partial scalar.
+    let tailLengths = !truncated ? [0] : encoding == .utf8 ? [0, 1, 2, 3] : [0, 2]
+    for length in tailLengths {
+      if let text = String(data: payload.dropLast(length), encoding: encoding) {
+        return text.utf8.contains(0) ? nil : text
+      }
+    }
+    guard encoding == .utf8,
+          let text = String(data: payload, encoding: .windowsCP1252),
+          text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || $0 == "\t" || $0 == "\n" || $0 == "\r" })
+    else { return nil }
+    return text
+  }
+
+  private static func plausibleUTF16(_ data: Data) -> String? {
+    guard data.count >= 6, data.count.isMultiple(of: 2) else { return nil }
+    let printableUTF8 = String(data: data, encoding: .utf8)?.unicodeScalars.allSatisfy {
+      !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0)
+    } == true
+    var best: String?
+    var bestScore = 0
+    for order in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
+      guard let text = String(data: data, encoding: order) else { continue }
+      let scalars = text.unicodeScalars
+      let kana = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) }.count
+      // Plain ASCII pairs often form Han characters. Only override printable
+      // UTF-8 for an uninterrupted kana run (e.g. BOM-less あいうえお).
+      if printableUTF8, kana != scalars.count { continue }
+      guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
+          CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
+      else { continue }
+      let cyrillic = scalars.filter { (0x0400 ... 0x052F).contains($0.value) }.count
+      let han = scalars.filter { (0x4E00 ... 0x9FFF).contains($0.value) }.count
+      // Kana and Cyrillic occupy narrow ranges and are stronger byte-order
+      // signals than Han, which covers thousands of possible swapped pairs.
+      guard kana + cyrillic + han >= 3 else { continue }
+      let score = (kana + cyrillic) * 2 + han
+      if score > bestScore {
+        best = text
+        bestScore = score
+      } else if score == bestScore {
+        best = nil
+      }
+    }
+    return best
+  }
+
+  private static func isTextASCII(_ byte: UInt8) -> Bool {
+    (0x20 ... 0x7E).contains(byte) || byte == 9 || byte == 10 || byte == 13
   }
 
   // MARK: - File walking

@@ -144,7 +144,7 @@ final class ModPackageClassifierTests: XCTestCase {
     try write("codes/extra.txt", "$Other\n04000000 00000002\n")
     try write("codes/notes.txt", "just a readme")
     let files = classify().kinds.compactMap { kind -> String? in
-      if case .gecko(let file) = kind { return file.lastPathComponent }
+      if case .codes(let file, .gecko) = kind { return file.lastPathComponent }
       return nil
     }
     XCTAssertEqual(files, ["GALE01.ini", "extra.txt"])
@@ -165,7 +165,46 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertTrue(kinds.contains { if case .riivolution = $0 { return true } else { return false } })
     XCTAssertTrue(kinds.contains { if case .discPatch = $0 { return true } else { return false } })
     XCTAssertTrue(kinds.contains { if case .textures = $0 { return true } else { return false } })
-    XCTAssertTrue(kinds.contains { if case .gecko = $0 { return true } else { return false } })
+    XCTAssertTrue(kinds.contains { if case .codes(_, .gecko) = $0 { return true } else { return false } })
+  }
+
+  func testBOMLessUnicodeAndLegacyInstructionPreviews() throws {
+    let text = "AĀB — Install: café 日本語"
+    let file = root.appendingPathComponent("README.txt")
+    for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
+      try XCTUnwrap(text.data(using: encoding)).write(to: file)
+      XCTAssertEqual(classify().instructions, text)
+      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка"] {
+        try XCTUnwrap(instructions.data(using: encoding)).write(to: file)
+        XCTAssertEqual(classify().instructions, instructions)
+      }
+    }
+    try Data("Install this mod".utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, "Install this mod")
+    try Data([0x63, 0x61, 0x66, 0xE9]).write(to: file)
+    XCTAssertEqual(classify().instructions, "café")
+    try Data([0x49, 0x74, 0x92, 0x73]).write(to: file)
+    XCTAssertEqual(classify().instructions, "It’s")
+  }
+
+  func testInstructionPreviewHandlesBOMAndPartialUTF8Scalar() throws {
+    let file = root.appendingPathComponent("README.txt")
+    let text = "日本語"
+    let utf16 = try XCTUnwrap(text.data(using: .utf16LittleEndian))
+    try (Data([0xFF, 0xFE]) + utf16).write(to: file)
+    XCTAssertEqual(classify().instructions, text)
+
+    let prefix = String(repeating: "a", count: 16 * 1024 - 1)
+    try Data((prefix + "日").utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, prefix + "…")
+  }
+
+  func testDescriptiveInstallationGuideFilenames() throws {
+    for name in ["Install Guide.txt", "Install Instructions.txt", "Installation Notes.md", "Installation Instructions.md", "README.nfo", "ReadMeFirst.txt", "README.en.txt"] {
+      let file = try write(name, "Apply the patch first.")
+      XCTAssertEqual(classify().instructions, "Apply the patch first.", name)
+      try FileManager.default.removeItem(at: file)
+    }
   }
 
   func testDiscImagesRefuseTheWholeArchive() throws {
@@ -174,7 +213,10 @@ final class ModPackageClassifierTests: XCTestCase {
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       try write("patch.xdelta")
       try write("game.\(name)")
-      let kinds = classify().kinds
+      try write("README.txt", "Use the patch with your own disc.")
+      let result = classify()
+      let kinds = result.kinds
+      XCTAssertEqual(result.instructions, "Use the patch with your own disc.", name)
       XCTAssertEqual(kinds.count, 1, name)
       guard case .unsupported(let reason) = kinds[0] else { return XCTFail(name) }
       XCTAssertTrue(reason.contains("game.\(name)"))
@@ -375,5 +417,75 @@ final class ModPackageClassifierTests: XCTestCase {
     let pack = try XCTUnwrap(gameFiles(classify().kinds))
     XCTAssertEqual(pack.groups.map(\.mapping), [.discTree])
     XCTAssertEqual(pack.groups[0].files, ["res/Object/Link.arc", "res/data.bin"])
+  }
+
+  func testMixedCheatFileOffersBothEngines() throws {
+    let file = try write("mixed.ini", "[ActionReplay]\n$One\nABCD-EFGH-12345\n[Gecko]\n$Two\n04000000 00000000")
+    let kinds = classify().kinds
+    XCTAssertTrue(hasCodes(.gecko, at: file, in: kinds))
+    XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
+  }
+
+  func testBareEncryptedActionReplayAndPlainGeckoUseSeparateEngines() throws {
+    let file = try write("mixed.txt", "$One\nABCD-EFGH-12345 # encrypted\n$Two\n04000000 00000000")
+    let kinds = classify().kinds
+    XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
+    XCTAssertTrue(hasCodes(.gecko, at: file, in: kinds))
+    let text = try String(contentsOf: file, encoding: .utf8)
+    XCTAssertEqual(GeckoCodeParser.parse(text, format: .actionReplay).map(\.name), ["One"])
+    XCTAssertEqual(GeckoCodeParser.parse(text).map(\.name), ["Two"])
+  }
+
+  func testBareActionReplayPreservesMalformedCommandsForValidation() {
+    let text = "$One\nABCD-EFGH-12345\nABCD-EFGH-1234!\nUse after the intro."
+    let entry = GeckoCodeParser.parse(text, format: .actionReplay).first
+    XCTAssertEqual(entry?.lines, ["ABCD-EFGH-12345", "ABCD-EFGH-1234!"])
+    XCTAssertEqual(entry?.notes, ["Use after the intro."])
+  }
+
+  func testMalformedEncryptedCommandDoesNotFallBackToGecko() {
+    let text = "$Mixed\n04000000 00000001\nABCD-EFGH-1234!"
+    XCTAssertTrue(GeckoCodeParser.parse(text).isEmpty)
+    let entry = GeckoCodeParser.parse(text, format: .actionReplay).first
+    XCTAssertEqual(entry?.lines, ["04000000 00000001", "ABCD-EFGH-1234!"])
+  }
+
+  func testBareActionReplayRetainsIncompleteHexCommand() {
+    let text = "$Incomplete\nABCD-EFGH-12345\n04000000"
+    let entry = GeckoCodeParser.parse(text, format: .actionReplay).first
+    XCTAssertEqual(entry?.lines, ["ABCD-EFGH-12345", "04000000"])
+  }
+
+  func testMixedActionReplayBlockIsOfferedInSourceOrder() throws {
+    let file = try write("mixed.txt", "$Mixed\nABCD-EFGH-12345\n04000000 00000001")
+    let kinds = classify().kinds
+    XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
+    XCTAssertFalse(hasCodes(.gecko, at: file, in: kinds))
+  }
+
+  func testActionReplayShapedDataStaysInReplacementTree() throws {
+    let file = try write("files/res/dialogue.txt", "[ActionReplay]\n$Title\n04000000 00000001")
+    let kinds = classify().kinds
+    XCTAssertFalse(hasCodes(.actionReplay, at: file, in: kinds))
+    XCTAssertEqual(try XCTUnwrap(gameFiles(kinds)).groups.flatMap(\.files), ["res/dialogue.txt"])
+  }
+
+  func testExplicitActionReplayKeepsDescriptionOutOfCommands() {
+    let entry = GeckoCodeParser.parse("[ActionReplay]\n$Start\n04000000 00000001\nPress Start to activate", format: .actionReplay).first
+    XCTAssertEqual(entry?.lines, ["04000000 00000001"])
+    XCTAssertEqual(entry?.notes, ["Press Start to activate"])
+  }
+
+  func testRecognizedActionReplayFileRetainsMalformedBlocksForInstallErrors() {
+    let text = "[ActionReplay]\n$Valid\n04000000 00000000\n$Broken\ninvalid"
+    let entries = GeckoCodeParser.parse(text, format: .actionReplay)
+    XCTAssertEqual(entries.map(\.codeText), ["04000000 00000000", "invalid"])
+  }
+
+  private func hasCodes(_ format: ModCodeFormat, at file: URL, in kinds: [ModPackageKind]) -> Bool {
+    kinds.contains { kind in
+      guard case .codes(let url, let detectedFormat) = kind else { return false }
+      return detectedFormat == format && path(url) == path(file)
+    }
   }
 }

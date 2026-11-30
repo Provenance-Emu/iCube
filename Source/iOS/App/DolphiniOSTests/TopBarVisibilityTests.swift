@@ -10,6 +10,16 @@ final class TopBarVisibilityTests: XCTestCase {
 
   private func later(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds) }
 
+  func testControllerPopoverDismissalKeepsControllerSessionVisible() {
+    var bar = TopBarVisibility()
+    bar.show(now: t0)
+    bar.menuOpened(TopBarVisibility.controllerSessionHold, now: t0)
+    bar.menuOpened(TopBarPopover.controller.rawValue, now: later(1))
+    bar.menuClosed(TopBarPopover.controller.rawValue, now: later(2))
+    XCTAssertNil(bar.deadline)
+    XCTAssertFalse(bar.shouldHide(at: later(60)))
+  }
+
   func testStartsHiddenWithNoDeadline() {
     let bar = TopBarVisibility()
     XCTAssertFalse(bar.isVisible)

@@ -45,7 +45,7 @@ final class ModInstallModel: ObservableObject {
   /// Indices into the classification's kinds that were installed from this download.
   @Published private(set) var installedKinds: Set<Int> = []
   /// The names of the codes in each Gecko file of the download.
-  @Published private(set) var geckoCodeNames: [URL: [String]] = [:]
+  @Published private(set) var codeNames: [ModCodeFormat: [URL: [String]]] = [:]
   /// Set when a download needs the user's go-ahead because of its size.
   @Published var largeDownloadBytes: Int64?
   /// Set after a texture pack went in while custom textures are off.
@@ -254,7 +254,7 @@ final class ModInstallModel: ObservableObject {
       guard replacesDownload, !isInstalling, !keepsExtractedFiles else { return }
       removeWorkFolder()
       workDirectory = ModDownloadManager.makeWorkDirectory(forFileID: file.id)
-      geckoCodeNames = [:]
+      codeNames = [:]
     case .downloading, .verifying, .extracting: return
     }
     replacesDownload = false
@@ -328,11 +328,29 @@ final class ModInstallModel: ObservableObject {
   }
 
   private func present(_ classification: ModPackageClassification) {
-    var names: [URL: [String]] = [:]
-    for case .gecko(let codesFile) in classification.kinds {
-      names[codesFile] = (try? ModContentInstaller.geckoText(of: codesFile)).map { GeckoCodeParser.parse($0).map(\.name) } ?? []
+    var names: [ModCodeFormat: [URL: [String]]] = [:]
+    for case .codes(let codesFile, let format) in classification.kinds {
+      names[format, default: [:]][codesFile] = (try? ModContentInstaller.geckoText(of: codesFile)).map { GeckoCodeParser.parse($0, format: format).map(\.name) } ?? []
     }
-    geckoCodeNames = names
+    codeNames = names
+    if let game = ownedGame {
+      for kind in classification.kinds {
+        guard case .codes(let file, let format) = kind,
+              let current = kindKey(of: kind), let legacy = kindKey(of: kind, legacy: true),
+              let codes = names[format]?[file], !codes.isEmpty else { continue }
+        let wholeFile = installedKeys.contains(legacy)
+        let claimed = codes.indices.filter { wholeFile || installedKeys.contains("single:\($0):\(legacy)") }
+        guard !claimed.isEmpty else { continue }
+        // Older receipts had no revision. Only carry over codes present for this copy of the game.
+        let store: any GeckoCodeStoring = format == .gecko ? CoreGeckoStore() : CoreActionReplayStore()
+        let existing = Set(store.codeNames(gameID: game.gameID, revision: game.revision))
+        let verified = claimed.filter { existing.contains(codes[$0]) }
+        for index in verified { installedKeys.insert("single:\(index):\(current)") }
+        if verified.count == codes.count { installedKeys.insert(current) }
+        installedKeys.remove(legacy)
+        for index in claimed { installedKeys.remove("single:\(index):\(legacy)") }
+      }
+    }
     installedKinds = Set(classification.kinds.indices.filter { index in
       kindKey(of: classification.kinds[index]).map(installedKeys.contains) ?? false
     })
@@ -388,7 +406,7 @@ final class ModInstallModel: ObservableObject {
       guard !installedKinds.contains(index) else { return false }
       switch classification.kinds[index] {
       case .textures, .riivolution, .gameFiles: return true
-      case .gecko: return ownedGame != nil
+      case .codes: return ownedGame != nil
       case .discPatch, .unsupported: return false
       }
     }
@@ -420,7 +438,7 @@ final class ModInstallModel: ObservableObject {
   private func runInstall(of kind: ModPackageKind, at index: Int) async throws {
     switch kind {
     case .textures(let gameID, let root): try await installTextures(gameID: gameID, root: root)
-    case .gecko(let codesFile): try installGecko(file: codesFile)
+    case .codes(let file, let format): try installCodes(file: file, format: format, section: index)
     case .riivolution(let root): try await runRiivolutionPackInstall(root: root)
     case .gameFiles(let pack): try await installGameFiles(pack)
     case .discPatch, .unsupported: return
@@ -434,7 +452,7 @@ final class ModInstallModel: ObservableObject {
 
   /// A name for an installable kind that is the same after a relaunch: what it is and where it
   /// sits in the download.
-  private func kindKey(of kind: ModPackageKind) -> String? {
+  private func kindKey(of kind: ModPackageKind, legacy: Bool = false) -> String? {
     func relative(_ url: URL) -> String {
       let root = extractedRoot.standardizedFileURL.path
       let path = url.standardizedFileURL.path
@@ -442,7 +460,9 @@ final class ModInstallModel: ObservableObject {
     }
     switch kind {
     case .textures(let gameID, let root): return "textures:\(gameID):\(relative(root))"
-    case .gecko(let codesFile): return "gecko:\(ownedGame?.gameID ?? ""):\(relative(codesFile))"
+    case .codes(let codesFile, let format):
+      let revision = legacy ? "" : "\(ownedGame?.revision ?? 0):"
+      return "\(format.rawValue):\(ownedGame?.gameID ?? ""):\(revision)\(relative(codesFile))"
     case .riivolution(let root): return "riivolution:\(relative(root))"
     case .gameFiles: return "gameFiles"
     case .discPatch, .unsupported: return nil
@@ -470,22 +490,60 @@ final class ModInstallModel: ObservableObject {
     record(L("Cheats are on."))
   }
 
-  private func installGecko(file codesFile: URL) throws {
+  private func singleCodeKey(section: Int, index: Int) -> String? {
+    guard case .ready(let result) = phase, result.kinds.indices.contains(section),
+          case .codes = result.kinds[section], let key = kindKey(of: result.kinds[section]) else { return nil }
+    return "single:\(index):\(key)"
+  }
+
+  func hasInstalledCode(section: Int, index: Int) -> Bool {
+    installedKinds.contains(section) || singleCodeKey(section: section, index: index).map(installedKeys.contains) == true
+  }
+
+  func installSelectedCodes(section: Int, indices: [Int]) {
+    guard case .ready(let result) = phase, result.kinds.indices.contains(section),
+          case .codes(let file, let format) = result.kinds[section],
+          let names = codeNames[format]?[file] else { return }
+    let pending = Set(indices.filter { names.indices.contains($0) && !hasInstalledCode(section: section, index: $0) })
+    guard !pending.isEmpty else { return }
+    perform {
+      try self.installCodes(file: file, format: format, indices: pending, section: section)
+      if names.indices.allSatisfy({ self.hasInstalledCode(section: section, index: $0) }),
+         let sectionKey = self.kindKey(of: result.kinds[section]) {
+        self.installedKeys.insert(sectionKey)
+        self.installedKinds.insert(section)
+        self.remember(stage: .installed)
+      }
+    }
+  }
+
+  private func installCodes(file codesFile: URL, format: ModCodeFormat, indices: Set<Int>? = nil, section: Int? = nil) throws {
     guard let game = ownedGame else { throw ModContentInstaller.InstallError.geckoNeedsLibraryGame }
     let text = try ModContentInstaller.geckoText(of: codesFile)
+    let store: any GeckoCodeStoring = format == .gecko ? CoreGeckoStore() : CoreActionReplayStore()
     let result = try ModContentInstaller.installGecko(text: text, gameID: game.gameID, revision: game.revision,
-                                                      store: CoreGeckoStore())
-    var parts = [String(format: L("Added %d Gecko codes to %@ and turned them on."), result.added.count, game.title)]
+                                                      store: store, format: format, indices: indices)
+    if let section {
+      installedKeys.formUnion(result.completedIndices.compactMap { singleCodeKey(section: section, index: $0) })
+    }
+    let addedMessage = result.added.count == 1 ? L("Added %d cheat code to %@ and turned it on.")
+      : L("Added %d cheat codes to %@ and turned them on.")
+    var parts = [String(format: addedMessage, result.added.count, game.title)]
     if !result.alreadyPresent.isEmpty {
       parts.append(String(format: L("%d were already there."), result.alreadyPresent.count))
     }
-    if !result.rejected.isEmpty {
-      parts.append(String(format: L("%d could not be read."), result.rejected.count))
-    }
     let stem = (codesFile.lastPathComponent as NSString).deletingPathExtension
     if let mismatch = Self.regionWarning(packID: stem, ownedID: game.gameID) { parts.append(mismatch) }
-    record(parts.joined(separator: " "))
+    if !result.completedIndices.isEmpty {
+      record(parts.joined(separator: " "))
+    }
     if !result.added.isEmpty, !DOLConfigBridge.mainEnableCheats() { offerCheats = true }
+    // Keep this section available for retry. Successfully added names will be skipped next time.
+    if !result.rejected.isEmpty {
+      throw ModContentInstaller.InstallError.rejectedCodes(file: codesFile.lastPathComponent,
+                                                           count: result.rejected.count,
+                                                           examples: result.rejected.prefix(3).joined(separator: ", "))
+    }
   }
 
   /// Installs the pack in `root` on its own, for a caller that holds a pack folder and no classification.
@@ -622,7 +680,7 @@ final class ModInstallModel: ObservableObject {
     forgetDownload()
     installedKinds = []
     installedKeys = []
-    geckoCodeNames = [:]
+    codeNames = [:]
     phase = .idle
   }
 
