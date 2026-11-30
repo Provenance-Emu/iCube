@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Combine
+import struct ContinuityKit.ContinuityV2Session
 import Foundation
 import PVContinuity
 import PVWebServer
@@ -87,6 +88,7 @@ final class ContinuityManager: ObservableObject {
   let trustStore: FileTrustStore
   let grantStore: FileLibraryGrantStore
 
+  let liveHandoff = ICubeLiveHandoff()
   private var sessionServer: ContinuitySessionServer?
   private var pairingServer: ContinuityPairingServer?
   private var libraryServer: ContinuityLibraryServer?
@@ -226,6 +228,13 @@ final class ContinuityManager: ObservableObject {
       return
     }
 
+    let libraryEntry = ContinuityLibraryEntry(game: identity, sizeBytes: Int64(game.fileSize), hasArtwork: false)
+    if let entry = ICubeV2Library.convert(libraryEntry) {
+      await liveHandoff.begin(ContinuityV2Session(key: entry.key, identity: entry.identity),
+                              boot: TVEmulationBridge.currentSessionIdentifier(), disc: URL(fileURLWithPath: game.filePath))
+    } else {
+      await liveHandoff.end()
+    }
     servedGameFilePath.value = game.filePath
     let session = await sessionServer.beginSession(game: identity)
     activeSession = session
@@ -260,6 +269,7 @@ final class ContinuityManager: ObservableObject {
   /// Closes the session, withdraws the advertisement and lets the web server
   /// go back to its normal lifecycle.
   func endHandoff() async {
+    await liveHandoff.end()
     await withdrawAdvertisement()
     await sessionServer?.endSession()
     servedGameFilePath.value = nil

@@ -898,7 +898,7 @@ let project = Project(
         // Externals/RomMClient, kept only until the server repo published it as a product.
         .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .revision("f779275a927e5140ac8da3e95fef00073b3421fd")),
         .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.5")),
-        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .revision("520f6c9bb644f7d4d2b1aa30de065ee34823610e")),
+        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .revision("ae28a9805878302d2d6c8793f86fb33bd8c14c3c")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
         .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .upToNextMinor(from: "0.3.3")),

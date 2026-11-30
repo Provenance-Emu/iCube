@@ -44,6 +44,7 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
             expectedSessionIdentifier:(uint64_t)session
     NS_SWIFT_NAME(stopForUser(savedStatePath:expectedGameID:expectedSessionIdentifier:));
 + (uint64_t)currentSessionIdentifier;
++ (uint32_t)saveStateFormatVersion;
 /// Run a synchronous slot removal while the current core session is guarded.
 + (BOOL)withCurrentSaveSessionGameID:(NSString*)gameID
                          identifier:(uint64_t)session

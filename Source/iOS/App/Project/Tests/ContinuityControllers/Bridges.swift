@@ -9,11 +9,21 @@ import PVContinuity
 }
 
 @MainActor enum TVEmulationBridge {
+  static func currentSessionIdentifier() -> UInt64 { 1 }
+  nonisolated static func saveStateFormatVersion() -> UInt32 { 193 }
   static var launched: [String] = []
   static func launchGame(atPath path: String) { launched.append(path) }
 }
 
+struct SaveStateCompletedSnapshot: Sendable {
+  let filePath: String
+  let gameID: String
+  let sessionIdentifier: UInt64
+}
+
 @MainActor enum SaveStateService {
+  static func saveSlotSnapshotAsync(_ slot: Int, expectedGameID: String?, expectedSessionIdentifier: UInt64?) async -> SaveStateCompletedSnapshot? { nil }
+
   static var pendingBootStatePath: String?
   static var skipResumeOnce = false
 }

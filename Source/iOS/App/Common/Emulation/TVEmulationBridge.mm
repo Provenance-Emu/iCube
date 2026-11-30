@@ -221,6 +221,11 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
                    expectedSessionIdentifier:CurrentStateSessionIdentifier()];
 }
 
++ (uint32_t)saveStateFormatVersion
+{
+    return State::GetVersion();
+}
+
 + (uint64_t)currentSessionIdentifier
 {
   return CurrentStateSessionIdentifier();
