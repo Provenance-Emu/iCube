@@ -521,11 +521,11 @@ struct ShaderQuickPickerView: View {
     if let heroPreviewImage {
       Image(uiImage: heroPreviewImage)
         .resizable()
-        .aspectRatio(contentMode: .fill)
+        .scaledToFill()
     } else if let heroImage {
       Image(uiImage: heroImage)
         .resizable()
-        .aspectRatio(contentMode: .fill)
+        .scaledToFill()
     } else {
       ZStack {
         #if os(tvOS)
@@ -880,7 +880,7 @@ private struct ShaderQuickCard: View {
       if let previewImage {
         Image(uiImage: previewImage)
           .resizable()
-          .aspectRatio(contentMode: .fill)
+          .scaledToFill()
       } else {
         ICubeDesign.color(.selectedFill)
         Image(systemName: iconName)
@@ -998,7 +998,7 @@ private struct ShaderQuickCard: View {
       if let previewImage {
         Image(uiImage: previewImage)
           .resizable()
-          .aspectRatio(contentMode: .fill)
+          .scaledToFill()
       } else {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
           .fill(tint.opacity(0.22))
