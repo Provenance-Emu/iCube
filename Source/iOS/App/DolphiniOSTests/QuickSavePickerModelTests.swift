@@ -56,8 +56,8 @@ final class QuickSavePickerModelTests: XCTestCase {
 
   func testModdedPickerRemovesAutomaticAndHistoryStates() {
     let classic = state("GALE01.s01", slot: 1)
-    let states = [classic, state("quick", history: true), state("auto", automatic: true)]
+    let states = [classic, state("manual-export.sav"), state("quick", history: true), state("auto", automatic: true)]
     XCTAssertEqual(QuickSavePickerModel.visibleStates(states, modded: true).map(\.path), [classic.path])
-    XCTAssertEqual(QuickSavePickerModel.visibleStates(states, modded: false).count, 3)
+    XCTAssertEqual(QuickSavePickerModel.visibleStates(states, modded: false).count, 4)
   }
 }

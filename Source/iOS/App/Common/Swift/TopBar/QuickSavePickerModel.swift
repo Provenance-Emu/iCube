@@ -25,7 +25,7 @@ enum QuickSavePickerModel {
   }
 
   static func visibleStates(_ states: [SaveStateInfo], modded: Bool) -> [SaveStateInfo] {
-    modded ? states.filter { !$0.isAuto && !$0.isQuickSave } : states
+    modded ? states.filter(\.isExplicitSlot) : states
   }
 
   static func slotState(_ slot: Int, states: [SaveStateInfo]) -> SaveStateInfo? {

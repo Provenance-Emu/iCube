@@ -170,7 +170,7 @@ enum QuickSaveActions {
     guard session.isCurrent, state.gameID == session.gameID,
           TVEmulationBridge.isStateOperationAllowed() else { return .unavailable }
     // Mods deliberately use the explicit classic slot; shared vanilla history and auto are unsafe.
-    guard !ModdedBoot.isCurrentBootModded || (state.slot != nil && !state.isAuto && !state.isQuickSave) else { return .unavailable }
+    guard !ModdedBoot.isCurrentBootModded || state.isExplicitSlot else { return .unavailable }
     guard FileManager.default.fileExists(atPath: state.path.path) else { return .empty }
     guard state.isCompatible else { return .incompatible(state.path) }
     return await requestLoad(state.path, session: session)

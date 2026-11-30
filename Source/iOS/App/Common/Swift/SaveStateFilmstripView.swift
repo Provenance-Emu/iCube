@@ -122,7 +122,7 @@ struct SaveStateFilmstripView: View {
           loadOrBoot(target)
           actionTarget = nil
         }
-        .disabled(!target.isCompatible)
+        .disabled(!target.isCompatible || (isThisGameRunning && ModdedBoot.isCurrentBootModded && !target.isExplicitSlot))
         // Only offered when THIS game is the one actually running: SaveStateService.saveSlot
         // calls straight into TVEmulationBridge.saveState, which is a silent no-op with no
         // running core to save from (e.g. reached from the library's "View Save States" on a
