@@ -26,7 +26,8 @@ enum ModContentInstaller {
   enum InstallError: LocalizedError {
     case emptyTexturePack
     case geckoNeedsLibraryGame
-    case noGeckoCodes
+    case noCheatCodes
+    case invalidCodeSelection
     case rejectedCodes(file: String, count: Int, examples: String)
 
     var errorDescription: String? {
@@ -35,7 +36,8 @@ enum ModContentInstaller {
         return String(format: L("%@: Dolphin could not add %d code(s). Check these entries: %@"), file, count, examples)
       case .emptyTexturePack: return L("The texture pack has no images to install.")
       case .geckoNeedsLibraryGame: return L("Add the game to your library first; cheat codes are stored per game.")
-      case .noGeckoCodes: return L("The file has no Gecko codes in Dolphin's format.")
+      case .invalidCodeSelection: return L("The selected cheat codes are no longer available.")
+      case .noCheatCodes: return L("The file has no cheat codes in Dolphin's format.")
       }
     }
   }
@@ -102,8 +104,8 @@ enum ModContentInstaller {
   /// the added ones on: installing a code is asking for it.
   static func installGecko(text: String, gameID: String, revision: Int, store: some GeckoCodeStoring, format: ModCodeFormat = .gecko, indices: Set<Int>? = nil) throws -> GeckoResult {
     let codes = GeckoCodeParser.parse(text, format: format)
-    if let indices, indices.isEmpty || !indices.allSatisfy(codes.indices.contains) { throw InstallError.noGeckoCodes }
-    guard !codes.isEmpty else { throw InstallError.noGeckoCodes }
+    if let indices, indices.isEmpty || !indices.allSatisfy(codes.indices.contains) { throw InstallError.invalidCodeSelection }
+    guard !codes.isEmpty else { throw InstallError.noCheatCodes }
     var existing = Set(store.codeNames(gameID: gameID, revision: revision))
     var result = GeckoResult()
     for (index, code) in codes.enumerated() where indices?.contains(index) ?? true {
@@ -125,7 +127,7 @@ enum ModContentInstaller {
   static func geckoText(of file: URL) throws -> String {
     let data = try Data(contentsOf: file)
     guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
-      throw InstallError.noGeckoCodes
+      throw InstallError.noCheatCodes
     }
     return text
   }

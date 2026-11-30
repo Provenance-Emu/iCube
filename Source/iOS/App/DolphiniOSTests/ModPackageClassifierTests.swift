@@ -392,6 +392,13 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(GeckoCodeParser.parse(text).map(\.name), ["Two"])
   }
 
+  func testBareActionReplayPreservesMalformedCommandsForValidation() {
+    let text = "$One\nABCD-EFGH-12345\nABCD-EFGH-1234!\nUse after the intro."
+    let entry = GeckoCodeParser.parse(text, format: .actionReplay).first
+    XCTAssertEqual(entry?.lines, ["ABCD-EFGH-12345", "ABCD-EFGH-1234!"])
+    XCTAssertEqual(entry?.notes, ["Use after the intro."])
+  }
+
   func testMixedActionReplayBlockIsNotOfferedForInstall() throws {
     let file = try write("mixed.txt", "$Mixed\nABCD-EFGH-12345\n04000000 00000001")
     let kinds = classify().kinds

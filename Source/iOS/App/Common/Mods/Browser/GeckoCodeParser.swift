@@ -74,8 +74,8 @@ enum GeckoCodeParser {
         if format == .gecko {
           entry.lines = entry.lines.compactMap(codeLine)
         } else {
-          entry.notes.append(contentsOf: entry.lines.filter { !isActionReplayLine($0) })
-          entry.lines = entry.lines.filter(isActionReplayLine)
+          entry.notes.append(contentsOf: entry.lines.filter { !looksLikeActionReplayCommand($0) })
+          entry.lines = entry.lines.filter(looksLikeActionReplayCommand)
         }
       }
       if format == .actionReplay,
@@ -97,6 +97,19 @@ enum GeckoCodeParser {
       name = String(name[..<open]).trimmingCharacters(in: .whitespaces)
     }
     return GeckoCodeEntry(name: name, creator: creator, notes: [], lines: [], isEnabled: false)
+  }
+
+  private static func looksLikeActionReplayCommand(_ line: String) -> Bool {
+    let groups = line.split(separator: "-", omittingEmptySubsequences: false)
+    if groups.count == 3, !line.contains(" "),
+       zip(groups, [4, 4, 5]).filter({ $0.0.count == $0.1 }).count >= 2 {
+      return true
+    }
+    let words = line.split(separator: " ")
+    // A command with one intact hex word or two eight-character fields may have a typo.
+    return words.count == 2 &&
+      (words.allSatisfy { $0.count == 8 } ||
+        words.contains { $0.count == 8 && $0.allSatisfy(\.isHexDigit) })
   }
 
   private static func isActionReplayLine(_ line: String) -> Bool {

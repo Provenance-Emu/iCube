@@ -426,7 +426,11 @@ struct ModFileView: View {
     return Section {
       Text(codesFile.lastPathComponent)
       if searchTerm.isEmpty, model.ownedGame != nil {
-        installButton(String(format: L("Install All (%d)"), names.count), at: index)
+        let pending = names.indices.filter { !model.hasInstalledCode(section: index, index: $0) }
+        Button(String(format: L("Install All (%d)"), pending.count)) {
+          model.installSelectedCodes(section: index, indices: pending)
+        }
+        .disabled(pending.isEmpty || model.isInstalling)
       }
       if !searchTerm.isEmpty, model.ownedGame != nil, !visibleIndices.isEmpty {
         let pending = visibleIndices.filter { !model.hasInstalledCode(section: index, index: $0) }

@@ -5405,7 +5405,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "The download contains another archive (%@). Extract it with the Files app and import the contents." = "The download contains another archive (%@). Extract it with the Files app and import the contents.";
 "The download server answered with HTTP %d." = "The download server answered with HTTP %d.";
 "The downloaded file does not match GameBanana's checksum, so it was discarded." = "The downloaded file does not match GameBanana's checksum, so it was discarded.";
-"The file has no Gecko codes in Dolphin's format." = "The file has no Gecko codes in Dolphin's format.";
+"The file has no cheat codes in Dolphin's format." = "The file has no cheat codes in Dolphin's format.";
 "The file name “%@” is not safe to save." = "The file name “%@” is not safe to save.";
 "The original disc file will be overwritten with the patched one. This cannot be undone." = "The original disc file will be overwritten with the patched one. This cannot be undone.";
 "The original is only replaced by a patch that was checked against it. Save a copy instead." = "The original is only replaced by a patch that was checked against it. Save a copy instead.";
@@ -6120,3 +6120,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Search code names" = "Search code names";
 "No matching codes" = "No matching codes";
 "Install All Matches (%d)" = "Install All Matches (%d)";
+
+"The selected cheat codes are no longer available." = "The selected cheat codes are no longer available.";
