@@ -41,10 +41,14 @@ enum ICubeBezels {
   /// `bezel` laid out as a plain image over `container`. A built-in TV's room is drawn for the container's shape
   /// from `seat`, so it covers the screen on a phone and a tablet alike; draw its artwork on `TVBezelLayout.canvas`.
   /// `safeAreaTop` is the screen's top inset: in portrait the TV hangs from the top and is placed below a notch
-  /// or Dynamic Island.
+  /// or Dynamic Island. `bottomObscured` is how much of the screen under `container` a clamshell controller
+  /// covers (`ControllerClearance.coveredHeight`): the TV's room is then drawn for the whole screen and runs on
+  /// under the window.
   static func layout(bezel: TVBezel, container: CGSize, pictureAspect: CGSize,
-                     seat: TVBezelSeat = ICubeBezels.seat(), safeAreaTop: CGFloat = 0) -> TVBezelLayout? {
-    TVBezelLayout(bezel: bezel, container: container, pictureAspect: pictureAspect, seat: seat, safeAreaTop: safeAreaTop)
+                     seat: TVBezelSeat = ICubeBezels.seat(), safeAreaTop: CGFloat = 0,
+                     bottomObscured: CGFloat = 0) -> TVBezelLayout? {
+    TVBezelLayout(bezel: bezel, container: container, pictureAspect: pictureAspect, seat: seat, safeAreaTop: safeAreaTop,
+                  bottomObscured: bottomObscured)
   }
 
   private static let log = ICubeLog.logger("Bezels")
