@@ -289,8 +289,11 @@ private struct ICubeHandoffDetail: View {
       case .connecting, .receiving:
         ProgressView(receiver.phase == .connecting ? L("Connecting…") : L("Transferring…"))
         Button(L("Cancel"), role: .cancel) { receiver.cancel() }
+      case .gameOnly:
+        Text(L("The game is ready. The other device didn’t send a compatible save state."))
+        Button(L("Start Game")) { receiver.startWithoutRemoteState() }
       case .finished:
-        Text(L("Transferred. Starting where the other device left off."))
+        Text(L("Starting game…"))
       }
     }
     .navigationTitle(peer.name)

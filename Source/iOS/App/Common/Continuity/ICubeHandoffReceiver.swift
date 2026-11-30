@@ -9,6 +9,7 @@ import Foundation
 final class ICubeHandoffReceiver: ObservableObject {
   enum Phase: Equatable {
     case idle, connecting, pin, receiving, finished
+    case gameOnly(URL)
     case failed(String)
   }
 
@@ -26,9 +27,13 @@ final class ICubeHandoffReceiver: ObservableObject {
     operation = Task {
       defer { operation = nil }
       do {
-        try await receive(peer, identity: identity)
+        let (game, state) = try await receive(peer, identity: identity)
         try Task.checkCancellation()
-        phase = .finished
+        if let state {
+          launch(game, state: state)
+        } else {
+          phase = .gameOnly(game)
+        }
       } catch {
         phase = Task.isCancelled ? .idle : .failed(error.localizedDescription)
       }
@@ -37,6 +42,18 @@ final class ICubeHandoffReceiver: ObservableObject {
 
   func submit(_ pin: String) { prompt?.resolve(pin) }
   func cancel() { operation?.cancel() }
+
+  func startWithoutRemoteState() {
+    guard case .gameOnly(let game) = phase else { return }
+    launch(game, state: nil)
+  }
+
+  private func launch(_ game: URL, state: URL?) {
+    TVLibraryBridge.updateLibrary(withRemotePaths: [game.path], fetchMetadata: true)
+    SaveStateService.pendingBootStatePath = state?.path
+    phase = .finished
+    TVEmulationBridge.launchGame(atPath: game.path)
+  }
 
   private func enterPIN() async throws -> String {
     let pending = ContinuityApprovalRequest<String?>(cancellationValue: nil) { [weak self] _ in self?.prompt = nil }
@@ -47,7 +64,7 @@ final class ICubeHandoffReceiver: ObservableObject {
     return value
   }
 
-  private func receive(_ peer: ContinuityV2Bonjour.Peer, identity: ContinuityPeerIdentity) async throws {
+  private func receive(_ peer: ContinuityV2Bonjour.Peer, identity: ContinuityPeerIdentity) async throws -> (URL, URL?) {
     let record = peer.advertisement
     guard let key = record.publicKey, let game = record.runningGame, ["gamecube", "wii"].contains(game.system) else {
       throw URLError(.unsupportedURL)
@@ -99,10 +116,7 @@ final class ICubeHandoffReceiver: ObservableObject {
         return (boot, state)
       }
       try Task.checkCancellation()
-      TVLibraryBridge.updateLibrary(withRemotePaths: [result.0.path], fetchMetadata: true)
-      SaveStateService.pendingBootStatePath = result.1?.path
-      TVEmulationBridge.launchGame(atPath: result.0.path)
-      return
+      return result
     }
     throw URLError(.cannotConnectToHost)
   }
