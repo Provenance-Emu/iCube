@@ -12,6 +12,56 @@ import Foundation
 public enum SaveStateService {
   private static let saveQueue = DispatchQueue(label: "org.icube.completed-state-saves", qos: .userInitiated)
   private static let classicSaveExecutor = ClassicSlotSaveExecutor(queue: saveQueue)
+  /// On-disk identity captured during the slot scan.
+  struct SlotFileIdentity: Hashable, Sendable {
+    let device: UInt64
+    let inode: UInt64
+    let size: Int64
+    let modified: Date
+
+    init?(at url: URL) {
+      guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+            attributes[.type] as? FileAttributeType == .typeRegular,
+            let device = attributes[.systemNumber] as? NSNumber,
+            let inode = attributes[.systemFileNumber] as? NSNumber,
+            let size = attributes[.size] as? NSNumber,
+            let modified = attributes[.modificationDate] as? Date else { return nil }
+      self.device = device.uint64Value
+      self.inode = inode.uint64Value
+      self.size = size.int64Value
+      self.modified = modified
+    }
+  }
+
+  /// Check the confirmed file and remove it in the same turn on the slot writer's queue.
+  static func deleteSlotAsync(_ state: SaveStateInfo, identity: SlotFileIdentity,
+                              session: QuickSaveSurfaceSession) async -> Bool {
+    await withCheckedContinuation { continuation in
+      saveQueue.async {
+        let deleted = TVEmulationBridge.withCurrentSaveSession(
+          gameID: session.gameID, identifier: session.identifier, statePath: state.path.path
+        ) {
+          deleteConfirmedSlot(state, identity: identity, gameID: session.gameID,
+                              provider: FilesystemSaveStateProvider())
+        }
+        continuation.resume(returning: deleted)
+      }
+    }
+  }
+
+  /// Called inside the session guard, after queued slot writes finish.
+  static func deleteConfirmedSlot(_ state: SaveStateInfo, identity: SlotFileIdentity, gameID: String,
+                                  provider: FilesystemSaveStateProvider) -> Bool {
+    guard provider.matchesSlot(state, gameID: gameID),
+          SlotFileIdentity(at: state.path) == identity else { return false }
+    do {
+      try provider.delete(state: state)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   /// Game ID of the running title (authoritative, from the core), or nil when
   /// nothing is running.
   public static var currentGameID: String? {

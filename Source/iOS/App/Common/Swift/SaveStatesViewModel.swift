@@ -7,7 +7,7 @@ final class SaveStatesViewModel: ObservableObject {
   @Published var grouped: [(gameID: String, states: [SaveStateInfo])] = []
   @Published var thumbnails: [UUID: UIImage] = [:]
 
-  @Published private(set) var renameError: String?
+  @Published private(set) var editError: String?
 
   private var refreshGeneration = 0
   private let provider: SaveStateProviding
@@ -46,12 +46,15 @@ final class SaveStatesViewModel: ObservableObject {
       return ad > bd
     }
     grouped = sorted
-    // Optionally preload a few thumbnails from each group
-    let top = sorted.flatMap { $0.1.prefix(3) }
-    await preloadThumbnails(for: Array(top), generation: generation)
+    thumbnails.removeAll()
+  }
+
+  func thumbnail(for state: SaveStateInfo) async -> UIImage? {
+    await provider.thumbnail(for: state)
   }
 
   func delete(state: SaveStateInfo, inGameID: String? = nil) {
+    editError = nil
     do {
       try provider.delete(state: state)
       let deleted = states.filter { $0.path == state.path }
@@ -63,18 +66,18 @@ final class SaveStatesViewModel: ObservableObject {
         grouped[index].states.removeAll { $0.path == state.path }
       }
     } catch {
-      // TODO: surface error to UI if needed
+      editError = String(format: L("Could not delete “%@”. %@"), state.displayName, error.localizedDescription)
     }
   }
 
   func rename(state: SaveStateInfo, to title: String, inGameID gameID: String?) async {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    editError = nil
     guard !trimmed.isEmpty else { return }
-    renameError = nil
     do {
       try provider.rename(state: state, to: trimmed)
     } catch {
-      renameError = error.localizedDescription
+      editError = String(format: L("Could not rename “%@”. %@"), state.displayName, error.localizedDescription)
       return
     }
     // Reload so the new label is reflected (SaveStateInfo fields are immutable).

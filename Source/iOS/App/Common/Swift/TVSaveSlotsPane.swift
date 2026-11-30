@@ -15,6 +15,7 @@ struct TVSaveSlotsPane: View {
   }
 
   let game: TVGameItem
+  @Binding var mode: QuickSaveMode
   @Binding var selectedSlot: Int
   var initialFocus: Focus?
   let onViewAll: () -> Void
@@ -30,6 +31,12 @@ struct TVSaveSlotsPane: View {
   @State private var busy = false
   @FocusState private var focus: Focus?
   @State private var lastFocus: Focus?
+  private struct PendingDeletion {
+    let state: SaveStateInfo
+    let identity: SaveStateService.SlotFileIdentity
+  }
+
+  @State private var pendingDeletion: PendingDeletion?
   @State private var managedSlot: Int?
   @State private var managedSaveRequest: QuickSaveSlotSaveRequest?
   @State private var managedRequiresOverwrite = false
@@ -59,12 +66,12 @@ struct TVSaveSlotsPane: View {
     }
   }
 
-  /// The newest numbered state per slot (a slot can hold a legacy file and a sidecar-backed one); the auto-state
-  /// is not a slot.
-  static func latestBySlot(_ states: [SaveStateInfo]) -> [Int: SaveStateInfo] {
+  /// The newest scan entry at each numbered slot's quick-load path. Legacy exports remain in View All States.
+  static func latestBySlot(_ states: [SaveStateInfo], destination: (Int) -> URL?) -> [Int: SaveStateInfo] {
     var bySlot: [Int: SaveStateInfo] = [:]
     for state in states where !state.isAuto {
-      guard let slot = state.slot else { continue }
+      guard let slot = state.slot, let path = destination(slot),
+            state.path.standardizedFileURL.path == path.standardizedFileURL.path else { continue }
       if let current = bySlot[slot], date(of: current) >= date(of: state) { continue }
       bySlot[slot] = state
     }
@@ -76,7 +83,7 @@ struct TVSaveSlotsPane: View {
   private var accent: Color { platformAccent ?? ICubeDesign.color(.accent) }
 
   var body: some View {
-    let bySlot = Self.latestBySlot(scan.states)
+    let bySlot = Self.latestBySlot(scan.states) { operations.slotDestination($0) }
     return ZStack {
       VStack(alignment: .leading, spacing: ICubeDesign.Spacing.l.rawValue) {
         ICubeAccentHeader(text: L("Save States"))
@@ -101,7 +108,11 @@ struct TVSaveSlotsPane: View {
         InfoShelf(text: shelfText(bySlot), value: nil, title: shelfTitle, icon: "square.stack.3d.up")
       }
       .disabled(managedSlot != nil || busy)
-      if let slot = managedSlot {
+      if let pending = pendingDeletion {
+        ICubeConfirmPanel(title: L("Delete Save State"),
+                          message: pending.state.displayName + "\n" + L("This save state will be permanently deleted. This cannot be undone."),
+                          model: deleteConfirmation(for: pending), isTV: true, onBack: cancelDeletion)
+      } else if let slot = managedSlot {
         ICubeConfirmPanel(title: String(format: L("Slot %d"), slot), message: manageMessage(bySlot[slot]),
                           model: manageModel(slot: slot, state: bySlot[slot]), isTV: true, onBack: { closeManage() })
       }
@@ -124,6 +135,10 @@ struct TVSaveSlotsPane: View {
 
   // MARK: Slot card
 
+  private func isQuickSlot(_ slot: Int) -> Bool {
+    selectedSlot == slot && QuickSaveActions.effectiveMode(mode, modded: ModdedBoot.isCurrentBootModded) == .slots
+  }
+
   private func slotCard(_ slot: Int, state: SaveStateInfo?) -> some View {
     Button { activate(slot: slot, state: state) } label: {
       VStack(alignment: .leading, spacing: ICubeDesign.Spacing.s.rawValue) {
@@ -134,7 +149,7 @@ struct TVSaveSlotsPane: View {
             .foregroundStyle(ICubeDesign.color(.textPrimary))
             .lineLimit(1)
           Spacer(minLength: 0)
-          if selectedSlot == slot {
+          if isQuickSlot(slot) {
             Text(L("Quick"))
               .icubeText(.tag)
               .foregroundStyle(accent)
@@ -227,6 +242,7 @@ struct TVSaveSlotsPane: View {
   }
 
   private func closeManage() {
+    pendingDeletion = nil
     managedSlot = nil
     managedSaveRequest = nil
     managedRequiresOverwrite = false
@@ -281,15 +297,44 @@ struct TVSaveSlotsPane: View {
     }
   }
 
-  private func delete(_ state: SaveStateInfo) {
+  private func cancelDeletion() { pendingDeletion = nil }
+
+  private func deleteConfirmation(for pending: PendingDeletion) -> MenuModel {
+    Self.deleteConfirmation(onCancel: cancelDeletion, onDelete: { delete(pending) })
+  }
+
+  static func deleteConfirmation(onCancel: @escaping () -> Void, onDelete: @escaping () -> Void) -> MenuModel {
+    MenuModel(sections: [MenuSection(id: "slot-delete-confirmation", items: [
+      MenuItem(id: "cancel-delete", title: L("Cancel"), icon: "xmark", role: .action { onCancel() }),
+      MenuItem(id: "confirm-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive { onDelete() }),
+    ])])
+  }
+
+  static func deleteItem(state: SaveStateInfo, onStale: @escaping () -> Void,
+                         onPrompt: @escaping (SaveStateService.SlotFileIdentity) -> Void) -> MenuItem {
+    MenuItem(id: "slot-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive {
+      guard let identity = state.slotFileIdentity,
+            SaveStateService.SlotFileIdentity(at: state.path) == identity else {
+        onStale()
+        return
+      }
+      onPrompt(identity)
+    })
+  }
+
+  private func delete(_ pending: PendingDeletion) {
     guard let openingSession, isCurrent(openingSession), !busy else { return }
     closeManage()
-    do {
-      try FilesystemSaveStateProvider().delete(state: state)
-      EmulationToast.post(L("Deleted"))
-      actionTask = Task { await reload() }
-    } catch {
-      // Leave the entry visible when deletion failed.
+    busy = true
+    actionTask = Task { @MainActor in
+      defer {
+        busy = false
+        actionTask = nil
+      }
+      let deleted = await SaveStateService.deleteSlotAsync(pending.state, identity: pending.identity, session: openingSession)
+      guard !Task.isCancelled, isCurrent(openingSession) else { return }
+      EmulationToast.post(deleted ? L("Deleted") : L("Failed to delete the selected file."))
+      await reload()
     }
   }
 
@@ -326,14 +371,21 @@ struct TVSaveSlotsPane: View {
     items.append(Self.loadItem(state: state, busy: busy, onLoad: { load($0) }))
     items.append(Self.saveItem(request: managedSaveRequest, requiresOverwrite: managedRequiresOverwrite,
                                busy: busy, onSave: { save($0, confirmed: $1) }))
-    if selectedSlot != slot {
+    if !isQuickSlot(slot) {
       items.append(MenuItem(id: "slot-quick", title: L("Use as Quick Slot"), icon: "bolt", role: .action {
         selectedSlot = slot
+        if !ModdedBoot.isCurrentBootModded { mode = .slots }
         closeManage()
       }))
     }
     if let state {
-      items.append(MenuItem(id: "slot-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive { delete(state) }))
+      items.append(Self.deleteItem(state: state, onStale: {
+        closeManage()
+        EmulationToast.post(L("Failed to delete the selected file."))
+        actionTask = Task { await reload() }
+      }, onPrompt: { identity in
+        pendingDeletion = PendingDeletion(state: state, identity: identity)
+      }))
     }
     return MenuModel(sections: [MenuSection(id: "slot-manage", items: items)])
   }

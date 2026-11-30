@@ -207,6 +207,9 @@ struct ModFileView: View {
   /// keep: leaving this screen, or closing the browser, does not stop its download.
   @StateObject private var model: ModInstallModel
 
+  @State private var codeQuery = ""
+  private var searchTerm: String { codeQuery.trimmingCharacters(in: .whitespacesAndNewlines) }
+  @State private var expandedCodeSections: Set<Int> = []
   private static let maxListedCodes = 8
   private static let maxListedOptions = 6
 
@@ -222,7 +225,15 @@ struct ModFileView: View {
       infoSection
       actionSection
       if case .ready(let classification) = model.phase {
-        installAllSection(classification)
+        if !model.codeNames.isEmpty {
+          Section {
+            TextField(L("Search code names"), text: $codeQuery)
+            if !codeQuery.isEmpty {
+              Button(L("Clear Search")) { codeQuery = "" }
+            }
+          }
+        }
+        if searchTerm.isEmpty { installAllSection(classification) }
         ForEach(Array(classification.kinds.enumerated()), id: \.offset) { index, kind in kindSection(kind, at: index) }
         if !classification.skippedPrograms.isEmpty {
           Section {
@@ -259,7 +270,7 @@ struct ModFileView: View {
       Button(L("Turn On")) { model.enableCheats() }
       Button(L("Not Now"), role: .cancel) {}
     } message: {
-      Text(L("Gecko codes only run while cheats are enabled in the settings."))
+      Text(L("Cheat codes only run while cheats are enabled in the settings."))
     }
     .alert(L("Turn On Custom Textures?"), isPresented: $model.offerCustomTextures) {
       Button(L("Turn On")) { model.enableCustomTextures() }
@@ -381,8 +392,8 @@ struct ModFileView: View {
       } footer: {
         Text(L("Copies the images into the game's custom textures folder. They replace the game's own pictures while custom textures are on."))
       }
-    case .gecko(let codesFile):
-      geckoSection(codesFile, at: index)
+    case .codes(let codesFile, let format):
+      codesSection(codesFile, format: format, at: index)
     case .riivolution:
       Section {
         Text(L("Adds a pack you can switch on when you play a game."))
@@ -404,27 +415,60 @@ struct ModFileView: View {
   }
 
   /// One codes file. Says what is in it and what adding it does, since "import" alone says neither.
-  private func geckoSection(_ codesFile: URL, at index: Int) -> some View {
-    let names = model.geckoCodeNames[codesFile] ?? []
+  private func codesSection(_ codesFile: URL, format: ModCodeFormat, at index: Int) -> some View {
+    let names = model.codeNames[format]?[codesFile] ?? []
+    let visibleIndices: [Int]
+    if searchTerm.isEmpty {
+      visibleIndices = Array(names.indices.prefix(expandedCodeSections.contains(index) ? names.count : Self.maxListedCodes))
+    } else {
+      visibleIndices = names.indices.filter { names[$0].localizedStandardContains(searchTerm) }
+    }
     return Section {
       Text(codesFile.lastPathComponent)
-      ForEach(Array(names.prefix(Self.maxListedCodes).enumerated()), id: \.offset) { _, name in
-        Label(name, systemImage: "wand.and.stars").icubeText(.detail)
+      if searchTerm.isEmpty, model.ownedGame != nil {
+        let pending = names.indices.filter { !model.hasInstalledCode(section: index, index: $0) }
+        Button(String(format: L("Install All (%d)"), pending.count)) {
+          model.installSelectedCodes(section: index, indices: pending)
+        }
+        .disabled(pending.isEmpty || model.isInstalling)
       }
-      if names.count > Self.maxListedCodes {
-        Text(String(format: L("…and %d more"), names.count - Self.maxListedCodes)).icubeText(.detail)
+      if !searchTerm.isEmpty, model.ownedGame != nil, !visibleIndices.isEmpty {
+        let pending = visibleIndices.filter { !model.hasInstalledCode(section: index, index: $0) }
+        Button(String(format: L("Install All Matches (%d)"), pending.count)) {
+          model.installSelectedCodes(section: index, indices: pending)
+        }
+        .disabled(pending.isEmpty || model.isInstalling)
       }
-      if let game = model.ownedGame {
-        installButton(String(format: names.count == 1 ? L("Add %d Code to %@") : L("Add %d Codes to %@"), names.count, game.title), at: index)
+      if !searchTerm.isEmpty, visibleIndices.isEmpty {
+        Text(L("No matching codes")).foregroundColor(.secondary)
+      }
+      ForEach(visibleIndices, id: \.self) { offset in
+        let name = names[offset]
+        if model.ownedGame != nil {
+          let installed = model.hasInstalledCode(section: index, index: offset)
+          Button {
+            model.installSelectedCodes(section: index, indices: [offset])
+          } label: {
+            Label(name, systemImage: installed ? "checkmark.circle.fill" : "plus.circle")
+          }
+          .disabled(installed || model.isInstalling)
+        } else {
+          Text(verbatim: name)
+        }
+      }
+      if searchTerm.isEmpty, names.count > Self.maxListedCodes {
+        Button(expandedCodeSections.contains(index) ? L("Show Less") : L("Show More")) {
+          if !expandedCodeSections.insert(index).inserted { expandedCodeSections.remove(index) }
+        }
       }
     } header: {
-      Text(L("Gecko Codes"))
+      Text(format == .gecko ? L("Gecko Codes") : L("Action Replay Codes"))
     } footer: {
       if let game = model.ownedGame {
         Text(String(format: L("Adds these cheat codes to %@ and turns them on. Codes the game already has are skipped. You can switch each one off under Cheats in the game's menu."),
                     game.title))
       } else {
-        Text(L("Add the game to your library first; Gecko codes are stored per game."))
+        Text(L("Add the game to your library first; cheat codes are stored per game."))
       }
     }
   }
