@@ -65,6 +65,7 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 + (void)resetSystem;
 /// Validates a local disc and queues the console's eject/insert events without rebooting.
 /// Keeps a paused core paused; insertion completes after the caller resumes through PauseArbiter.
++ (BOOL)isAvailableDiscFileAtPath:(NSString*)path NS_SWIFT_NAME(isAvailableDiscFile(atPath:));
 + (TVDiscChangeResult)changeDiscAtPath:(NSString*)path NS_SWIFT_NAME(changeDisc(atPath:));
 
 // Convenience wrappers for Swift

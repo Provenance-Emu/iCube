@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Combine
 import Metal
 import SkinKitBezelsUI
 import XCTest
@@ -24,6 +25,31 @@ final class GameplayBezelTests: XCTestCase {
     let bezel = try XCTUnwrap(TVBezelCatalog.bundled.first { $0.lightsRoom })
     return .init(bezel: bezel, canvas: TVBezelArtwork.canvas, viewport: CGRect(x: 0, y: 0, width: 1, height: 1),
                  surfaceAspect: 16.0 / 9.0, pixelWidth: 640, shape: .standard, lightsRoom: lightsRoom, flatGlass: true)
+  }
+
+  @MainActor
+  func testCoolingRespectsTheCurrentRoomLightChoice() async throws {
+    let center = NotificationCenter()
+    var current: ProcessInfo.ThermalState = .critical
+    let pressure = ThermalPressureMonitor(center: center, cooldown: .zero) { current }
+    let session = GameplayBezelSession(pressure: pressure)
+    session.screenState = state()
+    let bezel = try XCTUnwrap(TVBezelCatalog.bundled.first { $0.lightsRoom })
+    session.bezelPreview = BezelPreview(choice: bezel.id, lightsRoom: true)
+    try XCTSkipUnless(session.supportsRoomLight, "Room lighting needs Metal and the ambient preset")
+    XCTAssertTrue(session.wantsRoomLight)
+    XCTAssertFalse(session.rendersRoomLight)
+
+    session.bezelPreview = BezelPreview(choice: bezel.id, lightsRoom: false)
+    let cooled = expectation(description: "Session can use the requested quality again")
+    let observer = pressure.$reduceEffects.dropFirst().sink { if !$0 { cooled.fulfill() } }
+    defer { observer.cancel() }
+    current = .fair
+    center.post(name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
+    await fulfillment(of: [cooled], timeout: 2)
+    XCTAssertFalse(session.rendersRoomLight)
+    session.bezelPreview = BezelPreview(choice: bezel.id, lightsRoom: true)
+    XCTAssertTrue(session.rendersRoomLight)
   }
 
   func testMissingBezelPresetLeavesNoScene() throws {

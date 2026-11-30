@@ -132,7 +132,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       for (name, value) in scene.values {
         chain.setValue(CGFloat(value), forParameterName: name)
       }
-      return (scene, chain, try FilterChain(device: device))
+      return (scene, chain, try FilterChain(device: device, plainPicturePipeline: true))
     } catch {
       NSLog("[Bezels] Could not load %@: %@", scene.presetID, String(describing: error))
       return nil
@@ -140,7 +140,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   }
 
   /// Runs on Dolphin's video thread. A requested but unavailable scene leaves the source frame intact.
-  func render(game: MTLTexture, target: MTLTexture, pictureFilter: FilterChain?,
+  func render(game: MTLTexture, sourceRect: CGRect, target: MTLTexture, pictureFilter: FilterChain?,
               commandBuffer: MTLCommandBuffer, flip: Bool) -> Bool {
     lock.withLock {
       guard !dropped, let request, let (scene, chain, plain) = loaded else { return false }
@@ -173,17 +173,21 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       }
       guard let tube else { return false }
       let tubeSize = CGSize(width: width, height: height)
-      let gameSize = CGSize(width: game.width, height: game.height)
+      let gameSize = sourceRect.size
       let bounds = CGRect(origin: .zero, size: tubeSize)
       let gameRect = ICubeBezels.gameRect(gameSize: gameSize, tube: tubeSize, stretches: request.stretchesPicture)
       let first = pictureFilter ?? plain
       first.setOutputPixelFormat(tube.pixelFormat)
       first.drawableSize = tubeSize
       first.outputRect = gameRect
-      first.setSourceRect(CGRect(origin: .zero, size: gameSize), aspect: gameSize)
-      let drewTube = first.render(sourceTexture: game, commandBuffer: commandBuffer, renderPassDescriptor: Self.pass(tube),
-                                  flipVertically: flip)
-      guard drewTube else { return false }
+      if let pictureFilter {
+        pictureFilter.setSourceRect(sourceRect, aspect: gameSize)
+        guard pictureFilter.render(sourceTexture: game, commandBuffer: commandBuffer,
+                                   renderPassDescriptor: Self.pass(tube), flipVertically: flip) else { return false }
+      } else {
+        guard plain.renderPlainPicture(game, rect: sourceRect, flip: flip, commandBuffer: commandBuffer,
+                                       descriptor: Self.pass(tube)) else { return false }
+      }
       chain.setOutputPixelFormat(target.pixelFormat)
       chain.drawableSize = size
       chain.outputRect = viewport

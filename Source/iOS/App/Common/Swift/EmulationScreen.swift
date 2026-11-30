@@ -522,7 +522,7 @@ struct EmulationScreen: View {
         let scene = GameplayBezelRenderer.Request(
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * displayScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
-          lightsRoom: bezels.lightsRoom, flatGlass: bezelHasPictureFilter, stretchesPicture: bezelStretchesPicture)
+          lightsRoom: bezels.rendersRoomLight, flatGlass: bezelHasPictureFilter, stretchesPicture: bezelStretchesPicture)
         return BezelStage(scene: scene, artwork: nil, picture: bounds, surface: bounds)
       }
       if let layout = ICubeBezels.layout(bezel: bezel, container: canvas, pictureAspect: CGSize(width: pictureAspect, height: 1),

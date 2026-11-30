@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property(nonatomic, readonly) NSString* id;
 @property(nonatomic, readonly) NSString* title;
+/// The library title before applying a custom metadata edit.
+@property(nonatomic, readonly) NSString* originalTitle;
 @property(nonatomic, readonly) NSString* filePath;
 @property(nonatomic, readonly) BOOL isNKit;
 @property(nonatomic, readonly) UIImage* coverImage;

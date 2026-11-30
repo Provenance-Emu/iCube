@@ -94,6 +94,8 @@ public:
   void ShaderDestroyed(const Shader* shader);
 
 private:
+  friend void FlushPipelineArchive();
+
   class Internal;
   std::unique_ptr<Internal> m_internal;
   MRCOwned<id<MTLSamplerState>> CreateSampler(SamplerSelector sel);
