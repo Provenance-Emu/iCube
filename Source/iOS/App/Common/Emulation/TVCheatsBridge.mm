@@ -204,6 +204,10 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
   }
   if (!encrypted.empty())
   {
+    // Dolphin decrypts the encrypted block as a batch. Interleaved plaintext
+    // cannot be appended without changing the original command order.
+    if (!entries.empty())
+      return NO;
     ActionReplay::DecryptARCode(encrypted, &entries);
   }
   if (entries.empty())
