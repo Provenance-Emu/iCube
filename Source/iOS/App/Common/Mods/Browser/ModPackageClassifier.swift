@@ -385,9 +385,32 @@ enum ModPackageClassifier {
     for item in candidates.prefix(4) {
       guard let handle = try? FileHandle(forReadingFrom: item.url) else { continue }
       defer { try? handle.close() }
-      guard let data = try? handle.read(upToCount: limit + 1), !data.contains(0) else { continue }
-      let preview = String(decoding: data.prefix(limit), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-      if !preview.isEmpty { return data.count > limit ? preview + "…" : preview }
+      guard let data = try? handle.read(upToCount: limit + 1) else { continue }
+      let truncated = data.count > limit
+      guard let decoded = decodeInstructions(data.prefix(limit), truncated: truncated) else { continue }
+      let preview = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !preview.isEmpty { return truncated ? preview + "…" : preview }
+    }
+    return nil
+  }
+
+  private static func decodeInstructions(_ data: Data, truncated: Bool) -> String? {
+    let encoding: String.Encoding
+    if data.starts(with: [0xFF, 0xFE]) {
+      encoding = .utf16LittleEndian
+    } else if data.starts(with: [0xFE, 0xFF]) {
+      encoding = .utf16BigEndian
+    } else {
+      encoding = .utf8
+    }
+
+    let payload = encoding == .utf8 ? data : data.dropFirst(2)
+    // A capped read can end mid-scalar. Retry after removing only the possible partial scalar.
+    let tailLengths = !truncated ? [0] : encoding == .utf8 ? [0, 1, 2, 3] : [0, 2]
+    for length in tailLengths {
+      if let text = String(data: payload.dropLast(length), encoding: encoding) {
+        return text.utf8.contains(0) ? nil : text
+      }
     }
     return nil
   }
