@@ -120,11 +120,12 @@ enum ModPackageClassifier {
   /// it names loose textures that carry no game folder and is offered to the disc-patch flow.
   static func classify(extractedRoot: URL, gameID: String? = nil) -> ModPackageClassification {
     let items = collectFiles(under: extractedRoot)
+    let preview = instructions(in: items)
     let programs = items.filter { programExtensions.contains($0.ext) }.map { $0.components.joined(separator: "/") }
 
     if let image = items.first(where: { discImageExtensions.contains($0.ext) }) {
       let reason = String(format: L("The download contains a disc image (%@). iCube never installs game images from mods."), image.name)
-      return ModPackageClassification(kinds: [.unsupported(reason: reason)], skippedPrograms: programs)
+      return ModPackageClassification(kinds: [.unsupported(reason: reason)], skippedPrograms: programs, instructions: preview)
     }
 
     let suggested = gameID.flatMap { $0.isEmpty ? nil : $0.uppercased() }
@@ -153,7 +154,7 @@ enum ModPackageClassifier {
     if kinds.isEmpty {
       kinds = [.unsupported(reason: unsupportedReason(items: items, programs: programs))]
     }
-    return ModPackageClassification(kinds: kinds, skippedPrograms: programs, instructions: instructions(in: items))
+    return ModPackageClassification(kinds: kinds, skippedPrograms: programs, instructions: preview)
   }
 
   // MARK: - Riivolution

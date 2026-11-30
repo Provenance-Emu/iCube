@@ -174,7 +174,10 @@ final class ModPackageClassifierTests: XCTestCase {
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       try write("patch.xdelta")
       try write("game.\(name)")
-      let kinds = classify().kinds
+      try write("README.txt", "Use the patch with your own disc.")
+      let result = classify()
+      let kinds = result.kinds
+      XCTAssertEqual(result.instructions, "Use the patch with your own disc.", name)
       XCTAssertEqual(kinds.count, 1, name)
       guard case .unsupported(let reason) = kinds[0] else { return XCTFail(name) }
       XCTAssertTrue(reason.contains("game.\(name)"))
