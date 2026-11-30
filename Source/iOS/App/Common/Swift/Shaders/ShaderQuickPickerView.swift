@@ -36,6 +36,9 @@
 // SELECTED preset the same way, independent of the "Enabled" toggle.
 import SwiftUI
 import UIKit
+#if os(iOS)
+import GameController
+#endif
 
 struct ShaderQuickPickerView: View {
   #if !os(tvOS)
@@ -83,7 +86,34 @@ struct ShaderQuickPickerView: View {
   private static let stackSpacing: CGFloat = 20
   #endif
 
+  #if os(iOS)
+  private enum PadTarget: Hashable {
+    case category(String)
+    case preview(section: String, path: String?)
+  }
+
+  @State private var padTarget: PadTarget?
+  #endif
+
   var body: some View {
+    #if os(iOS)
+    GeometryReader { geometry in
+      ScrollViewReader { proxy in
+        pickerBody
+          .onChange(of: padTarget) { _, target in
+            if let target { proxy.scrollTo(target, anchor: .center) }
+          }
+          .task(id: geometry.size.width) {
+            await navigateWithPad(width: geometry.size.width)
+          }
+      }
+    }
+    #else
+    pickerBody
+    #endif
+  }
+
+  private var pickerBody: some View {
     ScrollView {
       // One stack for both platforms: a brace opened inside an `#if` branch
       // cannot be closed after its `#endif`, so only the contents differ.
@@ -196,6 +226,93 @@ struct ShaderQuickPickerView: View {
       heroPreviewImage = UIImage(cgImage: rendered)
     }
   }
+
+  #if os(iOS)
+  /// Match the adaptive grid. Compute rows on navigation so search, recents and
+  /// expanded categories can change without caching a second copy of the catalog.
+  private func padRows(width: CGFloat) -> [[PadTarget]] {
+    let columns = max(1, Int((max(0, width - 32) + 14) / (148 + 14)))
+    var rows: [[PadTarget]] = isFiltering ? [] : [[.preview(section: Self.offSectionKey, path: nil)]]
+    for section in visibleSections {
+      if !isFiltering, section.id.hasPrefix(ShaderBrowserCatalog.categorySectionPrefix) {
+        rows.append([.category(section.id)])
+      }
+      if isExpanded(section) {
+        let cards = section.entries.map { PadTarget.preview(section: section.id, path: $0.path) }
+        rows.append(contentsOf: stride(from: 0, to: cards.count, by: columns).map {
+          Array(cards[$0 ..< min($0 + columns, cards.count)])
+        })
+      }
+    }
+    return rows
+  }
+
+  @MainActor
+  private func navigateWithPad(width: CGFloat) async {
+    var nav = MenuControllerNav()
+    var resync = true
+    while !Task.isCancelled {
+      if let pad = (GCController.current ?? ControllerManager.shared.controllers.first)?.extendedGamepad {
+        let input = MenuControllerNav.Input(up: pad.dpad.up.isPressed, down: pad.dpad.down.isPressed,
+                                           stickY: pad.leftThumbstick.yAxis.value,
+                                           a: pad.buttonA.isPressed, b: pad.buttonB.isPressed,
+                                           left: pad.dpad.left.isPressed || pad.leftThumbstick.xAxis.value < -0.5,
+                                           right: pad.dpad.right.isPressed || pad.leftThumbstick.xAxis.value > 0.5)
+        let time = ProcessInfo.processInfo.systemUptime
+        if resync || pushedParameterPath != nil {
+          nav.resync(input, at: time)
+          resync = pushedParameterPath != nil
+        } else {
+          if padTarget == nil, !isLoading, !isFiltering {
+            padTarget = .preview(section: Self.offSectionKey, path: nil)
+          }
+          for event in nav.update(input, at: time) {
+            if event == .back { dismiss(); return }
+            if !isLoading { handlePadEvent(event, width: width) }
+          }
+        }
+      } else {
+        resync = true
+        if padTarget != nil { padTarget = nil }
+      }
+      try? await Task.sleep(for: .milliseconds(25))
+    }
+  }
+
+  private func handlePadEvent(_ event: MenuControllerNav.Event, width: CGFloat) {
+    let rows = padRows(width: width)
+    guard let target = padTarget, let row = rows.firstIndex(where: { $0.contains(target) }),
+          let column = rows[row].firstIndex(of: target) else {
+      padTarget = rows.first?.first
+      return
+    }
+    switch event {
+    case .move(let step):
+      let next = rows[min(max(row + step, 0), rows.count - 1)]
+      padTarget = next[min(column, next.count - 1)]
+    case .adjust(let step), .adjustRepeat(let step):
+      padTarget = rows[row][min(max(column + step, 0), rows[row].count - 1)]
+    case .activate:
+      switch target {
+      case .category(let id):
+        if let section = visibleSections.first(where: { $0.id == id }) { toggleExpanded(section) }
+      case .preview(_, let path):
+        if let path {
+          if let preset = presetsByPath[path] { apply(preset) }
+        } else {
+          apply(nil)
+        }
+      }
+    default: break
+    }
+  }
+
+  private func padRing(_ target: PadTarget) -> some View {
+    RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue)
+      .strokeBorder(padTarget == target ? Color.white : .clear, lineWidth: ICubeDesign.Line.focus.rawValue)
+      .allowsHitTesting(false)
+  }
+  #endif
 
   /// `currentPath` already has its final value on first render, before discovery has
   /// populated `presets`/`previewSource`; keying the hero task on those too makes it
@@ -530,6 +647,10 @@ struct ShaderQuickPickerView: View {
       #else
       .buttonStyle(.plain)
       #endif
+      #if os(iOS)
+      .overlay { padRing(.category(section.id)) }
+      .id(PadTarget.category(section.id))
+      #endif
       .focused($focusedCardID, equals: "HEADER#" + section.id)
       .accessibilityLabel(section.title)
       .accessibilityValue(expanded ? L("Expanded") : L("Collapsed"))
@@ -590,6 +711,10 @@ struct ShaderQuickPickerView: View {
           },
           onOpenParameters: { openParameters(item.preset) }
         )
+        #if os(iOS)
+        .overlay { padRing(.preview(section: sectionKey, path: item.preset == nil ? nil : item.id)) }
+        .id(PadTarget.preview(section: sectionKey, path: item.preset == nil ? nil : item.id))
+        #endif
       }
     }
     #if !os(tvOS)
