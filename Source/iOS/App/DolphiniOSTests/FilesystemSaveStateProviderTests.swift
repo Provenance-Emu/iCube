@@ -19,6 +19,8 @@ final class FilesystemSaveStateProviderTests: XCTestCase {
     let model = SaveStatesViewModel(provider: provider, isCurrentBootModded: { false })
     await model.rename(state: state, to: "New title", inGameID: "GALE01")
     XCTAssertNotNil(model.editError)
+    model.beginRename()
+    XCTAssertNil(model.editError)
     XCTAssertEqual(try Data(contentsOf: sidecar), damaged)
 
     try FileManager.default.removeItem(at: sidecar)
