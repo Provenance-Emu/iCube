@@ -6129,3 +6129,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Cannot Load Save State" = "Cannot Load Save State";
 
 "Add the original game to your library to load this save state." = "Add the original game to your library to load this save state.";
+
+"Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";
