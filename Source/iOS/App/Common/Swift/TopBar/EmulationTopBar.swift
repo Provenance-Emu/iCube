@@ -144,7 +144,15 @@ struct EmulationTopBar: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("play-toolbar")
-    .onAppear { refreshToggles() }
+    .onAppear {
+      refreshToggles()
+      #if DEBUG
+      // `-ICubePlayControlsPopover display|audio|controller|options|speed`: a popover up at launch, for screenshots.
+      if let raw = TVRootView.argument(after: "-ICubePlayControlsPopover", in: ProcessInfo.processInfo.arguments) {
+        popover = TopBarPopover(rawValue: raw)
+      }
+      #endif
+    }
     .onChange(of: popover) { old, new in
       if let old { visibility.menuClosed(old.rawValue, now: Date()) }
       if let new { visibility.menuOpened(new.rawValue, now: Date()) }
@@ -673,7 +681,7 @@ private struct PopoverRow: View {
         }
         if isChecked { Image(systemName: "checkmark").foregroundStyle(ICubeDesign.color(.accent)) }
         if showsChevron {
-          Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+          Image(systemName: "chevron.right")
             .foregroundStyle(ICubeDesign.color(.textSecondary))
         }
       }

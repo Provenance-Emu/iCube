@@ -123,7 +123,7 @@ struct ShaderQuickPickerView: View {
           if sections.isEmpty {
             Text(L("No shaders match."))
               .icubeText(.body)
-              .foregroundStyle(ICubeDesign.color(.textSecondary))
+              .foregroundStyle(secondaryText)
               .frame(maxWidth: .infinity)
               .padding(.top, ICubeDesign.Spacing.l.rawValue)
           }
@@ -431,6 +431,24 @@ struct ShaderQuickPickerView: View {
 
   // MARK: - Search and filters
 
+  /// The iOS sheet is always black, whatever the app's appearance, so its text is white; tvOS draws
+  /// on the themed panel and takes the theme's colours.
+  private var primaryText: Color {
+    #if os(tvOS)
+    ICubeDesign.color(.textPrimary)
+    #else
+    .white
+    #endif
+  }
+
+  private var secondaryText: Color {
+    #if os(tvOS)
+    ICubeDesign.color(.textSecondary)
+    #else
+    .white.opacity(0.6)
+    #endif
+  }
+
   #if os(tvOS)
   private var searchField: some View {
     TextField(String(format: L("Search %d shaders"), presets.count), text: $query)
@@ -453,12 +471,14 @@ struct ShaderQuickPickerView: View {
               Text(look.title)
                 .icubeText(.detail)
                 .fontWeight(.semibold)
-                .foregroundStyle(isOn ? ICubeDesign.color(.accent) : ICubeDesign.color(.textPrimary))
-                #if !os(tvOS)
+                #if os(tvOS)
+                .foregroundStyle(isOn ? ICubeDesign.color(.accent) : primaryText)
+                #else
+                .foregroundStyle(isOn ? Color.black : primaryText)
                 .padding(.horizontal, ICubeDesign.Spacing.s.rawValue)
                 .frame(minHeight: 36)
-                .background(isOn ? ICubeDesign.color(.selectedFill) : Color.white.opacity(0.1), in: Capsule())
-                .overlay(Capsule().stroke(focusedCardID == "LOOK#" + look.rawValue ? Color.white.opacity(0.6) : .clear, lineWidth: 2))
+                .background(isOn ? Color.white : Color.white.opacity(0.14), in: Capsule())
+                .overlay(Capsule().stroke(focusedCardID == "LOOK#" + look.rawValue ? Color.white.opacity(0.6) : .clear, lineWidth: ICubeDesign.Line.focus.rawValue))
                 #endif
             }
             #if os(tvOS)
@@ -492,11 +512,11 @@ struct ShaderQuickPickerView: View {
           sectionHeaderText(section.title)
           Text("\(section.entries.count)")
             .icubeText(.detail)
-            .foregroundStyle(ICubeDesign.color(.textSecondary))
+            .foregroundStyle(secondaryText)
           Spacer(minLength: 0)
           Image(systemName: expanded ? "chevron.down" : "chevron.right")
             .font(ICubeDesign.symbolFont(.rail))
-            .foregroundStyle(ICubeDesign.color(.textSecondary))
+            .foregroundStyle(secondaryText)
         }
         #if !os(tvOS)
         .padding(.horizontal, 16)
