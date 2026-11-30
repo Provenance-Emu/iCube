@@ -559,10 +559,11 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
                           operation:(BOOL (NS_NOESCAPE ^)(void))operation
 {
   auto& system = Core::System::GetInstance();
-  if (gameID.length == 0 || !StateOperationAllowed(system, "slot deletion"))
+  if (gameID.length == 0)
     return NO;
   const Core::CPUThreadGuard guard(system);
-  if (!StateOperationAllowed(system, "slot deletion") ||
+  const auto state = Core::GetState(system);
+  if ((state != Core::State::Running && state != Core::State::Paused) ||
       session != CurrentStateSessionIdentifier() || ![[self currentGameID] isEqualToString:gameID] ||
       !CheckedStateSavesPath(path))
     return NO;

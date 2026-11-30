@@ -328,7 +328,7 @@ struct TVSaveSlotsPane: View {
       }
       let deleted = await SaveStateService.deleteSlotAsync(pending.state, identity: pending.identity, session: openingSession)
       guard !Task.isCancelled, isCurrent(openingSession) else { return }
-      if deleted { EmulationToast.post(L("Deleted")) }
+      EmulationToast.post(deleted ? L("Deleted") : L("Failed to delete the selected file."))
       await reload()
     }
   }
@@ -375,6 +375,7 @@ struct TVSaveSlotsPane: View {
     if let state {
       items.append(Self.deleteItem(state: state, onStale: {
         closeManage()
+        EmulationToast.post(L("Failed to delete the selected file."))
         actionTask = Task { await reload() }
       }, onPrompt: { identity in
         pendingDeletion = PendingDeletion(state: state, identity: identity)
