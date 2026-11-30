@@ -293,6 +293,8 @@ struct EmulationScreen: View {
   /// The shape the game surface had when the strip opened. The core draws nothing while paused, so the surface
   /// keeps this shape until the game runs again (`ICubeBezels.surfaceFrame`).
   @State private var bezelDrawnAspect: CGFloat?
+  /// Aspect Ratio is "Stretch to Window": inside a TV the picture covers the whole tube.
+  @State private var bezelStretchesPicture = false
 
   @Environment(\.displayScale) private var displayScale
   @AppStorage("shader_enabled") private var bezelHasPictureFilter = false
@@ -514,7 +516,7 @@ struct EmulationScreen: View {
         let scene = GameplayBezelRenderer.Request(
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * displayScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
-          lightsRoom: bezels.lightsRoom, flatGlass: bezelHasPictureFilter)
+          lightsRoom: bezels.lightsRoom, flatGlass: bezelHasPictureFilter, stretchesPicture: bezelStretchesPicture)
         return BezelStage(scene: scene, artwork: nil, picture: bounds, surface: bounds)
       }
       if let layout = ICubeBezels.layout(bezel: bezel, container: canvas, pictureAspect: CGSize(width: pictureAspect, height: 1),
@@ -549,6 +551,11 @@ struct EmulationScreen: View {
     .id(artwork.bezel.id)
   }
 
+  private func refreshBezelStretch() {
+    let stretches = ICubeBezels.stretchesPicture(aspectMode: DOLConfigBridge.gfxAspectRatio())
+    if stretches != bezelStretchesPicture { bezelStretchesPicture = stretches }
+  }
+
   /// The TV switcher's strip or its "More…" list is up over the paused game.
   private var bezelSwitcherIsUp: Bool { bezelStripToken != nil }
 
@@ -564,6 +571,8 @@ struct EmulationScreen: View {
     guard bezelStripToken == nil else { return }
     // Claimed before the menu lets go of its own, so the game never runs in between.
     bezelStripToken = PauseArbiter.shared.claim(ICubeBezels.pauseReason)
+    // Aspect Ratio may have been changed in the pause menu this strip opens from.
+    refreshBezelStretch()
     if bezelDrawnAspect == nil, let size = EmulationCoordinator.shared().mainDisplayView()?.bounds.size,
        size.width > 0, size.height > 0 {
       bezelDrawnAspect = size.width / size.height
@@ -967,6 +976,8 @@ struct EmulationScreen: View {
           if aspect.isFinite, aspect > 0 { tvPictureAspect = aspect }
           if bezelStripToken == nil { bezelDrawnAspect = nil }
         }
+        // A setting, not the core's state: it is read while paused too.
+        refreshBezelStretch()
         if bezelStripToken == nil { checkNoControllerNotice() }
         // If the game resumed via any path other than a controller reconnect
         // (pill tap, pause menu Resume, new game), clear a stale disconnect banner.
@@ -1374,6 +1385,10 @@ struct EmulationScreen: View {
         if controllerManager.disconnectPause != nil && !TVEmulationBridge.isPaused() {
           controllerManager.clearDisconnectPause()
         }
+        // A setting, not the core's state: it is read while paused too.
+        refreshBezelStretch()
+        // "Stretch to Window" reports the surface's own shape back: following it would only echo the layout.
+        if !isPaused, !bezelStretchesPicture { refreshPictureAspect() }
         // The game is drawing again, so the surface can take the picture's own shape.
         if bezelDrawnAspect != nil, !bezelSwitcherIsUp, !isPaused { bezelDrawnAspect = nil }
       }
