@@ -168,6 +168,17 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertTrue(kinds.contains { if case .gecko = $0 { return true } else { return false } })
   }
 
+  func testBOMLessUnicodeAndLegacyInstructionPreviews() throws {
+    let text = "Install: café 日本語"
+    let file = root.appendingPathComponent("README.txt")
+    for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
+      try XCTUnwrap(text.data(using: encoding)).write(to: file)
+      XCTAssertEqual(classify().instructions, text)
+    }
+    try Data([0x63, 0x61, 0x66, 0xE9]).write(to: file)
+    XCTAssertEqual(classify().instructions, "café")
+  }
+
   func testDescriptiveInstallationGuideFilenames() throws {
     for name in ["Install Guide.txt", "Installation Instructions.md"] {
       let file = try write(name, "Apply the patch first.")

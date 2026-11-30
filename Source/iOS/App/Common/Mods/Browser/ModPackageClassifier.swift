@@ -400,15 +400,25 @@ enum ModPackageClassifier {
 
   private static func decodeInstructions(_ data: Data, truncated: Bool) -> String? {
     let encoding: String.Encoding
+    let payload: Data
     if data.starts(with: [0xFF, 0xFE]) {
       encoding = .utf16LittleEndian
+      payload = data.dropFirst(2)
     } else if data.starts(with: [0xFE, 0xFF]) {
       encoding = .utf16BigEndian
+      payload = data.dropFirst(2)
     } else {
-      encoding = .utf8
+      // A consistent NUL lane identifies ASCII characters in otherwise Unicode UTF-16 text.
+      let nulOffsets = data.enumerated().filter { $0.element == 0 }.map { $0.offset }
+      if nulOffsets.count >= 2, nulOffsets.allSatisfy({ $0.isMultiple(of: 2) }) {
+        encoding = .utf16BigEndian
+      } else if nulOffsets.count >= 2, nulOffsets.allSatisfy({ !$0.isMultiple(of: 2) }) {
+        encoding = .utf16LittleEndian
+      } else {
+        encoding = .utf8
+      }
+      payload = data
     }
-
-    let payload = encoding == .utf8 ? data : data.dropFirst(2)
     // A capped read can end mid-scalar. Retry after removing only the possible partial scalar.
     let tailLengths = !truncated ? [0] : encoding == .utf8 ? [0, 1, 2, 3] : [0, 2]
     for length in tailLengths {
@@ -418,7 +428,7 @@ enum ModPackageClassifier {
     }
     guard encoding == .utf8,
           let text = String(data: payload, encoding: .isoLatin1),
-          !text.utf8.contains(0) else { return nil }
+          !payload.contains(where: { $0 == 0 || (0x7F...0x9F).contains($0) }) else { return nil }
     return text
   }
 

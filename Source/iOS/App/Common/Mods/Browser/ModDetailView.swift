@@ -205,6 +205,7 @@ struct ModFileView: View {
   let modName: String
   /// The centre's model for the file, fetched when the screen first appears. It is the centre's to
   /// keep: leaving this screen, or closing the browser, does not stop its download.
+  @State private var showInstructions = false
   @StateObject private var model: ModInstallModel
 
   private static let maxListedCodes = 8
@@ -224,12 +225,18 @@ struct ModFileView: View {
       if case .ready(let classification) = model.phase {
         if let instructions = classification.instructions {
           Section {
-            NavigationLink(L("Installation Instructions")) {
-              List {
-                Text(verbatim: instructions)
+            Button(L("Installation Instructions")) { showInstructions = true }
+              .sheet(isPresented: $showInstructions) {
+                NavigationStack {
+                  List { Text(verbatim: instructions) }
+                    .navigationTitle(L("Installation Instructions"))
+                    .toolbar {
+                      ToolbarItem(placement: .confirmationAction) {
+                        Button(L("Done")) { showInstructions = false }
+                      }
+                    }
+                }
               }
-              .navigationTitle(L("Installation Instructions"))
-            }
           }
         }
         installAllSection(classification)
