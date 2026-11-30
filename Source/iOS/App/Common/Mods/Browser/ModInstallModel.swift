@@ -480,28 +480,32 @@ final class ModInstallModel: ObservableObject {
     installedKinds.contains(section) || singleCodeKey(section: section, index: index).map(installedKeys.contains) == true
   }
 
-  func installSingleCode(section: Int, index: Int) {
-    guard case .ready(let result) = phase, let key = singleCodeKey(section: section, index: index),
+  func installSelectedCodes(section: Int, indices: [Int]) {
+    guard case .ready(let result) = phase, result.kinds.indices.contains(section),
           case .codes(let file, let format) = result.kinds[section],
-          let names = codeNames[format]?[file], names.indices.contains(index) else { return }
+          let names = codeNames[format]?[file] else { return }
+    let pending = Set(indices.filter { names.indices.contains($0) && !hasInstalledCode(section: section, index: $0) })
+    guard !pending.isEmpty else { return }
     perform {
-      try self.installCodes(file: file, format: format, codeIndex: index)
-      self.installedKeys.insert(key)
+      try self.installCodes(file: file, format: format, indices: pending, section: section)
       if names.indices.allSatisfy({ self.hasInstalledCode(section: section, index: $0) }),
          let sectionKey = self.kindKey(of: result.kinds[section]) {
         self.installedKeys.insert(sectionKey)
         self.installedKinds.insert(section)
+        self.remember(stage: .installed)
       }
-      self.remember(stage: .installed)
     }
   }
 
-  private func installCodes(file codesFile: URL, format: ModCodeFormat, codeIndex: Int? = nil) throws {
+  private func installCodes(file codesFile: URL, format: ModCodeFormat, indices: Set<Int>? = nil, section: Int? = nil) throws {
     guard let game = ownedGame else { throw ModContentInstaller.InstallError.geckoNeedsLibraryGame }
     let text = try ModContentInstaller.geckoText(of: codesFile)
     let store: any GeckoCodeStoring = format == .gecko ? CoreGeckoStore() : CoreActionReplayStore()
     let result = try ModContentInstaller.installGecko(text: text, gameID: game.gameID, revision: game.revision,
-                                                      store: store, format: format, codeIndex: codeIndex)
+                                                      store: store, format: format, indices: indices)
+    if let section {
+      installedKeys.formUnion(result.completedIndices.compactMap { singleCodeKey(section: section, index: $0) })
+    }
     let addedMessage = result.added.count == 1 ? L("Added %d cheat code to %@ and turned it on.")
       : L("Added %d cheat codes to %@ and turned them on.")
     var parts = [String(format: addedMessage, result.added.count, game.title)]
@@ -510,7 +514,7 @@ final class ModInstallModel: ObservableObject {
     }
     let stem = (codesFile.lastPathComponent as NSString).deletingPathExtension
     if let mismatch = Self.regionWarning(packID: stem, ownedID: game.gameID) { parts.append(mismatch) }
-    if !result.added.isEmpty || result.rejected.isEmpty {
+    if !result.completedIndices.isEmpty {
       record(parts.joined(separator: " "))
     }
     if !result.added.isEmpty, !DOLConfigBridge.mainEnableCheats() { offerCheats = true }

@@ -428,6 +428,13 @@ struct ModFileView: View {
       if searchTerm.isEmpty, model.ownedGame != nil {
         installButton(String(format: L("Install All (%d)"), names.count), at: index)
       }
+      if !searchTerm.isEmpty, model.ownedGame != nil, !visibleIndices.isEmpty {
+        let pending = visibleIndices.filter { !model.hasInstalledCode(section: index, index: $0) }
+        Button(String(format: L("Install All Matches (%d)"), pending.count)) {
+          model.installSelectedCodes(section: index, indices: pending)
+        }
+        .disabled(pending.isEmpty || model.isInstalling)
+      }
       if !searchTerm.isEmpty, visibleIndices.isEmpty {
         Text(L("No matching codes")).foregroundColor(.secondary)
       }
@@ -436,7 +443,7 @@ struct ModFileView: View {
         if model.ownedGame != nil {
           let installed = model.hasInstalledCode(section: index, index: offset)
           Button {
-            model.installSingleCode(section: index, index: offset)
+            model.installSelectedCodes(section: index, indices: [offset])
           } label: {
             Label(name, systemImage: installed ? "checkmark.circle.fill" : "plus.circle")
           }

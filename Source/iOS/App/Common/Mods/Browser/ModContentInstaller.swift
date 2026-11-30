@@ -21,6 +21,7 @@ enum ModContentInstaller {
     var added: [String] = []
     var alreadyPresent: [String] = []
     var rejected: [String] = []
+    var completedIndices: [Int] = []
   }
 
   enum InstallError: LocalizedError {
@@ -100,16 +101,13 @@ enum ModContentInstaller {
 
   /// Adds the codes in `text` to the game, skipping any whose name the game already has, and turns
   /// the added ones on: installing a code is asking for it.
-  static func installGecko(text: String, gameID: String, revision: Int, store: some GeckoCodeStoring, format: ModCodeFormat = .gecko, codeIndex: Int? = nil) throws -> GeckoResult {
-    var codes = GeckoCodeParser.parse(text, format: format)
-    if let codeIndex {
-      guard codes.indices.contains(codeIndex) else { throw InstallError.noGeckoCodes }
-      codes = [codes[codeIndex]]
-    }
+  static func installGecko(text: String, gameID: String, revision: Int, store: some GeckoCodeStoring, format: ModCodeFormat = .gecko, indices: Set<Int>? = nil) throws -> GeckoResult {
+    let codes = GeckoCodeParser.parse(text, format: format)
+    if let indices, indices.isEmpty || !indices.allSatisfy(codes.indices.contains) { throw InstallError.noGeckoCodes }
     guard !codes.isEmpty else { throw InstallError.noGeckoCodes }
     var existing = Set(store.codeNames(gameID: gameID, revision: revision))
     var result = GeckoResult()
-    for code in codes {
+    for (index, code) in codes.enumerated() where indices?.contains(index) ?? true {
       if existing.contains(code.name) {
         result.alreadyPresent.append(code.name)
       } else if store.add(code, gameID: gameID, revision: revision) {
@@ -118,7 +116,9 @@ enum ModContentInstaller {
         result.added.append(code.name)
       } else {
         result.rejected.append(code.name)
+        continue
       }
+      result.completedIndices.append(index)
     }
     return result
   }
