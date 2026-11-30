@@ -6,6 +6,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 
 #include "Common/Assert.h"
 #include "Common/MsgHandler.h"
@@ -16,6 +17,7 @@
 
 #include "VideoCommon/AbstractPipeline.h"
 #include "VideoCommon/NativeVertexFormat.h"
+#include "VideoCommon/ShaderGenCommon.h"
 #include "VideoCommon/VertexShaderGen.h"
 #include "VideoCommon/VideoBackendBase.h"
 #include "VideoCommon/VideoConfig.h"
@@ -370,6 +372,94 @@ public:
   std::map<const Shader*, std::vector<PipelineID>> m_shaders;
   std::array<u32, 3> m_pipeline_counter;
 
+#if TARGET_OS_IOS || TARGET_OS_TV
+  MRCOwned<id<MTLBinaryArchive>> m_archive;
+  MRCOwned<NSURL*> m_archive_url;
+  std::shared_mutex m_archive_mutex;
+  bool m_loaded_archive = false;
+  bool m_archive_dirty = false;
+
+  void OpenArchive()
+  {
+    if (!g_ActiveConfig.bShaderCache)
+      return;
+    const std::string path =
+        GetDiskShaderCacheFileName(APIType::Metal, "pipelines-v1", true, false);
+    m_archive_url = MRCRetain([NSURL fileURLWithPath:@(path.c_str())]);
+    auto descriptor = MRCTransfer([MTLBinaryArchiveDescriptor new]);
+    if ([[NSFileManager defaultManager] fileExistsAtPath:[m_archive_url path]])
+    {
+      [descriptor setUrl:m_archive_url];
+      m_archive = MRCTransfer([g_device newBinaryArchiveWithDescriptor:descriptor error:nullptr]);
+      m_loaded_archive = m_archive.Get() != nil;
+    }
+    if (!m_archive)
+    {
+      [descriptor setUrl:nil];
+      m_archive = MRCTransfer([g_device newBinaryArchiveWithDescriptor:descriptor error:nullptr]);
+    }
+  }
+
+  ~Internal()
+  {
+    if (!m_archive_dirty)
+      return;
+
+    // Preserve the previous session's cache if serialization is interrupted.
+    NSURL* temp = [[m_archive_url URLByDeletingLastPathComponent]
+        URLByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+    if ([m_archive serializeToURL:temp error:nullptr])
+      rename([temp fileSystemRepresentation], [m_archive_url fileSystemRepresentation]);
+    [[NSFileManager defaultManager] removeItemAtURL:temp error:nullptr];
+  }
+#endif
+
+  id<MTLRenderPipelineState> NewRenderPipeline(MTLRenderPipelineDescriptor* desc,
+                                               MTLRenderPipelineReflection** reflection,
+                                               NSError** error)
+  {
+#if TARGET_OS_IOS || TARGET_OS_TV
+    if (m_archive)
+    {
+      if (m_loaded_archive)
+      {
+        std::shared_lock lock(m_archive_mutex);
+        desc.binaryArchives = @[ m_archive.Get() ];
+        if (auto hit = [g_device
+                newRenderPipelineStateWithDescriptor:desc
+                                             options:MTLPipelineOptionArgumentInfo |
+                                                     MTLPipelineOptionFailOnBinaryArchiveMiss
+                                          reflection:reflection
+                                               error:nullptr])
+          return hit;
+        desc.binaryArchives = nil;
+      }
+      {
+        std::unique_lock lock(m_archive_mutex);
+        if ([m_archive addRenderPipelineFunctionsWithDescriptor:desc error:nullptr])
+          m_archive_dirty = true;
+      }
+      // Use newly harvested functions too. Release the read lock before retrying
+      // without the archive if the driver rejects it.
+      {
+        std::shared_lock lock(m_archive_mutex);
+        desc.binaryArchives = @[ m_archive.Get() ];
+        if (auto pipeline =
+                [g_device newRenderPipelineStateWithDescriptor:desc
+                                                       options:MTLPipelineOptionArgumentInfo
+                                                    reflection:reflection
+                                                         error:nullptr])
+          return pipeline;
+        desc.binaryArchives = nil;
+      }
+    }
+#endif
+    return [g_device newRenderPipelineStateWithDescriptor:desc
+                                                  options:MTLPipelineOptionArgumentInfo
+                                               reflection:reflection
+                                                    error:error];
+  }
+
   StoredPipeline CreatePipeline(const AbstractPipelineConfig& config)
   {
     @autoreleasepool
@@ -429,11 +519,7 @@ public:
         [desc setStencilAttachmentPixelFormat:Util::FromAbstract(fs.depth_texture_format)];
       NSError* err = nullptr;
       MTLRenderPipelineReflection* reflection = nullptr;
-      id<MTLRenderPipelineState> pipe =
-          [g_device newRenderPipelineStateWithDescriptor:desc
-                                                 options:MTLPipelineOptionArgumentInfo
-                                              reflection:&reflection
-                                                   error:&err];
+      id<MTLRenderPipelineState> pipe = NewRenderPipeline(desc, &reflection, &err);
       if (err)
       {
         static int counter;
@@ -547,6 +633,9 @@ public:
 Metal::ObjectCache::ObjectCache()
 {
   m_internal = std::make_unique<Internal>();
+#if TARGET_OS_IOS || TARGET_OS_TV
+  m_internal->OpenArchive();
+#endif
   SetupDepthStencil(m_dss);
 }
 
