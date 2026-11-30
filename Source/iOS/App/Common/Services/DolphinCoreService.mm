@@ -49,13 +49,6 @@ namespace
 /// Total time UIKit may wait for the host queue, core stop and final writes.
 constexpr auto kTerminateBudget = std::chrono::seconds(3);
 constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
-dispatch_queue_t LifecycleSaveQueue()
-{
-  static dispatch_queue_t queue =
-      dispatch_queue_create("org.icube.lifecycle-save", DISPATCH_QUEUE_SERIAL);
-  return queue;
-}
-
 dispatch_time_t TerminationDeadline()
 {
   static const auto deadline =
@@ -69,8 +62,27 @@ dispatch_group_t StartFinalWrites()
   static dispatch_group_t writes = dispatch_group_create();
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    dispatch_group_async(writes, LifecycleSaveQueue(), ^{
-      Config::Save();
+    const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
+    auto queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+    dispatch_group_async(writes, queue, ^{
+      DOLHostQueueRunSync(^{
+        auto& system = Core::System::GetInstance();
+        if (std::chrono::steady_clock::now() >= deadline)
+          return;
+        if (Core::IsRunning(system))
+          Core::Stop(system);
+        // EmuThread restores the game's config layers before publishing Uninitialized.
+        while (Core::GetState(system) != Core::State::Uninitialized)
+        {
+          if (std::chrono::steady_clock::now() >= deadline)
+            return;
+          std::this_thread::sleep_for(kTerminateStopPoll);
+        }
+        if (std::chrono::steady_clock::now() < deadline)
+          Config::Save();
+      });
+    });
+    dispatch_group_async(writes, queue, ^{
       ICubePGOFlush();
       Metal::FlushPipelineArchive();
     });
@@ -334,7 +346,7 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
 // second resume path here ran the game behind the pause menu or Settings after an app switch.
 - (void)applicationWillResignActive:(UIApplication*)application
 {
-  dispatch_async(LifecycleSaveQueue(), ^{
+  DOLHostQueueRunAsync(^{
     // Write out the configuration in case we don't get a chance later
     Config::Save();
   });
@@ -388,27 +400,8 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
 
 - (void)applicationWillTerminate:(UIApplication*)application
 {
-  const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
-  const auto timeout = TerminationDeadline();
-  dispatch_semaphore_t finished = dispatch_semaphore_create(0);
-
-  // Save and stop without tearing down shared state while other threads still use
-  // Config and logging (ICUBE-G). The deadline includes Core::Stop itself (ICUBE-Q2).
-  DOLHostQueueRunAsync(^{
-    auto& system = Core::System::GetInstance();
-    if (Core::IsRunning(system) && std::chrono::steady_clock::now() < deadline)
-    {
-      Core::Stop(system);
-      while (Core::GetState(system) != Core::State::Uninitialized &&
-             std::chrono::steady_clock::now() < deadline)
-      {
-        std::this_thread::sleep_for(kTerminateStopPoll);
-      }
-    }
-    dispatch_semaphore_signal(finished);
-  });
-  dispatch_group_wait(StartFinalWrites(), timeout);
-  dispatch_semaphore_wait(finished, timeout);
+  const auto deadline = TerminationDeadline();
+  dispatch_group_wait(StartFinalWrites(), deadline);
 
   // Every other service's willTerminate and Sentry's termination bookkeeping still run: they come
   // after this method returns. Registered last, this handler is the first to run inside exit(),
