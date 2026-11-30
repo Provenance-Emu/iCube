@@ -26,7 +26,7 @@ final class TVSaveSlotsPaneTests: XCTestCase {
     let older = state(slot: 2, modified: 100)
     let newer = state(slot: 2, modified: 200)
     let other = state(slot: 5, modified: 50)
-    let bySlot = TVSaveSlotsPane.latestBySlot([older, other, newer])
+    let bySlot = TVSaveSlotsPane.latestBySlot([older, other, newer], destination: destination)
     XCTAssertEqual(bySlot[2]?.id, newer.id)
     XCTAssertEqual(bySlot[5]?.id, other.id)
     XCTAssertEqual(bySlot.count, 2)
@@ -35,13 +35,22 @@ final class TVSaveSlotsPaneTests: XCTestCase {
   func testLatestBySlotSkipsTheAutoStateAndSlotlessStates() {
     let auto = state(slot: 1, modified: 300, isAuto: true)
     let slotless = state(slot: nil, modified: 300)
-    XCTAssertTrue(TVSaveSlotsPane.latestBySlot([auto, slotless]).isEmpty)
+    XCTAssertTrue(TVSaveSlotsPane.latestBySlot([auto, slotless], destination: destination).isEmpty)
   }
 
   func testLatestBySlotFallsBackToCreatedAt() {
     let created = state(slot: 3, modified: nil, created: 500)
     let modified = state(slot: 3, modified: 400)
-    XCTAssertEqual(TVSaveSlotsPane.latestBySlot([modified, created])[3]?.id, created.id)
+    XCTAssertEqual(TVSaveSlotsPane.latestBySlot([modified, created], destination: destination)[3]?.id, created.id)
+  }
+
+  func testLatestBySlotUsesTheQuickLoadPathEvenWhenALegacyExportIsNewer() {
+    let canonical = state(slot: 2, modified: 100)
+    let legacy = state(slot: 2, modified: 200, filename: "GALE01-slot-2.sav")
+    let legacyOnly = state(slot: 3, modified: 300, filename: "GALE01-slot-3.sav")
+    let bySlot = TVSaveSlotsPane.latestBySlot([legacy, canonical, legacyOnly], destination: destination)
+    XCTAssertEqual(bySlot[2]?.path, canonical.path)
+    XCTAssertNil(bySlot[3])
   }
 
   @MainActor
@@ -139,11 +148,16 @@ final class TVSaveSlotsPaneTests: XCTestCase {
     XCTAssertFalse(managedRequiresOverwrite)
   }
 
-  private func state(slot: Int?, modified: TimeInterval?, created: TimeInterval? = nil, isAuto: Bool = false) -> SaveStateInfo {
+  private func destination(_ slot: Int) -> URL? {
+    URL(fileURLWithPath: "/tmp/GALE01.s0\(slot)")
+  }
+
+  private func state(slot: Int?, modified: TimeInterval?, created: TimeInterval? = nil,
+                     isAuto: Bool = false, filename: String? = nil) -> SaveStateInfo {
     SaveStateInfo(gameID: "GALE01", displayName: "State", slot: slot,
                   createdAt: created.map(Date.init(timeIntervalSince1970:)),
                   modifiedAt: modified.map(Date.init(timeIntervalSince1970:)),
                   sizeBytes: nil, versionHash: nil, isCompatible: true,
-                  path: URL(fileURLWithPath: "/tmp/GALE01.s0\(slot ?? 0)"), thumbnailURL: nil, isAuto: isAuto)
+                  path: URL(fileURLWithPath: "/tmp/" + (filename ?? "GALE01.s0\(slot ?? 0)")), thumbnailURL: nil, isAuto: isAuto)
   }
 }

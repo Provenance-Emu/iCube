@@ -60,12 +60,12 @@ struct TVSaveSlotsPane: View {
     }
   }
 
-  /// The newest numbered state per slot (a slot can hold a legacy file and a sidecar-backed one); the auto-state
-  /// is not a slot.
-  static func latestBySlot(_ states: [SaveStateInfo]) -> [Int: SaveStateInfo] {
+  /// The newest scan entry at each numbered slot's quick-load path. Legacy exports remain in View All States.
+  static func latestBySlot(_ states: [SaveStateInfo], destination: (Int) -> URL?) -> [Int: SaveStateInfo] {
     var bySlot: [Int: SaveStateInfo] = [:]
     for state in states where !state.isAuto {
-      guard let slot = state.slot else { continue }
+      guard let slot = state.slot, let path = destination(slot),
+            state.path.standardizedFileURL.path == path.standardizedFileURL.path else { continue }
       if let current = bySlot[slot], date(of: current) >= date(of: state) { continue }
       bySlot[slot] = state
     }
@@ -77,7 +77,7 @@ struct TVSaveSlotsPane: View {
   private var accent: Color { platformAccent ?? ICubeDesign.color(.accent) }
 
   var body: some View {
-    let bySlot = Self.latestBySlot(scan.states)
+    let bySlot = Self.latestBySlot(scan.states) { operations.slotDestination($0) }
     return ZStack {
       VStack(alignment: .leading, spacing: ICubeDesign.Spacing.l.rawValue) {
         ICubeAccentHeader(text: L("Save States"))
