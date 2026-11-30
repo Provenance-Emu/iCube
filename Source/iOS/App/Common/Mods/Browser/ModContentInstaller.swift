@@ -97,8 +97,8 @@ enum ModContentInstaller {
 
   /// Adds the codes in `text` to the game, skipping any whose name the game already has, and turns
   /// the added ones on: installing a code is asking for it.
-  static func installGecko(text: String, gameID: String, revision: Int, store: some GeckoCodeStoring) throws -> GeckoResult {
-    let codes = GeckoCodeParser.parse(text)
+  static func installGecko(text: String, gameID: String, revision: Int, store: some GeckoCodeStoring, format: ModCodeFormat = .gecko) throws -> GeckoResult {
+    let codes = GeckoCodeParser.parse(text, format: format)
     guard !codes.isEmpty else { throw InstallError.noGeckoCodes }
     var existing = Set(store.codeNames(gameID: gameID, revision: revision))
     var result = GeckoResult()
@@ -141,5 +141,20 @@ struct CoreGeckoStore: GeckoCodeStoring {
     let codes = TVCheatsBridge.geckoCodes(forGameId: gameID, revision: revision)
     guard let index = codes.lastIndex(where: { $0.name == name }) else { return }
     TVCheatsBridge.setGeckoCodeEnabled(true, at: index, forGameId: gameID, revision: revision)
+  }
+}
+
+struct CoreActionReplayStore: GeckoCodeStoring {
+  func codeNames(gameID: String, revision: Int) -> [String] {
+    TVCheatsBridge.actionReplayCodes(forGameId: gameID, revision: revision).map(\.name)
+  }
+
+  func add(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool {
+    TVCheatsBridge.addActionReplayCode(forGameId: gameID, revision: revision, name: code.name, codeText: code.codeText)
+  }
+
+  func enable(codeNamed name: String, gameID: String, revision: Int) {
+    guard let index = codeNames(gameID: gameID, revision: revision).lastIndex(of: name) else { return }
+    TVCheatsBridge.setActionReplayCodeEnabled(true, at: index, forGameId: gameID, revision: revision)
   }
 }

@@ -144,7 +144,7 @@ final class ModPackageClassifierTests: XCTestCase {
     try write("codes/extra.txt", "$Other\n04000000 00000002\n")
     try write("codes/notes.txt", "just a readme")
     let files = classify().kinds.compactMap { kind -> String? in
-      if case .gecko(let file) = kind { return file.lastPathComponent }
+      if case .codes(let file, .gecko) = kind { return file.lastPathComponent }
       return nil
     }
     XCTAssertEqual(files, ["GALE01.ini", "extra.txt"])
@@ -165,7 +165,7 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertTrue(kinds.contains { if case .riivolution = $0 { return true } else { return false } })
     XCTAssertTrue(kinds.contains { if case .discPatch = $0 { return true } else { return false } })
     XCTAssertTrue(kinds.contains { if case .textures = $0 { return true } else { return false } })
-    XCTAssertTrue(kinds.contains { if case .gecko = $0 { return true } else { return false } })
+    XCTAssertTrue(kinds.contains { if case .codes(_, .gecko) = $0 { return true } else { return false } })
   }
 
   func testDiscImagesRefuseTheWholeArchive() throws {
@@ -375,5 +375,11 @@ final class ModPackageClassifierTests: XCTestCase {
     let pack = try XCTUnwrap(gameFiles(classify().kinds))
     XCTAssertEqual(pack.groups.map(\.mapping), [.discTree])
     XCTAssertEqual(pack.groups[0].files, ["res/Object/Link.arc", "res/data.bin"])
+  }
+  func testMixedCheatFileOffersBothEngines() throws {
+    let file = try write("mixed.ini", "[ActionReplay]\n$One\nABCD-EFGH-12345\n[Gecko]\n$Two\n04000000 00000000")
+    let kinds = classify().kinds
+    XCTAssertTrue(kinds.contains(.codes(file: file, format: .gecko)))
+    XCTAssertTrue(kinds.contains(.codes(file: file, format: .actionReplay)))
   }
 }

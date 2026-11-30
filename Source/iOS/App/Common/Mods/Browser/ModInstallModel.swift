@@ -45,7 +45,7 @@ final class ModInstallModel: ObservableObject {
   /// Indices into the classification's kinds that were installed from this download.
   @Published private(set) var installedKinds: Set<Int> = []
   /// The names of the codes in each Gecko file of the download.
-  @Published private(set) var geckoCodeNames: [URL: [String]] = [:]
+  @Published private(set) var codeNames: [ModCodeFormat: [URL: [String]]] = [:]
   /// Set when a download needs the user's go-ahead because of its size.
   @Published var largeDownloadBytes: Int64?
   /// Set after a texture pack went in while custom textures are off.
@@ -254,7 +254,7 @@ final class ModInstallModel: ObservableObject {
       guard replacesDownload, !isInstalling, !keepsExtractedFiles else { return }
       removeWorkFolder()
       workDirectory = ModDownloadManager.makeWorkDirectory(forFileID: file.id)
-      geckoCodeNames = [:]
+      codeNames = [:]
     case .downloading, .verifying, .extracting: return
     }
     replacesDownload = false
@@ -328,11 +328,11 @@ final class ModInstallModel: ObservableObject {
   }
 
   private func present(_ classification: ModPackageClassification) {
-    var names: [URL: [String]] = [:]
-    for case .gecko(let codesFile) in classification.kinds {
-      names[codesFile] = (try? ModContentInstaller.geckoText(of: codesFile)).map { GeckoCodeParser.parse($0).map(\.name) } ?? []
+    var names: [ModCodeFormat: [URL: [String]]] = [:]
+    for case .codes(let codesFile, let format) in classification.kinds {
+      names[format, default: [:]][codesFile] = (try? ModContentInstaller.geckoText(of: codesFile)).map { GeckoCodeParser.parse($0, format: format).map(\.name) } ?? []
     }
-    geckoCodeNames = names
+    codeNames = names
     installedKinds = Set(classification.kinds.indices.filter { index in
       kindKey(of: classification.kinds[index]).map(installedKeys.contains) ?? false
     })
@@ -388,7 +388,7 @@ final class ModInstallModel: ObservableObject {
       guard !installedKinds.contains(index) else { return false }
       switch classification.kinds[index] {
       case .textures, .riivolution, .gameFiles: return true
-      case .gecko: return ownedGame != nil
+      case .codes: return ownedGame != nil
       case .discPatch, .unsupported: return false
       }
     }
@@ -420,7 +420,7 @@ final class ModInstallModel: ObservableObject {
   private func runInstall(of kind: ModPackageKind, at index: Int) async throws {
     switch kind {
     case .textures(let gameID, let root): try await installTextures(gameID: gameID, root: root)
-    case .gecko(let codesFile): try installGecko(file: codesFile)
+    case .codes(let file, let format): try installCodes(file: file, format: format)
     case .riivolution(let root): try await runRiivolutionPackInstall(root: root)
     case .gameFiles(let pack): try await installGameFiles(pack)
     case .discPatch, .unsupported: return
@@ -442,7 +442,7 @@ final class ModInstallModel: ObservableObject {
     }
     switch kind {
     case .textures(let gameID, let root): return "textures:\(gameID):\(relative(root))"
-    case .gecko(let codesFile): return "gecko:\(ownedGame?.gameID ?? ""):\(relative(codesFile))"
+    case .codes(let codesFile, let format): return "\(format.rawValue):\(ownedGame?.gameID ?? ""):\(relative(codesFile))"
     case .riivolution(let root): return "riivolution:\(relative(root))"
     case .gameFiles: return "gameFiles"
     case .discPatch, .unsupported: return nil
@@ -470,12 +470,13 @@ final class ModInstallModel: ObservableObject {
     record(L("Cheats are on."))
   }
 
-  private func installGecko(file codesFile: URL) throws {
+  private func installCodes(file codesFile: URL, format: ModCodeFormat) throws {
     guard let game = ownedGame else { throw ModContentInstaller.InstallError.geckoNeedsLibraryGame }
     let text = try ModContentInstaller.geckoText(of: codesFile)
+    let store: any GeckoCodeStoring = format == .gecko ? CoreGeckoStore() : CoreActionReplayStore()
     let result = try ModContentInstaller.installGecko(text: text, gameID: game.gameID, revision: game.revision,
-                                                      store: CoreGeckoStore())
-    var parts = [String(format: L("Added %d Gecko codes to %@ and turned them on."), result.added.count, game.title)]
+                                                      store: store, format: format)
+    var parts = [String(format: L("Added %d cheat codes to %@ and turned them on."), result.added.count, game.title)]
     if !result.alreadyPresent.isEmpty {
       parts.append(String(format: L("%d were already there."), result.alreadyPresent.count))
     }
@@ -622,7 +623,7 @@ final class ModInstallModel: ObservableObject {
     forgetDownload()
     installedKinds = []
     installedKeys = []
-    geckoCodeNames = [:]
+    codeNames = [:]
     phase = .idle
   }
 

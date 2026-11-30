@@ -259,7 +259,7 @@ struct ModFileView: View {
       Button(L("Turn On")) { model.enableCheats() }
       Button(L("Not Now"), role: .cancel) {}
     } message: {
-      Text(L("Gecko codes only run while cheats are enabled in the settings."))
+      Text(L("Cheat codes only run while cheats are enabled in the settings."))
     }
     .alert(L("Turn On Custom Textures?"), isPresented: $model.offerCustomTextures) {
       Button(L("Turn On")) { model.enableCustomTextures() }
@@ -381,8 +381,8 @@ struct ModFileView: View {
       } footer: {
         Text(L("Copies the images into the game's custom textures folder. They replace the game's own pictures while custom textures are on."))
       }
-    case .gecko(let codesFile):
-      geckoSection(codesFile, at: index)
+    case .codes(let codesFile, let format):
+      codesSection(codesFile, format: format, at: index)
     case .riivolution:
       Section {
         Text(L("Adds a pack you can switch on when you play a game."))
@@ -404,8 +404,8 @@ struct ModFileView: View {
   }
 
   /// One codes file. Says what is in it and what adding it does, since "import" alone says neither.
-  private func geckoSection(_ codesFile: URL, at index: Int) -> some View {
-    let names = model.geckoCodeNames[codesFile] ?? []
+  private func codesSection(_ codesFile: URL, format: ModCodeFormat, at index: Int) -> some View {
+    let names = model.codeNames[format]?[codesFile] ?? []
     return Section {
       Text(codesFile.lastPathComponent)
       ForEach(Array(names.prefix(Self.maxListedCodes).enumerated()), id: \.offset) { _, name in
@@ -418,13 +418,13 @@ struct ModFileView: View {
         installButton(String(format: names.count == 1 ? L("Add %d Code to %@") : L("Add %d Codes to %@"), names.count, game.title), at: index)
       }
     } header: {
-      Text(L("Gecko Codes"))
+      Text(format == .gecko ? L("Gecko Codes") : L("Action Replay Codes"))
     } footer: {
       if let game = model.ownedGame {
         Text(String(format: L("Adds these cheat codes to %@ and turns them on. Codes the game already has are skipped. You can switch each one off under Cheats in the game's menu."),
                     game.title))
       } else {
-        Text(L("Add the game to your library first; Gecko codes are stored per game."))
+        Text(L("Add the game to your library first; cheat codes are stored per game."))
       }
     }
   }
