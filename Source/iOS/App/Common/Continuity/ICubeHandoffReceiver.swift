@@ -1,0 +1,128 @@
+// Copyright 2026 iCube Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import Combine
+import ContinuityKit
+import Foundation
+
+@MainActor
+final class ICubeHandoffReceiver: ObservableObject {
+  enum Phase: Equatable {
+    case idle, connecting, pin, receiving, finished
+    case failed(String)
+  }
+
+  @Published private(set) var phase: Phase = .idle
+  private var operation: Task<Void, Never>?
+  private var prompt: ContinuityApprovalRequest<String?>?
+
+  func begin(_ peer: ContinuityV2Bonjour.Peer, localID: String, localName: String, privateKey: Data) {
+    guard let identity = try? ContinuityPeerIdentity(id: localID, name: localName, privateKeyData: privateKey) else {
+      phase = .failed(L("Could not load the local pairing identity."))
+      return
+    }
+    guard operation == nil else { return }
+    phase = .connecting
+    operation = Task {
+      defer { operation = nil }
+      do {
+        try await receive(peer, identity: identity)
+        try Task.checkCancellation()
+        phase = .finished
+      } catch {
+        phase = Task.isCancelled ? .idle : .failed(error.localizedDescription)
+      }
+    }
+  }
+
+  func submit(_ pin: String) { prompt?.resolve(pin) }
+  func cancel() { operation?.cancel() }
+
+  private func enterPIN() async throws -> String {
+    let pending = ContinuityApprovalRequest<String?>(cancellationValue: nil) { [weak self] _ in self?.prompt = nil }
+    prompt = pending
+    phase = .pin
+    guard let value = await pending.wait() else { throw CancellationError() }
+    phase = .connecting
+    return value
+  }
+
+  private func receive(_ peer: ContinuityV2Bonjour.Peer, identity: ContinuityPeerIdentity) async throws {
+    let record = peer.advertisement
+    guard let key = record.publicKey, let game = record.runningGame, ["gamecube", "wii"].contains(game.system) else {
+      throw URLError(.unsupportedURL)
+    }
+    let remote = ContinuityV2AuthPeer(pid: record.peerID, app: record.app.rawValue, name: peer.name, publicKey: key)
+    let kind = "save.state.dolphin.\(TVEmulationBridge.saveStateFormatVersion())"
+    for origin in record.origins {
+      try Task.checkCancellation()
+      guard let connection = try? ContinuityV2PeerConnection(origin: origin, peer: remote) else { continue }
+      let client = ContinuityV2AccessClient(connection: connection, identity: identity, app: .icube, remote: record)
+      let grant: ContinuityV2HostAuthorization.Token
+      do {
+        grant = try await client.authorize(peer: remote, scopes: ICubeHandoffHost.scopes, saveFormats: [kind],
+                                           accountProof: ICubeHandoffHost.accountProof())
+      } catch ContinuityV2AccessClient.Failure.pairingRequired {
+        _ = try await client.pair { [weak self] _ in
+          guard let self else { throw CancellationError() }
+          return try await self.enterPIN()
+        }
+        grant = try await client.authorize(peer: remote, scopes: ICubeHandoffHost.scopes, saveFormats: [kind])
+      } catch let error as URLError where [.cannotConnectToHost, .timedOut, .networkConnectionLost].contains(error.code) {
+        continue
+      }
+      phase = .receiving
+      let session = try await connection.currentSession(token: grant.token)
+      guard session.key == game.key, session.identity.system == "com.provenance." + game.system else { throw URLError(.badServerResponse) }
+      let manifest = try await connection.mint(session, token: grant.token)
+      let files = try manifest.filesForTransfer(supportedKinds: ["game", kind], caseSensitive: false)
+      guard let disc = files.first, disc.kind == "game", files.filter({ $0.kind == "game" }).count == 1,
+            files.filter({ $0.kind == kind }).count <= 1 else { throw URLError(.cannotDecodeContentData) }
+      let ext = URL(fileURLWithPath: disc.path).pathExtension.lowercased()
+      guard ["iso", "gcm", "rvz", "gcz", "wia", "wbfs", "ciso", "tgc", "wad"].contains(ext) else { throw URLError(.unsupportedURL) }
+      let local = TVLibraryBridge.currentGames().first {
+        !$0.isDemoItem && $0.gameID == session.identity.gameId && UInt(exactly: $0.discNumber) == session.identity.discNumber &&
+          UInt(exactly: $0.revision) == session.identity.revision && UInt64(exactly: $0.fileSize) == disc.sizeBytes &&
+          ($0.platform == 0) == (game.system == "gamecube")
+      }.map { URL(fileURLWithPath: $0.filePath) }
+      let result = try await ContinuityTransferGate.shared.withPermit {
+        let boot: URL
+        if let local, (try? ContinuityFileDigestCache.shared.digest(at: local).sha256) == disc.sha256 {
+          boot = local
+        } else {
+          boot = try await Self.fetch(disc, ext: ext, connection: connection, key: session.key, token: grant.token)
+        }
+        var state: URL?
+        if let descriptor = files.first(where: { $0.kind == kind }) {
+          state = try await Self.fetch(descriptor, ext: "s99", connection: connection, key: session.key, token: grant.token)
+        }
+        return (boot, state)
+      }
+      try Task.checkCancellation()
+      TVLibraryBridge.updateLibrary(withRemotePaths: [result.0.path], fetchMetadata: true)
+      SaveStateService.pendingBootStatePath = result.1?.path
+      TVEmulationBridge.launchGame(atPath: result.0.path)
+      return
+    }
+    throw URLError(.cannotConnectToHost)
+  }
+
+  private nonisolated static func fetch(_ file: ContinuityV2TransferManifest.File, ext: String, connection: ContinuityV2PeerConnection,
+                                        key: String, token: String) async throws -> URL {
+    let base = "Continuity/Received/" + file.sha256
+    let final = try ContinuityPaths.validatedURL(forRelativePath: base + "." + ext)
+    if FileManager.default.fileExists(atPath: final.path) {
+      guard try ContinuityFileDigestCache.shared.digest(at: final).sha256 == file.sha256 else { throw CocoaError(.fileReadCorruptFile) }
+      return final
+    }
+    let staging = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+      .appendingPathComponent("HandoffStaging", isDirectory: true)
+    try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+    let partial = staging.appendingPathComponent(file.sha256 + ".part")
+    try FileManager.default.createDirectory(at: final.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try await connection.download(file, key: key, token: token, staging: partial)
+    try Task.checkCancellation()
+    try FileManager.default.moveItem(at: partial, to: final)
+    return final
+  }
+}

@@ -1,7 +1,10 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import CloudKit
 import Combine
+import struct ContinuityKit.ContinuityV2AuthPeer
+import enum ContinuityKit.ContinuityV2Bonjour
 import struct ContinuityKit.ContinuityV2Session
 import Foundation
 import PVContinuity
@@ -42,7 +45,7 @@ final class ContinuityManager: ObservableObject {
   /// Peers currently visible on the network.
   @Published private(set) var discoveredPeers: [ContinuityPeer] = []
   /// The live outbound session, when this device is offering a game.
-  @Published private(set) var activeSession: ContinuitySessionInfo?
+  @Published private(set) var activeSession: ContinuityV2Session?
   /// Paired devices, refreshed whenever trust changes.
   @Published private(set) var trustedPeers: [TrustedPeer] = []
   private(set) var hasLoadedTrustedPeers = false
@@ -66,6 +69,7 @@ final class ContinuityManager: ObservableObject {
     let id: UUID
     let peerName: String
     let code: String
+    var informational = false
     let respond: (Bool) -> Void
   }
 
@@ -89,7 +93,9 @@ final class ContinuityManager: ObservableObject {
   let grantStore: FileLibraryGrantStore
 
   let liveHandoff = ICubeLiveHandoff()
-  private var sessionServer: ContinuitySessionServer?
+  private var handoffHost: ICubeHandoffHost?
+  private var handoffGeneration = UUID()
+  private var accountObserver: NSObjectProtocol?
   private var pairingServer: ContinuityPairingServer?
   private var libraryServer: ContinuityLibraryServer?
   private var saveServer: NearbySaveServer?
@@ -113,6 +119,8 @@ final class ContinuityManager: ObservableObject {
   /// Serialises advert syncs: two interleaved ones would each publish a record.
   private var advertSyncTask: Task<Void, Never>?
   private let browser = ContinuityBrowser()
+  @Published private(set) var handoffPeers: [ContinuityV2Bonjour.Peer] = []
+  private var handoffBrowseTask: Task<Void, Never>?
   private var browseTask: Task<Void, Never>?
   private var browserStopTask: Task<Void, Never>?
   private var browseGeneration: UInt64 = 0
@@ -121,18 +129,14 @@ final class ContinuityManager: ObservableObject {
   /// The library screen lists nearby libraries while it is on screen.
   private var libraryBrowsing = false
 
-  /// Absolute path of the disc image currently being offered.
-  ///
-  /// Held in a lock-guarded box rather than as a main-actor property because
-  /// the file provider reads it from the session server's actor while
-  /// building a manifest, which is off the main actor.
-  private let servedGameFilePath = ServedGamePathBox()
-
   private init() {
     let storeDirectory = ContinuityPaths.userRoot.appendingPathComponent("Continuity", isDirectory: true)
     self.trustStore = FileTrustStore(fileURL: storeDirectory.appendingPathComponent("trusted-peers.json"))
     self.grantStore = FileLibraryGrantStore(fileURL: storeDirectory.appendingPathComponent("library-grants.json"))
     self.identity = ContinuityIdentityStore.loadOrCreate(displayName: Self.deviceName())
+    accountObserver = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
+      Task { @MainActor in await self?.endHandoff() }
+    }
   }
 
   // MARK: - Setup
@@ -144,19 +148,11 @@ final class ContinuityManager: ObservableObject {
   /// URL around, and registering per session would mean the route table grew
   /// every time a user handed a game off.
   func registerRoutes(on registrar: any WebRouteRegistering) {
-    let servedPath = servedGameFilePath
-    let sessionServer = ContinuitySessionServer(
-      fileProvider: ICubeContinuityFileProvider(currentGameFilePath: { servedPath.value }),
-      minter: ICubeSaveStateMinter(),
-      sourceDevice: Self.sourceDevice()
-    )
-    self.sessionServer = sessionServer
-
     let pairingServer = ContinuityPairingServer(
       identity: identity,
       trustStore: trustStore,
       approver: PairingApprovalBridge(manager: self),
-      sessionTokenProvider: { [weak sessionServer] in await sessionServer?.activeToken }
+      sessionTokenProvider: { nil }
     )
     self.pairingServer = pairingServer
 
@@ -184,7 +180,6 @@ final class ContinuityManager: ObservableObject {
     self.saveServer = saveServer
 
     Task {
-      await sessionServer.activate(on: registrar)
       await pairingServer.activate(on: registrar)
       await libraryServer.activate(on: registrar)
       await saveServer.activate(on: registrar)
@@ -198,107 +193,74 @@ final class ContinuityManager: ObservableObject {
 
   // MARK: - Serving a handoff
 
-  /// Opens a session for `game` and starts advertising it.
-  ///
-  /// Posts `continuitySessionDidBegin` so `WebServerLifecycleService` can lift
-  /// its pause-during-emulation rule — without which the server is stopped by
-  /// the time a user reaches the in-game pause menu and no peer can reach
-  /// this device at all.
   func beginHandoff(game: TVGameItem) async {
-    guard let sessionServer else { return }
-
-    // One Bonjour record at a time. A handoff advert is strictly more
-    // informative than a library-presence one (it names the game in
-    // progress and still carries `sharesLibrary`), so the handoff replaces
-    // it and `endHandoff` puts the library advert back.
-    //
-    // The record is withdrawn WITHOUT posting `sessionDidEnd`. The policy
-    // in `WebServerLifecycleService` counts these notifications, so posting
-    // an end here would take the count to zero, stop the listener, and the
-    // begin below would have to bind it again — leaving `beginHandoff` to
-    // race its own 5-second poll and, on a slow bind, tell the user the
-    // server could not start on a device that was reachable a moment ago.
-    await withdrawAdvertisement()
-
-    let identity = GameIdentity(gameItem: game)
-    guard identity.hasAnyIdentifier else {
-      // Without an identifier the receiving device cannot tell what it is
-      // being offered, so there is nothing honest to advertise.
-      NSLog("[Continuity] refusing to advertise a game with no identifier: %@", game.title)
-      return
-    }
-
-    let libraryEntry = ContinuityLibraryEntry(game: identity, sizeBytes: Int64(game.fileSize), hasArtwork: false)
-    if let entry = ICubeV2Library.convert(libraryEntry) {
-      await liveHandoff.begin(ContinuityV2Session(key: entry.key, identity: entry.identity),
-                              boot: TVEmulationBridge.currentSessionIdentifier(), disc: URL(fileURLWithPath: game.filePath))
-    } else {
-      await liveHandoff.end()
-    }
-    servedGameFilePath.value = game.filePath
-    let session = await sessionServer.beginSession(game: identity)
+    guard handoffHost == nil else { return }
+    let gameIdentity = GameIdentity(gameItem: game)
+    let libraryEntry = ContinuityLibraryEntry(game: gameIdentity, sizeBytes: Int64(game.fileSize), hasArtwork: false)
+    guard gameIdentity.hasAnyIdentifier, let entry = ICubeV2Library.convert(libraryEntry) else { return }
+    let generation = UUID()
+    handoffGeneration = generation
+    let session = ContinuityV2Session(key: entry.key, identity: entry.identity)
+    let boot = TVEmulationBridge.currentSessionIdentifier()
     activeSession = session
     lastError = nil
-
-    NotificationCenter.default.post(name: .continuitySessionDidBegin, object: nil)
-
-    // The notification above is what makes the lifecycle policy start the
-    // server — and `PVWebServer.startServers()` binds its `NWListener`
-    // ASYNCHRONOUSLY. Publishing immediately would ship a TXT record with
-    // no `u0`, and the receiving device would fail at its very first step
-    // with "the other device advertised no address". So wait for a real
-    // URL, and if one never appears, say so instead of advertising a
-    // session nothing can reach.
-    guard let candidates = await Self.awaitServerURLCandidates(), !candidates.isEmpty else {
-      lastError = L("Couldn't start the local server, so this device can't be reached. Check that Wi-Fi is on.")
+    await withdrawAdvertisement()
+    guard generation == handoffGeneration else { return }
+    await liveHandoff.begin(session, boot: boot, disc: URL(fileURLWithPath: game.filePath))
+    guard generation == handoffGeneration else { return }
+    do {
+      let host = try ICubeHandoffHost(
+        identity: .init(id: identity.id, name: identity.name, privateKeyData: identity.privateKeyData), sessions: liveHandoff,
+        policy: { ICubeHandoffGrants.policy($0) },
+        approve: { [weak self] peer in await self?.awaitPairingApproval(peerName: peer.name, code: "") ?? false },
+        showPIN: { [weak self] peer, pin in await self?.showHandoffPIN(peer: peer, pin: pin, generation: generation) },
+        save: { [weak self] peer in
+          guard let self else { throw CancellationError() }
+          try await self.rememberHandoffPeer(peer, generation: generation)
+        },
+        stopped: { [weak self] in Task { @MainActor in
+          guard let self, self.handoffGeneration == generation else { return }
+          await self.endHandoff()
+        } }
+      )
+      handoffHost = host
+      try await host.start(session: session, device: Self.deviceTypeCode())
+      if handoffGeneration != generation { await host.stop() }
+    } catch {
+      guard handoffGeneration == generation else { return }
+      lastError = error.localizedDescription
       await endHandoff()
-      return
     }
-
-    await publishAdvertisement(ContinuityAdvertisement(
-      sessionId: session.sessionId,
-      token: session.token,
-      game: identity,
-      urlCandidates: candidates,
-      sharesLibrary: sharesLibrary,
-      peerId: self.identity.id,
-      deviceType: Self.deviceTypeCode()
-    ))
   }
 
-  /// Closes the session, withdraws the advertisement and lets the web server
-  /// go back to its normal lifecycle.
+  private func showHandoffPIN(peer: ContinuityV2AuthPeer, pin: String, generation: UUID) {
+    guard handoffGeneration == generation else { return }
+    let id = UUID()
+    pendingPairing = .init(id: id, peerName: peer.name, code: pin, informational: true, respond: { [weak self] _ in
+      guard self?.pendingPairing?.id == id else { return }
+      self?.pendingPairing = nil
+    })
+  }
+
+  private func rememberHandoffPeer(_ peer: ContinuityV2AuthPeer, generation: UUID) async throws {
+    guard handoffGeneration == generation else { throw CancellationError() }
+    ICubeHandoffGrants.remember(peer)
+    pendingPairing = nil
+    await trustStore.add(.init(id: peer.pid, name: peer.name, publicKey: peer.publicKey))
+    await refreshTrustedPeers()
+  }
+
   func endHandoff() async {
+    handoffGeneration = UUID()
+    let host = handoffHost
+    handoffHost = nil
+    if activeSession != nil { pendingPairing?.respond(false) }
+    activeSession = nil
     await liveHandoff.end()
-    await withdrawAdvertisement()
-    await sessionServer?.endSession()
-    servedGameFilePath.value = nil
-    if activeSession != nil {
-      activeSession = nil
-      NotificationCenter.default.post(name: .continuitySessionDidEnd, object: nil)
-    }
-    // Fall back to the library-presence advert, if the user shares. A
-    // device that shares its library should not become invisible just
-    // because it finished handing a game off.
+    await host?.stop()
     await refreshLibraryAdvertising()
   }
 
-  // MARK: - Ecosystem share (Provenance and other sibling apps)
-
-  /// Begins a short-lived session serving one game's files to a sibling
-  /// ecosystem app (e.g. Provenance) after a `dolphinios://requestGame` ask
-  /// the user approved, or a "Send to Provenance" tap.
-  ///
-  /// Unlike `beginHandoff`, this never touches Bonjour: the peer is handed a
-  /// reachable URL directly in the `fetch` callback, so there is nothing to
-  /// discover on the LAN, and a Bonjour record would only advertise a
-  /// same-device transfer to every other device on the network for no
-  /// reason. It reuses the same one-session-at-a-time slot as a handoff
-  /// (`sessionServer`, `activeSession`) — this device only ever serves one
-  /// thing at a time, whichever peer asked most recently.
-  ///
-  /// Returns the session plus the base URLs the peer should try, or nil when
-  /// the game can't be resolved/identified or the web server never came up.
   // MARK: - Nearby library sharing
 
   /// Turns library sharing on or off.
@@ -533,6 +495,28 @@ final class ContinuityManager: ObservableObject {
   }
 
   private func reconcileBrowsing() {
+    if manualBrowsing, handoffBrowseTask == nil {
+      let local = ContinuityV2AuthPeer.peerID(for: identity.publicKeyData)
+      handoffBrowseTask = Task {
+        defer { if !Task.isCancelled { handoffBrowseTask = nil } }
+        do {
+          for try await peers in ContinuityV2Bonjour.peers(excluding: local) {
+            guard !Task.isCancelled else { return }
+            var seen = Set<String>()
+            handoffPeers = peers.filter { peer in
+              guard let game = peer.advertisement.runningGame, ["gamecube", "wii"].contains(game.system),
+                    peer.advertisement.publicKey != nil else { return false }
+              return seen.insert(peer.advertisement.app.rawValue + ":" + peer.advertisement.peerID).inserted
+            }
+          }
+        } catch { if !Task.isCancelled { handoffPeers = [] } }
+      }
+    } else if !manualBrowsing {
+      handoffBrowseTask?.cancel()
+      handoffBrowseTask = nil
+      handoffPeers = []
+    }
+
     guard manualBrowsing || mirrorBrowsing || libraryBrowsing else {
       browseGeneration &+= 1
       browseTask?.cancel()
@@ -589,6 +573,8 @@ final class ContinuityManager: ObservableObject {
   /// Revokes a peer. Takes effect on that peer's very next request — the
   /// pairing server reads the store live rather than caching it.
   func revokeTrust(peerId: String) async {
+    ICubeHandoffGrants.forget(peerId)
+    await handoffHost?.access.authorization.revoke(peerID: peerId)
     libraryMirror.setEnabled(false, for: peerId)
     await trustStore.removePeer(withId: peerId)
     await grantStore.removeGrant(forPeerId: peerId)
@@ -602,6 +588,8 @@ final class ContinuityManager: ObservableObject {
   }
 
   func revokeAllTrust() async {
+    for peer in await trustStore.allPeers() { ICubeHandoffGrants.forget(peer.id) }
+    await handoffHost?.access.reset()
     libraryMirror.disableAll()
     await trustStore.removeAll()
     await grantStore.removeAll()
@@ -710,27 +698,6 @@ final class ContinuityManager: ObservableObject {
       bonjourURL: server.bonjourSeverURL,
       boundPort: ContinuityAdvertSync.boundPort(serverPort: server.port)
     )
-  }
-}
-
-// MARK: - Cross-actor path box
-
-/// A single mutable path shared between the main actor (which sets it when a
-/// handoff begins) and the session server's actor (which reads it while
-/// building a manifest).
-private final class ServedGamePathBox: @unchecked Sendable {
-  private let lock = NSLock()
-  private var storage: String?
-
-  var value: String? {
-    get { lock.lock()
-      defer { lock.unlock() }
-      return storage
-    }
-    set { lock.lock()
-      storage = newValue
-      lock.unlock()
-    }
   }
 }
 

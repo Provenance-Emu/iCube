@@ -49,7 +49,7 @@ import PVContinuity
     var pendingLibraryPull: PendingLibraryPullPrompt?
     func refreshLibraryGrants() async {}
 ''' + prompts + "\n" + "\n".join(methods) + "\n}\n")
-for name in ("ICubeLiveHandoff.swift", "ICubeSaveStateMinter.swift", "ICubeV2Library.swift", "RemoteGameCatalog.swift", "RemoteLibrarySources.swift", "ContinuityApprovalRequest.swift", "ICubeContinuityTransport.swift", "ContinuityTransferGate.swift", "PeerBoundContinuityTransport.swift", "ContinuityFileDigestCache.swift", "ContinuityVerifiedFileReceipt.swift"):
+for name in ("ICubeHandoffReceiver.swift", "ICubeHandoffHost.swift", "ICubeLiveHandoff.swift", "ICubeSaveStateMinter.swift", "ICubeV2Library.swift", "RemoteGameCatalog.swift", "RemoteLibrarySources.swift", "ContinuityApprovalRequest.swift", "ICubeContinuityTransport.swift", "ContinuityTransferGate.swift", "PeerBoundContinuityTransport.swift", "ContinuityFileDigestCache.swift", "ContinuityVerifiedFileReceipt.swift"):
     path = app / "Common/Continuity" / name
     if path.exists():
         (host / name).write_text(path.read_text())

@@ -4,6 +4,7 @@ import PVContinuity
 // Host-only substitutes for UIKit/ObjC application bridges. Protocol, crypto,
 // HTTP-client, manifest, planning and file-transfer code comes from pinned PVContinuity.
 @MainActor enum TVLibraryBridge {
+  static func currentGames() -> [TVGameItem] { [] }
   static var registered: [String] = []
   static func updateLibrary(withRemotePaths paths: [String], fetchMetadata: Bool) { registered += paths }
 }
@@ -43,6 +44,9 @@ func L(_ key: String) -> String { key }
 }
 
 struct TVGameItem {
+  var isDemoItem = false
+  var fileSize: UInt64 = 0
+  var filePath = ""
   var gameID = "GALE01"
   var title = "Example"
   var platform = 0

@@ -115,15 +115,25 @@ private struct ContinuityPairingPromptModifier: ViewModifier {
       ),
       presenting: manager.pendingPairing
     ) { prompt in
-      Button(L("Allow")) { prompt.respond(true) }
-      Button(L("Don't Allow"), role: .cancel) { prompt.respond(false) }
+      if prompt.informational {
+        Button(L("Done")) { prompt.respond(true) }
+      } else {
+        Button(L("Allow")) { prompt.respond(true) }
+        Button(L("Don't Allow"), role: .cancel) { prompt.respond(false) }
+      }
     } message: { prompt in
-      Text(String(
-        format: L("%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@"),
-        prompt.peerName,
-        prompt.code,
-        ContinuityManager.transportSecurityNotice
-      ))
+      if prompt.informational {
+        Text(String(format: L("Enter this PIN on %@: %@"), prompt.peerName, prompt.code))
+      } else if prompt.code.isEmpty {
+        Text(String(format: L("Allow %@ to pair for this handoff and receive a compatible save state?"), prompt.peerName))
+      } else {
+        Text(String(
+          format: L("%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@"),
+          prompt.peerName,
+          prompt.code,
+          ContinuityManager.transportSecurityNotice
+        ))
+      }
     }
   }
 }
