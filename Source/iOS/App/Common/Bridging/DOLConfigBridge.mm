@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#include <sys/stat.h>
 
 // C++ includes
 #include "Common/Config/Config.h"
@@ -132,10 +133,10 @@ static bool ICubeDefaultISOUsable(NSString* path)
 {
   if (!path.isAbsolutePath)
     return false;
-  BOOL directory = NO;
-  NSFileManager* files = NSFileManager.defaultManager;
-  if (![files fileExistsAtPath:path isDirectory:&directory] || directory ||
-      ![files isReadableFileAtPath:path])
+  // A saved image can be replaced between launches. Opening a FIFO here can stall every boot.
+  struct stat info;
+  if (stat(path.fileSystemRepresentation, &info) != 0 || !S_ISREG(info.st_mode) ||
+      ![NSFileManager.defaultManager isReadableFileAtPath:path])
     return false;
   // DiscIO sniffs the contents/container. ELF, DOL, WAD, URLs and arbitrary files cannot be discs.
   return DiscIO::CreateDisc(std::string(path.UTF8String)) != nullptr;
