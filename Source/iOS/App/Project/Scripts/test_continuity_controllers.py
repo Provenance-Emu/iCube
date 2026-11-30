@@ -14,6 +14,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("checkouts", type=pathlib.Path)
 parser.add_argument("--scratch", type=pathlib.Path)
 parser.add_argument("--include-package-tests", action="store_true")
+parser.add_argument("--build-only", action="store_true", help="Compile the controller target without running tests")
 args = parser.parse_args()
 app = pathlib.Path(__file__).resolve().parents[2]
 scratch = args.scratch or pathlib.Path(tempfile.mkdtemp(prefix="icube-continuity-controllers-"))
@@ -83,4 +84,5 @@ let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v
     .testTarget(name: "ControllerTests", dependencies: ["Host", "PVContinuity"], path: "Tests")
 ''' + extra_targets + "])\n")
 print(f"Harness: {scratch}", flush=True)
-raise SystemExit(subprocess.call(["xcrun", "swift", "test", "--package-path", str(scratch), "--jobs", "4"]))
+action = ["build", "--target", "Host"] if args.build_only else ["test"]
+raise SystemExit(subprocess.call(["xcrun", "swift", *action, "--package-path", str(scratch), "--jobs", "4"]))
