@@ -12,6 +12,51 @@ import Foundation
 public enum SaveStateService {
   private static let saveQueue = DispatchQueue(label: "org.icube.completed-state-saves", qos: .userInitiated)
   private static let classicSaveExecutor = ClassicSlotSaveExecutor(queue: saveQueue)
+  /// On-disk identity captured when the slot deletion prompt opens.
+  struct SlotFileIdentity: Equatable, Sendable {
+    let device: UInt64
+    let inode: UInt64
+    let size: Int64
+    let modified: Date
+
+    init?(at url: URL) {
+      guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+            attributes[.type] as? FileAttributeType == .typeRegular,
+            let device = attributes[.systemNumber] as? NSNumber,
+            let inode = attributes[.systemFileNumber] as? NSNumber,
+            let size = attributes[.size] as? NSNumber,
+            let modified = attributes[.modificationDate] as? Date else { return nil }
+      self.device = device.uint64Value
+      self.inode = inode.uint64Value
+      self.size = size.int64Value
+      self.modified = modified
+    }
+  }
+
+  /// Check the confirmed file and remove it in the same turn on the slot writer's queue.
+  static func deleteSlotAsync(_ state: SaveStateInfo, identity: SlotFileIdentity,
+                              session: QuickSaveSurfaceSession) async -> Bool {
+    await withCheckedContinuation { continuation in
+      saveQueue.async {
+        guard TVEmulationBridge.currentSessionIdentifier() == session.identifier,
+              TVEmulationBridge.currentGameID() == session.gameID,
+              let slot = state.slot,
+              let path = TVEmulationBridge.stateFilePath(forSlot: slot),
+              URL(fileURLWithPath: path) == state.path,
+              SlotFileIdentity(at: state.path) == identity else {
+          continuation.resume(returning: false)
+          return
+        }
+        do {
+          try FilesystemSaveStateProvider().delete(state: state)
+          continuation.resume(returning: true)
+        } catch {
+          continuation.resume(returning: false)
+        }
+      }
+    }
+  }
+
   /// Game ID of the running title (authoritative, from the core), or nil when
   /// nothing is running.
   public static var currentGameID: String? {

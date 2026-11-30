@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SaveStateInfo: Identifiable, Hashable {
+public struct SaveStateInfo: Identifiable, Hashable, Sendable {
   public let id: UUID = UUID()
   public let gameID: String
   public let displayName: String
