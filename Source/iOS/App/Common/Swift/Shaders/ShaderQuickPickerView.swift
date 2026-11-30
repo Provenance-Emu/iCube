@@ -62,6 +62,7 @@ struct ShaderQuickPickerView: View {
     case liveCapture
     case none
   }
+
   var previewFrameSource: PreviewFrameSource = .pausePreview
 
   @State private var presets: [ShaderPreset] = []
