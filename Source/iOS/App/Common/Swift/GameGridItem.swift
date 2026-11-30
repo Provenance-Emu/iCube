@@ -590,7 +590,7 @@ struct GameGridItem: View {
             .allowsHitTesting(false)
         }
 
-        ModTileBadge(info: moddedInfo, count: moddedVariants.count)
+        ModTileBadge(info: moddedInfo, count: moddedVariants.count, cardSize: cardSize)
       }
 
       // Title and platform, after iFly's cards: a two-line semibold title over the platform tag in that
@@ -645,7 +645,7 @@ struct GameGridItem: View {
         if focused { focusedFilePath = item.filePath } else if focusedFilePath == item.filePath { focusedFilePath = nil }
       }
     }
-    .overlay(selectionOverlay)
+    .overlay(alignment: .top) { selectionOverlay }
     .onTapGesture { handlePrimaryAction() }
     // Native tvOS context menus own long Select. A competing long-press
     // gesture also selected the game while the menu was opening.
@@ -833,7 +833,7 @@ struct GameGridItem: View {
             .padding(8)
           }
 
-          ModTileBadge(info: moddedInfo, count: moddedVariants.count)
+          ModTileBadge(info: moddedInfo, count: moddedVariants.count, cardSize: cardSize)
         }
 
         VStack(alignment: .leading, spacing: 6) {

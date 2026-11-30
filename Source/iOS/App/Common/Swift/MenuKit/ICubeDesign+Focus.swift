@@ -45,8 +45,8 @@ private struct ICubeCardArtFocus: ViewModifier {
             LinearGradient(colors: [Color.white.opacity(0.2), .clear], startPoint: .top, endPoint: .center)
             Spacer()
           }
+          // The overlay takes the art's own bounds: covers are drawn at more than one size.
           .clipShape(RoundedRectangle(cornerRadius: ICubeDesign.Radius.large.rawValue, style: .continuous))
-          .frame(width: LibraryLayout.cardSize.width, height: LibraryLayout.cardSize.height)
           .allowsHitTesting(false)
         }
       }

@@ -11,6 +11,8 @@ import SwiftUI
 struct ModTileBadge: View {
   let info: ModdedTileInfo?
   let count: Int
+  /// The cover the badge sits on; the library draws covers at more than one size.
+  var cardSize: CGSize = LibraryLayout.cardSize
 
   private static let padding: CGFloat = 8
 
@@ -32,7 +34,7 @@ struct ModTileBadge: View {
       .padding(.vertical, Self.padding / 2)
       .background(.ultraThinMaterial, in: Capsule())
       .padding(Self.padding)
-      .frame(width: LibraryLayout.cardSize.width, height: LibraryLayout.cardSize.height, alignment: alignment)
+      .frame(width: cardSize.width, height: cardSize.height, alignment: alignment)
       .allowsHitTesting(false)
   }
 }
