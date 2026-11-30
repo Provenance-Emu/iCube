@@ -226,9 +226,7 @@ struct ModFileView: View {
           Section {
             NavigationLink(L("Installation Instructions")) {
               List {
-                ForEach(Array(instructions.components(separatedBy: .newlines).filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, line in
-                  Text(verbatim: line)
-                }
+                Text(verbatim: instructions)
               }
               .navigationTitle(L("Installation Instructions"))
             }

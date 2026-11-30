@@ -379,11 +379,14 @@ enum ModPackageClassifier {
   private static func instructions(in items: [Item]) -> String? {
     let candidates = items.filter { item in
       let stem = (item.name as NSString).deletingPathExtension.lowercased()
+        .split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace })
+        .joined(separator: " ")
       return ["", "md", "txt"].contains(item.ext) &&
-        ["readme", "read me", "install", "installation", "instructions", "open me"].contains(stem)
+        (["readme", "read me", "install", "installation", "instructions", "open me", "how to install"].contains(stem) ||
+         stem.hasPrefix("readme ") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
     let limit = 16 * 1024
-    for item in candidates.prefix(4) {
+    for item in candidates {
       guard let handle = try? FileHandle(forReadingFrom: item.url) else { continue }
       defer { try? handle.close() }
       guard let data = try? handle.read(upToCount: limit + 1) else { continue }
@@ -413,7 +416,10 @@ enum ModPackageClassifier {
         return text.utf8.contains(0) ? nil : text
       }
     }
-    return nil
+    guard encoding == .utf8,
+          let text = String(data: payload, encoding: .isoLatin1),
+          !text.utf8.contains(0) else { return nil }
+    return text
   }
 
   // MARK: - File walking
