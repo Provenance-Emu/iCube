@@ -285,14 +285,32 @@ struct SaveStateFilmstripView: View {
       }
       return
     }
-    // The base game, not a patched copy or mod descriptor that shares its ID: those do not own the vanilla states.
-    let games = TVLibraryBridge.currentGames()
-    guard let item = ModdedLibrary.baseGame(withGameID: gameID, in: games) else {
-      showMissingBaseGame = true
+    Self.bootIntoState(
+      path: state.path.path,
+      gameID: gameID,
+      games: TVLibraryBridge.currentGames(),
+      queueState: { SaveStateService.pendingBootStatePath = $0 },
+      presentGame: { bootTarget = $0 },
+      showMissingGame: { showMissingBaseGame = true }
+    )
+  }
+
+  /// Queue a cold load only after resolving the original game for the state.
+  static func bootIntoState<Entry: ModdedLibraryEntry>(
+    path: String,
+    gameID: String,
+    games: [Entry],
+    isModded: ModdedLibrary.Classifier = ModdedLibrary.defaultClassifier,
+    queueState: (String) -> Void,
+    presentGame: (Entry) -> Void,
+    showMissingGame: () -> Void
+  ) {
+    guard let item = ModdedLibrary.baseGame(withGameID: gameID, in: games, isModded: isModded) else {
+      showMissingGame()
       return
     }
-    SaveStateService.pendingBootStatePath = state.path.path
-    bootTarget = item
+    queueState(path)
+    presentGame(item)
   }
 
   /// True when the running core's game matches `gameID` -- i.e. this screen

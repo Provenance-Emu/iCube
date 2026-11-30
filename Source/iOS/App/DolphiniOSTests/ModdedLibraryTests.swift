@@ -70,6 +70,44 @@ final class ModdedLibraryTests: XCTestCase {
     XCTAssertNil(ModdedLibrary.baseGame(withGameID: "GALE01", in: [meleePatched, meleePreset], isModded: isModded))
   }
 
+  // MARK: - Save-state browser
+
+  @MainActor
+  func test_saveStateBrowserShowsMissingGameWithoutQueuingOrBootingVariant() {
+    var showedMissingGame = false
+    SaveStateFilmstripView.bootIntoState(
+      path: "/states/GALE01.s01",
+      gameID: melee.gameID,
+      games: [meleePatched, meleePreset],
+      isModded: isModded,
+      queueState: { _ in XCTFail("Queued a state without the original game") },
+      presentGame: { _ in XCTFail("Booted a modded variant") },
+      showMissingGame: { showedMissingGame = true }
+    )
+    XCTAssertTrue(showedMissingGame)
+  }
+
+  @MainActor
+  func test_saveStateBrowserQueuesStateBeforeBootingOriginal() {
+    let path = "/states/GALE01.s01"
+    var queuedPath: String?
+    var presentedGame: Entry?
+    SaveStateFilmstripView.bootIntoState(
+      path: path,
+      gameID: melee.gameID,
+      games: [meleePatched, melee],
+      isModded: isModded,
+      queueState: { queuedPath = $0 },
+      presentGame: {
+        XCTAssertEqual(queuedPath, path)
+        presentedGame = $0
+      },
+      showMissingGame: { XCTFail("Reported the original game missing") }
+    )
+    XCTAssertEqual(queuedPath, path)
+    XCTAssertEqual(presentedGame, melee)
+  }
+
   // MARK: - Tile naming
 
   func test_aBaseGameHasNoModMark() {
