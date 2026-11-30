@@ -39,7 +39,6 @@
 #import "PGOFlush.h"
 #import "TVEmulationBridge.h"
 
-#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <thread>
@@ -50,7 +49,34 @@ namespace
 /// Total time UIKit may wait for the host queue, core stop and final writes.
 constexpr auto kTerminateBudget = std::chrono::seconds(3);
 constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
-std::atomic<bool> s_finalWritesStarted{false};
+dispatch_queue_t LifecycleSaveQueue()
+{
+  static dispatch_queue_t queue =
+      dispatch_queue_create("org.icube.lifecycle-save", DISPATCH_QUEUE_SERIAL);
+  return queue;
+}
+
+dispatch_time_t TerminationDeadline()
+{
+  static const auto deadline =
+      dispatch_time(DISPATCH_TIME_NOW,
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(kTerminateBudget).count());
+  return deadline;
+}
+
+dispatch_group_t StartFinalWrites()
+{
+  static dispatch_group_t writes = dispatch_group_create();
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    dispatch_group_async(writes, LifecycleSaveQueue(), ^{
+      Config::Save();
+      ICubePGOFlush();
+      Metal::FlushPipelineArchive();
+    });
+  });
+  return writes;
+}
 
 /// Ends the process before C++ static destruction, with fallback writes when UIKit skips
 /// willTerminate.
@@ -64,20 +90,8 @@ std::atomic<bool> s_finalWritesStarted{false};
 /// so registering this after UICommon::Init (and again in willTerminate) runs it before them.
 void ExitWithoutStaticDestructors()
 {
-  if (!s_finalWritesStarted.load())
-  {
-    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-      if (!s_finalWritesStarted.exchange(true))
-      {
-        Config::Save();
-        ICubePGOFlush();
-        Metal::FlushPipelineArchive();
-      }
-      dispatch_semaphore_signal(finished);
-    });
-    dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC));
-  }
+  const auto deadline = TerminationDeadline();
+  dispatch_group_wait(StartFinalWrites(), deadline);
   _exit(0);
 }
 
@@ -320,7 +334,7 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
 // second resume path here ran the game behind the pause menu or Settings after an app switch.
 - (void)applicationWillResignActive:(UIApplication*)application
 {
-  DOLHostQueueRunAsync(^{
+  dispatch_async(LifecycleSaveQueue(), ^{
     // Write out the configuration in case we don't get a chance later
     Config::Save();
   });
@@ -375,36 +389,25 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
 - (void)applicationWillTerminate:(UIApplication*)application
 {
   const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
-  const auto timeout =
-      dispatch_time(DISPATCH_TIME_NOW,
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(kTerminateBudget).count());
+  const auto timeout = TerminationDeadline();
   dispatch_semaphore_t finished = dispatch_semaphore_create(0);
 
   // Save and stop without tearing down shared state while other threads still use
   // Config and logging (ICUBE-G). The deadline includes Core::Stop itself (ICUBE-Q2).
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    if (std::chrono::steady_clock::now() < deadline && !s_finalWritesStarted.exchange(true))
+  DOLHostQueueRunAsync(^{
+    auto& system = Core::System::GetInstance();
+    if (Core::IsRunning(system) && std::chrono::steady_clock::now() < deadline)
     {
-      Config::Save();
-      if (std::chrono::steady_clock::now() < deadline)
-        ICubePGOFlush();
-      if (std::chrono::steady_clock::now() < deadline)
-        Metal::FlushPipelineArchive();
-    }
-    DOLHostQueueRunAsync(^{
-      auto& system = Core::System::GetInstance();
-      if (Core::IsRunning(system) && std::chrono::steady_clock::now() < deadline)
+      Core::Stop(system);
+      while (Core::GetState(system) != Core::State::Uninitialized &&
+             std::chrono::steady_clock::now() < deadline)
       {
-        Core::Stop(system);
-        while (Core::GetState(system) != Core::State::Uninitialized &&
-               std::chrono::steady_clock::now() < deadline)
-        {
-          std::this_thread::sleep_for(kTerminateStopPoll);
-        }
+        std::this_thread::sleep_for(kTerminateStopPoll);
       }
-      dispatch_semaphore_signal(finished);
-    });
+    }
+    dispatch_semaphore_signal(finished);
   });
+  dispatch_group_wait(StartFinalWrites(), timeout);
   dispatch_semaphore_wait(finished, timeout);
 
   // Every other service's willTerminate and Sentry's termination bookkeeping still run: they come
