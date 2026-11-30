@@ -7,6 +7,8 @@ final class SaveStatesViewModel: ObservableObject {
   @Published var grouped: [(gameID: String, states: [SaveStateInfo])] = []
   @Published var thumbnails: [UUID: UIImage] = [:]
 
+  @Published private(set) var editError: String?
+
   private let provider: SaveStateProviding
   private let isCurrentBootModded: () -> Bool
 
@@ -43,6 +45,7 @@ final class SaveStatesViewModel: ObservableObject {
   }
 
   func delete(state: SaveStateInfo, inGameID: String? = nil) {
+    editError = nil
     do {
       try provider.delete(state: state)
       // Update single-game list if applicable
@@ -62,16 +65,18 @@ final class SaveStatesViewModel: ObservableObject {
         }
       }
     } catch {
-      // TODO: surface error to UI if needed
+      editError = String(format: L("Could not delete “%@”. %@"), state.displayName, error.localizedDescription)
     }
   }
 
   func rename(state: SaveStateInfo, to title: String, inGameID gameID: String?) async {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
+    editError = nil
     do {
       try provider.rename(state: state, to: trimmed)
     } catch {
+      editError = String(format: L("Could not rename “%@”. %@"), state.displayName, error.localizedDescription)
       return
     }
     // Reload so the new label is reflected (SaveStateInfo fields are immutable).

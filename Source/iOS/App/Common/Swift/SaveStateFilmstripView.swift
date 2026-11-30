@@ -69,6 +69,11 @@ struct SaveStateFilmstripView: View {
       }
       .padding(.horizontal)
 
+      if let message = vm.editError {
+        Label(message, systemImage: "exclamationmark.triangle")
+          .padding(.horizontal)
+      }
+
       if vm.states.isEmpty {
         emptyState
       } else {

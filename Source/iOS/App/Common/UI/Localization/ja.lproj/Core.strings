@@ -6056,3 +6056,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Compact" = "コンパクト";
 "Comfortable" = "標準";
 "Large" = "大";
+
+"Could not delete “%@”. %@" = "「%1$@」を削除できませんでした。%2$@";
+
+"Could not rename “%@”. %@" = "「%1$@」の名前を変更できませんでした。%2$@";
