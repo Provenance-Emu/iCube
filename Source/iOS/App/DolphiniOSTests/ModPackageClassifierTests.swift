@@ -174,11 +174,13 @@ final class ModPackageClassifierTests: XCTestCase {
     for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
       try XCTUnwrap(text.data(using: encoding)).write(to: file)
       XCTAssertEqual(classify().instructions, text)
-      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка"] {
+      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка", "é!"] {
         try XCTUnwrap(instructions.data(using: encoding)).write(to: file)
         XCTAssertEqual(classify().instructions, instructions)
       }
     }
+    try Data("ABCD".utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, "ABCD")
     try Data("Install this mod".utf8).write(to: file)
     XCTAssertEqual(classify().instructions, "Install this mod")
     try Data([0x63, 0x61, 0x66, 0xE9]).write(to: file)
@@ -197,6 +199,16 @@ final class ModPackageClassifierTests: XCTestCase {
     let prefix = String(repeating: "a", count: 16 * 1024 - 1)
     try Data((prefix + "日").utf8).write(to: file)
     XCTAssertEqual(classify().instructions, prefix + "…")
+  }
+
+  func testInstructionPreviewStopsAfterEightCandidates() throws {
+    for index in 0 ..< 8 {
+      try write("README-\(index).txt", " ")
+    }
+    try write("nested/README.txt", "Nested instructions")
+    XCTAssertNil(classify().instructions)
+    try FileManager.default.removeItem(at: root.appendingPathComponent("README-0.txt"))
+    XCTAssertEqual(classify().instructions, "Nested instructions")
   }
 
   func testDescriptiveInstallationGuideFilenames() throws {

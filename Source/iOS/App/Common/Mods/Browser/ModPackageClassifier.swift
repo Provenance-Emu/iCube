@@ -397,7 +397,8 @@ enum ModPackageClassifier {
           stem.hasPrefix("readme") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
     let limit = 16 * 1024
-    for item in candidates {
+    // Bound failed reads as well as bytes per candidate on the classification path.
+    for item in candidates.prefix(8) {
       guard let handle = try? FileHandle(forReadingFrom: item.url) else { continue }
       defer { try? handle.close() }
       guard let data = try? handle.read(upToCount: limit + 1) else { continue }
@@ -429,9 +430,14 @@ enum ModPackageClassifier {
         if second == 0, isTextASCII(first) { littleEndianASCII += 1 }
         if first == 0, isTextASCII(second) { bigEndianASCII += 1 }
       }
-      if bigEndianASCII >= 2, bigEndianASCII > littleEndianASCII {
+      // In a two-character Latin-1 note (e.g. é!), both high bytes are zero
+      // even when only one low byte is printable ASCII.
+      let shortLatin = data.count == 4 && (data[0] == 0 && data[2] == 0 || data[1] == 0 && data[3] == 0) &&
+        data.filter { $0 != 0 }.count == 2 && data.allSatisfy { $0 == 0 || isTextASCII($0) || $0 >= 0xA0 }
+      let requiredASCII = shortLatin ? 1 : 2
+      if bigEndianASCII >= requiredASCII, bigEndianASCII > littleEndianASCII {
         encoding = .utf16BigEndian
-      } else if littleEndianASCII >= 2, littleEndianASCII > bigEndianASCII {
+      } else if littleEndianASCII >= requiredASCII, littleEndianASCII > bigEndianASCII {
         encoding = .utf16LittleEndian
       } else {
         encoding = .utf8
