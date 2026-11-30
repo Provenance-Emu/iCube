@@ -2,6 +2,7 @@ import XCTest
 @testable import iCube
 
 final class FilesystemSaveStateProviderTests: XCTestCase {
+  @MainActor
   func test_renamePreservesMalformedMetadataAndSupportsMissingLegacySidecar() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -14,11 +15,14 @@ final class FilesystemSaveStateProviderTests: XCTestCase {
     let sidecar = SaveStateMetadataStore.sidecarURL(forStateFile: url)
     let damaged = Data("{".utf8)
     try damaged.write(to: sidecar)
-    XCTAssertThrowsError(try provider.rename(state: state, to: "New title"))
+    let model = SaveStatesViewModel(provider: provider, isCurrentBootModded: { false })
+    await model.rename(state: state, to: "New title", inGameID: "GALE01")
+    XCTAssertNotNil(model.renameError)
     XCTAssertEqual(try Data(contentsOf: sidecar), damaged)
 
     try FileManager.default.removeItem(at: sidecar)
-    try provider.rename(state: state, to: "New title")
+    await model.rename(state: state, to: "New title", inGameID: "GALE01")
+    XCTAssertNil(model.renameError)
     XCTAssertEqual(SaveStateMetadataStore.read(forStateFile: url)?.title, "New title")
   }
 

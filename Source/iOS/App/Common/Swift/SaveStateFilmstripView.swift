@@ -70,6 +70,11 @@ struct SaveStateFilmstripView: View {
       }
       .padding(.horizontal)
 
+      if let error = vm.renameError {
+        Label(L("Couldn’t rename save") + " — " + error, systemImage: "exclamationmark.triangle")
+          .padding(.horizontal)
+      }
+
       if vm.states.isEmpty {
         emptyState
       } else {

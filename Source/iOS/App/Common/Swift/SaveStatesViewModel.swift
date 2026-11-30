@@ -7,6 +7,8 @@ final class SaveStatesViewModel: ObservableObject {
   @Published var grouped: [(gameID: String, states: [SaveStateInfo])] = []
   @Published var thumbnails: [UUID: UIImage] = [:]
 
+  @Published private(set) var renameError: String?
+
   private var refreshGeneration = 0
   private let provider: SaveStateProviding
   private let isCurrentBootModded: () -> Bool
@@ -68,9 +70,11 @@ final class SaveStatesViewModel: ObservableObject {
   func rename(state: SaveStateInfo, to title: String, inGameID gameID: String?) async {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
+    renameError = nil
     do {
       try provider.rename(state: state, to: trimmed)
     } catch {
+      renameError = error.localizedDescription
       return
     }
     // Reload so the new label is reflected (SaveStateInfo fields are immutable).
