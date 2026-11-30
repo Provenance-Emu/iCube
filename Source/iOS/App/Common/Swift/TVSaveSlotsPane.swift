@@ -30,6 +30,7 @@ struct TVSaveSlotsPane: View {
   @State private var busy = false
   @FocusState private var focus: Focus?
   @State private var lastFocus: Focus?
+  @State private var pendingDeletion: SaveStateInfo?
   @State private var managedSlot: Int?
   @State private var managedSaveRequest: QuickSaveSlotSaveRequest?
   @State private var managedRequiresOverwrite = false
@@ -101,7 +102,11 @@ struct TVSaveSlotsPane: View {
         InfoShelf(text: shelfText(bySlot), value: nil, title: shelfTitle, icon: "square.stack.3d.up")
       }
       .disabled(managedSlot != nil || busy)
-      if let slot = managedSlot {
+      if let state = pendingDeletion {
+        ICubeConfirmPanel(title: L("Delete Save State"),
+                          message: state.displayName + "\n" + L("This save state will be permanently deleted. This cannot be undone."),
+                          model: deleteConfirmation(for: state), isTV: true, onBack: { pendingDeletion = nil })
+      } else if let slot = managedSlot {
         ICubeConfirmPanel(title: String(format: L("Slot %d"), slot), message: manageMessage(bySlot[slot]),
                           model: manageModel(slot: slot, state: bySlot[slot]), isTV: true, onBack: { closeManage() })
       }
@@ -227,6 +232,7 @@ struct TVSaveSlotsPane: View {
   }
 
   private func closeManage() {
+    pendingDeletion = nil
     managedSlot = nil
     managedSaveRequest = nil
     managedRequiresOverwrite = false
@@ -281,6 +287,13 @@ struct TVSaveSlotsPane: View {
     }
   }
 
+  private func deleteConfirmation(for state: SaveStateInfo) -> MenuModel {
+    MenuModel(sections: [MenuSection(id: "slot-delete-confirmation", items: [
+      MenuItem(id: "cancel-delete", title: L("Cancel"), icon: "xmark", role: .action { pendingDeletion = nil }),
+      MenuItem(id: "confirm-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive { delete(state) }),
+    ])])
+  }
+
   private func delete(_ state: SaveStateInfo) {
     guard let openingSession, isCurrent(openingSession), !busy else { return }
     closeManage()
@@ -333,7 +346,7 @@ struct TVSaveSlotsPane: View {
       }))
     }
     if let state {
-      items.append(MenuItem(id: "slot-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive { delete(state) }))
+      items.append(MenuItem(id: "slot-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive { pendingDeletion = state }))
     }
     return MenuModel(sections: [MenuSection(id: "slot-manage", items: items)])
   }
