@@ -28,7 +28,7 @@ enum VirtualConsoleFamily {
 
   static func detect(for item: TVGameItem) -> SkinFamily? {
     guard item.platform == DiscIOPlatform.wiiWAD.rawValue ||
-            URL(fileURLWithPath: item.filePath).pathExtension.lowercased() == "wad" else { return nil }
+      URL(fileURLWithPath: item.filePath).pathExtension.lowercased() == "wad" else { return nil }
     switch item.gameID.first {
     case "F": return .nes
     case "J": return .snes
