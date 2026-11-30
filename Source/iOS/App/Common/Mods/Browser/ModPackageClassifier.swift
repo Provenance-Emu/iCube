@@ -394,7 +394,7 @@ enum ModPackageClassifier {
         .joined(separator: " ")
       return ["", "md", "txt", "nfo"].contains(item.ext) &&
         (["readme", "read me", "install", "installation", "instructions", "open me", "how to install", "install guide", "installation guide", "installation instructions"].contains(stem) ||
-         stem.hasPrefix("readme") || stem.hasPrefix("read me "))
+          stem.hasPrefix("readme") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
     let limit = 16 * 1024
     for item in candidates {
@@ -438,27 +438,31 @@ enum ModPackageClassifier {
       }
       payload = data
     }
+    // Without a BOM the byte order is ambiguous. Accept a Japanese reading only
+    // when exactly one byte order produces a run of Japanese script.
+    if encoding == .utf8 {
+      let utf8 = String(data: payload, encoding: .utf8)
+      let japanese = [String.Encoding.utf16LittleEndian, .utf16BigEndian].compactMap { order -> String? in
+        guard payload.count.isMultiple(of: 2), let text = String(data: payload, encoding: order) else { return nil }
+        let scalars = text.unicodeScalars
+        // If the bytes also form UTF-8, require a full run of kana. Ordinary
+        // ASCII words frequently resemble a sequence of CJK ideographs.
+        if utf8 != nil, !scalars.allSatisfy({ (0x3041 ... 0x30FF).contains($0.value) }) { return nil }
+        let script = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) || (0x4E00 ... 0x9FFF).contains($0.value) }
+        guard script.count >= 3, scalars.allSatisfy({
+          (0x3000 ... 0x30FF).contains($0.value) || (0x4E00 ... 0x9FFF).contains($0.value) ||
+            CharacterSet.whitespacesAndNewlines.contains($0)
+        }) else { return nil }
+        return text
+      }
+      if japanese.count == 1 { return japanese[0] }
+    }
     // A capped read can end mid-scalar. Retry after removing only the possible partial scalar.
     let tailLengths = !truncated ? [0] : encoding == .utf8 ? [0, 1, 2, 3] : [0, 2]
     for length in tailLengths {
       if let text = String(data: payload.dropLast(length), encoding: encoding) {
         return text.utf8.contains(0) ? nil : text
       }
-    }
-    // Without a BOM the byte order is ambiguous. Accept a Japanese reading only
-    // when exactly one byte order produces a run of Japanese script.
-    if encoding == .utf8 {
-      let japanese = [String.Encoding.utf16LittleEndian, .utf16BigEndian].compactMap { order -> String? in
-        guard payload.count.isMultiple(of: 2), let text = String(data: payload, encoding: order) else { return nil }
-        let scalars = text.unicodeScalars
-        let script = scalars.filter { (0x3041...0x30FF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) }
-        guard script.count >= 3, scalars.allSatisfy({
-          (0x3000...0x30FF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) ||
-            CharacterSet.whitespacesAndNewlines.contains($0)
-        }) else { return nil }
-        return text
-      }
-      if japanese.count == 1 { return japanese[0] }
     }
     guard encoding == .utf8,
           let text = String(data: payload, encoding: .windowsCP1252),
@@ -468,7 +472,7 @@ enum ModPackageClassifier {
   }
 
   private static func isTextASCII(_ byte: UInt8) -> Bool {
-    (0x20...0x7E).contains(byte) || byte == 9 || byte == 10 || byte == 13
+    (0x20 ... 0x7E).contains(byte) || byte == 9 || byte == 10 || byte == 13
   }
 
   // MARK: - File walking

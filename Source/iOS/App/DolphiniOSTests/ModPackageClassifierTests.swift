@@ -174,10 +174,13 @@ final class ModPackageClassifierTests: XCTestCase {
     for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
       try XCTUnwrap(text.data(using: encoding)).write(to: file)
       XCTAssertEqual(classify().instructions, text)
-      let japanese = "説明書を読んでください"
-      try XCTUnwrap(japanese.data(using: encoding)).write(to: file)
-      XCTAssertEqual(classify().instructions, japanese)
+      for japanese in ["説明書を読んでください", "あいうえお"] {
+        try XCTUnwrap(japanese.data(using: encoding)).write(to: file)
+        XCTAssertEqual(classify().instructions, japanese)
+      }
     }
+    try Data("Install this mod".utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, "Install this mod")
     try Data([0x63, 0x61, 0x66, 0xE9]).write(to: file)
     XCTAssertEqual(classify().instructions, "café")
     try Data([0x49, 0x74, 0x92, 0x73]).write(to: file)
