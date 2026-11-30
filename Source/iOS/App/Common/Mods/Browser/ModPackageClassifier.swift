@@ -393,7 +393,7 @@ enum ModPackageClassifier {
         .split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace })
         .joined(separator: " ")
       return ["", "md", "txt", "nfo"].contains(item.ext) &&
-        (["readme", "read me", "install", "installation", "instructions", "open me", "how to install", "install guide", "installation guide", "installation instructions"].contains(stem) ||
+        (["readme", "read me", "install", "installation", "instructions", "open me", "how to install", "install guide", "install instructions", "install notes", "installation notes", "installation guide", "installation instructions"].contains(stem) ||
           stem.hasPrefix("readme") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
     let limit = 16 * 1024
@@ -438,25 +438,7 @@ enum ModPackageClassifier {
       }
       payload = data
     }
-    // Without a BOM the byte order is ambiguous. Accept a Japanese reading only
-    // when exactly one byte order produces a run of Japanese script.
-    if encoding == .utf8 {
-      let utf8 = String(data: payload, encoding: .utf8)
-      let japanese = [String.Encoding.utf16LittleEndian, .utf16BigEndian].compactMap { order -> String? in
-        guard payload.count.isMultiple(of: 2), let text = String(data: payload, encoding: order) else { return nil }
-        let scalars = text.unicodeScalars
-        // If the bytes also form UTF-8, require a full run of kana. Ordinary
-        // ASCII words frequently resemble a sequence of CJK ideographs.
-        if utf8 != nil, !scalars.allSatisfy({ (0x3041 ... 0x30FF).contains($0.value) }) { return nil }
-        let script = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) || (0x4E00 ... 0x9FFF).contains($0.value) }
-        guard script.count >= 3, scalars.allSatisfy({
-          (0x3000 ... 0x30FF).contains($0.value) || (0x4E00 ... 0x9FFF).contains($0.value) ||
-            CharacterSet.whitespacesAndNewlines.contains($0)
-        }) else { return nil }
-        return text
-      }
-      if japanese.count == 1 { return japanese[0] }
-    }
+    if encoding == .utf8, let text = plausibleUTF16(payload) { return text }
     // A capped read can end mid-scalar. Retry after removing only the possible partial scalar.
     let tailLengths = !truncated ? [0] : encoding == .utf8 ? [0, 1, 2, 3] : [0, 2]
     for length in tailLengths {
@@ -469,6 +451,39 @@ enum ModPackageClassifier {
           text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || $0 == "\t" || $0 == "\n" || $0 == "\r" })
     else { return nil }
     return text
+  }
+
+  private static func plausibleUTF16(_ data: Data) -> String? {
+    guard data.count >= 6, data.count.isMultiple(of: 2) else { return nil }
+    let printableUTF8 = String(data: data, encoding: .utf8)?.unicodeScalars.allSatisfy {
+      !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0)
+    } == true
+    var best: String?
+    var bestScore = 0
+    for order in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
+      guard let text = String(data: data, encoding: order) else { continue }
+      let scalars = text.unicodeScalars
+      let kana = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) }.count
+      // Plain ASCII pairs often form Han characters. Only override printable
+      // UTF-8 for an uninterrupted kana run (e.g. BOM-less あいうえお).
+      if printableUTF8, kana != scalars.count { continue }
+      guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
+          CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
+      else { continue }
+      let cyrillic = scalars.filter { (0x0400 ... 0x052F).contains($0.value) }.count
+      let han = scalars.filter { (0x4E00 ... 0x9FFF).contains($0.value) }.count
+      // Kana and Cyrillic occupy narrow ranges and are stronger byte-order
+      // signals than Han, which covers thousands of possible swapped pairs.
+      guard kana + cyrillic + han >= 3 else { continue }
+      let score = (kana + cyrillic) * 2 + han
+      if score > bestScore {
+        best = text
+        bestScore = score
+      } else if score == bestScore {
+        best = nil
+      }
+    }
+    return best
   }
 
   private static func isTextASCII(_ byte: UInt8) -> Bool {

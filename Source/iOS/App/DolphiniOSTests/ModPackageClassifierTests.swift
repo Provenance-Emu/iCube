@@ -174,9 +174,9 @@ final class ModPackageClassifierTests: XCTestCase {
     for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
       try XCTUnwrap(text.data(using: encoding)).write(to: file)
       XCTAssertEqual(classify().instructions, text)
-      for japanese in ["説明書を読んでください", "あいうえお"] {
-        try XCTUnwrap(japanese.data(using: encoding)).write(to: file)
-        XCTAssertEqual(classify().instructions, japanese)
+      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка"] {
+        try XCTUnwrap(instructions.data(using: encoding)).write(to: file)
+        XCTAssertEqual(classify().instructions, instructions)
       }
     }
     try Data("Install this mod".utf8).write(to: file)
@@ -200,7 +200,7 @@ final class ModPackageClassifierTests: XCTestCase {
   }
 
   func testDescriptiveInstallationGuideFilenames() throws {
-    for name in ["Install Guide.txt", "Installation Instructions.md", "README.nfo", "ReadMeFirst.txt", "README.en.txt"] {
+    for name in ["Install Guide.txt", "Install Instructions.txt", "Installation Notes.md", "Installation Instructions.md", "README.nfo", "ReadMeFirst.txt", "README.en.txt"] {
       let file = try write(name, "Apply the patch first.")
       XCTAssertEqual(classify().instructions, "Apply the patch first.", name)
       try FileManager.default.removeItem(at: file)
