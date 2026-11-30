@@ -399,6 +399,19 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(entry?.notes, ["Use after the intro."])
   }
 
+  func testMalformedEncryptedCommandDoesNotFallBackToGecko() {
+    let text = "$Mixed\n04000000 00000001\nABCD-EFGH-1234!"
+    XCTAssertTrue(GeckoCodeParser.parse(text).isEmpty)
+    let entry = GeckoCodeParser.parse(text, format: .actionReplay).first
+    XCTAssertEqual(entry?.lines, ["04000000 00000001", "ABCD-EFGH-1234!"])
+  }
+
+  func testBareActionReplayRetainsIncompleteHexCommand() {
+    let text = "$Incomplete\nABCD-EFGH-12345\n04000000"
+    let entry = GeckoCodeParser.parse(text, format: .actionReplay).first
+    XCTAssertEqual(entry?.lines, ["ABCD-EFGH-12345", "04000000"])
+  }
+
   func testMixedActionReplayBlockIsOfferedInSourceOrder() throws {
     let file = try write("mixed.txt", "$Mixed\nABCD-EFGH-12345\n04000000 00000001")
     let kinds = classify().kinds

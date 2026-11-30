@@ -32,7 +32,7 @@ enum GeckoCodeParser {
   /// [Gecko_Enabled]
   /// $Name
   /// ```
-  /// Bare named blocks default to Gecko unless they contain an encrypted Action Replay line.
+  /// Bare named blocks default to Gecko unless they contain an encrypted Action Replay-shaped line.
   /// Explicit Action Replay sections must contain a valid code line before they are offered for import.
   static func parse(_ text: String, format: ModCodeFormat = .gecko) -> [GeckoCodeEntry] {
     let rawLines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -69,8 +69,9 @@ enum GeckoCodeParser {
     return codes.compactMap { entry in
       var entry = entry
       if !hasSections {
-        let isEncrypted = entry.lines.contains(where: isEncryptedActionReplayLine)
-        guard isEncrypted == (format == .actionReplay) else { return nil }
+        // Route mistyped encrypted lines to Action Replay too, so Gecko cannot drop them.
+        let hasEncryptedShape = entry.lines.contains(where: hasEncryptedActionReplayShape)
+        guard hasEncryptedShape == (format == .actionReplay) else { return nil }
         if format == .gecko {
           entry.lines = entry.lines.compactMap(codeLine)
         }
@@ -102,6 +103,9 @@ enum GeckoCodeParser {
       return true
     }
     let words = line.split(separator: " ")
+    if words.count == 1, let word = words.first {
+      return word.count == 8 && word.allSatisfy(\.isHexDigit)
+    }
     guard words.count >= 2 else { return false }
     // Preserve extra fields and near-hex typos so the bridge can reject the original line.
     let fields = words.prefix(2)
@@ -114,9 +118,13 @@ enum GeckoCodeParser {
     return (words.count == 2 && codeLine(line) != nil) || isEncryptedActionReplayLine(line)
   }
 
+  private static func hasEncryptedActionReplayShape(_ line: String) -> Bool {
+    !line.contains(" ") && line.split(separator: "-", omittingEmptySubsequences: false).map(\.utf8.count) == [4, 4, 5]
+  }
+
   private static func isEncryptedActionReplayLine(_ line: String) -> Bool {
     let groups = line.split(separator: "-", omittingEmptySubsequences: false)
-    guard groups.map(\.utf8.count) == [4, 4, 5] else { return false }
+    guard hasEncryptedActionReplayShape(line) else { return false }
     // Match Dolphin's decryption alphabet, including its I/L, O and S aliases.
     let alphabet = "0123456789ABCDEFGHJKMNPQRTUVWXYZILOS".utf8
     return groups.allSatisfy { group in
