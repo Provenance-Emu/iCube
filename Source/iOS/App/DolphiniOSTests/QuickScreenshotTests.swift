@@ -75,6 +75,18 @@ final class QuickScreenshotTests: XCTestCase {
     XCTAssertTrue(SaveStateService.isPreviewFile(modified: requested.addingTimeInterval(-SaveStateService.previewClockSlack / 2), fromCaptureRequestedAt: requested))
   }
 
+  func test_previewRequestTime_staysAtASessionsFirstCapture() {
+    let first = Date(timeIntervalSinceReferenceDate: 1000)
+    let later = first.addingTimeInterval(120)
+    XCTAssertEqual(SaveStateService.sessionFirstRequest(known: nil, knownSession: nil, session: 7, now: first), first)
+    // The pause menu reappearing asks again while the core is paused: the earlier frame stays valid.
+    XCTAssertEqual(SaveStateService.sessionFirstRequest(known: first, knownSession: 7, session: 7, now: later), first)
+    XCTAssertTrue(SaveStateService.isPreviewFile(modified: first.addingTimeInterval(0.3), fromCaptureRequestedAt: first))
+    // Another game: its first request replaces the old one, and the old game's file is a leftover.
+    XCTAssertEqual(SaveStateService.sessionFirstRequest(known: first, knownSession: 7, session: 8, now: later), later)
+    XCTAssertFalse(SaveStateService.isPreviewFile(modified: first.addingTimeInterval(0.3), fromCaptureRequestedAt: later))
+  }
+
   func test_copyPausePreview_freshFileIsCopied() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

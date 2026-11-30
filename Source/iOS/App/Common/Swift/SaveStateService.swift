@@ -195,8 +195,9 @@ public enum SaveStateService {
 
   private static let previewSessionLock = NSLock()
   private static var previewSessionIdentifier: UInt64?
-  /// When the last capture was asked for. The write is asynchronous and never lands while no frame is
-  /// presented, so a file older than this is a leftover (possibly another game's), not that capture.
+  /// When this game session's first capture was asked for. A file older than that is a leftover of an
+  /// earlier game. Later captures of the same session do not move it: the write is asynchronous and
+  /// never lands while the core is paused, and the frame an earlier capture wrote is still this game's.
   private static var previewRequestedAt: Date?
   /// File times and `Date()` can disagree by a tick; a file this much older than the request still counts.
   static let previewClockSlack: TimeInterval = 1
@@ -211,8 +212,9 @@ public enum SaveStateService {
   /// has a thumbnail (the live capture below can't fire once presenting stops).
   public static func capturePausePreview() {
     previewSessionLock.lock()
-    previewSessionIdentifier = TVEmulationBridge.currentSessionIdentifier()
-    previewRequestedAt = Date()
+    let session = TVEmulationBridge.currentSessionIdentifier()
+    previewRequestedAt = sessionFirstRequest(known: previewRequestedAt, knownSession: previewSessionIdentifier, session: session, now: Date())
+    previewSessionIdentifier = session
     previewSessionLock.unlock()
     TVEmulationBridge.captureScreenshot(toPath: pausePreviewURL.path)
   }
@@ -232,7 +234,13 @@ public enum SaveStateService {
     return (url, modified)
   }
 
-  /// Whether a preview file written at `modified` can be the capture asked for at `requestedAt`.
+  /// The time a session's first capture was asked for: kept across later captures of the same session.
+  static func sessionFirstRequest(known: Date?, knownSession: UInt64?, session: UInt64, now: Date) -> Date {
+    if let known, knownSession == session { return known }
+    return now
+  }
+
+  /// Whether a preview file written at `modified` was written since the session's first capture request.
   static func isPreviewFile(modified: Date, fromCaptureRequestedAt requestedAt: Date?) -> Bool {
     guard let requestedAt else { return false }
     return modified >= requestedAt.addingTimeInterval(-previewClockSlack)

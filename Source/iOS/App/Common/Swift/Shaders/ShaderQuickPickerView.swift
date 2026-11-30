@@ -164,6 +164,7 @@ struct ShaderQuickPickerView: View {
       if capturesLiveFrame { SaveStateService.capturePausePreview() }
       let found = await Task.detached(priority: .userInitiated) { ShaderLibrary.discoverPresets() }.value
       presets = found
+      presetsByPath = Dictionary(found.map { (ShaderLibrary.normalizedPath($0.id.path), $0) }, uniquingKeysWith: { first, _ in first })
       catalog = ShaderBrowserCatalog(presets: found.map { (ShaderLibrary.normalizedPath($0.id.path), $0.name) })
       if let currentPath, let current = catalog.entry(path: currentPath) { expandedCategories.insert(current.category) }
       let fresh = await loadGameFrame(requestedAt: capturesLiveFrame ? openedAt : nil)
@@ -242,9 +243,8 @@ struct ShaderQuickPickerView: View {
     catalog.sections(query: query, looks: looks, favorites: favorites, recents: mru)
   }
 
-  private var presetsByPath: [String: ShaderPreset] {
-    Dictionary(presets.map { (ShaderLibrary.normalizedPath($0.id.path), $0) }, uniquingKeysWith: { first, _ in first })
-  }
+  /// Built once per discovery, not per redraw: sections read it on every keystroke of a search.
+  @State private var presetsByPath: [String: ShaderPreset] = [:]
 
   /// The selected preset's card in its category, or the None card.
   private var defaultFocusID: String {
