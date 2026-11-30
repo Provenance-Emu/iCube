@@ -3,6 +3,7 @@
 
 #if os(iOS)
 import SwiftUI
+import GameController
 
 /// One choice in the Controller menu's Player 1 section.
 struct TopBarDeviceOption: Identifiable, Equatable {
@@ -84,6 +85,7 @@ struct EmulationTopBar: View {
   let overscanFullscreen: Bool
   /// True while anything the bar opened (or the pause menu) is up. When it goes away the bar re-reads its toggles.
   var childPresented = false
+  var padNavigation = false
   /// Where mute and fast-forward are read from; the live state unless a snapshot says otherwise.
   var readToggles: () -> TopBarToggles = TopBarToggles.live
   let open: (TopBarDestination) -> Void
@@ -116,12 +118,18 @@ struct EmulationTopBar: View {
   @State private var volume: Double = 100
   @State private var values = TopBarValues()
 
+  @State private var padFocus = TopBarControl.menu
+  @Environment(\.isEnabled) private var isEnabled
+
   private static let popoverWidth: CGFloat = 320
 
   var body: some View {
     GeometryReader { geometry in
       VStack(spacing: 0) {
         toolbar(width: geometry.size.width, height: geometry.size.height)
+          .task(id: padLayout(size: geometry.size)) {
+            if let layout = padLayout(size: geometry.size) { await navigateWithPad(layout: layout) }
+          }
           .padding(.horizontal, TopBarLayout.horizontalPadding)
           .padding(.vertical, TopBarLayout.verticalPadding)
           .background(.ultraThinMaterial)
@@ -185,45 +193,117 @@ struct EmulationTopBar: View {
   private func toolbarControl(_ control: TopBarControl) -> some View {
     switch control {
     case .menu:
-      toolButton(control, "line.3.horizontal", title: L("Menu"), accessibility: L("Game Menu"), selected: true) { openDirect(.menu) }
+      toolButton(control, "line.3.horizontal", title: L("Menu"), accessibility: L("Game Menu"), selected: true)
     case .save:
-      toolButton(control, "square.and.arrow.down", title: L("Save"), accessibility: L("Quick Save")) {
-        if let onQuickSave { onQuickSave() } else { openDirect(.saves) }
-      }
+      toolButton(control, "square.and.arrow.down", title: L("Save"), accessibility: L("Quick Save"))
     case .load:
-      toolButton(control, "square.and.arrow.up", title: L("Load"), accessibility: L("Quick Load")) {
-        if let onQuickLoad { onQuickLoad() } else { openDirect(.saves) }
-      }
+      toolButton(control, "square.and.arrow.up", title: L("Load"), accessibility: L("Quick Load"))
     case .saves:
-      toolButton(control, "clock.arrow.circlepath", title: L("Saves"), accessibility: L("Save States")) { openDirect(.saves) }
+      toolButton(control, "clock.arrow.circlepath", title: L("Saves"), accessibility: L("Save States"))
     case .fastForward:
-      toolButton(control, "forward.fill", title: L("Speed"), accessibility: L("Fast Forward"), selected: fastForwardEnabled) {
-        fastForwardEnabled = runtime.toggleFastForward()
-        refreshValues()
-      }
+      toolButton(control, "forward.fill", title: L("Speed"), accessibility: L("Fast Forward"), selected: fastForwardEnabled)
     case .audio:
-      toolButton(control, isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", title: L("Audio")) { popover = .audio }
+      toolButton(control, isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", title: L("Audio"))
     case .controller:
-      toolButton(control, "gamecontroller", title: L("Controller")) { popover = .controller }
+      toolButton(control, "gamecontroller", title: L("Controller"))
     case .display:
-      toolButton(control, "display", title: L("Display")) { popover = .display }
+      toolButton(control, "display", title: L("Display"))
     case .shaders:
-      toolButton(control, "square.3.layers.3d", title: L("Shaders"), selected: values.shaderName != nil) { openDirect(.shaders) }
+      toolButton(control, "square.3.layers.3d", title: L("Shaders"), selected: values.shaderName != nil)
     case .options:
-      toolButton(control, "ellipsis.circle", title: L("More")) { popover = .options }
+      toolButton(control, "ellipsis.circle", title: L("More"))
     case .exit:
-      toolButton(control, "xmark.circle", title: L("Exit"), accessibility: L("Exit Game"), destructive: true) { openDirect(.exit) }
+      toolButton(control, "xmark.circle", title: L("Exit"), accessibility: L("Exit Game"), destructive: true)
+    }
+  }
+
+  private func activate(_ control: TopBarControl) {
+    switch control {
+    case .menu: openDirect(.menu)
+    case .save: if let onQuickSave { onQuickSave() } else { openDirect(.saves) }
+    case .load: if let onQuickLoad { onQuickLoad() } else { openDirect(.saves) }
+    case .saves: openDirect(.saves)
+    case .fastForward:
+      fastForwardEnabled = runtime.toggleFastForward()
+      refreshValues()
+    case .audio: popover = .audio
+    case .controller: popover = .controller
+    case .display: popover = .display
+    case .shaders: openDirect(.shaders)
+    case .options: popover = .options
+    case .exit: openDirect(.exit)
     }
   }
 
   private func toolButton(_ control: TopBarControl, _ symbol: String, title: String, accessibility: String? = nil,
-                          selected: Bool = false, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+                          selected: Bool = false, destructive: Bool = false) -> some View {
     TopBarButton(
       symbol: symbol, title: title, caption: values.caption(for: control), accessibility: accessibility ?? title,
       selected: selected, destructive: destructive,
       holdTitle: control.longPressTitle,
-      tap: { act(action) },
+      tap: { act { activate(control) } },
       hold: control.longPress.map { longPress in { act { perform(longPress) } } })
+    .overlay {
+      if padNavigation && padFocus == control {
+        RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue).strokeBorder(Color.accentColor, lineWidth: 3)
+          .allowsHitTesting(false)
+      }
+    }
+  }
+
+  private struct PadLayout: Equatable {
+    let controls: [TopBarControl]
+    let grid: Bool
+  }
+
+  private func padLayout(size: CGSize) -> PadLayout? {
+    guard padNavigation, !childPresented, isEnabled else { return nil }
+    let grid = dynamicTypeSize.isAccessibilitySize
+    let wide = TopBarLayout.usesWideRow(width: size.width, height: size.height, accessibilityType: grid)
+    return PadLayout(controls: wide ? TopBarLayout.wideControls : TopBarLayout.compactControls, grid: grid)
+  }
+
+  /// Poll only during an explicit controller handoff. Adopt the opening A press
+  /// and any input held while a child owns focus before accepting new edges.
+  @MainActor
+  private func navigateWithPad(layout: PadLayout) async {
+    let controls = layout.controls
+    if !controls.contains(padFocus) { padFocus = .menu }
+    var nav = MenuControllerNav()
+    var resync = true
+    while !Task.isCancelled {
+      guard let pad = (GCController.current ?? ControllerManager.shared.controllers.first)?.extendedGamepad else {
+        visibility.hideNow()
+        return
+      }
+      let input = MenuControllerNav.Input(up: pad.dpad.up.isPressed, down: pad.dpad.down.isPressed,
+                                          stickY: pad.leftThumbstick.yAxis.value, a: pad.buttonA.isPressed, b: pad.buttonB.isPressed,
+                                          left: pad.dpad.left.isPressed || pad.leftThumbstick.xAxis.value < -0.5,
+                                          right: pad.dpad.right.isPressed || pad.leftThumbstick.xAxis.value > 0.5)
+      let time = ProcessInfo.processInfo.systemUptime
+      if resync {
+        nav.resync(input, at: time)
+        resync = false
+      } else {
+        for event in nav.update(input, at: time) {
+          if popover != nil {
+            if event == .back { popover = nil }
+            continue
+          }
+          let index = controls.firstIndex(of: padFocus) ?? 0
+          switch event {
+          case .adjust(let step), .adjustRepeat(let step):
+            padFocus = controls[min(max(0, index + step), controls.count - 1)]
+          case .move(let step) where layout.grid:
+            padFocus = controls[min(max(0, index + 2 * step), controls.count - 1)]
+          case .activate: act { activate(padFocus) }
+          case .back: visibility.hideNow(); return
+          default: break
+          }
+        }
+      }
+      try? await Task.sleep(for: .milliseconds(25))
+    }
   }
 
   /// A held button's second action.

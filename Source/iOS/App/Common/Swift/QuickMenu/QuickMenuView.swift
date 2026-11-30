@@ -8,6 +8,9 @@ enum QuickMenuHandoff: Equatable {
   case menu, shaders, exitConfirm
   /// Not the pause menu: the TV switcher strip, over the paused game.
   case bezels
+  #if os(iOS)
+  case toolbar
+  #endif
 }
 
 /// The quick menu (spec §7): a two-row tile panel at the bottom of the screen over the dimmed game.
@@ -63,9 +66,13 @@ struct QuickMenuView: View {
     routed.openShaders = { openPauseMenu(.shaders) }
     routed.requestExit = { openPauseMenu(.exitConfirm) }
     routed.openBezels = { openPauseMenu(.bezels) }
+    var extras = QuickMenuExtras(aspect: QuickMenuHost.aspectBinding(), openMenu: { openPauseMenu(.menu) })
+    #if os(iOS)
+    extras.openToolbar = { openPauseMenu(.toolbar) }
+    #endif
     return QuickMenuModelBuilder.make(
       state: state, bindings: liveBindings, actions: routed,
-      extras: QuickMenuExtras(aspect: QuickMenuHost.aspectBinding(), openMenu: { openPauseMenu(.menu) }))
+      extras: extras)
   }
 
   /// Hands the pause over. The host claims first (a pending token the pause menu adopts), so releasing

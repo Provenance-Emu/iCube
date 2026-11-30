@@ -7,6 +7,7 @@ import SwiftUI
 struct QuickMenuExtras {
   /// Dolphin's aspect setting (`AspectRatio.aspectRaw`); the Scaling tile cycles it on the running game.
   var aspect: Binding<AnyHashable> = .constant(AnyHashable(0))
+  var openToolbar: (() -> Void)?
   /// The full pause menu.
   var openMenu: () -> Void = {}
 }
@@ -38,12 +39,17 @@ enum QuickMenuModelBuilder {
                    extras: QuickMenuExtras = QuickMenuExtras()) -> MenuModel {
     let pause = PauseMenuModelBuilder.make(state: state, bindings: bindings, actions: actions)
     func item(_ id: String) -> MenuItem? { id == scalingID ? scalingItem(extras.aspect) : pause.item(id: id) }
+    var play = playIDs.compactMap(item)
+    if let openToolbar = extras.openToolbar {
+      play.append(MenuItem(id: "toolbar", title: L("Toolbar"), icon: "menubar.rectangle", role: .action(openToolbar),
+                           description: L("Move with the D-pad, select with A, and return with B.")))
+    }
     var display = displayIDs.compactMap(item)
     display.append(MenuItem(id: menuID, title: L("Menu"), icon: "line.3.horizontal", tint: .blue,
                             role: .action(extras.openMenu), description: L("Everything else: saves, cheats, controllers, settings.")))
     if let exit = pause.item(id: exitID) { display.append(exit) }
     return MenuModel(sections: [
-      MenuSection(id: playSectionID, header: L("Play"), items: playIDs.compactMap(item)),
+      MenuSection(id: playSectionID, header: L("Play"), items: play),
       MenuSection(id: displaySectionID, header: L("Display"), items: display),
     ])
   }
