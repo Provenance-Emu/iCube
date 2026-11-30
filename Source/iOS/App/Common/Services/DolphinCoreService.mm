@@ -50,9 +50,10 @@ namespace
 /// Total time UIKit may wait for the host queue, core stop and final writes.
 constexpr auto kTerminateBudget = std::chrono::seconds(3);
 constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
-std::atomic<bool> s_terminationHandled{false};
+std::atomic<bool> s_finalWritesStarted{false};
 
-/// Ends the process before C++ static destruction, with fallback writes when UIKit skips willTerminate.
+/// Ends the process before C++ static destruction, with fallback writes when UIKit skips
+/// willTerminate.
 ///
 /// exit() is reached two ways, both while other threads still run: after willTerminate (the user
 /// swiping the app away), and straight from UIKit's SIGTERM handler, which skips willTerminate and
@@ -63,11 +64,19 @@ std::atomic<bool> s_terminationHandled{false};
 /// so registering this after UICommon::Init (and again in willTerminate) runs it before them.
 void ExitWithoutStaticDestructors()
 {
-  if (!s_terminationHandled.load())
+  if (!s_finalWritesStarted.load())
   {
-    Metal::FlushPipelineArchive();
-    ICubePGOFlush();
-    Config::Save();
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      if (!s_finalWritesStarted.exchange(true))
+      {
+        Config::Save();
+        ICubePGOFlush();
+        Metal::FlushPipelineArchive();
+      }
+      dispatch_semaphore_signal(finished);
+    });
+    dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC));
   }
   _exit(0);
 }
@@ -365,20 +374,24 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
 
 - (void)applicationWillTerminate:(UIApplication*)application
 {
-  // willTerminate owns the final writes. The exit hook must not wait for them again
-  // if this deadline expires while the host queue still holds a core or config lock.
-  s_terminationHandled.store(true);
   const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
-  const auto timeout = dispatch_time(
-      DISPATCH_TIME_NOW, std::chrono::duration_cast<std::chrono::nanoseconds>(kTerminateBudget).count());
+  const auto timeout =
+      dispatch_time(DISPATCH_TIME_NOW,
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(kTerminateBudget).count());
   dispatch_semaphore_t finished = dispatch_semaphore_create(0);
 
   // Save and stop without tearing down shared state while other threads still use
   // Config and logging (ICUBE-G). The deadline includes Core::Stop itself (ICUBE-Q2).
-  DOLHostQueueRunAsync(^{
-    if (std::chrono::steady_clock::now() < deadline)
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    if (std::chrono::steady_clock::now() < deadline && !s_finalWritesStarted.exchange(true))
     {
-      ICubePGOFlush();
+      Config::Save();
+      if (std::chrono::steady_clock::now() < deadline)
+        ICubePGOFlush();
+      if (std::chrono::steady_clock::now() < deadline)
+        Metal::FlushPipelineArchive();
+    }
+    DOLHostQueueRunAsync(^{
       auto& system = Core::System::GetInstance();
       if (Core::IsRunning(system) && std::chrono::steady_clock::now() < deadline)
       {
@@ -389,13 +402,8 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
           std::this_thread::sleep_for(kTerminateStopPoll);
         }
       }
-
-      if (std::chrono::steady_clock::now() < deadline)
-        Config::Save();
-      if (std::chrono::steady_clock::now() < deadline)
-        Metal::FlushPipelineArchive();
-    }
-    dispatch_semaphore_signal(finished);
+      dispatch_semaphore_signal(finished);
+    });
   });
   dispatch_semaphore_wait(finished, timeout);
 
