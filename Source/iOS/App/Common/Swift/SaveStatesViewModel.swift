@@ -7,6 +7,7 @@ final class SaveStatesViewModel: ObservableObject {
   @Published var grouped: [(gameID: String, states: [SaveStateInfo])] = []
   @Published var thumbnails: [UUID: UIImage] = [:]
 
+  private var thumbnailGeneration = 0
   private let provider: SaveStateProviding
   private let isCurrentBootModded: () -> Bool
 
@@ -83,10 +84,14 @@ final class SaveStatesViewModel: ObservableObject {
   }
 
   private func preloadThumbnails(for items: [SaveStateInfo]) async {
+    // A filesystem scan creates fresh state IDs. Release the previous scan's decoded images.
+    thumbnailGeneration += 1
+    let generation = thumbnailGeneration
+    thumbnails.removeAll()
     for item in items {
-      if let image = await provider.thumbnail(for: item) {
-        thumbnails[item.id] = image
-      }
+      let image = await provider.thumbnail(for: item)
+      guard generation == thumbnailGeneration, !Task.isCancelled else { return }
+      if let image { thumbnails[item.id] = image }
     }
   }
 }
