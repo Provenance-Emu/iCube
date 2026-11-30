@@ -1,3 +1,4 @@
+import struct ContinuityKit.ContinuityV2Session
 import Foundation
 import PVContinuity
 import XCTest
@@ -113,6 +114,25 @@ private actor PeerTransport: ContinuityTransport {
   override func tearDown() async throws { try? FileManager.default.removeItem(at: UserFolderUtil.root) }
   func advertisement(token: String = "") -> ContinuityAdvertisement {
     .init(sessionId: "s", token: token, game: nil, urlCandidates: [URL(string: "http://peer.local")!], sharesLibrary: true)
+  }
+
+  func testLiveOfferExpiresWhenDolphinBootChanges() async {
+    let host = ICubeLiveHandoff()
+    let session = ContinuityV2Session(key: "GALE01", identity: .init(system: "com.provenance.gamecube", title: "Test", sizeBytes: 3))
+    let game = UserFolderUtil.root.appendingPathComponent("Software/example.iso")
+    let boot = TVEmulationBridge.currentSessionIdentifier()
+    await host.begin(session, boot: boot, disc: game)
+    let original = await host.currentSession()
+    XCTAssertEqual(original?.description, session)
+    await host.begin(session, boot: boot, disc: game)
+    let replacement = await host.currentSession()
+    XCTAssertNotEqual(original?.id, replacement?.id)
+    await host.begin(session, boot: boot + 1, disc: game)
+    let stale = await host.currentSession()
+    XCTAssertNil(stale)
+    await host.end()
+    let ended = await host.currentSession()
+    XCTAssertNil(ended)
   }
 
   func testCancelledPairingApprovalFinishesWithoutUserResponse() async {
@@ -285,25 +305,6 @@ private actor PeerTransport: ContinuityTransport {
     await pairing.value
     XCTAssertTrue(ContinuityManager.shared.recordedHosts.isEmpty)
     XCTAssertEqual(controller.phase, .failed("Cancelled."))
-  }
-
-  func testSuccessfulHandoffPairingRemembersHost() async {
-    let peer = PeerTransport(paired: false)
-    await peer.setPairCompleteStatus(200)
-    let controller = ContinuityReceiveController(identity: .init(name: "receiver"), transport: peer)
-    await controller.receive(from: advertisement())
-    await controller.submitPairingCode("123456")
-    XCTAssertEqual(ContinuityManager.shared.recordedHosts.first?.serverId, peer.identity.id)
-    XCTAssertEqual(ContinuityManager.shared.recordedHosts.count, 1)
-  }
-
-  func testIdleHandoffPairingStillRemembersApprovedHost() async {
-    let peer = PeerTransport(paired: false)
-    let controller = ContinuityReceiveController(identity: .init(name: "receiver"), transport: peer)
-    await controller.receive(from: advertisement())
-    await controller.submitPairingCode("123456")
-    XCTAssertEqual(ContinuityManager.shared.recordedHosts.first?.serverId, peer.identity.id)
-    XCTAssertEqual(controller.phase, .finished(.failed(.noActiveSession)))
   }
 
   func testWrongPairingCodeCanBeRetried() async {
@@ -511,25 +512,6 @@ private actor PeerTransport: ContinuityTransport {
     XCTAssertEqual(secondController.phase, .failed("Cancelled."))
   }
 
-  func testCancelledReceiveCannotLaunchWhenManifestReturnsLate() async {
-    let peer = PeerTransport()
-    await peer.setDelayedManifest()
-    let controller = ContinuityReceiveController(identity: .init(name: "receiver"), transport: peer)
-    let receive = Task { await controller.receive(from: advertisement(token: "handoff")) }
-    for _ in 0 ..< 10000 {
-      if await peer.manifestEntered { break }
-      await Task.yield()
-    }
-    let entered = await peer.manifestEntered
-    XCTAssertTrue(entered)
-    controller.cancel()
-    await peer.unblockManifest()
-    await receive.value
-    XCTAssertEqual(controller.phase, .finished(.failed(.cancelled)))
-    XCTAssertTrue(TVEmulationBridge.launched.isEmpty)
-    XCTAssertTrue(TVLibraryBridge.registered.isEmpty)
-  }
-
   func testSelectedPeerMismatchRejectsLibraryAuthBeforeCatalog() async {
     let peer = PeerTransport()
     let controller = ContinuityLibraryBrowseController(identity: .init(name: "receiver"), transport: peer)
@@ -540,18 +522,6 @@ private actor PeerTransport: ContinuityTransport {
     let requests = await peer.requests
     XCTAssertFalse(requests.contains(ContinuityRoutes.libraryCatalog))
     XCTAssertFalse(requests.contains(ContinuityRoutes.libraryAuthComplete))
-  }
-
-  func testSelectedPeerMismatchRejectsHandoffAuthBeforeManifest() async {
-    let peer = PeerTransport()
-    let controller = ContinuityReceiveController(identity: .init(name: "receiver"), transport: peer)
-    var selected = advertisement()
-    selected.peerId = "different-selected-trusted-peer"
-    await controller.receive(from: selected)
-    let requests = await peer.requests
-    XCTAssertFalse(requests.contains(ContinuityRoutes.authComplete))
-    XCTAssertFalse(requests.contains(ContinuityRoutes.mint))
-    XCTAssertTrue(TVEmulationBridge.launched.isEmpty)
   }
 
   func testDigestCacheAvoidsRehashingUnchangedFile() throws {

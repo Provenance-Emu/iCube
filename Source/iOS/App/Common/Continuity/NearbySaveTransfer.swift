@@ -1,10 +1,6 @@
-import ContinuityKit
-import struct ContinuityKit.ContinuityV2Request
-import struct ContinuityKit.ContinuityV2Response
-import struct ContinuityKit.ContinuityV2TransferManifest
-
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
+import ContinuityKit
 import CryptoKit
 import Foundation
 

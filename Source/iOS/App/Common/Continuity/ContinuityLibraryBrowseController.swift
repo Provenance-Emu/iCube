@@ -7,14 +7,6 @@ import PVRemoteLibrary
 
 /// Drives the browsing half of nearby library sharing: authenticate, list the
 /// peer's games, and copy one.
-///
-/// Deliberately **not** folded into `ContinuityReceiveController`. That type
-/// ends every path in `ContinuityFallbackMachine`'s verdict, because a handoff
-/// is about resuming at a point and the interesting question is what to do when
-/// the save state does not arrive. A library copy has no save state to lose: it
-/// either lands a disc image or it does not, and dressing that up in the
-/// ladder's vocabulary ("starting from your most recent save instead") would be
-/// a lie about what just happened.
 @MainActor
 final class ContinuityLibraryBrowseController: ObservableObject {
   enum Phase: Equatable {

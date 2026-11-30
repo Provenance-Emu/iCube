@@ -27,7 +27,7 @@ for name in ("PVSyncRules", "PVWebServer", "PVContinuity", "PVRemoteLibrary", "P
         target.symlink_to(args.checkouts.resolve() / name / "Sources" / name, target_is_directory=True)
 host = sources / "Host"
 host.mkdir(exist_ok=True)
-for name in ("ContinuityLibraryBrowseController.swift", "ContinuityReceiveController.swift", "ContinuityPaths.swift", "ICubeContinuityFileProvider.swift"):
+for name in ("ContinuityLibraryBrowseController.swift", "ContinuityPaths.swift", "ICubeContinuityFileProvider.swift"):
     # Combine is implicitly available through the application target's imports.
     (host / name).write_text("import Combine\n" + (app / "Common/Continuity" / name).read_text())
 manager = (app / "Common/Continuity/ContinuityManager.swift").read_text()
@@ -83,7 +83,7 @@ let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v
     .target(name: "PVWebServer", resources: [.process("Resources")]),
     .target(name: "PVContinuity", dependencies: ["PVSyncRules", "PVWebServer"]),
     .target(name: "Host", dependencies: ["PVContinuity", "PVSyncRules", "ContinuityKit", "PVRemoteLibrary", "PVSystems"]),
-    .testTarget(name: "ControllerTests", dependencies: ["Host", "PVContinuity"], path: "Tests")
+    .testTarget(name: "ControllerTests", dependencies: ["Host", "PVContinuity", "ContinuityKit"], path: "Tests")
 ''' + extra_targets + "])\n")
 print(f"Harness: {scratch}", flush=True)
 action = ["build", "--target", "Host"] if args.build_only else ["test"]
