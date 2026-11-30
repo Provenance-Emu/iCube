@@ -32,12 +32,13 @@ enum GeckoCodeParser {
   /// [Gecko_Enabled]
   /// $Name
   /// ```
-  /// A file with no section headers at all is read whole, as a bare codes list. Codes with no
-  /// valid line, and everything outside `[Gecko]` / `[Gecko_Enabled]`, are ignored.
+  /// Bare named blocks default to Gecko unless they contain an encrypted Action Replay line.
+  /// Explicit Action Replay sections must contain a valid code line before they are offered for import.
   static func parse(_ text: String, format: ModCodeFormat = .gecko) -> [GeckoCodeEntry] {
     let rawLines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
     let hasSections = rawLines.contains { $0.hasPrefix("[") && $0.hasSuffix("]") && !$0.hasPrefix("$") }
-    var section = !hasSections && format == .gecko ? "gecko" : ""
+    let keepWholeBlock = format == .actionReplay || !hasSections
+    var section = hasSections ? "" : format.rawValue
     var codes: [GeckoCodeEntry] = []
     var enabledNames: Set<String> = []
 
@@ -51,8 +52,8 @@ enum GeckoCodeParser {
           codes.append(header(String(line.dropFirst()), format: format))
         } else if line.hasPrefix("*") {
           if !codes.isEmpty { codes[codes.count - 1].notes.append(String(line.dropFirst()).trimmingCharacters(in: .whitespaces)) }
-        } else if format == .actionReplay, !codes.isEmpty, !line.hasPrefix("#"), !line.hasPrefix(";") {
-          // Keep the entire block. Dolphin validates and decrypts it as one code.
+        } else if keepWholeBlock, !codes.isEmpty, !line.hasPrefix("#"), !line.hasPrefix(";") {
+          // Retain the block for Action Replay detection and validation.
           let code = line.prefix { $0 != "#" }.split(whereSeparator: \.isWhitespace).joined(separator: " ")
           if !code.isEmpty { codes[codes.count - 1].lines.append(code) }
         } else if let code = codeLine(line), !codes.isEmpty {
@@ -60,8 +61,19 @@ enum GeckoCodeParser {
         }
       }
     }
-    return codes.filter { !$0.lines.isEmpty }.map { entry in
+    if hasSections, format == .actionReplay {
+      // Keep malformed entries in a recognized file so installation can report their rejection.
+      guard codes.contains(where: { $0.lines.contains(where: isActionReplayLine) }) else { return [] }
+    }
+
+    return codes.compactMap { entry in
       var entry = entry
+      if !hasSections {
+        let isEncrypted = entry.lines.contains(where: isEncryptedActionReplayLine)
+        guard isEncrypted == (format == .actionReplay) else { return nil }
+        if format == .gecko { entry.lines = entry.lines.compactMap(codeLine) }
+      }
+      guard !entry.lines.isEmpty else { return nil }
       entry.isEnabled = enabledNames.contains(entry.name)
       return entry
     }
@@ -75,6 +87,23 @@ enum GeckoCodeParser {
       name = String(name[..<open]).trimmingCharacters(in: .whitespaces)
     }
     return GeckoCodeEntry(name: name, creator: creator, notes: [], lines: [], isEnabled: false)
+  }
+
+  private static func isActionReplayLine(_ line: String) -> Bool {
+    let words = line.split(separator: " ")
+    return (words.count == 2 && codeLine(line) != nil) || isEncryptedActionReplayLine(line)
+  }
+
+  private static func isEncryptedActionReplayLine(_ line: String) -> Bool {
+    let groups = line.split(separator: "-", omittingEmptySubsequences: false)
+    guard groups.map(\.utf8.count) == [4, 4, 5] else { return false }
+    // Match Dolphin's decryption alphabet, including its I/L, O and S aliases.
+    let alphabet = "0123456789ABCDEFGHJKMNPQRTUVWXYZILOS".utf8
+    return groups.allSatisfy { group in
+      group.utf8.allSatisfy { byte in
+        alphabet.contains(byte) || ((97...122).contains(byte) && alphabet.contains(byte - 32))
+      }
+    }
   }
 
   private static func codeLine(_ line: String) -> String? {

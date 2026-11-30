@@ -6057,6 +6057,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Comfortable" = "標準";
 "Large" = "大";
 "Action Replay Codes" = "アクションリプレイコード";
+"Added %d cheat code to %@ and turned it on." = "%d 個のチートコードを %@ に追加して有効にしました。";
 "Added %d cheat codes to %@ and turned them on." = "%d 個のチートコードを %@ に追加して有効にしました。";
 "Cheat codes only run while cheats are enabled in the settings." = "チートコードを使用するには設定でチートを有効にしてください。";
 "Add the game to your library first; cheat codes are stored per game." = "先にゲームをライブラリに追加してください。チートコードはゲームごとに保存されます。";

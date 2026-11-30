@@ -502,7 +502,9 @@ final class ModInstallModel: ObservableObject {
     let store: any GeckoCodeStoring = format == .gecko ? CoreGeckoStore() : CoreActionReplayStore()
     let result = try ModContentInstaller.installGecko(text: text, gameID: game.gameID, revision: game.revision,
                                                       store: store, format: format, codeIndex: codeIndex)
-    var parts = [String(format: L("Added %d cheat codes to %@ and turned them on."), result.added.count, game.title)]
+    let addedMessage = result.added.count == 1 ? L("Added %d cheat code to %@ and turned it on.")
+      : L("Added %d cheat codes to %@ and turned them on.")
+    var parts = [String(format: addedMessage, result.added.count, game.title)]
     if !result.alreadyPresent.isEmpty {
       parts.append(String(format: L("%d were already there."), result.alreadyPresent.count))
     }

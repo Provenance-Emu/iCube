@@ -379,7 +379,36 @@ final class ModPackageClassifierTests: XCTestCase {
   func testMixedCheatFileOffersBothEngines() throws {
     let file = try write("mixed.ini", "[ActionReplay]\n$One\nABCD-EFGH-12345\n[Gecko]\n$Two\n04000000 00000000")
     let kinds = classify().kinds
-    XCTAssertTrue(kinds.contains(.codes(file: file, format: .gecko)))
-    XCTAssertTrue(kinds.contains(.codes(file: file, format: .actionReplay)))
+    XCTAssertTrue(hasCodes(.gecko, at: file, in: kinds))
+    XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
+  }
+  func testBareEncryptedActionReplayAndPlainGeckoUseSeparateEngines() throws {
+    let file = try write("mixed.txt", "$One\nABCD-EFGH-12345 # encrypted\n04000000 00000000\n$Two\n04000000 00000000")
+    let kinds = classify().kinds
+    XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
+    XCTAssertTrue(hasCodes(.gecko, at: file, in: kinds))
+    let text = try String(contentsOf: file, encoding: .utf8)
+    XCTAssertEqual(GeckoCodeParser.parse(text, format: .actionReplay).map(\.name), ["One"])
+    XCTAssertEqual(GeckoCodeParser.parse(text).map(\.name), ["Two"])
+  }
+
+  func testActionReplayProseStaysInReplacementTree() throws {
+    let file = try write("files/res/dialogue.txt", "[ActionReplay]\n$Title\nThis is dialogue.")
+    let kinds = classify().kinds
+    XCTAssertFalse(hasCodes(.actionReplay, at: file, in: kinds))
+    XCTAssertEqual(try XCTUnwrap(gameFiles(kinds)).groups.flatMap(\.files), ["res/dialogue.txt"])
+  }
+
+  func testRecognizedActionReplayFileRetainsMalformedBlocksForInstallErrors() {
+    let text = "[ActionReplay]\n$Valid\n04000000 00000000\n$Broken\ninvalid"
+    let entries = GeckoCodeParser.parse(text, format: .actionReplay)
+    XCTAssertEqual(entries.map(\.codeText), ["04000000 00000000", "invalid"])
+  }
+
+  private func hasCodes(_ format: ModCodeFormat, at file: URL, in kinds: [ModPackageKind]) -> Bool {
+    kinds.contains { kind in
+      guard case .codes(let url, let detectedFormat) = kind else { return false }
+      return detectedFormat == format && path(url) == path(file)
+    }
   }
 }
