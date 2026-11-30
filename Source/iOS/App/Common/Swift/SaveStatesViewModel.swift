@@ -44,9 +44,11 @@ final class SaveStatesViewModel: ObservableObject {
       return ad > bd
     }
     grouped = sorted
-    // Optionally preload a few thumbnails from each group
-    let top = sorted.flatMap { $0.1.prefix(3) }
-    await preloadThumbnails(for: Array(top), generation: generation)
+    thumbnails.removeAll()
+  }
+
+  func thumbnail(for state: SaveStateInfo) async -> UIImage? {
+    await provider.thumbnail(for: state)
   }
 
   func delete(state: SaveStateInfo, inGameID: String? = nil) {
