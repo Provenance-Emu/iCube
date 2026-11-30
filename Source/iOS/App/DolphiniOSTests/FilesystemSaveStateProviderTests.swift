@@ -11,12 +11,14 @@ final class FilesystemSaveStateProviderTests: XCTestCase {
       "ABCDEF-one.dol.s01": "ABCDEF-one.dol",
       "ABCDEF-two.auto": "ABCDEF-two",
       "Homebrew.quick-00000000-0000-0000-0000-000000000001.sav": "Homebrew",
+      "GZLE01.quick-00000000-0000-0000-0000-000000000002.S01": "GZLE01",
       "GALE01 Slot-3.sav": "GALE01",
     ]
     for filename in expected.keys {
       try Data([0]).write(to: folder.appendingPathComponent(filename))
     }
     let groups = await FilesystemSaveStateProvider(root: folder).statesGroupedByGame()
+    XCTAssertEqual(groups["GZLE01"]?.first?.isQuickSave, false)
     for (filename, id) in expected {
       XCTAssertEqual(groups[id]?.map { $0.path.lastPathComponent }, [filename])
     }
