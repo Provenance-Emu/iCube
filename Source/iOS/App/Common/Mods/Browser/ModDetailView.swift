@@ -207,6 +207,8 @@ struct ModFileView: View {
   /// keep: leaving this screen, or closing the browser, does not stop its download.
   @StateObject private var model: ModInstallModel
 
+  @State private var codeQuery = ""
+  private var searchTerm: String { codeQuery.trimmingCharacters(in: .whitespacesAndNewlines) }
   @State private var expandedCodeSections: Set<Int> = []
   private static let maxListedCodes = 8
   private static let maxListedOptions = 6
@@ -223,7 +225,15 @@ struct ModFileView: View {
       infoSection
       actionSection
       if case .ready(let classification) = model.phase {
-        installAllSection(classification)
+        if !model.codeNames.isEmpty {
+          Section {
+            TextField(L("Search code names"), text: $codeQuery)
+            if !codeQuery.isEmpty {
+              Button(L("Clear Search")) { codeQuery = "" }
+            }
+          }
+        }
+        if searchTerm.isEmpty { installAllSection(classification) }
         ForEach(Array(classification.kinds.enumerated()), id: \.offset) { index, kind in kindSection(kind, at: index) }
         if !classification.skippedPrograms.isEmpty {
           Section {
@@ -407,12 +417,22 @@ struct ModFileView: View {
   /// One codes file. Says what is in it and what adding it does, since "import" alone says neither.
   private func codesSection(_ codesFile: URL, format: ModCodeFormat, at index: Int) -> some View {
     let names = model.codeNames[format]?[codesFile] ?? []
+    let visibleIndices: [Int]
+    if searchTerm.isEmpty {
+      visibleIndices = Array(names.indices.prefix(expandedCodeSections.contains(index) ? names.count : Self.maxListedCodes))
+    } else {
+      visibleIndices = names.indices.filter { names[$0].localizedStandardContains(searchTerm) }
+    }
     return Section {
       Text(codesFile.lastPathComponent)
-      if model.ownedGame != nil {
+      if searchTerm.isEmpty, model.ownedGame != nil {
         installButton(String(format: L("Install All (%d)"), names.count), at: index)
       }
-      ForEach(Array(names.prefix(expandedCodeSections.contains(index) ? names.count : Self.maxListedCodes).enumerated()), id: \.offset) { offset, name in
+      if !searchTerm.isEmpty, visibleIndices.isEmpty {
+        Text(L("No matching codes")).foregroundColor(.secondary)
+      }
+      ForEach(visibleIndices, id: \.self) { offset in
+        let name = names[offset]
         if model.ownedGame != nil {
           let installed = model.hasInstalledCode(section: index, index: offset)
           Button {
@@ -425,7 +445,7 @@ struct ModFileView: View {
           Text(verbatim: name)
         }
       }
-      if names.count > Self.maxListedCodes {
+      if searchTerm.isEmpty, names.count > Self.maxListedCodes {
         Button(expandedCodeSections.contains(index) ? L("Show Less") : L("Show More")) {
           if !expandedCodeSections.insert(index).inserted { expandedCodeSections.remove(index) }
         }

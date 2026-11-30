@@ -6062,3 +6062,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Cheat codes only run while cheats are enabled in the settings." = "チートコードを使用するには設定でチートを有効にしてください。";
 "Add the game to your library first; cheat codes are stored per game." = "先にゲームをライブラリに追加してください。チートコードはゲームごとに保存されます。";
 "%@: Dolphin could not add %d code(s). Check these entries: %@" = "%1$@：Dolphin は %2$d 件のコードを追加できませんでした。次の項目を確認してください：%3$@";
+"Search code names" = "コード名を検索";
+"No matching codes" = "一致するコードはありません";

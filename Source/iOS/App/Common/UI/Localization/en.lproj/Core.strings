@@ -6117,3 +6117,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Cheat codes only run while cheats are enabled in the settings." = "Cheat codes only run while cheats are enabled in the settings.";
 "Add the game to your library first; cheat codes are stored per game." = "Add the game to your library first; cheat codes are stored per game.";
 "%@: Dolphin could not add %d code(s). Check these entries: %@" = "%@: Dolphin could not add %d code(s). Check these entries: %@";
+"Search code names" = "Search code names";
+"No matching codes" = "No matching codes";
