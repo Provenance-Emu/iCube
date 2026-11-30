@@ -229,7 +229,11 @@
 }
 - (NSString*)title
 {
-  return [LibraryMetadataService customTitleFor:self] ?: _title;
+  return [LibraryMetadataService customTitleFor:self] ?: self.originalTitle;
+}
+- (NSString*)originalTitle
+{
+  return _title;
 }
 - (NSString*)filePath
 {
