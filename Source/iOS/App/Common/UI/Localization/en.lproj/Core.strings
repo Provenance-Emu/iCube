@@ -6135,3 +6135,4 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "All games" = "All games";
 "Same as all games" = "Same as all games";
 "Virtual Console skins" = "Virtual Console skins";
+"No skins for this controller and orientation." = "No skins for this controller and orientation.";

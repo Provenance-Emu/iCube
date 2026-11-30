@@ -54,7 +54,8 @@ struct SkinPickerView: View {
       library.skins.contains { SkinFamily(gameType: $0.gameType) == family }
     }
     let skins = library.skins.filter {
-      SkinFamily(gameType: $0.gameType) == gameFamily && $0.gameType.padKinds.contains(padKind)
+      SkinFamily(gameType: $0.gameType) == gameFamily && $0.gameType.padKinds.contains(padKind) &&
+        (gameFamily == nil || hasLayout($0))
     }
     let selected = library.selectedSkin(for: padKind, orientation: orientation, family: gameFamily)
     List {
@@ -108,7 +109,13 @@ struct SkinPickerView: View {
           }
         }
       } footer: {
-        if skins.isEmpty { Text(L("No skins imported for this controller yet. Use Import… to add a .deltaskin or .manicskin file.")) }
+        if skins.isEmpty {
+          if gameFamily == nil {
+            Text(L("No skins imported for this controller yet. Use Import… to add a .deltaskin or .manicskin file."))
+          } else {
+            Text(L("No skins for this controller and orientation."))
+          }
+        }
       }
       Section {
         Toggle(L("Virtual Console skins"), isOn: $virtualConsoleSkins)
@@ -163,8 +170,12 @@ struct SkinPickerView: View {
     memberships = loaded
     for kind in padKinds {
       for orientation in [TouchOverlayOrientation.portrait, .landscape] {
-        if let pick = library.selectedSkin(for: kind, orientation: orientation), let groupId = loaded[pick.id]?.groupId {
-          expandedFamilies.insert("group:\(groupId)")
+        let gameFamilies: [SkinFamily?] = [nil] + SkinFamily.allCases.map(Optional.some)
+        for family in gameFamilies {
+          if let pick = library.selectedSkin(for: kind, orientation: orientation, family: family),
+             let groupId = loaded[pick.id]?.groupId {
+            expandedFamilies.insert("group:\(groupId)")
+          }
         }
       }
     }
