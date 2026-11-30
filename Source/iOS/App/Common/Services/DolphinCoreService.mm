@@ -319,6 +319,20 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   // No-op on a non-instrumented (shipping) core.
   ICubePGOFlush();
 
+  __block UIBackgroundTaskIdentifier archiveTask = UIBackgroundTaskInvalid;
+  void (^endArchiveTask)(void) = ^{
+    if (archiveTask == UIBackgroundTaskInvalid)
+      return;
+    [application endBackgroundTask:archiveTask];
+    archiveTask = UIBackgroundTaskInvalid;
+  };
+  archiveTask = [application beginBackgroundTaskWithName:@"Persist Metal pipeline archive"
+                                       expirationHandler:endArchiveTask];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    Metal::FlushPipelineArchive();
+    dispatch_async(dispatch_get_main_queue(), endArchiveTask);
+  });
+
   // "Resume Where I Left Off" used to save only at a clean Quit, so a game the system ended in the
   // background (memory pressure, swipe-away, low battery) resumed from the last Quit or not at all.
   // Save here, where the process is still guaranteed time. Off the main thread: the save takes the
@@ -339,7 +353,6 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   task = [application beginBackgroundTaskWithName:@"Persist game session"
                                 expirationHandler:endTask];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    Metal::FlushPipelineArchive();
     [TVEmulationBridge saveResumeStateKeepingGameRunning];
     endTask();
   });
