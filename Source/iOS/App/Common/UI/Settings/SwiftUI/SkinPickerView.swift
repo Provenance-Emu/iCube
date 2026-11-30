@@ -31,6 +31,8 @@ struct SkinPickerView: View {
   @ObservedObject private var library: SkinLibrary
   @State private var padKind: TouchOverlayPadKind
   @State private var orientation: TouchOverlayOrientation
+  @State private var gameFamily: SkinFamily?
+  @AppStorage(VirtualConsoleFamily.enabledKey) private var virtualConsoleSkins = true
   @State private var showImporter = false
   @State private var showStore = false
   @State private var alertMessage: String?
@@ -48,8 +50,13 @@ struct SkinPickerView: View {
   }
 
   var body: some View {
-    let skins = library.skins.filter { $0.gameType.padKinds.contains(padKind) }
-    let selected = library.selectedSkin(for: padKind, orientation: orientation)
+    let gameFamilies = SkinFamily.allCases.filter { family in
+      library.skins.contains { SkinFamily(gameType: $0.gameType) == family }
+    }
+    let skins = library.skins.filter {
+      SkinFamily(gameType: $0.gameType) == gameFamily && $0.gameType.padKinds.contains(padKind)
+    }
+    let selected = library.selectedSkin(for: padKind, orientation: orientation, family: gameFamily)
     List {
       Section {
         if padKinds.count > 1 {
@@ -63,9 +70,18 @@ struct SkinPickerView: View {
           Text(L("Landscape")).tag(TouchOverlayOrientation.landscape)
         }
         .pickerStyle(.segmented)
+        if !gameFamilies.isEmpty {
+          Picker(L("Game type"), selection: $gameFamily) {
+            Text(L("All games")).tag(nil as SkinFamily?)
+            ForEach(gameFamilies, id: \.self) { family in
+              Text(family.title).tag(Optional.some(family))
+            }
+          }
+          .pickerStyle(.segmented)
+        }
       }
       Section {
-        row(title: L("Swift-drawn (default)"), subtitle: nil, isSelected: selected == nil, onSelect: { library.select(nil, for: padKind, orientation: orientation) }, thumbnail: {
+        row(title: gameFamily == nil ? L("Swift-drawn (default)") : L("Same as all games"), subtitle: nil, isSelected: selected == nil, onSelect: { library.select(nil, for: padKind, orientation: orientation, family: gameFamily) }, thumbnail: {
           Image(systemName: "gamecontroller")
             .font(.title2)
             .frame(width: Self.thumbnailHeight, height: Self.thumbnailHeight)
@@ -93,6 +109,14 @@ struct SkinPickerView: View {
         }
       } footer: {
         if skins.isEmpty { Text(L("No skins imported for this controller yet. Use Import… to add a .deltaskin or .manicskin file.")) }
+      }
+      Section {
+        Toggle(L("Virtual Console skins"), isOn: $virtualConsoleSkins)
+      }
+    }
+    .onChange(of: gameFamilies) { _, available in
+      if let gameFamily, !available.contains(gameFamily) {
+        self.gameFamily = nil
       }
     }
     .navigationTitle(L("Skins"))
@@ -147,7 +171,7 @@ struct SkinPickerView: View {
   }
 
   private func skinRow(_ skin: InstalledSkin, title: String, selected: InstalledSkin?) -> some View {
-    row(title: title, subtitle: hasLayout(skin) ? nil : L("No layout for this orientation"), isSelected: selected == skin, onSelect: { library.select(skin, for: padKind, orientation: orientation) }, thumbnail: {
+    row(title: title, subtitle: hasLayout(skin) ? nil : L("No layout for this orientation"), isSelected: selected == skin, onSelect: { library.select(skin, for: padKind, orientation: orientation, family: gameFamily) }, thumbnail: {
       SkinThumbnail(skin: skin, padKind: padKind, orientation: orientation,
                     canvas: orientation == .portrait ? Self.portraitCanvas : Self.landscapeCanvas,
                     height: Self.thumbnailHeight, cornerRadius: Self.thumbnailCornerRadius)

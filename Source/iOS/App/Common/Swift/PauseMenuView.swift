@@ -89,6 +89,10 @@ internal struct PauseMenuView: View {
   /// Where Settings opens; nil opens the root.
   @State private var settingsLink: SettingsDeepLink?
   @State private var showControllersSheet: Bool = false
+  #if os(iOS)
+  @State private var showControlsLayout = false
+  @State private var controlsLayout: SkinFamilyOverrideStore.Choice = .auto
+  #endif
   /// Recenter Pointer is offered for a running Wii title on iOS, where touch or the gyro drives it,
   /// and on tvOS while the Siri Remote's motion is Wii Remote 1's pointer (`RemotePointerBinding`).
   @MainActor private static var showsRecenterPointer: Bool {
@@ -542,6 +546,15 @@ internal struct PauseMenuView: View {
       SettingsRootView(initialLeafID: settingsLink?.leafID, initialRowID: settingsLink?.rowID, onClose: { showSettings = false })
         .pauseClaim("settings")
         .claimsController()
+    }
+    .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: game.filePath) }
+    .confirmationDialog(L("Controls layout"), isPresented: $showControlsLayout, titleVisibility: .visible) {
+      ForEach(SkinFamilyOverrideStore.Choice.allCases, id: \.self) { choice in
+        Button(choice.title) {
+          SkinFamilyOverrideStore.set(choice, forFilePath: game.filePath)
+          controlsLayout = choice
+        }
+      }
     }
     .sheet(isPresented: $showControllersSheet, onDismiss: refreshOnScreenController) {
       NavigationStack {
@@ -1002,7 +1015,7 @@ internal struct PauseMenuView: View {
       onScreenController: onScreenController, onScreenControllerOptions: onScreenControllerOptions,
       showsBezels: onOpenBezels != nil)
     let quick = quickSaveActions
-    let actions = PauseMenuActions(
+    var actions = PauseMenuActions(
       resume: resumeGame,
       quickSave: quick.save,
       quickLoad: quick.load,
@@ -1050,6 +1063,11 @@ internal struct PauseMenuView: View {
         resumeGame()
       },
       openDiscPicker: { pane = .discs })
+    #if os(iOS)
+    actions.controlsLayoutItem = MenuItem(
+      id: "controls-layout", title: L("Controls layout"), icon: "rectangle.and.hand.point.up.left",
+      tint: .green, role: .action { showControlsLayout = true }, badge: controlsLayout.title)
+    #endif
     var model = PauseMenuModelBuilder.make(state: state, bindings: pauseMenuBindings, actions: actions)
     if performanceControls.state.scalingOverride != .none {
       for section in model.sections.indices {
@@ -1222,6 +1240,7 @@ struct PauseMenuActions {
   var openSaveStates: () -> Void
   var openCheats: () -> Void
   var openControllers: () -> Void
+  var controlsLayoutItem: MenuItem? = nil
   var openShaders: () -> Void
   /// Closes the menu and shows the TV switcher strip over the paused game.
   var openBezels: () -> Void = {}
@@ -1430,6 +1449,9 @@ enum PauseMenuModelBuilder {
       MenuItem(id: "continuity", title: L("Continue Elsewhere"), icon: "arrow.triangle.branch", tint: .teal, role: .action(actions.openContinuity),
                description: L("Hand this game to a nearby device.")),
     ]
+    if let layout = actions.controlsLayoutItem, let controllers = game.firstIndex(where: { $0.id == "controllers" }) {
+      game.insert(layout, at: controllers + 1)
+    }
     if state.metalFXSupported, let upscaling = game.firstIndex(where: { $0.id == "upscaling" }) {
       game.insert(
         MenuItem(id: "metalfx", title: L("MetalFX"), icon: "sparkles", tint: .indigo, role: .toggle(bindings.metalFX),

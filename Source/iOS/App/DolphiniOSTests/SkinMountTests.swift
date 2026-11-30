@@ -28,6 +28,10 @@ final class SkinMountTests: XCTestCase {
     try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
     try install(Self.portraitOnlyInfo, folder: "pocket")
     try install(Self.screenlessInfo, folder: "bare")
+    let nes = Self.portraitOnlyInfo
+      .replacingOccurrences(of: "public.aoshuang.game.ngc", with: "com.rileytestut.delta.game.nes")
+      .replacingOccurrences(of: #""pocket""#, with: #""nes""#)
+    try install(nes, folder: "nes")
     library = SkinLibrary(rootURL: scratch)
   }
 
@@ -46,6 +50,33 @@ final class SkinMountTests: XCTestCase {
   }
 
   // MARK: Overlay choice
+
+  func testFamilyPickPersistsAndOnlyAppliesToItsFamily() throws {
+    let nes = try skin("nes")
+    let cube = try skin("pocket")
+    library.select(nes, for: .gameCube, orientation: .portrait)
+    XCTAssertNil(library.selectedSkin(for: .gameCube, orientation: .portrait))
+    library.select(cube, for: .gameCube, orientation: .portrait)
+    library.select(nes, for: .gameCube, orientation: .portrait, family: .nes)
+    library.select(cube, for: .gameCube, orientation: .portrait, family: .nes)
+    let reloaded = SkinLibrary(rootURL: scratch)
+    XCTAssertTrue(reloaded.hasSelection(orientation: .portrait, family: .nes))
+    XCTAssertEqual(reloaded.selectedSkin(for: .gameCube, orientation: .portrait, family: .nes), nes)
+    XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, family: .nes, library: reloaded, isPad: false), .skin(nes))
+    XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, family: .snes, library: reloaded, isPad: false), .skin(cube))
+    XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, library: reloaded, isPad: false), .skin(cube))
+  }
+
+  func testFamilyPickWithoutUsableLayoutFallsBackToDefaultThenProgrammatic() throws {
+    let cube = try skin("pocket")
+    let nes = try skin("nes")
+    library.select(cube, for: .gameCube, orientation: .portrait)
+    library.select(nes, for: .gameCube, orientation: .portrait, family: .nes)
+    try FileManager.default.removeItem(at: nes.directory)
+    XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, family: .nes, library: library, isPad: false), .skin(cube))
+    library.select(nil, for: .gameCube, orientation: .portrait)
+    XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, family: .nes, library: library, isPad: false), .programmatic)
+  }
 
   func testNoSelectionIsProgrammatic() {
     XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, library: library, isPad: false), .programmatic)
