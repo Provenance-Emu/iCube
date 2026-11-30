@@ -3,7 +3,7 @@ import Darwin
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
-import PVContinuity
+import ContinuityKit
 
 /// SHA-256 cache for served files. Filesystem identity and nanosecond timestamps
 /// distinguish replacement and in-place writes, including preserved mtimes.

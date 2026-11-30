@@ -1,6 +1,8 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import struct ContinuityKit.ContinuityV2CatalogueEntry
+import struct ContinuityKit.ContinuityV2GameIdentity
 import Foundation
 import PVContinuity
 import PVRemoteLibrary
@@ -172,5 +174,16 @@ actor NearbyPeerSource: SharedLibrarySource {
     _ game: LibraryGame, into directory: URL, progress: @escaping @Sendable (FetchProgress) -> Void
   ) async throws -> FetchedGame {
     throw RemoteSourceError.importsDirectly
+  }
+}
+
+extension ICubeV2Library {
+  static func convert(_ entry: ContinuityLibraryEntry) -> ContinuityV2CatalogueEntry? {
+    let game = entry.game
+    guard let system = game.system, let size = UInt64(exactly: entry.sizeBytes) else { return nil }
+    let identity = ContinuityV2GameIdentity(
+      system: system.rawValue, title: game.displayName, sizeBytes: size, md5: game.md5, crc32: game.crc32,
+      gameId: game.gameID, discNumber: game.discNumber.flatMap(UInt.init(exactly:)), revision: game.revision.flatMap(UInt.init(exactly:)))
+    return ContinuityV2CatalogueEntry(key: entry.key, identity: identity, hasArtwork: entry.hasArtwork)
   }
 }
