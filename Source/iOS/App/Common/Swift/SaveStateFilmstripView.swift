@@ -38,6 +38,7 @@ struct SaveStateFilmstripView: View {
   // already-booted game). There is no running core to hot-swap into in that
   // case, so this view boots the game itself and lands directly on that state.
   @State private var bootTarget: TVGameItem?
+  @State private var showMissingBaseGame = false
 
   #if os(tvOS)
   private static let columnMinWidth: CGFloat = 480
@@ -212,6 +213,11 @@ struct SaveStateFilmstripView: View {
       }
     }
     #endif
+    .alert(L("Cannot Load Save State"), isPresented: $showMissingBaseGame) {
+      Button(L("OK"), role: .cancel) {}
+    } message: {
+      Text(L("Add the original game to your library to load this save state."))
+    }
     .fullScreenCover(item: $bootTarget) { item in
       EmulationScreen(game: item)
     }
@@ -281,8 +287,8 @@ struct SaveStateFilmstripView: View {
     }
     // The base game, not a patched copy or mod descriptor that shares its ID: those do not own the vanilla states.
     let games = TVLibraryBridge.currentGames()
-    guard let item = ModdedLibrary.baseGame(withGameID: gameID, in: games) ?? games.first(where: { $0.gameID == gameID }) else {
-      NSLog("[SaveStates] Boot-into-state requested for %@ but no matching library item was found", gameID)
+    guard let item = ModdedLibrary.baseGame(withGameID: gameID, in: games) else {
+      showMissingBaseGame = true
       return
     }
     SaveStateService.pendingBootStatePath = state.path.path
