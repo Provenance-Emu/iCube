@@ -168,13 +168,55 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertTrue(kinds.contains { if case .codes(_, .gecko) = $0 { return true } else { return false } })
   }
 
+  func testBOMLessUnicodeAndLegacyInstructionPreviews() throws {
+    let text = "AĀB — Install: café 日本語"
+    let file = root.appendingPathComponent("README.txt")
+    for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
+      try XCTUnwrap(text.data(using: encoding)).write(to: file)
+      XCTAssertEqual(classify().instructions, text)
+      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка"] {
+        try XCTUnwrap(instructions.data(using: encoding)).write(to: file)
+        XCTAssertEqual(classify().instructions, instructions)
+      }
+    }
+    try Data("Install this mod".utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, "Install this mod")
+    try Data([0x63, 0x61, 0x66, 0xE9]).write(to: file)
+    XCTAssertEqual(classify().instructions, "café")
+    try Data([0x49, 0x74, 0x92, 0x73]).write(to: file)
+    XCTAssertEqual(classify().instructions, "It’s")
+  }
+
+  func testInstructionPreviewHandlesBOMAndPartialUTF8Scalar() throws {
+    let file = root.appendingPathComponent("README.txt")
+    let text = "日本語"
+    let utf16 = try XCTUnwrap(text.data(using: .utf16LittleEndian))
+    try (Data([0xFF, 0xFE]) + utf16).write(to: file)
+    XCTAssertEqual(classify().instructions, text)
+
+    let prefix = String(repeating: "a", count: 16 * 1024 - 1)
+    try Data((prefix + "日").utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, prefix + "…")
+  }
+
+  func testDescriptiveInstallationGuideFilenames() throws {
+    for name in ["Install Guide.txt", "Install Instructions.txt", "Installation Notes.md", "Installation Instructions.md", "README.nfo", "ReadMeFirst.txt", "README.en.txt"] {
+      let file = try write(name, "Apply the patch first.")
+      XCTAssertEqual(classify().instructions, "Apply the patch first.", name)
+      try FileManager.default.removeItem(at: file)
+    }
+  }
+
   func testDiscImagesRefuseTheWholeArchive() throws {
     for name in ["iso", "gcm", "rvz", "wbfs", "wia", "gcz", "ciso", "nkit"] {
       try? FileManager.default.removeItem(at: root)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       try write("patch.xdelta")
       try write("game.\(name)")
-      let kinds = classify().kinds
+      try write("README.txt", "Use the patch with your own disc.")
+      let result = classify()
+      let kinds = result.kinds
+      XCTAssertEqual(result.instructions, "Use the patch with your own disc.", name)
       XCTAssertEqual(kinds.count, 1, name)
       guard case .unsupported(let reason) = kinds[0] else { return XCTFail(name) }
       XCTAssertTrue(reason.contains("game.\(name)"))

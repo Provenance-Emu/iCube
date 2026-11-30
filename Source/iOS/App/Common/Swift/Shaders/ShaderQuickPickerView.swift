@@ -62,6 +62,7 @@ struct ShaderQuickPickerView: View {
     case liveCapture
     case none
   }
+
   var previewFrameSource: PreviewFrameSource = .pausePreview
 
   @State private var presets: [ShaderPreset] = []
@@ -1212,7 +1213,7 @@ struct ShaderQuickParameterView: View {
         Button(L("Reset All"), action: resetAll)
           .disabled(params.isEmpty)
           #if os(iOS)
-          .background(parameterHighlight(.resetAll), in: RoundedRectangle(cornerRadius: 6))
+          .background(parameterHighlight(.resetAll), in: RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue))
           #endif
       }
     }
