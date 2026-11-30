@@ -168,6 +168,14 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertTrue(kinds.contains { if case .gecko = $0 { return true } else { return false } })
   }
 
+  func testDescriptiveInstallationGuideFilenames() throws {
+    for name in ["Install Guide.txt", "Installation Instructions.md"] {
+      let file = try write(name, "Apply the patch first.")
+      XCTAssertEqual(classify().instructions, "Apply the patch first.", name)
+      try FileManager.default.removeItem(at: file)
+    }
+  }
+
   func testDiscImagesRefuseTheWholeArchive() throws {
     for name in ["iso", "gcm", "rvz", "wbfs", "wia", "gcz", "ciso", "nkit"] {
       try? FileManager.default.removeItem(at: root)
