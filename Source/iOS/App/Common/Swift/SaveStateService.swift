@@ -195,6 +195,12 @@ public enum SaveStateService {
 
   private static let previewSessionLock = NSLock()
   private static var previewSessionIdentifier: UInt64?
+  /// When this game session's first capture was asked for. A file older than that is a leftover of an
+  /// earlier game. Later captures of the same session do not move it: the write is asynchronous and
+  /// never lands while the core is paused, and the frame an earlier capture wrote is still this game's.
+  private static var previewRequestedAt: Date?
+  /// File times and `Date()` can disagree by a tick; a file this much older than the request still counts.
+  static let previewClockSlack: TimeInterval = 1
 
   /// Stable scratch path for the "last frame before the pause menu opened" preview.
   public static var pausePreviewURL: URL {
@@ -206,9 +212,38 @@ public enum SaveStateService {
   /// has a thumbnail (the live capture below can't fire once presenting stops).
   public static func capturePausePreview() {
     previewSessionLock.lock()
-    previewSessionIdentifier = TVEmulationBridge.currentSessionIdentifier()
+    let session = TVEmulationBridge.currentSessionIdentifier()
+    previewRequestedAt = sessionFirstRequest(known: previewRequestedAt, knownSession: previewSessionIdentifier, session: session, now: Date())
+    previewSessionIdentifier = session
     previewSessionLock.unlock()
     TVEmulationBridge.captureScreenshot(toPath: pausePreviewURL.path)
+  }
+
+  /// The pause preview's file and when it was written, when it is a frame of the game now running
+  /// (`ShaderPreviewFrame.isCurrent`); nil for a leftover of an earlier game, or before any capture.
+  public static func currentPausePreview() -> (url: URL, modified: Date)? {
+    previewSessionLock.lock()
+    let captureSession = previewSessionIdentifier
+    let requestedAt = previewRequestedAt
+    previewSessionLock.unlock()
+    let url = pausePreviewURL
+    let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    guard let modified, isPreviewFile(modified: modified, fromCaptureRequestedAt: requestedAt), ShaderPreviewFrame.isCurrent(
+      captureSession: captureSession, runningSession: TVEmulationBridge.currentSessionIdentifier(), fileExists: true)
+    else { return nil }
+    return (url, modified)
+  }
+
+  /// The time a session's first capture was asked for: kept across later captures of the same session.
+  static func sessionFirstRequest(known: Date?, knownSession: UInt64?, session: UInt64, now: Date) -> Date {
+    if let known, knownSession == session { return known }
+    return now
+  }
+
+  /// Whether a preview file written at `modified` was written since the session's first capture request.
+  static func isPreviewFile(modified: Date, fromCaptureRequestedAt requestedAt: Date?) -> Bool {
+    guard let requestedAt else { return false }
+    return modified >= requestedAt.addingTimeInterval(-previewClockSlack)
   }
 
   /// Produce a thumbnail next to the state file. Adopts the fresh pause preview
