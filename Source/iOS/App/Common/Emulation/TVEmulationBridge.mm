@@ -366,14 +366,19 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
   return Core::GetState(Core::System::GetInstance()) == Core::State::Paused;
 }
 
+// stat follows links to regular disc images without opening special files such as FIFOs.
++ (BOOL)isAvailableDiscFileAtPath:(NSString*)path
+{
+  struct stat info;
+  return path.isAbsolutePath && stat(path.fileSystemRepresentation, &info) == 0 &&
+         S_ISREG(info.st_mode) && [NSFileManager.defaultManager isReadableFileAtPath:path];
+}
+
 + (TVDiscChangeResult)changeDiscAtPath:(NSString*)path
 {
   // Never eject before validating: stale library entries and non-disc launchers must leave the
   // current disc untouched. The Swift picker filters first; this is the authoritative recheck.
-  BOOL directory = NO;
-  NSFileManager* files = NSFileManager.defaultManager;
-  if (!path.isAbsolutePath || ![files fileExistsAtPath:path isDirectory:&directory] || directory ||
-      ![files isReadableFileAtPath:path])
+  if (![self isAvailableDiscFileAtPath:path])
   {
     return TVDiscChangeResultFileUnavailable;
   }
