@@ -26,6 +26,9 @@ struct ModInstallRecord: Codable, Hashable, Identifiable {
   var stage: Stage
   /// One line per thing installed from the file, as shown to the user at the time.
   var installed: [String] = []
+  /// Which parts of the kept download were installed, as `ModInstallModel` names them. Optional:
+  /// records written before this existed have none.
+  var installedKinds: [String]?
   var updatedAt: Date
 
   var id: Int { fileID }

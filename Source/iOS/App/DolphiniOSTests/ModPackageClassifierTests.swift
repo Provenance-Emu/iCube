@@ -280,6 +280,21 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertTrue(gciReason.contains(".gci"), gciReason)
   }
 
+  func testAReplacementBesideAGameCubeSaveIsStillOffered() throws {
+    try write("save.gci")
+    try write("mario.arc")
+    let kinds = classify().kinds
+    XCTAssertEqual(gameFiles(kinds)?.groups.map(\.files), [["mario.arc"]])
+    XCTAssertTrue(kinds.contains { if case .unsupported(let reason) = $0 { return reason.contains("save.gci") } else { return false } })
+  }
+
+  func testAWiiSaveFolderHidesOnlyItself() throws {
+    try write("Save/banner.bin")
+    try write("Save/rksys.dat")
+    try write("Mod/course.szs")
+    XCTAssertEqual(gameFiles(classify().kinds)?.groups.map(\.files), [["course.szs"]])
+  }
+
   func testGameFilesSitBesideTexturesAndCodes() throws {
     try write("Object/mario.arc")
     try write("Textures/SMNE01/tex1_64x64_aa_bb_9.png")

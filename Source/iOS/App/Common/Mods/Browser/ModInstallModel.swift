@@ -35,14 +35,14 @@ final class ModInstallModel: ObservableObject {
   let modName: String
   /// The catalogue game the file was found under.
   let bananaGameID: Int?
-  /// The library game the user came from or owns, if any.
-  let ownedGame: ModLibraryGame?
+  /// The library game the user came from or owns, if any. Follows the screen that shows the file.
+  @Published private(set) var ownedGame: ModLibraryGame?
 
   @Published private(set) var phase: Phase = .idle
   /// What has been installed so far, one line each. Survives a relaunch.
   @Published private(set) var log: [String] = []
   @Published private(set) var isInstalling = false
-  /// Indices into the classification's kinds that were installed since the download was unpacked.
+  /// Indices into the classification's kinds that were installed from this download.
   @Published private(set) var installedKinds: Set<Int> = []
   /// The names of the codes in each Gecko file of the download.
   @Published private(set) var geckoCodeNames: [URL: [String]] = [:]
@@ -59,7 +59,10 @@ final class ModInstallModel: ObservableObject {
   private let downloader: ModDownloadManager
   private let ledger: ModInstallLedger
   /// Title code of the catalogue game, for when the user owns no copy.
-  private let catalogueTitleCode: String?
+  private var catalogueTitleCode: String?
+  /// What was installed from this download, by `kindKey`, which outlasts a relaunch and a
+  /// reclassification where an index does not.
+  private var installedKeys: Set<String> = []
   private(set) var workDirectory: URL
   private var downloadTask: Task<Void, Never>?
   private var keepsExtractedFiles = false
@@ -68,6 +71,8 @@ final class ModInstallModel: ObservableObject {
   private var isRestoring = false
   /// Set by `downloadAgain`: the next `start()` replaces the unpacked download.
   private var replacesDownload = false
+  /// Set when Download was tapped before the ledger was read: the download starts once it has been.
+  private var startsAfterRestore = false
 
   private nonisolated static let extractedFolderName = "extracted"
   private static let titleCodeLength = 3
@@ -131,24 +136,21 @@ final class ModInstallModel: ObservableObject {
     guard !didRestore else { return }
     didRestore = true
     isRestoring = true
-    defer { isRestoring = false }
+    await restore()
+    isRestoring = false
+    guard startsAfterRestore else { return }
+    startsAfterRestore = false
+    start()
+  }
+
+  private func restore() async {
     guard case .idle = phase, let record = ledger.record(forFileID: file.id) else { return }
     log = record.installed
+    installedKeys = Set(record.installedKinds ?? [])
     guard let folder = record.workFolder else { return }
     let directory = ModDownloadManager.downloadsDirectory.appendingPathComponent(folder, isDirectory: true)
     let fileManager = FileManager.default
-    let extracted = directory.appendingPathComponent(Self.extractedFolderName, isDirectory: true)
 
-    if record.stage != .downloading, fileManager.fileExists(atPath: extracted.path) {
-      workDirectory = directory
-      let gameID = ownedGame?.gameID
-      let classification = await Task.detached(priority: .userInitiated) {
-        ModPackageClassifier.classify(extractedRoot: extracted, gameID: gameID)
-      }.value
-      guard case .idle = phase else { return }
-      present(classification)
-      return
-    }
     if record.stage == .downloading {
       let archive = directory.appendingPathComponent(file.fileName)
       let isRunning = await downloader.isDownloading(key: downloadKey)
@@ -164,9 +166,52 @@ final class ModInstallModel: ObservableObject {
         return
       }
     }
-    // Nothing of the download is left: keep only what was installed from it.
+    // Unpacking deletes the archive last, so an unpacked folder with no archive beside it is whole,
+    // even when the app was ended before the ledger heard of it.
+    if fileManager.fileExists(atPath: directory.appendingPathComponent(Self.extractedFolderName, isDirectory: true).path) {
+      workDirectory = directory
+      let classification = await classifyUnpacked()
+      guard case .idle = phase else { return }
+      present(classification)
+      return
+    }
+    // Nothing of the download is left: keep only what was installed from it. A transfer that
+    // reports in later is dropped rather than filed where nobody looks.
     try? fileManager.removeItem(at: directory)
+    downloader.discardTransfer(key: downloadKey)
     forgetDownload()
+  }
+
+  /// Classifies the unpacked download for the current game, again if the game changed meanwhile.
+  private func classifyUnpacked() async -> ModPackageClassification {
+    let extracted = extractedRoot
+    while true {
+      let gameID = ownedGame?.gameID
+      let classification = await Task.detached(priority: .userInitiated) {
+        ModPackageClassifier.classify(extractedRoot: extracted, gameID: gameID)
+      }.value
+      if ownedGame?.gameID == gameID { return classification }
+    }
+  }
+
+  private var extractedRoot: URL {
+    workDirectory.appendingPathComponent(Self.extractedFolderName, isDirectory: true)
+  }
+
+  /// A screen opened this file for `game`. An install uses the game of the screen in front, not
+  /// the one the download was first opened for.
+  func update(ownedGame game: ModLibraryGame?, titleCode: String?) {
+    if catalogueTitleCode == nil { catalogueTitleCode = titleCode }
+    guard let game, game != ownedGame, !isInstalling else { return }
+    ownedGame = game
+    offerPlayWithMods = false
+    guard case .ready = phase else { return }
+    // Loose textures and the like are filed under the game's id.
+    Task {
+      let classification = await classifyUnpacked()
+      guard case .ready = phase, !isInstalling else { return }
+      present(classification)
+    }
   }
 
   // MARK: - Download
@@ -192,6 +237,17 @@ final class ModInstallModel: ObservableObject {
   }
 
   func start() {
+    // The ledger may know of a transfer or a download for this file: it is read first, so the
+    // download continues in its folder instead of starting beside it.
+    if isRestoring {
+      startsAfterRestore = true
+      return
+    }
+    if !didRestore, ledger.record(forFileID: file.id) != nil {
+      startsAfterRestore = true
+      Task { await restoreIfNeeded() }
+      return
+    }
     switch phase {
     case .idle, .failed: break
     case .ready:
@@ -222,6 +278,7 @@ final class ModInstallModel: ObservableObject {
   private func begin(finishedArchive: URL?) {
     phase = finishedArchive == nil ? .downloading(0) : .verifying
     installedKinds = []
+    installedKeys = []
     remember(stage: .downloading)
     downloadTask = Task { [weak self] in await self?.run(finishedArchive: finishedArchive) }
   }
@@ -252,11 +309,11 @@ final class ModInstallModel: ObservableObject {
       }.value
       try Task.checkCancellation()
       phase = .extracting
-      let gameID = ownedGame?.gameID
-      let classification = try await Task.detached(priority: .userInitiated) {
-        let root = try Self.unpack(archive, in: archive.deletingLastPathComponent())
-        return ModPackageClassifier.classify(extractedRoot: root, gameID: gameID)
+      try await Task.detached(priority: .userInitiated) {
+        _ = try Self.unpack(archive, in: archive.deletingLastPathComponent())
       }.value
+      try Task.checkCancellation()
+      let classification = await classifyUnpacked()
       try Task.checkCancellation()
       present(classification)
     } catch is CancellationError {
@@ -276,6 +333,9 @@ final class ModInstallModel: ObservableObject {
       names[codesFile] = (try? ModContentInstaller.geckoText(of: codesFile)).map { GeckoCodeParser.parse($0).map(\.name) } ?? []
     }
     geckoCodeNames = names
+    installedKinds = Set(classification.kinds.indices.filter { index in
+      kindKey(of: classification.kinds[index]).map(installedKeys.contains) ?? false
+    })
     phase = .ready(classification)
     remember(stage: log.isEmpty ? .downloaded : .installed)
   }
@@ -366,6 +426,27 @@ final class ModInstallModel: ObservableObject {
     case .discPatch, .unsupported: return
     }
     installedKinds.insert(index)
+    if let key = kindKey(of: kind) {
+      installedKeys.insert(key)
+      remember(stage: .installed)
+    }
+  }
+
+  /// A name for an installable kind that is the same after a relaunch: what it is and where it
+  /// sits in the download.
+  private func kindKey(of kind: ModPackageKind) -> String? {
+    func relative(_ url: URL) -> String {
+      let root = extractedRoot.standardizedFileURL.path
+      let path = url.standardizedFileURL.path
+      return path.hasPrefix(root) ? String(path.dropFirst(root.count)) : url.lastPathComponent
+    }
+    switch kind {
+    case .textures(let gameID, let root): return "textures:\(gameID):\(relative(root))"
+    case .gecko(let codesFile): return "gecko:\(ownedGame?.gameID ?? ""):\(relative(codesFile))"
+    case .riivolution(let root): return "riivolution:\(relative(root))"
+    case .gameFiles: return "gameFiles"
+    case .discPatch, .unsupported: return nil
+    }
   }
 
   private func installTextures(gameID: String, root: URL) async throws {
@@ -414,7 +495,7 @@ final class ModInstallModel: ObservableObject {
 
   private func runRiivolutionPackInstall(root: URL) async throws {
     try await Task.detached(priority: .userInitiated) { try ModPackageClassifier.gatherLooseRiivolutionXMLs(in: root) }.value
-    record(try await handler.installRiivolutionPack(at: root, named: modName))
+    record(try await handler.installRiivolutionPack(at: root, named: modName, replacingFolder: nil))
     offerPlayWithMods = ownedGame != nil
   }
 
@@ -440,7 +521,9 @@ final class ModInstallModel: ObservableObject {
     try await Task.detached(priority: .userInitiated) {
       try ModGameFilePackBuilder.stage(plan, in: stage)
     }.value
-    _ = try await handler.installRiivolutionPack(at: stage, named: modName)
+    // The pack's own folder is replaced, not merged: Dolphin applies every file it finds there,
+    // so one left from an earlier version of the mod would still be swapped in.
+    _ = try await handler.installRiivolutionPack(at: stage, named: modName, replacingFolder: plan.filesFolder)
     let format = pack.fileCount == 1 ? L("Installed %d game file from %@ as a pack with %d option(s).")
       : L("Installed %d game files from %@ as a pack with %d option(s).")
     var line = String(format: format, pack.fileCount, modName, plan.options.count)
@@ -495,7 +578,7 @@ final class ModInstallModel: ObservableObject {
     ledger.save(ModInstallRecord(
       fileID: file.id, fileName: file.fileName, fileSize: file.size, downloadURL: file.downloadURL, md5: file.md5,
       modName: modName, bananaGameID: bananaGameID, workFolder: workDirectory.lastPathComponent, stage: stage,
-      installed: log, updatedAt: Date()))
+      installed: log, installedKinds: installedKeys.sorted(), updatedAt: Date()))
   }
 
   /// The download is gone: keep the record only for what was installed from it.
@@ -505,6 +588,7 @@ final class ModInstallModel: ObservableObject {
     } else {
       ledger.update(fileID: file.id) { record in
         record.workFolder = nil
+        record.installedKinds = nil
         record.stage = .installed
       }
     }
@@ -519,7 +603,10 @@ final class ModInstallModel: ObservableObject {
     guard downloadTask == nil, !isInstalling, !isRestoring else { return }
     switch phase {
     case .ready(let classification):
-      let isSpent = !log.isEmpty && installableKinds(in: classification).isEmpty
+      // A disc patch is applied in another flow, which this model never hears back from: a
+      // download that holds one is kept until the user removes it.
+      let holdsPatch = classification.kinds.contains { if case .discPatch = $0 { return true } else { return false } }
+      let isSpent = !log.isEmpty && !holdsPatch && installableKinds(in: classification).isEmpty
       if isSpent, !keepsExtractedFiles { discardDownload() }
     case .idle, .failed:
       if !keepsExtractedFiles { removeWorkFolder() }
@@ -534,6 +621,7 @@ final class ModInstallModel: ObservableObject {
     removeWorkFolder()
     forgetDownload()
     installedKinds = []
+    installedKeys = []
     geckoCodeNames = [:]
     phase = .idle
   }

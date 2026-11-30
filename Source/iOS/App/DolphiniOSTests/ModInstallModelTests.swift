@@ -104,6 +104,118 @@ final class ModInstallModelTests: XCTestCase {
     XCTAssertEqual(model.phase, .idle)
   }
 
+  /// An unpacked download in a fresh folder, with a ledger record that points at it.
+  private func unpacked(_ file: GameBananaFile, files: [String], stage: ModInstallRecord.Stage, installed: [String] = [],
+                        installedKinds: [String]? = nil, in ledger: ModInstallLedger) throws -> URL {
+    let folder = "1-\(UUID().uuidString)"
+    let directory = ModDownloadManager.downloadsDirectory.appendingPathComponent(folder, isDirectory: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    for name in files {
+      let url = directory.appendingPathComponent("extracted/\(name)")
+      try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data([0xD6, 0xC3, 0xC4, 0x00]).write(to: url)
+    }
+    var saved = record(for: file, stage: stage, folder: folder, installed: installed)
+    saved.installedKinds = installedKinds
+    ledger.save(saved)
+    return directory
+  }
+
+  @MainActor
+  private func model(_ file: GameBananaFile, ownedGame: ModLibraryGame? = nil, ledger: ModInstallLedger) -> ModInstallModel {
+    ModInstallModel(file: file, ownedGame: ownedGame, handler: LiveModInstallHandler(presentPatches: { _, _ in }),
+                    downloader: ModDownloadManager(), ledger: ledger)
+  }
+
+  @MainActor
+  func testWhatWasInstalledFromAKeptDownloadIsNotOfferedAgainAfterARelaunch() async throws {
+    let file = try file(name: "toads.zip")
+    let ledger = ledger()
+    _ = try unpacked(file, files: ["Kinopio.arc"], stage: .installed, installed: ["Installed 1 game file."],
+                     installedKinds: ["gameFiles"], in: ledger)
+    let model = model(file, ledger: ledger)
+    await model.restoreIfNeeded()
+
+    guard case .ready(let classification) = model.phase else { return XCTFail("\(model.phase)") }
+    XCTAssertEqual(model.installedKinds, [0])
+    XCTAssertEqual(model.installableKinds(in: classification), [])
+  }
+
+  @MainActor
+  func testADownloadWithAPatchNotYetAppliedIsKeptWhenTheScreenCloses() async throws {
+    let file = try file(name: "mixed.zip")
+    let ledger = ledger()
+    let directory = try unpacked(file, files: ["Kinopio.arc", "Console.xdelta"], stage: .installed,
+                                 installed: ["Installed 1 game file."], installedKinds: ["gameFiles"], in: ledger)
+    let model = model(file, ledger: ledger)
+    await model.restoreIfNeeded()
+    guard case .ready(let classification) = model.phase else { return XCTFail("\(model.phase)") }
+    XCTAssertEqual(model.installableKinds(in: classification), [], "only the patch is left")
+
+    model.cleanUp()
+
+    XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("extracted/Console.xdelta").path))
+    XCTAssertNotNil(ledger.record(forFileID: file.id)?.workFolder)
+  }
+
+  @MainActor
+  func testAnUnpackedDownloadTheLedgerStillCallsDownloadingIsKept() async throws {
+    let file = try file(name: "coop.zip")
+    let ledger = ledger()
+    // The app was ended after unpacking and before the ledger heard of it: no archive, no transfer.
+    let directory = try unpacked(file, files: ["Console.xdelta"], stage: .downloading, in: ledger)
+    let model = model(file, ledger: ledger)
+    await model.restoreIfNeeded()
+
+    guard case .ready = model.phase else { return XCTFail("\(model.phase)") }
+    XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
+    XCTAssertEqual(ledger.record(forFileID: file.id)?.stage, .downloaded)
+  }
+
+  @MainActor
+  func testAnEarlyDownloadTapWaitsForTheLedger() async throws {
+    let file = try file(name: "coop.zip")
+    let ledger = ledger()
+    let directory = try unpacked(file, files: ["Console.xdelta"], stage: .downloaded, in: ledger)
+    let model = model(file, ledger: ledger)
+
+    model.start()
+    XCTAssertEqual(model.phase, .idle, "nothing starts beside the kept download")
+    while model.phase == .idle { await Task.yield() }
+
+    guard case .ready = model.phase else { return XCTFail("\(model.phase)") }
+    XCTAssertEqual(model.workDirectory, directory)
+  }
+
+  @MainActor
+  func testTheGameFollowsTheScreenThatOpensTheFile() async throws {
+    let file = try file(name: "codes.zip")
+    let ntsc = ModLibraryGame(gameID: "SMNE01", title: "NSMBW (USA)", revision: 0)
+    let pal = ModLibraryGame(gameID: "SMNP01", title: "NSMBW (Europe)", revision: 1)
+    let center = ModInstallCenter(ledger: ledger(), downloader: ModDownloadManager())
+    let handler = LiveModInstallHandler(presentPatches: { _, _ in })
+    let first = center.model(for: file, modName: "Codes", entry: nil, ownedGame: ntsc, handler: handler, restores: false)
+
+    let second = center.model(for: file, modName: "Codes", entry: nil, ownedGame: pal, handler: handler, restores: false)
+    XCTAssertTrue(first === second)
+    XCTAssertEqual(second.ownedGame, pal)
+    // A screen with no game of its own leaves the one at hand.
+    XCTAssertEqual(center.model(for: file, modName: "Codes", entry: nil, ownedGame: nil, handler: handler, restores: false).ownedGame, pal)
+  }
+
+  func testTheWeeklySweepLeavesListedDownloads() throws {
+    let fm = FileManager.default
+    let downloads = fm.temporaryDirectory.appendingPathComponent("ModSweep-\(UUID().uuidString)", isDirectory: true)
+    addTeardownBlock { try? fm.removeItem(at: downloads) }
+    let kept = downloads.appendingPathComponent("1-kept", isDirectory: true)
+    let stale = downloads.appendingPathComponent("2-stale", isDirectory: true)
+    for folder in [kept, stale] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let aWeekOn = Date().addingTimeInterval(7 * 24 * 60 * 60 + 60)
+    ModDownloadManager().sweepStaleDownloads(in: downloads, now: aWeekOn, keeping: [kept.lastPathComponent])
+    XCTAssertTrue(fm.fileExists(atPath: kept.path))
+    XCTAssertFalse(fm.fileExists(atPath: stale.path))
+  }
+
   @MainActor
   func testWhatWasInstalledIsStillListedAfterTheDownloadIsGone() async throws {
     let file = try file(name: "textures.zip")

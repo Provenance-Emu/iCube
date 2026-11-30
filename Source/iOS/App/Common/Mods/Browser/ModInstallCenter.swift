@@ -15,14 +15,16 @@ final class ModInstallCenter: ObservableObject {
   @Published private(set) var records: [ModInstallRecord] = []
 
   private let ledger: ModInstallLedger
+  private let downloader: ModDownloadManager
   private var models: [Int: ModInstallModel] = [:]
   private var subscriptions: [Int: AnyCancellable] = [:]
   /// How many screens show each file. A model is only cleaned up and dropped at zero.
   private var viewers: [Int: Int] = [:]
   private var ledgerObserver: NSObjectProtocol?
 
-  init(ledger: ModInstallLedger = .shared) {
+  init(ledger: ModInstallLedger = .shared, downloader: ModDownloadManager = .background) {
     self.ledger = ledger
+    self.downloader = downloader
     records = ledger.records
     ledgerObserver = NotificationCenter.default.addObserver(
       forName: ModInstallLedger.didChangeNotification, object: ledger, queue: .main
@@ -35,10 +37,14 @@ final class ModInstallCenter: ObservableObject {
   /// one that first restores what the ledger remembers.
   func model(for file: GameBananaFile, modName: String, entry: ModGameTable.Entry?, ownedGame: ModLibraryGame?,
              handler: any ModInstallHandling, restores: Bool = true) -> ModInstallModel {
-    if let model = models[file.id] { return model }
-    let model = ModInstallModel(file: file, modName: modName, bananaGameID: entry?.bananaID,
-                                titleCode: entry?.gameIDs.first.map { String($0.prefix(3)) },
-                                ownedGame: ownedGame, handler: handler, ledger: ledger)
+    let titleCode = entry?.gameIDs.first.map { String($0.prefix(3)) }
+    if let model = models[file.id] {
+      // The download is kept; the game it installs to is the one this screen is for.
+      model.update(ownedGame: ownedGame, titleCode: titleCode)
+      return model
+    }
+    let model = ModInstallModel(file: file, modName: modName, bananaGameID: entry?.bananaID, titleCode: titleCode,
+                                ownedGame: ownedGame, handler: handler, downloader: downloader, ledger: ledger)
     models[file.id] = model
     // A row elsewhere shows this file's status, so its changes are the centre's changes.
     subscriptions[file.id] = model.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -108,6 +114,9 @@ final class ModInstallCenter: ObservableObject {
       subscriptions[fileID] = nil
       viewers[fileID] = nil
     }
+    // No model may hold the transfer (the browser was not opened since launch): end it here, or it
+    // would finish into a folder nothing lists.
+    downloader.discardTransfer(key: String(fileID))
     if !keepsFolder, let folder = ledger.record(forFileID: fileID)?.workFolder {
       try? FileManager.default.removeItem(at: ModDownloadManager.downloadsDirectory.appendingPathComponent(folder, isDirectory: true))
     }

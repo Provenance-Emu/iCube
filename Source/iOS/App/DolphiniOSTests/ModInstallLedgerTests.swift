@@ -63,6 +63,21 @@ final class ModInstallLedgerTests: XCTestCase {
     XCTAssertEqual(ledger.record(forFileID: 1)?.installed, ["Installed 3 textures."])
   }
 
+  func testInstalledKindsSurviveAndOlderRecordsStillLoad() throws {
+    var saved = record(1, stage: .installed)
+    saved.installedKinds = ["gameFiles"]
+    ledger().save(saved)
+    XCTAssertEqual(ledger().record(forFileID: 1)?.installedKinds, ["gameFiles"])
+
+    let old = #"{"version":1,"records":[{"fileID":2,"fileName":"a.zip","fileSize":1,"modName":"A","stage":"downloaded","installed":[],"updatedAt":"2026-11-01T00:00:00Z"}]}"#
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("ModLedger-old-\(UUID().uuidString).json")
+    try Data(old.utf8).write(to: url)
+    addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+    let record = try XCTUnwrap(ModInstallLedger(fileURL: url).record(forFileID: 2))
+    XCTAssertNil(record.installedKinds)
+    XCTAssertEqual(record.stage, .downloaded)
+  }
+
   func testUpdatingAnUnknownFileAddsNothing() {
     let ledger = ledger()
     ledger.update(fileID: 9) { $0.stage = .installed }

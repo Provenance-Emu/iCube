@@ -107,6 +107,13 @@ final class RarArchiveTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: destination.appendingPathComponent("test.bin").path))
   }
 
+  func testClaimedSizesThatWouldOverflowAreRefusedNotTrapped() {
+    XCTAssertTrue(RarArchive.fits([10, 0, -5, 20], within: 30))
+    XCTAssertFalse(RarArchive.fits([10, 21], within: 30))
+    XCTAssertFalse(RarArchive.fits([.max, .max, .max], within: .max))
+    XCTAssertFalse(RarArchive.fits([1], within: 0))
+  }
+
   func testAFileThatIsNotRarCannotBeOpened() throws {
     XCTAssertThrowsError(try RarArchive.entries(ofArchiveAt: try scratchFile(Data(repeating: 0x41, count: 4096))))
   }

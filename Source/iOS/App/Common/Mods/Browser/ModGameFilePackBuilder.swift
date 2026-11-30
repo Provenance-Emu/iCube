@@ -27,6 +27,9 @@ enum ModGameFilePackBuilder {
 
     /// `riivolution/<packID>.xml`, below the virtual SD root.
     var xmlRelativePath: String { "\(RiivolutionLocation.xmlFolderName)/\(packID).xml" }
+
+    /// The folder below the virtual SD root that holds this pack's files and nothing else.
+    var filesFolder: String { ModGameFilePackBuilder.filesFolder(forPackID: packID) }
   }
 
   struct Copy: Equatable {
@@ -54,6 +57,8 @@ enum ModGameFilePackBuilder {
   /// Folder on the virtual SD card that holds every generated pack's files.
   static let filesFolderName = "icube-mods"
   private static let titleCodeLength = 3
+
+  static func filesFolder(forPackID packID: String) -> String { "\(filesFolderName)/\(packID)" }
   private static let maxOptionNameLength = 60
 
   /// `titleCode` is the first three characters of the game id (`SMN`): the pack is offered for every
@@ -66,7 +71,7 @@ enum ModGameFilePackBuilder {
     var options: [Option] = []
     var copies: [Copy] = []
     var claimed: Set<String> = []
-    let base = "\(filesFolderName)/\(packID)"
+    let base = filesFolder(forPackID: packID)
 
     for (index, group) in pack.groups.enumerated() where !group.files.isEmpty {
       // The group's index keeps two folders with one name, or a name unsafe on disk, apart.

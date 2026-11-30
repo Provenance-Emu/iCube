@@ -71,10 +71,7 @@ public enum RarArchive {
   @discardableResult
   public static func extract(archiveAt url: URL, to destination: URL, maximumBytes: Int64? = nil) throws -> [URL] {
     let listed = try entries(ofArchiveAt: url)
-    if let maximumBytes {
-      let total = listed.reduce(Int64(0)) { $0 + max(0, $1.size) }
-      guard total <= maximumBytes else { throw Failure.tooLarge(limit: maximumBytes) }
-    }
+    if let maximumBytes, !fits(listed.map(\.size), within: maximumBytes) { throw Failure.tooLarge(limit: maximumBytes) }
     let fileManager = FileManager.default
     try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
 
@@ -102,6 +99,17 @@ public enum RarArchive {
         return written
       }
     }
+  }
+
+  /// Whether the sizes an archive claims add up to no more than `limit`. The sizes come from the
+  /// archive, so they are subtracted from what is left rather than summed, which could overflow.
+  static func fits(_ sizes: [Int64], within limit: Int64) -> Bool {
+    var left = limit
+    for size in sizes where size > 0 {
+      guard size <= left else { return false }
+      left -= size
+    }
+    return left >= 0
   }
 
   // MARK: - Reading
@@ -165,9 +173,10 @@ public enum RarArchive {
         throw text.localizedCaseInsensitiveContains("encrypt") ? Failure.encrypted : Failure.damaged(text)
       }
       guard let buffer, size > 0 else { continue }
-      writtenBytes += Int64(size)
       // The sizes in the headers are only a claim; the bytes that really come out are counted too.
-      if let maximumBytes, writtenBytes > maximumBytes { throw Failure.tooLarge(limit: maximumBytes) }
+      let (total, overflowed) = writtenBytes.addingReportingOverflow(Int64(size))
+      if let maximumBytes, overflowed || total > maximumBytes { throw Failure.tooLarge(limit: maximumBytes) }
+      writtenBytes = overflowed ? .max : total
       try handle.seek(toOffset: UInt64(offset))
       try handle.write(contentsOf: Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: buffer), count: size, deallocator: .none))
     }

@@ -13,11 +13,20 @@ struct LiveModInstallHandler: ModInstallHandling {
     DiscPatchFlow.present(patchURLs: patches, suggestedGameID: gameID)
   }
 
-  func installRiivolutionPack(at root: URL, named name: String) async throws -> String {
+  func installRiivolutionPack(at root: URL, named name: String, replacingFolder: String?) async throws -> String {
     let packRoot = packRoot()
     return try await Task.detached(priority: .userInitiated) {
-      try RiivolutionPackInstaller.install(extractedFolder: root, name: name, into: packRoot).message
+      if let stale = Self.folder(replacingFolder, below: packRoot) { try? FileManager.default.removeItem(at: stale) }
+      return try RiivolutionPackInstaller.install(extractedFolder: root, name: name, into: packRoot).message
     }.value
+  }
+
+  /// `path` below `root`, or nil when it is empty or would leave `root`.
+  private static func folder(_ path: String?, below root: URL) -> URL? {
+    guard let path, !path.hasPrefix("/") else { return nil }
+    let parts = path.split(separator: "/").map(String.init)
+    guard !parts.isEmpty, !parts.contains(".."), !parts.contains(".") else { return nil }
+    return parts.reduce(root) { $0.appendingPathComponent($1, isDirectory: true) }
   }
 
   func presentDiscPatch(_ patches: [URL], suggestedGameID: String?) {

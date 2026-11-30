@@ -314,10 +314,15 @@ enum ModPackageClassifier {
     }
 
     // Checked after the disc trees are taken out: a game's own tree may hold a `data.bin`.
-    if let save = remaining.first(where: { saveExtensions.contains($0.ext) || saveFileNames.contains($0.name.lowercased()) }) {
+    // Only the saves are set aside: a replacement file beside a GameCube save, which is one file,
+    // is still offered. A Wii save is a folder (`banner.bin` and the game's own data files), so
+    // what sits beside one of its files is part of the save.
+    let saveFolders = Set(remaining.filter { saveFileNames.contains($0.name.lowercased()) }.map(\.parent))
+    func isSave(_ item: Item) -> Bool { saveExtensions.contains(item.ext) || saveFolders.contains(item.parent) }
+    if let save = remaining.first(where: isSave) {
       kinds.append(.unsupported(reason: String(
         format: L("This is a save file (%@), not a mod. iCube cannot import saves from the Mod Browser yet."), save.name)))
-      remaining = []
+      remaining.removeAll(where: isSave)
     }
 
     let loose = Dictionary(grouping: remaining.filter { gameFileExtensions.contains($0.ext) }, by: \.parent)

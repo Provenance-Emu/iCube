@@ -555,12 +555,19 @@ final class ZipImportHelper: NSObject {
 
   /// RAR and RAR5, through libarchive. `RarArchive` checks every entry's path before it writes, never writes links, and
   /// refuses password-protected archives; an unsafe path is reported the way the other formats report it.
+  /// Free space a RAR is never allowed to unpack into, so an archive cannot leave the device full.
+  private static let rarFreeSpaceReserve: Int64 = 256 * 1024 * 1024
+
   private static func extractRar(sourceURL: URL, to tempDir: URL) throws {
     #if canImport(RarArchive)
     do {
-      // The sizes an archive claims are not trusted: unpacking stops at what the volume can hold.
-      let free = (try? tempDir.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init)
-      try RarArchive.extract(archiveAt: sourceURL, to: tempDir, maximumBytes: free)
+      // The sizes an archive claims are not trusted: unpacking stops short of filling the volume,
+      // and does not start when the free space cannot be read.
+      guard let free = (try? tempDir.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init) else {
+        throw NSError(domain: "DOLArchiveImport", code: 3,
+                      userInfo: [NSLocalizedDescriptionKey: L("The free space on this device could not be read, so the archive was not unpacked.")])
+      }
+      try RarArchive.extract(archiveAt: sourceURL, to: tempDir, maximumBytes: max(0, free - rarFreeSpaceReserve))
     } catch RarArchive.Failure.unsafePath(let path) {
       throw ZipEntryScannerError.unsafeEntry(path)
     } catch RarArchive.Failure.encrypted {

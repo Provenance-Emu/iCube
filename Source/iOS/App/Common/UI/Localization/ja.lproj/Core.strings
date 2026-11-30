@@ -6034,6 +6034,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Removing the download frees its space. What you installed from it stays installed." = "Removing the download frees its space. What you installed from it stays installed.";
 "The download is empty." = "The download is empty.";
 "This RAR archive is password-protected, so it cannot be opened." = "This RAR archive is password-protected, so it cannot be opened.";
+"The free space on this device could not be read, so the archive was not unpacked." = "The free space on this device could not be read, so the archive was not unpacked.";
 "This download only holds a note (%@). The mod itself is hosted somewhere else: see its page on GameBanana." = "This download only holds a note (%@). The mod itself is hosted somewhere else: see its page on GameBanana.";
 "This is a save file (%@), not a mod. iCube cannot import saves from the Mod Browser yet." = "This is a save file (%@), not a mod. iCube cannot import saves from the Mod Browser yet.";
 "This mod has no installer of its own, so iCube makes a pack from its files. Each folder becomes an option under Play with Mods, and a file replaces the disc file of the same name while its option is on. Your game disc is not changed." = "This mod has no installer of its own, so iCube makes a pack from its files. Each folder becomes an option under Play with Mods, and a file replaces the disc file of the same name while its option is on. Your game disc is not changed.";

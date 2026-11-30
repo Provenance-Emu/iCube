@@ -203,7 +203,6 @@ struct ModFileRow: View {
 struct ModFileView: View {
   let file: GameBananaFile
   let modName: String
-  let ownedGame: ModLibraryGame?
   /// The centre's model for the file, fetched when the screen first appears. It is the centre's to
   /// keep: leaving this screen, or closing the browser, does not stop its download.
   @StateObject private var model: ModInstallModel
@@ -214,7 +213,6 @@ struct ModFileView: View {
   init(file: GameBananaFile, modName: String, entry: ModGameTable.Entry?, ownedGame: ModLibraryGame?, handler: any ModInstallHandling) {
     self.file = file
     self.modName = modName
-    self.ownedGame = ownedGame
     _model = StateObject(wrappedValue: ModInstallCenter.shared.model(for: file, modName: modName, entry: entry,
                                                                      ownedGame: ownedGame, handler: handler))
   }
@@ -255,7 +253,7 @@ struct ModFileView: View {
       Button(L("Play with Mods")) { model.playWithMods() }
       Button(L("Not Now"), role: .cancel) {}
     } message: {
-      Text(String(format: L("The pack is installed. Choose its options for %@ now?"), ownedGame?.title ?? ""))
+      Text(String(format: L("The pack is installed. Choose its options for %@ now?"), model.ownedGame?.title ?? ""))
     }
     .alert(L("Turn On Cheats?"), isPresented: $model.offerCheats) {
       Button(L("Turn On")) { model.enableCheats() }
@@ -376,7 +374,7 @@ struct ModFileView: View {
     case .textures(let gameID, _):
       Section {
         Text(String(format: L("Textures for game %@."), gameID))
-        if let warning = ModInstallModel.regionWarning(packID: gameID, ownedID: ownedGame?.gameID) { Text(warning).icubeText(.detail) }
+        if let warning = ModInstallModel.regionWarning(packID: gameID, ownedID: model.ownedGame?.gameID) { Text(warning).icubeText(.detail) }
         installButton(L("Install Textures"), at: index)
       } header: {
         Text(L("Texture Pack"))
@@ -416,13 +414,13 @@ struct ModFileView: View {
       if names.count > Self.maxListedCodes {
         Text(String(format: L("…and %d more"), names.count - Self.maxListedCodes)).icubeText(.detail)
       }
-      if let game = ownedGame {
+      if let game = model.ownedGame {
         installButton(String(format: names.count == 1 ? L("Add %d Code to %@") : L("Add %d Codes to %@"), names.count, game.title), at: index)
       }
     } header: {
       Text(L("Gecko Codes"))
     } footer: {
-      if let game = ownedGame {
+      if let game = model.ownedGame {
         Text(String(format: L("Adds these cheat codes to %@ and turns them on. Codes the game already has are skipped. You can switch each one off under Cheats in the game's menu."),
                     game.title))
       } else {

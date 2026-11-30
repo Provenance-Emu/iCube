@@ -58,6 +58,8 @@ final class ModDownloadManager: NSObject, @unchecked Sendable {
   private var resumeData: [String: Data] = [:]
   /// Transfers the system kept running across a relaunch, by key, until someone asks for the key.
   private var adoptable: [String: URLSessionDownloadTask] = [:]
+  /// Keys whose download the user removed: a transfer that still reports for one is dropped.
+  private var discarded: Set<String> = []
   private var isReconciled = false
   private var reconcileWaiters: [CheckedContinuation<Void, Never>] = []
   private var eventsCompletion: (() -> Void)?
@@ -96,7 +98,11 @@ final class ModDownloadManager: NSObject, @unchecked Sendable {
       let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
         for case let task as URLSessionDownloadTask in all where task.state == .running || task.state == .suspended {
           guard jobs[task.taskIdentifier] == nil, let label = Self.label(of: task) else { continue }
-          adoptable[label.key] = task
+          if discarded.contains(label.key) {
+            task.cancel()
+          } else {
+            adoptable[label.key] = task
+          }
         }
         isReconciled = true
         defer { reconcileWaiters = [] }
@@ -121,6 +127,18 @@ final class ModDownloadManager: NSObject, @unchecked Sendable {
   func isDownloading(key: String) async -> Bool {
     await reconciled()
     return lock.withLock { adoptable[key] != nil || jobs.values.contains { $0.key == key } }
+  }
+
+  /// Ends the transfer the system kept for `key`, if any, and drops its resume data. A transfer
+  /// owned by a caller of `download` is ended by cancelling that caller instead.
+  func discardTransfer(key: String) {
+    guard backgroundIdentifier != nil else { return }
+    let kept: URLSessionDownloadTask? = lock.withLock {
+      discarded.insert(key)
+      resumeData[key] = nil
+      return adoptable.removeValue(forKey: key)
+    }
+    kept?.cancel()
   }
 
   private func reconciled() async {
@@ -186,6 +204,7 @@ final class ModDownloadManager: NSObject, @unchecked Sendable {
     let destination = directory.appendingPathComponent(name)
 
     await reconciled()
+    lock.withLock { _ = discarded.remove(key) }
     if backgroundIdentifier != nil {
       // A kept transfer that ended a moment ago was filed at the destination by the delegate. Only
       // whole downloads are ever moved there, so the file is the result.
@@ -220,10 +239,13 @@ final class ModDownloadManager: NSObject, @unchecked Sendable {
 
   /// Removes work folders nobody has touched for a week: downloads whose install was handed to
   /// another flow stay around until then, since that flow reads them in the background.
-  func sweepStaleDownloads(now: Date = Date()) {
+  /// `keeping` names the folders that are never removed: the downloads the mod browser lists,
+  /// which stay until the user removes them.
+  func sweepStaleDownloads(in directory: URL = ModDownloadManager.downloadsDirectory, now: Date = Date(),
+                           keeping: Set<String> = Set(ModInstallLedger.shared.records.compactMap(\.workFolder))) {
     let fm = FileManager.default
-    let entries = (try? fm.contentsOfDirectory(at: Self.downloadsDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-    for entry in entries {
+    let entries = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    for entry in entries where !keeping.contains(entry.lastPathComponent) {
       let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
       if now.timeIntervalSince(modified) > Self.staleAge { try? fm.removeItem(at: entry) }
     }
@@ -296,7 +318,7 @@ extension ModDownloadManager: URLSessionDownloadDelegate {
       // Nobody is waiting: the app was relaunched for this transfer. File the download where its
       // owner will look for it when the user comes back.
       if status.map({ (200 ..< 300).contains($0) }) ?? true, let label = Self.label(of: downloadTask),
-         let destination = Self.orphanDestination(for: label) {
+         !lock.withLock({ discarded.contains(label.key) }), let destination = Self.orphanDestination(for: label) {
         try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: destination)
         try? FileManager.default.moveItem(at: location, to: destination)
