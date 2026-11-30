@@ -388,13 +388,28 @@ public:
   MRCOwned<id<MTLBinaryArchive>> m_archive;
   MRCOwned<NSURL*> m_archive_url;
   std::shared_mutex m_archive_mutex;
+  std::once_flag m_archive_open_once;
   bool m_loaded_archive = false;
   bool m_archive_dirty = false;
 
-  void OpenArchive()
+  bool EnsureArchive()
   {
     if (!Config::Get(Config::GFX_SHADER_CACHE))
-      return;
+      return false;
+
+    // Leave initialization available when the renderer starts with caching disabled.
+    std::call_once(m_archive_open_once, [this] {
+      std::unique_lock lock(m_archive_mutex);
+      @autoreleasepool
+      {
+        OpenArchive();
+      }
+    });
+    return m_archive.Get() != nil && Config::Get(Config::GFX_SHADER_CACHE);
+  }
+
+  void OpenArchive()
+  {
     const std::string path =
         GetDiskShaderCacheFileName(APIType::Metal, "pipelines-v1", true, false);
     m_archive_url = MRCRetain([NSURL fileURLWithPath:@(path.c_str())]);
@@ -454,7 +469,7 @@ public:
                                                NSError** error)
   {
 #if TARGET_OS_IOS || TARGET_OS_TV
-    if (m_archive && Config::Get(Config::GFX_SHADER_CACHE))
+    if (EnsureArchive())
     {
       if (m_loaded_archive)
       {
@@ -678,7 +693,7 @@ Metal::ObjectCache::ObjectCache()
 {
   m_internal = std::make_unique<Internal>();
 #if TARGET_OS_IOS || TARGET_OS_TV
-  m_internal->OpenArchive();
+  m_internal->EnsureArchive();
 #endif
   SetupDepthStencil(m_dss);
 }
