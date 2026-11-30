@@ -392,6 +392,13 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(GeckoCodeParser.parse(text).map(\.name), ["Two"])
   }
 
+  func testMixedActionReplayBlockIsNotOfferedForInstall() throws {
+    let file = try write("mixed.txt", "$Mixed\nABCD-EFGH-12345\n04000000 00000001")
+    let kinds = classify().kinds
+    XCTAssertFalse(hasCodes(.actionReplay, at: file, in: kinds))
+    XCTAssertFalse(hasCodes(.gecko, at: file, in: kinds))
+  }
+
   func testActionReplayProseStaysInReplacementTree() throws {
     let file = try write("files/res/dialogue.txt", "[ActionReplay]\n$Title\nThis is dialogue.")
     let kinds = classify().kinds
