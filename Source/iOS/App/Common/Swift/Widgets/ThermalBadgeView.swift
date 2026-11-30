@@ -5,21 +5,21 @@
 import SwiftUI
 
 struct ThermalBadgeView: View {
-  @State private var state: Int = 0
+  @ObservedObject private var pressure = ThermalPressureMonitor.shared
   private func icon() -> String {
-    switch state {
-    case 1: return "thermometer"
-    case 2: return "thermometer.sun"
-    case 3: return "thermometer.high"
+    switch pressure.state {
+    case .fair: return "thermometer"
+    case .serious: return "thermometer.sun"
+    case .critical: return "thermometer.high"
     default: return "thermometer"
     }
   }
 
   private func color() -> Color {
-    switch state {
-    case 1: return .yellow
-    case 2: return .orange
-    case 3: return .red
+    switch pressure.state {
+    case .fair: return .yellow
+    case .serious: return .orange
+    case .critical: return .red
     default: return .green
     }
   }
@@ -28,10 +28,6 @@ struct ThermalBadgeView: View {
     HStack(spacing: 6) {
       Image(systemName: icon()).foregroundStyle(color())
     }
-    .onReceive(NotificationCenter.default.publisher(for: ThermalManager.changedNotification)) { note in
-      if let s = note.userInfo?["state"] as? Int { state = s }
-    }
-    .onAppear { state = 0 }
   }
 }
 #endif

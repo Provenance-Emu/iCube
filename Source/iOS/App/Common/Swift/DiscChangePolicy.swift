@@ -21,9 +21,7 @@ enum DiscChangePolicy {
   }
 
   static func isAvailableFile(_ path: String) -> Bool {
-    var directory: ObjCBool = false
-    return FileManager.default.fileExists(atPath: path, isDirectory: &directory)
-      && !directory.boolValue && FileManager.default.isReadableFile(atPath: path)
+    TVEmulationBridge.isAvailableDiscFile(atPath: path)
   }
 
   static func eligible(_ candidates: [DiscChangeCandidate], isWii: Bool,

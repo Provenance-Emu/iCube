@@ -38,6 +38,7 @@ struct SaveStateFilmstripView: View {
   // already-booted game). There is no running core to hot-swap into in that
   // case, so this view boots the game itself and lands directly on that state.
   @State private var bootTarget: TVGameItem?
+  @State private var showMissingBaseGame = false
 
   #if os(tvOS)
   private static let columnMinWidth: CGFloat = 480
@@ -128,7 +129,7 @@ struct SaveStateFilmstripView: View {
           loadOrBoot(target)
           actionTarget = nil
         }
-        .disabled(!target.isCompatible)
+        .disabled(!target.isCompatible || (isThisGameRunning && ModdedBoot.isCurrentBootModded && !target.isExplicitSlot))
         // Only offered when THIS game is the one actually running: SaveStateService.saveSlot
         // calls straight into TVEmulationBridge.saveState, which is a silent no-op with no
         // running core to save from (e.g. reached from the library's "View Save States" on a
@@ -218,6 +219,11 @@ struct SaveStateFilmstripView: View {
       }
     }
     #endif
+    .alert(L("Cannot Load Save State"), isPresented: $showMissingBaseGame) {
+      Button(L("OK"), role: .cancel) {}
+    } message: {
+      Text(L("Add the original game to your library to load this save state."))
+    }
     .fullScreenCover(item: $bootTarget) { item in
       EmulationScreen(game: item)
     }
@@ -285,14 +291,32 @@ struct SaveStateFilmstripView: View {
       }
       return
     }
-    // The base game, not a patched copy or mod descriptor that shares its ID: those do not own the vanilla states.
-    let games = TVLibraryBridge.currentGames()
-    guard let item = ModdedLibrary.baseGame(withGameID: gameID, in: games) ?? games.first(where: { $0.gameID == gameID }) else {
-      NSLog("[SaveStates] Boot-into-state requested for %@ but no matching library item was found", gameID)
+    Self.bootIntoState(
+      path: state.path.path,
+      gameID: gameID,
+      games: TVLibraryBridge.currentGames(),
+      queueState: { SaveStateService.pendingBootStatePath = $0 },
+      presentGame: { bootTarget = $0 },
+      showMissingGame: { showMissingBaseGame = true }
+    )
+  }
+
+  /// Queue a cold load only after resolving the original game for the state.
+  static func bootIntoState<Entry: ModdedLibraryEntry>(
+    path: String,
+    gameID: String,
+    games: [Entry],
+    isModded: ModdedLibrary.Classifier = ModdedLibrary.defaultClassifier,
+    queueState: (String) -> Void,
+    presentGame: (Entry) -> Void,
+    showMissingGame: () -> Void
+  ) {
+    guard let item = ModdedLibrary.baseGame(withGameID: gameID, in: games, isModded: isModded) else {
+      showMissingGame()
       return
     }
-    SaveStateService.pendingBootStatePath = state.path.path
-    bootTarget = item
+    queueState(path)
+    presentGame(item)
   }
 
   /// True when the running core's game matches `gameID` -- i.e. this screen

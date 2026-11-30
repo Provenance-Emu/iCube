@@ -25,6 +25,9 @@ public struct SaveStateInfo: Identifiable, Hashable {
   /// written before this field existed.
   public let playTimeSeconds: Double?
 
+  /// Modded sessions may load explicit numbered slots shared with the base game.
+  var isExplicitSlot: Bool { slot != nil && !isAuto && !isQuickSave }
+
   public init(gameID: String,
               displayName: String,
               slot: Int?,
