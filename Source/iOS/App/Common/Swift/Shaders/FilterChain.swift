@@ -196,7 +196,10 @@ public final class FilterChain {
   private var parametersCount = 0
   private var parametersMap = [String: Int]()
 
-  public init(device: MTLDevice) throws {
+  private let plainPicturePipeline: Bool
+
+  public init(device: MTLDevice, plainPicturePipeline: Bool = false) throws {
+    self.plainPicturePipeline = plainPicturePipeline
     self.didLogOnce = false
     self.device = device
     #if os(macOS)
@@ -209,7 +212,7 @@ public final class FilterChain {
 
     self.library = try device.makeDefaultLibrary(bundle: Bundle(for: Self.self))
     self.loader = .init(device: device)
-    self.pipelineState = try Self.makePipelineState(device, library, colorPixelFormat: outputColorPixelFormat)
+    self.pipelineState = try Self.makePipelineState(device, library, colorPixelFormat: outputColorPixelFormat, plainPicture: plainPicturePipeline)
     self.samplers = try Self.makeSamplers(device)
     self.vertexSizeBytes = MemoryLayout<Vertex>.stride * vertex.count
 
@@ -219,7 +222,7 @@ public final class FilterChain {
 
   // MARK: - Static helpers
 
-  private static func makePipelineState(_ device: MTLDevice, _ library: MTLLibrary, colorPixelFormat: MTLPixelFormat) throws -> MTLRenderPipelineState {
+  private static func makePipelineState(_ device: MTLDevice, _ library: MTLLibrary, colorPixelFormat: MTLPixelFormat, plainPicture: Bool) throws -> MTLRenderPipelineState {
     let vd = MTLVertexDescriptor()
     if let attr = vd.attributes[VertexAttribute.position.rawValue] {
       attr.offset = MemoryLayout<Vertex>.offset(of: \.position)!
@@ -249,7 +252,7 @@ public final class FilterChain {
 
     psd.vertexDescriptor = vd
     psd.vertexFunction = library.makeFunction(name: "basic_vertex_proj_tex")
-    psd.fragmentFunction = library.makeFunction(name: "basic_fragment_proj_tex")
+    psd.fragmentFunction = library.makeFunction(name: plainPicture ? "bezel_picture" : "basic_fragment_proj_tex")
 
     return try device.makeRenderPipelineState(descriptor: psd)
   }
@@ -259,7 +262,7 @@ public final class FilterChain {
     guard pixelFormat != outputColorPixelFormat else { return }
     outputColorPixelFormat = pixelFormat
     do {
-      pipelineState = try Self.makePipelineState(device, library, colorPixelFormat: outputColorPixelFormat)
+      pipelineState = try Self.makePipelineState(device, library, colorPixelFormat: outputColorPixelFormat, plainPicture: plainPicturePipeline)
     } catch {
       // Fail fast, fail loud per user rules
       fatalError("Failed to recreate pipeline state for pixelFormat=\(pixelFormat): \(error)")
@@ -599,6 +602,22 @@ public final class FilterChain {
     rce.setViewport(outputFrame.viewport)
     rce.setFragmentTexture(texture, index: TextureIndex.color.rawValue)
     rce.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+  }
+
+  /// Draw the game region directly into the TV tube with its original nearest sampling.
+  func renderPlainPicture(_ source: MTLTexture, rect: CGRect, flip: Bool, commandBuffer: MTLCommandBuffer,
+                          descriptor: MTLRenderPassDescriptor) -> Bool {
+    guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return false }
+    if flip {
+      encoder.setVertexBytes(&vertexFlipped, length: vertexSizeBytes, index: BufferIndex.positions.rawValue)
+    } else {
+      encoder.setVertexBytes(&vertex, length: vertexSizeBytes, index: BufferIndex.positions.rawValue)
+    }
+    var region = SIMD4(UInt32(rect.minX), UInt32(rect.minY), UInt32(rect.width), UInt32(rect.height))
+    encoder.setFragmentBytes(&region, length: MemoryLayout.size(ofValue: region), index: 0)
+    renderTexture(source, renderCommandEncoder: encoder)
+    encoder.endEncoding()
+    return true
   }
 
   /// - Parameter background: drawn unfiltered over the whole drawable before the final pass. The caller passes

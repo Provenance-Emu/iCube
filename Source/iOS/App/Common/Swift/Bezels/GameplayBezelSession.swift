@@ -38,6 +38,9 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
 
   var lightsRoom: Bool { supportsRoomLight && wantsRoomLight }
 
+  @Published private var reduceEffects = false
+  var rendersRoomLight: Bool { lightsRoom && !reduceEffects }
+
   func showScene(_ request: GameplayBezelRenderer.Request?) {
     renderer.didDrop = { [weak self] in
       self?.droppedForSession = true
@@ -62,7 +65,8 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   private var unreadable: Set<String> = []
   private var subscriptions: Set<AnyCancellable> = []
 
-  init() {
+  init(pressure: ThermalPressureMonitor? = nil) {
+    (pressure ?? .shared).$reduceEffects.assign(to: &$reduceEffects)
     ICubeBezels.configure()
     NotificationCenter.default.publisher(for: .bezelSettingsDidChange)
       .merge(with: NotificationCenter.default.publisher(for: TVBezelLibrary.didChangeNotification))

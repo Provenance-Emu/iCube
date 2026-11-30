@@ -138,8 +138,10 @@ final class QuickSaveHistoryPolicyTests: XCTestCase {
       let info = state("\(gameID).quick-00000000-0000-0000-0000-000000000001.s01", quick: true, gameID: gameID)
       XCTAssertEqual(QuickSaveHistoryPolicy.pruningCandidates(states: [info], limit: 0), [], gameID.debugDescription)
     }
+    let uppercaseHistory = URL(fileURLWithPath: "/states/ID-loader.quick-00000000-0000-0000-0000-000000000001.S01")
+    XCTAssertEqual(QuickSaveHistoryPolicy.historyGameID(for: uppercaseHistory), "ID-loader")
     for suffix in ["not-a-uuid.s01", "00000000000000000000000000000001.s01",
-                   "00000000-0000-0000-0000-000000000001.s01.tmp", "00000000-0000-0000-0000-000000000001.S01",
+                   "00000000-0000-0000-0000-000000000001.s01.tmp",
                    "00000000-0000-0000-0000-000000000001.s02"] {
       XCTAssertNil(QuickSaveHistoryPolicy.historyGameID(for: URL(fileURLWithPath: "/states/ID-loader.quick-\(suffix)")))
     }
@@ -194,6 +196,11 @@ final class QuickSaveHistoryPolicyTests: XCTestCase {
     }
     let states = await FilesystemSaveStateProvider(root: root).statesGroupedByGame().values.flatMap { $0 }
     XCTAssertEqual(states.count, 7)
+    for filename in [missing, mismatch, automatic, unmarked] {
+      let entry = try XCTUnwrap(states.first { $0.path.lastPathComponent == filename })
+      XCTAssertNil(entry.slot, filename)
+      XCTAssertNil(QuickSavePickerModel.slotState(1, states: [entry]), filename)
+    }
     XCTAssertEqual(states.filter(\.isQuickSave).map { $0.path.lastPathComponent }, [valid])
     XCTAssertTrue(try XCTUnwrap(states.first { $0.path.lastPathComponent == valid }).isKept)
     XCTAssertEqual(try XCTUnwrap(states.first { $0.path.lastPathComponent == valid }).modifiedAt, Date(timeIntervalSince1970: 123))

@@ -15,6 +15,18 @@ final class QuickSaveSurfaceActionTests: XCTestCase {
                   path: path, thumbnailURL: nil, isAuto: false)
   }
 
+  func testOlderScanFinishingLastCannotRestoreRemovedSlot() async {
+    let scan = QuickSavePickerScan()
+    let removed = state()
+    await scan.reload {
+      // The refresh after deletion completes while the original listing is outstanding.
+      await scan.reload { [] }
+      return [removed]
+    }
+    XCTAssertTrue(scan.hasCompletedScan)
+    XCTAssertTrue(scan.states.isEmpty)
+  }
+
   func testSuspendedInitialScanCannotSaveThenOccupiedSlotRequiresExplicitConfirmation() async {
     let scan = QuickSavePickerScan()
     var continuation: CheckedContinuation<[SaveStateInfo], Never>?

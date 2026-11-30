@@ -25,7 +25,7 @@ enum QuickSavePickerModel {
   }
 
   static func visibleStates(_ states: [SaveStateInfo], modded: Bool) -> [SaveStateInfo] {
-    modded ? states.filter { !$0.isAuto && !$0.isQuickSave } : states
+    modded ? states.filter(\.isExplicitSlot) : states
   }
 
   static func slotState(_ slot: Int, states: [SaveStateInfo]) -> SaveStateInfo? {
@@ -55,10 +55,14 @@ final class QuickSavePickerScan {
   private(set) var states: [SaveStateInfo] = []
   private(set) var hasCompletedScan = false
 
+  private var generation = 0
+
   func reload(using load: @MainActor () async -> [SaveStateInfo]) async {
+    generation += 1
+    let request = generation
     hasCompletedScan = false
     let loaded = await load()
-    guard !Task.isCancelled else { return }
+    guard request == generation, !Task.isCancelled else { return }
     states = loaded
     hasCompletedScan = true
   }

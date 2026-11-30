@@ -937,49 +937,53 @@ struct MenuScreen: View {
 
   private var tvInitialFocusID: String? { model.focusableIDs.first }
 
-  private var tvTilesBody: some View {
+  private var tvTileRows: some View {
     let columns = style.columns
-    return VStack(spacing: ICubeDesign.Spacing.l.rawValue) {
-      ScrollViewReader { proxy in
-        ScrollView {
-          VStack(alignment: .leading, spacing: ICubeDesign.Spacing.m.rawValue) {
-            ForEach(model.sections) { section in
-              let items = section.items
-              if !items.isEmpty {
-                if let header = section.header {
-                  tvTileSectionHeader(header)
-                }
-                ForEach(Array(items.chunked(into: columns).enumerated()), id: \.offset) { _, row in
-                  HStack(spacing: ICubeDesign.Spacing.l.rawValue) {
-                    ForEach(row) { item in
-                      tvTile(item, prominent: section.header == nil)
-                    }
-                    ForEach(0 ..< max(0, columns - row.count), id: \.self) { _ in
-                      Color.clear.frame(maxWidth: .infinity).focusable(false)
-                    }
-                  }
-                }
+    return VStack(alignment: .leading, spacing: ICubeDesign.Spacing.m.rawValue) {
+      ForEach(model.sections) { section in
+        let items = section.items
+        if !items.isEmpty {
+          if let header = section.header {
+            tvTileSectionHeader(header)
+          }
+          ForEach(Array(items.chunked(into: columns).enumerated()), id: \.offset) { _, row in
+            HStack(spacing: ICubeDesign.Spacing.l.rawValue) {
+              ForEach(row) { item in
+                tvTile(item, prominent: section.header == nil)
+              }
+              ForEach(0 ..< max(0, columns - row.count), id: \.self) { _ in
+                Color.clear.frame(maxWidth: .infinity).focusable(false)
               }
             }
           }
-          .padding(.horizontal, ICubeDesign.Spacing.l.rawValue)
-          .padding(.vertical, ICubeDesign.Spacing.m.rawValue)
         }
-        .frame(maxHeight: .infinity)
-        .onAppear {
-          if tvFocusedID == nil {
-            tvFocusedID = tvInitialFocusID
-          }
-          if let id = tvFocusedID {
-            proxy.scrollTo(id, anchor: .top)
-          }
+      }
+    }
+    .padding(.horizontal, ICubeDesign.Spacing.l.rawValue)
+    .padding(.vertical, ICubeDesign.Spacing.m.rawValue)
+  }
+
+  private var tvTilesBody: some View {
+    VStack(spacing: ICubeDesign.Spacing.l.rawValue) {
+      if case .tiles(_, true) = style {
+        // The quick menu's two rows give the bottom panel its intrinsic height.
+        tvTileRows
+          .fixedSize(horizontal: false, vertical: true)
+          .onAppear { if tvFocusedID == nil { tvFocusedID = tvInitialFocusID } }
+      } else {
+        ScrollViewReader { proxy in
+          ScrollView { tvTileRows }
+            .frame(maxHeight: .infinity)
+            .onAppear {
+              if tvFocusedID == nil { tvFocusedID = tvInitialFocusID }
+              if let id = tvFocusedID { proxy.scrollTo(id, anchor: .top) }
+            }
         }
       }
       InfoShelf(text: tvFocusedItem?.description, value: tvFocusedItem?.currentValueTitle,
                 title: tvFocusedItem?.title, icon: tvFocusedItem?.icon)
         .padding(.horizontal, ICubeDesign.Spacing.l.rawValue)
     }
-    .frame(maxHeight: .infinity)
     .focusSection()
     .onChange(of: tvFocusedID) { _, id in
       if let id { tvShelfID = id }

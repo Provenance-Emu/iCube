@@ -5289,7 +5289,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Play with Mods…" = "Play with Mods…";
 "Couldn't Start" = "Couldn't Start";
 "No installed Riivolution pack is for this game." = "No installed Riivolution pack is for this game.";
-"To install a pack, import its .zip or .7z like a game (Import menu, Files, or Wi-Fi upload). It is unpacked into the Riivolution folder instead of the library." = "To install a pack, import its .zip or .7z like a game (Import menu, Files, or Wi-Fi upload). It is unpacked into the Riivolution folder instead of the library.";
+"To install a pack, import its .zip, .7z, or .rar like a game (Import menu, Files, or Wi-Fi upload). It is unpacked into the Riivolution folder instead of the library." = "To install a pack, import its .zip, .7z, or .rar like a game (Import menu, Files, or Wi-Fi upload). It is unpacked into the Riivolution folder instead of the library.";
 "Add to Library" = "Add to Library";
 "Choose at least one option to play with mods." = "Choose at least one option to play with mods.";
 "Riivolution never changes your disc image: the mods are applied while the game loads." = "Riivolution never changes your disc image: the mods are applied while the game loads.";
@@ -6067,3 +6067,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Install All Matches (%d)" = "一致するコードをすべてインストール（%d）";
 
 "The selected cheat codes are no longer available." = "選択したチートコードは利用できなくなりました。";
+
+"Cannot Load Save State" = "ステートを読み込めません";
+
+"Add the original game to your library to load this save state." = "このステートを読み込むには、元のゲームをライブラリに追加してください。";
