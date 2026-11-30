@@ -11,9 +11,6 @@ import XCTest
 /// that is a watchdog kill. Writes to such a pipe must return instead of blocking.
 final class DebuggerStdioTests: XCTestCase {
   func test_writesToAnUndrainedPipe_returnInsteadOfBlocking() {
-    // A blocked writer is released below by closing the read end; ignore the SIGPIPE that would
-    // otherwise kill the test host.
-    signal(SIGPIPE, SIG_IGN)
     var fds: [Int32] = [0, 0]
     XCTAssertEqual(pipe(&fds), 0)
     let (readEnd, writeEnd) = (fds[0], fds[1])
@@ -22,6 +19,10 @@ final class DebuggerStdioTests: XCTestCase {
     }
 
     DebuggerStdio.makeNonBlocking(writeEnd)
+
+    guard fcntl(writeEnd, F_GETNOSIGPIPE) == 1 else {
+      return XCTFail("Closing the reader must not send SIGPIPE to the test host")
+    }
 
     let returned = expectation(description: "writes returned with nobody reading the pipe")
     DispatchQueue.global(qos: .userInitiated).async {
