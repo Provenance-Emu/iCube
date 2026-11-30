@@ -61,7 +61,7 @@ struct LibraryMetadataEditor: View {
     NavigationStack {
       Form {
         Section(header: Text(L("Title"))) {
-          TextField(item.title, text: $title)
+          TextField(item.originalTitle, text: $title)
           Text(L("Leave blank to use the original title."))
           if LibraryMetadataService.discIdentity(for: item) != nil {
             Text(L("Edits apply to copies with the same game ID, disc and revision."))
@@ -137,7 +137,7 @@ struct LibraryMetadataEditor: View {
           ScrollView {
             VStack(alignment: .leading, spacing: ICubeDesign.Spacing.l.rawValue) {
               VStack(alignment: .leading, spacing: ICubeDesign.Spacing.xs.rawValue) {
-                tvField(L("Title"), placeholder: item.title, text: $title, field: .title)
+                tvField(L("Title"), placeholder: item.originalTitle, text: $title, field: .title)
                 tvHelp(L("Leave blank to use the original title."))
                 if LibraryMetadataService.discIdentity(for: item) != nil {
                   tvHelp(L("Edits apply to copies with the same game ID, disc and revision."))
