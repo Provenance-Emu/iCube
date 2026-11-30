@@ -5,6 +5,10 @@
 
 #include <utility>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #if defined(_WIN32)
 #include <windows.h>
 
@@ -154,7 +158,21 @@ bool DirectIOFile::Open(const std::string& path, AccessMode access_mode, OpenMod
   else if (open_mode != OpenMode::Existing)
     flags |= O_CREAT;
 
+#if defined(__APPLE__) && (TARGET_OS_IOS || TARGET_OS_TV)
+  // Disc paths can be replaced between validation and boot. Inspect the opened
+  // file, and ensure opening a FIFO never waits for a writer.
+  if (access_mode == AccessMode::Read)
+    flags |= O_NONBLOCK;
+#endif
   m_fd = open(path.c_str(), flags, 0666);
+#if defined(__APPLE__) && (TARGET_OS_IOS || TARGET_OS_TV)
+  if (IsOpen() && access_mode == AccessMode::Read)
+  {
+    struct stat info;
+    if (fstat(m_fd, &info) != 0 || !S_ISREG(info.st_mode))
+      Close();
+  }
+#endif
 
 #endif
 
