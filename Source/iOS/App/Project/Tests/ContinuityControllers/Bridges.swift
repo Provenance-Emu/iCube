@@ -43,3 +43,30 @@ struct TVGameItem {
 struct ICubeLibraryQuery: LibraryQuerying {
   func resolveLocalGame(_ identity: GameIdentity) async -> LocalGameMatch? { nil }
 }
+
+// The catalog and controller logic run against an empty Dolphin library on macOS.
+struct ICubeLibraryProvider: Sendable {
+  func allEntries() async -> [ContinuityLibraryEntry] { [] }
+  func artworkPNG(forKey key: String) async -> Data? { nil }
+  func isExcludedFromSharing(key: String) async -> Bool { false }
+  func gameFileDescriptor(forKey key: String) async -> FileDescriptor? { nil }
+  func fileURL(for descriptor: FileDescriptor) async throws -> URL {
+    try ContinuityPaths.validatedURL(forRelativePath: descriptor.relativePath)
+  }
+}
+
+enum NearbyLibrariesModel {
+  struct Peer {
+    let advertisement: ContinuityAdvertisement?
+    let catalog: (any RemoteGameCatalog)?
+    func remoteCatalog() -> (any RemoteGameCatalog)? { catalog }
+  }
+}
+
+@MainActor final class RemoteGameDownloads {
+  static let shared = RemoteGameDownloads()
+  func copy(_ entry: ContinuityLibraryEntry, from library: any RemoteGameCatalog,
+            progress: @escaping @MainActor @Sendable (PullProgress) -> Void) async throws -> [URL] {
+    try await library.copy(entry) { value in Task { @MainActor in progress(value) } }
+  }
+}
