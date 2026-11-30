@@ -11,6 +11,9 @@ import PLzmaShim
 #if canImport(SWCompression)
 import SWCompression
 #endif
+#if canImport(RarArchive)
+import RarArchive
+#endif
 
 /// Result of attempting to extract an archive of disc images.
 ///
@@ -82,6 +85,7 @@ final class ZipImportHelper: NSObject {
   private enum ArchiveKind {
     case zip
     case sevenZip
+    case rar
     case gzip
     case bzip2
     case tar
@@ -94,6 +98,7 @@ final class ZipImportHelper: NSObject {
     switch kind {
     case .zip: return .zip
     case .sevenZip: return .sevenZip
+    case .rar: return .rar
     case .gzip: return .gzip
     case .bzip2: return .bzip2
     case .tar: return .tar
@@ -521,6 +526,8 @@ final class ZipImportHelper: NSObject {
       try extractZipArchive(sourceURL: sourceURL, to: tempDir)
     case .sevenZip:
       try extractSevenZip(sourceURL: sourceURL, to: tempDir)
+    case .rar:
+      try extractRar(sourceURL: sourceURL, to: tempDir)
     case .xz:
       try extractXz(sourceURL: sourceURL, to: tempDir)
     case .tar:
@@ -543,6 +550,32 @@ final class ZipImportHelper: NSObject {
     try Zip.unzipFile(sourceURL, destination: tempDir, overwrite: true, password: nil, progress: nil)
     #else
     throw archiveUnavailableError("Zip")
+    #endif
+  }
+
+  /// RAR and RAR5, through libarchive. `RarArchive` checks every entry's path before it writes, never writes links, and
+  /// refuses password-protected archives; an unsafe path is reported the way the other formats report it.
+  /// Free space a RAR is never allowed to unpack into, so an archive cannot leave the device full.
+  private static let rarFreeSpaceReserve: Int64 = 256 * 1024 * 1024
+
+  private static func extractRar(sourceURL: URL, to tempDir: URL) throws {
+    #if canImport(RarArchive)
+    do {
+      // The sizes an archive claims are not trusted: unpacking stops short of filling the volume,
+      // and does not start when the free space cannot be read.
+      guard let free = (try? tempDir.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init) else {
+        throw NSError(domain: "DOLArchiveImport", code: 3,
+                      userInfo: [NSLocalizedDescriptionKey: L("The free space on this device could not be read, so the archive was not unpacked.")])
+      }
+      try RarArchive.extract(archiveAt: sourceURL, to: tempDir, maximumBytes: max(0, free - rarFreeSpaceReserve))
+    } catch RarArchive.Failure.unsafePath(let path) {
+      throw ZipEntryScannerError.unsafeEntry(path)
+    } catch RarArchive.Failure.encrypted {
+      throw NSError(domain: "DOLArchiveImport", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: L("This RAR archive is password-protected, so it cannot be opened.")])
+    }
+    #else
+    throw archiveUnavailableError("RAR")
     #endif
   }
 
