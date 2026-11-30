@@ -43,7 +43,7 @@ import GameController
 #if os(iOS)
 @MainActor
 private func shaderPadInput() -> MenuControllerNav.Input? {
-  guard let pad = (GCController.current ?? ControllerManager.shared.controllers.first)?.extendedGamepad else { return nil }
+  guard let pad = ControllerManager.shared.navigationGamepad else { return nil }
   return MenuControllerNav.Input(up: pad.dpad.up.isPressed, down: pad.dpad.down.isPressed,
                                  stickY: pad.leftThumbstick.yAxis.value,
                                  a: pad.buttonA.isPressed, b: pad.buttonB.isPressed,
@@ -57,9 +57,12 @@ struct ShaderQuickPickerView: View {
   @Environment(\.dismiss) private var dismiss
   #endif
 
-  /// The game is still running behind the picker (opened from the play toolbar, not the pause menu):
-  /// ask for a frame now, since no pause captured one.
-  var capturesLiveFrame = false
+  enum PreviewFrameSource {
+    case pausePreview
+    case liveCapture
+    case none
+  }
+  var previewFrameSource: PreviewFrameSource = .pausePreview
 
   @State private var presets: [ShaderPreset] = []
   @State private var catalog = ShaderBrowserCatalog(presets: [])
@@ -87,7 +90,7 @@ struct ShaderQuickPickerView: View {
   #else
   private static let columns = [GridItem(.adaptive(minimum: 148, maximum: 200), spacing: 14)]
   #endif
-  /// How long, and how often, the picker waits for the frame it asked for (`capturesLiveFrame`): the
+  /// How long, and how often, the picker waits for the frame it asked for: the
   /// core writes it on the next presented frame.
   private static let liveFrameWait: TimeInterval = 1.0
   private static let liveFramePoll: TimeInterval = 0.1
@@ -100,10 +103,13 @@ struct ShaderQuickPickerView: View {
 
   #if os(iOS)
   private enum PadTarget: Hashable {
+    case heroParameters
+    case look(ShaderLook)
     case category(String)
     case preview(section: String, path: String?)
   }
 
+  private static let lookStripID = "shader-look-strip"
   @State private var padTarget: PadTarget?
   #endif
 
@@ -113,7 +119,13 @@ struct ShaderQuickPickerView: View {
       ScrollViewReader { proxy in
         pickerBody
           .onChange(of: padTarget) { _, target in
-            if let target { proxy.scrollTo(target, anchor: .center) }
+            if let target {
+              if case .look = target {
+                proxy.scrollTo(Self.lookStripID, anchor: .center)
+              } else {
+                proxy.scrollTo(target, anchor: .center)
+              }
+            }
           }
           .task(id: geometry.size.width) {
             await navigateWithPad(width: geometry.size.width)
@@ -203,13 +215,13 @@ struct ShaderQuickPickerView: View {
       // off the main actor so opening the sheet doesn't hitch the still-visible
       // (if paused) pause menu behind it.
       let openedAt = Date()
-      if capturesLiveFrame { SaveStateService.capturePausePreview() }
+      if previewFrameSource == .liveCapture { SaveStateService.capturePausePreview() }
       let found = await Task.detached(priority: .userInitiated) { ShaderLibrary.discoverPresets() }.value
       presets = found
       presetsByPath = Dictionary(found.map { (ShaderLibrary.normalizedPath($0.id.path), $0) }, uniquingKeysWith: { first, _ in first })
       catalog = ShaderBrowserCatalog(presets: found.map { (ShaderLibrary.normalizedPath($0.id.path), $0.name) })
       if let currentPath, let current = catalog.entry(path: currentPath) { expandedCategories.insert(current.category) }
-      let fresh = await loadGameFrame(requestedAt: capturesLiveFrame ? openedAt : nil)
+      let fresh = await loadGameFrame(requestedAt: previewFrameSource == .liveCapture ? openedAt : nil)
       heroImage = fresh?.image
       if let fresh, let cg = fresh.image.cgImage {
         let downscaled = ShaderPreviewRenderer.downscaledCGImage(cg, maxWidth: ShaderPreviewRenderer.sourceDownscaleMaxWidth)
@@ -244,7 +256,11 @@ struct ShaderQuickPickerView: View {
   /// expanded categories can change without caching a second copy of the catalog.
   private func padRows(width: CGFloat) -> [[PadTarget]] {
     let columns = max(1, Int((max(0, width - 32) + 14) / (148 + 14)))
-    var rows: [[PadTarget]] = isFiltering ? [] : [[.preview(section: Self.offSectionKey, path: nil)]]
+    var rows: [[PadTarget]] = []
+    if currentPath != nil { rows.append([.heroParameters]) }
+    let chips = catalog.availableLooks.map { PadTarget.look($0) }
+    if !chips.isEmpty { rows.append(chips) }
+    if !isFiltering { rows.append([.preview(section: Self.offSectionKey, path: nil)]) }
     for section in visibleSections {
       if !isFiltering, section.id.hasPrefix(ShaderBrowserCatalog.categorySectionPrefix) {
         rows.append([.category(section.id)])
@@ -272,8 +288,8 @@ struct ShaderQuickPickerView: View {
           nav.resync(input, at: time)
           resync = pushedParameterPath != nil
         } else {
-          if padTarget == nil, !isLoading, !isFiltering {
-            padTarget = .preview(section: Self.offSectionKey, path: nil)
+          if padTarget == nil, !isLoading {
+            padTarget = initialPadTarget(width: width)
           }
           for event in nav.update(input, at: time) {
             if event == .back { dismiss()
@@ -288,6 +304,20 @@ struct ShaderQuickPickerView: View {
       }
       try? await Task.sleep(for: .milliseconds(25))
     }
+  }
+
+  private func initialPadTarget(width: CGFloat) -> PadTarget? {
+    let targets = padRows(width: width).flatMap { $0 }
+    if let path = currentPath, let entry = catalog.entry(path: path) {
+      let categoryCard = PadTarget.preview(section: ShaderBrowserCatalog.categorySectionPrefix + entry.category, path: path)
+      if targets.contains(categoryCard) { return categoryCard }
+      if let visibleCard = targets.first(where: { target in
+        if case .preview(_, let candidate) = target { return candidate == path }
+        return false
+      }) { return visibleCard }
+    }
+    let off = PadTarget.preview(section: Self.offSectionKey, path: nil)
+    return targets.contains(off) ? off : targets.first
   }
 
   private func handlePadEvent(_ event: MenuControllerNav.Event, width: CGFloat) {
@@ -307,6 +337,8 @@ struct ShaderQuickPickerView: View {
       if case .preview(_, let path?) = target { openParameters(presetsByPath[path]) }
     case .activate:
       switch target {
+      case .heroParameters: pushedParameterPath = currentPath
+      case .look(let look): toggleLook(look)
       case .category(let id):
         if let section = visibleSections.first(where: { $0.id == id }) { toggleExpanded(section) }
       case .preview(_, let path):
@@ -500,6 +532,8 @@ struct ShaderQuickPickerView: View {
           if currentPath != nil {
             Spacer()
             Button(L("Parameters")) { pushedParameterPath = currentPath }
+              .overlay { padRing(.heroParameters) }
+              .id(PadTarget.heroParameters)
               .buttonStyle(.bordered)
               .tint(.white)
               .focused($focusedCardID, equals: "HERO#params")
@@ -548,6 +582,7 @@ struct ShaderQuickPickerView: View {
   /// Its modification time doubles as `ShaderPreviewCacheKey.sourceMTime`. A frame of an earlier game
   /// is never used (`SaveStateService.currentPausePreview`); how long ago this game was paused does not matter.
   private func loadGameFrame(requestedAt: Date?) async -> (image: UIImage, mtime: TimeInterval)? {
+    guard previewFrameSource != .none else { return nil }
     if let requestedAt {
       let deadline = Date().addingTimeInterval(Self.liveFrameWait)
       while Date() < deadline, !Task.isCancelled {
@@ -586,50 +621,70 @@ struct ShaderQuickPickerView: View {
   }
   #endif
 
+  private func toggleLook(_ look: ShaderLook) {
+    if looks.contains(look) { looks.remove(look) } else { looks.insert(look) }
+  }
+
   /// Look chips narrow the list across folders (CRT, LCD, Smoothing, ...); several chips must all match.
   @ViewBuilder
   private var lookChips: some View {
     let available = catalog.availableLooks
     if !available.isEmpty {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
-          ForEach(available) { look in
-            let isOn = looks.contains(look)
-            Button {
-              if isOn { looks.remove(look) } else { looks.insert(look) }
-            } label: {
-              Text(look.title)
-                .icubeText(.detail)
-                .fontWeight(.semibold)
-                #if os(tvOS)
-                .foregroundStyle(isOn ? ICubeDesign.color(.accent) : primaryText)
-                #else
-                .foregroundStyle(isOn ? Color.black : primaryText)
-                .padding(.horizontal, ICubeDesign.Spacing.s.rawValue)
-                .frame(minHeight: 36)
-                .background(isOn ? Color.white : Color.white.opacity(0.14), in: Capsule())
-                .overlay(Capsule().stroke(focusedCardID == "LOOK#" + look.rawValue ? Color.white.opacity(0.6) : .clear, lineWidth: ICubeDesign.Line.focus.rawValue))
-                #endif
-            }
-            #if os(tvOS)
-            .buttonStyle(ICubeRowButtonStyle())
-            #else
-            .buttonStyle(.plain)
-            #endif
-            .focused($focusedCardID, equals: "LOOK#" + look.rawValue)
-            .accessibilityAddTraits(isOn ? .isSelected : [])
+      #if os(iOS)
+      ScrollViewReader { proxy in
+        lookChipScroll(available)
+          .onChange(of: padTarget) { _, target in
+            if case .look(let look)? = target { proxy.scrollTo(PadTarget.look(look), anchor: .center) }
           }
-        }
-        #if os(tvOS)
-        .padding(.vertical, ICubeDesign.Spacing.s.rawValue)
-        #else
-        .padding(.horizontal, 16)
-        #endif
+          .id(Self.lookStripID)
       }
-      #if os(tvOS)
-      .scrollClipDisabled()
+      #else
+      lookChipScroll(available)
       #endif
     }
+  }
+
+  private func lookChipScroll(_ available: [ShaderLook]) -> some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
+        ForEach(available) { look in
+          let isOn = looks.contains(look)
+          Button {
+            toggleLook(look)
+          } label: {
+            Text(look.title)
+              .icubeText(.detail)
+              .fontWeight(.semibold)
+              #if os(tvOS)
+              .foregroundStyle(isOn ? ICubeDesign.color(.accent) : primaryText)
+              #else
+              .foregroundStyle(isOn ? Color.black : primaryText)
+              .padding(.horizontal, ICubeDesign.Spacing.s.rawValue)
+              .frame(minHeight: 36)
+              .background(isOn ? Color.white : Color.white.opacity(0.14), in: Capsule())
+              .overlay(Capsule().stroke(focusedCardID == "LOOK#" + look.rawValue ? Color.white.opacity(0.6) : .clear, lineWidth: ICubeDesign.Line.focus.rawValue))
+              #endif
+          }
+          #if os(tvOS)
+          .buttonStyle(ICubeRowButtonStyle())
+          #else
+          .buttonStyle(.plain)
+          .overlay { padRing(.look(look)) }
+          .id(PadTarget.look(look))
+          #endif
+          .focused($focusedCardID, equals: "LOOK#" + look.rawValue)
+          .accessibilityAddTraits(isOn ? .isSelected : [])
+        }
+      }
+      #if os(tvOS)
+      .padding(.vertical, ICubeDesign.Spacing.s.rawValue)
+      #else
+      .padding(.horizontal, 16)
+      #endif
+    }
+    #if os(tvOS)
+    .scrollClipDisabled()
+    #endif
   }
 
   @ViewBuilder
@@ -1065,15 +1120,21 @@ struct ShaderQuickParameterView: View {
 
   #if os(iOS)
   @Environment(\.dismiss) private var dismiss
-  @State private var padIndex: Int?
+  private enum ParameterTarget: Hashable {
+    case group
+    case parameter(Int)
+    case resetAll
+  }
+
+  @State private var parameterTarget: ParameterTarget?
   #endif
 
   var body: some View {
     #if os(iOS)
     ScrollViewReader { proxy in
       parameterList
-        .onChange(of: padIndex) { _, index in
-          if let index { proxy.scrollTo(index, anchor: .center) }
+        .onChange(of: parameterTarget) { _, target in
+          if let target, target != .resetAll { proxy.scrollTo(target, anchor: .center) }
         }
         .task { await navigateParameters() }
     }
@@ -1092,6 +1153,10 @@ struct ShaderQuickParameterView: View {
             ForEach(groups, id: \.id) { g in Text(g.title).tag(g.id) }
           }
           .pickerStyle(.segmented)
+          #if os(iOS)
+          .listRowBackground(parameterHighlight(.group))
+          .id(ParameterTarget.group)
+          #endif
         }
         ForEach(params, id: \.index) { p in
           if shouldShowParam(p.index) {
@@ -1131,8 +1196,8 @@ struct ShaderQuickParameterView: View {
             }
             .padding(.vertical, 4)
             #if os(iOS)
-            .listRowBackground(padIndex == p.index ? Color.accentColor.opacity(0.18) : Color.clear)
-            .id(p.index)
+            .listRowBackground(parameterHighlight(.parameter(p.index)))
+            .id(ParameterTarget.parameter(p.index))
             #endif
           }
         }
@@ -1144,16 +1209,29 @@ struct ShaderQuickParameterView: View {
     #endif
     .toolbar {
       ToolbarItem(placement: .navigationBarTrailing) {
-        Button(L("Reset All")) {
-          for p in params { setValue(p.initialCGFloat, index: p.index) }
-        }
-        .disabled(params.isEmpty)
+        Button(L("Reset All"), action: resetAll)
+          .disabled(params.isEmpty)
+          #if os(iOS)
+          .background(parameterHighlight(.resetAll), in: RoundedRectangle(cornerRadius: 6))
+          #endif
       }
     }
     .onAppear { load() }
   }
 
   #if os(iOS)
+  private func parameterHighlight(_ target: ParameterTarget) -> Color {
+    parameterTarget == target ? Color.accentColor.opacity(0.18) : .clear
+  }
+
+  private var parameterTargets: [ParameterTarget] {
+    guard !params.isEmpty else { return [] }
+    var targets: [ParameterTarget] = groups.count > 1 ? [.group] : []
+    targets += params.filter { shouldShowParam($0.index) }.map { .parameter($0.index) }
+    targets.append(.resetAll)
+    return targets
+  }
+
   @MainActor
   private func navigateParameters() async {
     var nav = MenuControllerNav()
@@ -1165,36 +1243,59 @@ struct ShaderQuickParameterView: View {
           nav.resync(input, at: time)
           resync = false
         }
-        if padIndex == nil { padIndex = params.first(where: { shouldShowParam($0.index) })?.index }
+        if parameterTarget == nil { parameterTarget = parameterTargets.first }
         for event in nav.update(input, at: time) {
-          if event == .back { dismiss()
+          if event == .back {
+            dismiss()
             return
           }
-          let visible = params.filter { shouldShowParam($0.index) }
-          guard let index = visible.firstIndex(where: { $0.index == padIndex }) else {
-            padIndex = visible.first?.index
-            continue
-          }
-          let parameter = visible[index]
-          switch event {
-          case .move(let step):
-            padIndex = visible[min(max(0, index + step), visible.count - 1)].index
-          case .adjust(let step), .adjustRepeat(let step):
-            let bounds = ShaderParameterRangeHelper.safeRange(parameter)
-            let current = values[parameter.index] ?? parameter.initialCGFloat
-            let next = min(bounds.range.upperBound, max(bounds.range.lowerBound, current + CGFloat(step) * bounds.step))
-            if next != current { setValue(next, index: parameter.index) }
-          default: break
-          }
+          handleParameterEvent(event)
         }
       } else {
         resync = true
-        if padIndex != nil { padIndex = nil }
+        if parameterTarget != nil { parameterTarget = nil }
       }
       try? await Task.sleep(for: .milliseconds(25))
     }
   }
+
+  private func handleParameterEvent(_ event: MenuControllerNav.Event) {
+    let targets = parameterTargets
+    guard let target = parameterTarget, let index = targets.firstIndex(of: target) else {
+      parameterTarget = targets.first
+      return
+    }
+    switch event {
+    case .move(let step):
+      parameterTarget = targets[min(max(0, index + step), targets.count - 1)]
+    case .adjust(let step), .adjustRepeat(let step):
+      switch target {
+      case .group:
+        let group = groups.firstIndex { $0.id == selectedGroup } ?? 0
+        selectedGroup = groups[min(max(0, group + step), groups.count - 1)].id
+      case .parameter(let index):
+        guard let parameter = params.first(where: { $0.index == index }) else { return }
+        let bounds = ShaderParameterRangeHelper.safeRange(parameter)
+        let current = values[index] ?? parameter.initialCGFloat
+        let next = min(bounds.range.upperBound, max(bounds.range.lowerBound, current + CGFloat(step) * bounds.step))
+        if next != current { setValue(next, index: index) }
+      case .resetAll: break
+      }
+    case .activate:
+      switch target {
+      case .group: break
+      case .parameter(let index):
+        if let parameter = params.first(where: { $0.index == index }) { setValue(parameter.initialCGFloat, index: index) }
+      case .resetAll: resetAll()
+      }
+    default: break
+    }
+  }
   #endif
+
+  private func resetAll() {
+    for p in params { setValue(p.initialCGFloat, index: p.index) }
+  }
 
   private func shouldShowParam(_ idx: Int) -> Bool {
     if selectedGroup == "ALL" { return true }

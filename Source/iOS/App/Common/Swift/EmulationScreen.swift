@@ -721,6 +721,11 @@ struct EmulationScreen: View {
       onShowPerfOverlay: { openPerformanceControls() },
       platform: platform,
       game: game)
+    #if os(iOS)
+    menu.onResume = {
+      if toolbarPadToken != nil { topBar.hideNow() }
+    }
+    #endif
     menu.onReopenSaveBrowser = {
       pauseStartsInSaveBrowser = true
       showPauseMenu = true
@@ -1474,11 +1479,17 @@ struct EmulationScreen: View {
       .modifier(TopBarChildPresentationHold(visibility: $topBar, isPresented: topBarChildPresented))
   }
 
+  private var toolbarShaderPreviewSource: ShaderQuickPickerView.PreviewFrameSource {
+    // Only this handoff owns the quick menu's capture. An unrelated pause can
+    // have a stale preview, and the screenshot bridge needs a presented frame.
+    if toolbarPadToken != nil { return .pausePreview }
+    return TVEmulationBridge.isPaused() ? .none : .liveCapture
+  }
+
   private var iosScreen: some View {
     iosNavigationCanvas
       .sheet(isPresented: $showShaderSheet) {
-        // The controller toolbar holds the quick menu's pause and already has its captured frame.
-        NavigationStack { ShaderQuickPickerView(capturesLiveFrame: !TVEmulationBridge.isPaused()) }
+        NavigationStack { ShaderQuickPickerView(previewFrameSource: toolbarShaderPreviewSource) }
           .claimsController()
       }
       .sheet(isPresented: $showShaderOptions) {

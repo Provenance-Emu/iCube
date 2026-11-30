@@ -285,7 +285,7 @@ struct EmulationTopBar: View {
     var nav = MenuControllerNav()
     var resync = true
     while !Task.isCancelled {
-      guard let pad = (GCController.current ?? ControllerManager.shared.controllers.first)?.extendedGamepad else {
+      guard let pad = ControllerManager.shared.navigationGamepad else {
         visibility.hideNow()
         return
       }

@@ -24,6 +24,7 @@ internal struct PauseMenuView: View {
   @Binding var selectedSlot: Int
   @AppStorage("quick_save_mode") private var quickSaveMode: QuickSaveMode = .history
   let onClose: () -> Void
+  var onResume: () -> Void = {}
   var onShowPerfOverlay: () -> Void = {}
   let platform: PlatformKind
   let game: TVGameItem
@@ -522,8 +523,7 @@ internal struct PauseMenuView: View {
     // Spec §5.3: Play/Pause on the remote resumes, from any pane.
     .onPlayPauseCommand {
       guard !quitRequestInFlight else { return }
-      PauseArbiter.shared.userResume()
-      onClose()
+      resumeGame()
     }
     #endif
     // D16: the pause menu gets the quick-preview picker (tap a card to apply,
@@ -996,9 +996,7 @@ internal struct PauseMenuView: View {
       showsBezels: onOpenBezels != nil)
     let quick = quickSaveActions
     let actions = PauseMenuActions(
-      resume: { PauseArbiter.shared.userResume()
-        onClose()
-      },
+      resume: resumeGame,
       quickSave: quick.save,
       quickLoad: quick.load,
       screenshot: {
@@ -1042,8 +1040,7 @@ internal struct PauseMenuView: View {
         #else
         RemotePointerBinding.shared.recenter()
         #endif
-        PauseArbiter.shared.userResume()
-        onClose()
+        resumeGame()
       },
       openDiscPicker: { pane = .discs })
     var model = PauseMenuModelBuilder.make(state: state, bindings: pauseMenuBindings, actions: actions)
@@ -1075,6 +1072,12 @@ internal struct PauseMenuView: View {
         resetGame()
       }),
     ])])
+  }
+
+  private func resumeGame() {
+    onResume()
+    PauseArbiter.shared.userResume()
+    onClose()
   }
 
   /// Same as the console's reset button. It does not reload the auto-resume state, so it is also the way out of a
