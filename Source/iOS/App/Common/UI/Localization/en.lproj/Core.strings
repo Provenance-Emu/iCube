@@ -6111,6 +6111,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Compact" = "Compact";
 "Comfortable" = "Comfortable";
 "Large" = "Large";
+"Installation Instructions" = "Installation Instructions";
+"This download contains documentation (%@). Check the author’s instructions on the mod page." = "This download contains documentation (%@). Check the author’s instructions on the mod page.";
 "Action Replay Codes" = "Action Replay Codes";
 "Added %d cheat code to %@ and turned it on." = "Added %d cheat code to %@ and turned it on.";
 "Added %d cheat codes to %@ and turned them on." = "Added %d cheat codes to %@ and turned them on.";
@@ -6129,6 +6131,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Cannot Load Save State" = "Cannot Load Save State";
 
 "Add the original game to your library to load this save state." = "Add the original game to your library to load this save state.";
+
+"Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";
+
 "Controls layout" = "Controls layout";
 "GameCube or Wii" = "GameCube or Wii";
 "Game type" = "Game type";
