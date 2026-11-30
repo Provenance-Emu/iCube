@@ -10,6 +10,7 @@ public struct SaveStateInfo: Identifiable, Hashable, Sendable {
   public let sizeBytes: Int64?
   public let versionHash: String?
   public let isCompatible: Bool
+  var slotFileIdentity: SaveStateService.SlotFileIdentity?
   public let path: URL
   public let thumbnailURL: URL?
   /// True for the dedicated "resume where I left off" auto-state ({GameID}.auto),

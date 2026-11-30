@@ -110,7 +110,7 @@ struct TVSaveSlotsPane: View {
       if let pending = pendingDeletion {
         ICubeConfirmPanel(title: L("Delete Save State"),
                           message: pending.state.displayName + "\n" + L("This save state will be permanently deleted. This cannot be undone."),
-                          model: deleteConfirmation(for: pending), isTV: true, onBack: { pendingDeletion = nil })
+                          model: deleteConfirmation(for: pending), isTV: true, onBack: cancelDeletion)
       } else if let slot = managedSlot {
         ICubeConfirmPanel(title: String(format: L("Slot %d"), slot), message: manageMessage(bySlot[slot]),
                           model: manageModel(slot: slot, state: bySlot[slot]), isTV: true, onBack: { closeManage() })
@@ -292,11 +292,29 @@ struct TVSaveSlotsPane: View {
     }
   }
 
+  private func cancelDeletion() { pendingDeletion = nil }
+
   private func deleteConfirmation(for pending: PendingDeletion) -> MenuModel {
+    Self.deleteConfirmation(onCancel: cancelDeletion, onDelete: { delete(pending) })
+  }
+
+  static func deleteConfirmation(onCancel: @escaping () -> Void, onDelete: @escaping () -> Void) -> MenuModel {
     MenuModel(sections: [MenuSection(id: "slot-delete-confirmation", items: [
-      MenuItem(id: "cancel-delete", title: L("Cancel"), icon: "xmark", role: .action { pendingDeletion = nil }),
-      MenuItem(id: "confirm-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive { delete(pending) }),
+      MenuItem(id: "cancel-delete", title: L("Cancel"), icon: "xmark", role: .action { onCancel() }),
+      MenuItem(id: "confirm-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive { onDelete() }),
     ])])
+  }
+
+  static func deleteItem(state: SaveStateInfo, onStale: @escaping () -> Void,
+                         onPrompt: @escaping (SaveStateService.SlotFileIdentity) -> Void) -> MenuItem {
+    MenuItem(id: "slot-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive {
+      guard let identity = state.slotFileIdentity,
+            SaveStateService.SlotFileIdentity(at: state.path) == identity else {
+        onStale()
+        return
+      }
+      onPrompt(identity)
+    })
   }
 
   private func delete(_ pending: PendingDeletion) {
@@ -355,13 +373,10 @@ struct TVSaveSlotsPane: View {
       }))
     }
     if let state {
-      items.append(MenuItem(id: "slot-delete", title: L("Delete"), icon: "trash", tint: .red, role: .destructive {
-        guard let identity = SaveStateService.SlotFileIdentity(at: state.path),
-              state.sizeBytes == identity.size, state.modifiedAt == identity.modified else {
-          closeManage()
-          actionTask = Task { await reload() }
-          return
-        }
+      items.append(Self.deleteItem(state: state, onStale: {
+        closeManage()
+        actionTask = Task { await reload() }
+      }, onPrompt: { identity in
         pendingDeletion = PendingDeletion(state: state, identity: identity)
       }))
     }
