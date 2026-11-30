@@ -5,6 +5,7 @@ import CloudKit
 import Combine
 import struct ContinuityKit.ContinuityV2AuthPeer
 import enum ContinuityKit.ContinuityV2Bonjour
+import class ContinuityKit.ContinuityV2PeerConnection
 import struct ContinuityKit.ContinuityV2Session
 import Foundation
 import PVContinuity
@@ -93,6 +94,8 @@ final class ContinuityManager: ObservableObject {
   let grantStore: FileLibraryGrantStore
 
   let liveHandoff = ICubeLiveHandoff()
+  private var savedStateHost: ICubeHandoffHost?
+  private var securePeers: [ContinuityV2Bonjour.Peer] = []
   private var handoffHost: ICubeHandoffHost?
   private var handoffGeneration = UUID()
   private var accountObserver: NSObjectProtocol?
@@ -135,7 +138,14 @@ final class ContinuityManager: ObservableObject {
     self.grantStore = FileLibraryGrantStore(fileURL: storeDirectory.appendingPathComponent("library-grants.json"))
     self.identity = ContinuityIdentityStore.loadOrCreate(displayName: Self.deviceName())
     accountObserver = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
-      Task { @MainActor in await self?.endHandoff() }
+      Task { @MainActor in
+        guard let self else { return }
+        let host = self.savedStateHost
+        self.savedStateHost = nil
+        await self.saveServer?.forgetAllPeers()
+        await host?.stop()
+        await self.endHandoff()
+      }
     }
   }
 
@@ -182,7 +192,6 @@ final class ContinuityManager: ObservableObject {
     Task {
       await pairingServer.activate(on: registrar)
       await libraryServer.activate(on: registrar)
-      await saveServer.activate(on: registrar)
       await self.refreshTrustedPeers()
       await self.refreshLibraryGrants()
       // A host that opted in should be findable from launch, not only
@@ -202,27 +211,17 @@ final class ContinuityManager: ObservableObject {
     handoffGeneration = generation
     let session = ContinuityV2Session(key: entry.key, identity: entry.identity)
     let boot = TVEmulationBridge.currentSessionIdentifier()
+    let previous = savedStateHost
+    savedStateHost = nil
     activeSession = session
+    await previous?.stop()
     lastError = nil
     await withdrawAdvertisement()
     guard generation == handoffGeneration else { return }
     await liveHandoff.begin(session, boot: boot, disc: URL(fileURLWithPath: game.filePath))
     guard generation == handoffGeneration else { return }
     do {
-      let host = try ICubeHandoffHost(
-        identity: .init(id: identity.id, name: identity.name, privateKeyData: identity.privateKeyData), sessions: liveHandoff,
-        policy: { ICubeHandoffGrants.policy($0) },
-        approve: { [weak self] peer in await self?.awaitPairingApproval(peerName: peer.name, code: "") ?? false },
-        showPIN: { [weak self] peer, pin in await self?.showHandoffPIN(peer: peer, pin: pin, generation: generation) },
-        save: { [weak self] peer in
-          guard let self else { throw CancellationError() }
-          try await self.rememberHandoffPeer(peer, generation: generation)
-        },
-        stopped: { [weak self] in Task { @MainActor in
-          guard let self, self.handoffGeneration == generation else { return }
-          await self.endHandoff()
-        } }
-      )
+      let host = try makeSecureHost(generation: generation)
       handoffHost = host
       try await host.start(session: session, device: Self.deviceTypeCode())
       if handoffGeneration != generation { await host.stop() }
@@ -231,6 +230,40 @@ final class ContinuityManager: ObservableObject {
       lastError = error.localizedDescription
       await endHandoff()
     }
+  }
+
+  private func makeSecureHost(generation: UUID) throws -> ICubeHandoffHost {
+    return try ICubeHandoffHost(
+      identity: .init(id: identity.id, name: identity.name, privateKeyData: identity.privateKeyData), sessions: liveHandoff,
+      policy: { ICubeHandoffGrants.policy($0) },
+      approve: { [weak self] peer in await self?.awaitPairingApproval(peerName: peer.name, code: "") ?? false },
+      showPIN: { [weak self] peer, pin in await self?.showHandoffPIN(peer: peer, pin: pin, generation: generation) },
+      save: { [weak self] peer in
+        guard let self else { throw CancellationError() }
+        try await self.rememberHandoffPeer(peer, generation: generation)
+      },
+      savedStates: { [weak saveServer] request in
+        guard let saveServer else { return .error(404, "not sharing") }
+        return await saveServer.handle(request)
+      },
+      stopped: { [weak self] in Task { @MainActor in
+        guard let self, self.handoffGeneration == generation else { return }
+        self.savedStateHost = nil
+        await self.endHandoff()
+      } }
+    )
+  }
+
+  func savedStateConnection(for peerID: String) async throws -> (ContinuityV2PeerConnection, ContinuityV2AuthPeer) {
+    guard let paired = await trustStore.peer(withId: peerID),
+          let peer = securePeers.first(where: { $0.advertisement.app == .icube && $0.advertisement.publicKey == paired.publicKey }) else {
+      throw SaveTransferError.unsupported
+    }
+    let remote = ContinuityV2AuthPeer(pid: peer.advertisement.peerID, app: "icube", name: peer.name, publicKey: paired.publicKey)
+    for origin in peer.advertisement.origins {
+      if let connection = try? ContinuityV2PeerConnection(origin: origin, peer: remote) { return (connection, remote) }
+    }
+    throw SaveTransferError.unsupported
   }
 
   private func showHandoffPIN(peer: ContinuityV2AuthPeer, pin: String, generation: UUID) {
@@ -333,8 +366,26 @@ final class ContinuityManager: ObservableObject {
   private func refreshLibraryAdvertising() async {
     guard activeSession == nil else { return } // a handoff advert wins
     if sharesLibrary {
+      if savedStateHost == nil {
+        let generation = UUID()
+        handoffGeneration = generation
+        do {
+          let host = try makeSecureHost(generation: generation)
+          savedStateHost = host
+          try await host.start(session: nil, device: Self.deviceTypeCode())
+          if savedStateHost !== host { await host.stop() }
+        } catch {
+          if handoffGeneration == generation { savedStateHost = nil
+            lastError = error.localizedDescription
+          }
+        }
+      }
+      guard activeSession == nil, sharesLibrary else { return }
       await startAdvertisingLibrary()
     } else {
+      let host = savedStateHost
+      savedStateHost = nil
+      await host?.stop()
       await stopAdvertisingLibrary()
     }
   }
@@ -495,13 +546,15 @@ final class ContinuityManager: ObservableObject {
   }
 
   private func reconcileBrowsing() {
-    if manualBrowsing, handoffBrowseTask == nil {
+    let wantsPeers = manualBrowsing || libraryBrowsing || mirrorBrowsing
+    if wantsPeers, handoffBrowseTask == nil {
       let local = ContinuityV2AuthPeer.peerID(for: identity.publicKeyData)
       handoffBrowseTask = Task {
         defer { if !Task.isCancelled { handoffBrowseTask = nil } }
         do {
           for try await peers in ContinuityV2Bonjour.peers(excluding: local) {
             guard !Task.isCancelled else { return }
+            securePeers = peers.filter { $0.advertisement.capabilities.contains(.saves) }
             var seen = Set<String>()
             handoffPeers = peers.filter { peer in
               guard let game = peer.advertisement.runningGame, ["gamecube", "wii"].contains(game.system),
@@ -509,9 +562,12 @@ final class ContinuityManager: ObservableObject {
               return seen.insert(peer.advertisement.app.rawValue + ":" + peer.advertisement.peerID).inserted
             }
           }
-        } catch { if !Task.isCancelled { handoffPeers = [] } }
+        } catch { if !Task.isCancelled { handoffPeers = []
+          securePeers = []
+        } }
       }
-    } else if !manualBrowsing {
+    } else if !wantsPeers {
+      securePeers = []
       handoffBrowseTask?.cancel()
       handoffBrowseTask = nil
       handoffPeers = []

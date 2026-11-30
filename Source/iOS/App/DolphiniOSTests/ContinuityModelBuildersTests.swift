@@ -58,7 +58,7 @@ final class ContinuityModelBuildersTests: XCTestCase {
     let m = ContinuityHandoffModelBuilder.make(gameTitle: "Melee", gameID: "GALE01", isOffering: false, error: nil,
                                                begin: { began += 1 }, stop: {}, done: { closed += 1 })
     XCTAssertEqual(m.sections.map(\.id), ["notice", "game", "handoff", "done"])
-    XCTAssertEqual(m.item(id: "notice")?.title, ContinuityManager.transportSecurityNotice)
+    XCTAssertEqual(m.item(id: "notice")?.title, ContinuityHandoffModelBuilder.sharingNotice)
     XCTAssertEqual(m.item(id: "notice")?.isEnabled, false, "read-only text the remote walks past")
     XCTAssertEqual(m.focusableIDs, [ContinuityHandoffModelBuilder.offerItemID, ContinuityHandoffModelBuilder.doneItemID])
     XCTAssertTrue(m.item(id: ContinuityHandoffModelBuilder.offerItemID)?.activateInPlace() ?? false)

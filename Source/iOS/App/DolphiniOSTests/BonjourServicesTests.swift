@@ -19,5 +19,6 @@ final class BonjourServicesTests: XCTestCase {
 
   func test_continuityServiceType_isStillDeclared() {
     XCTAssertTrue(declaredServices.contains("_icube-continuity._tcp"))
+    XCTAssertTrue(declaredServices.contains("_pvcontinuity._tcp"))
   }
 }

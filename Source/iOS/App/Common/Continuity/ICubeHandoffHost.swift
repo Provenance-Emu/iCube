@@ -17,6 +17,7 @@ final class ICubeHandoffHost: Sendable {
        approve: @escaping @Sendable (ContinuityV2AuthPeer) async -> Bool,
        showPIN: @escaping @Sendable (ContinuityV2AuthPeer, String) async -> Void,
        save: @escaping @Sendable (ContinuityV2AuthPeer) async throws -> Void,
+       savedStates: @escaping ContinuityV2RequestHandler,
        stopped: @escaping @Sendable () -> Void) throws {
     self.identity = identity
     let access = ContinuityV2AccessRoutes(identity: identity, app: "icube", sharingEnabled: { true }, policy: policy,
@@ -27,6 +28,9 @@ final class ICubeHandoffHost: Sendable {
                                                sharingEnabled: { false }, sessions: sessions)
     listener = try ContinuityV2LANListener(name: "iCube Handoff", tlsIdentity: ContinuityV2PeerTLS.listenerIdentity(for: identity, app: .icube),
                                            onUnexpectedStop: stopped) { request in
+      if request.path == "/continuity/v2/icube/states" || (request.path == "/continuity/v2/file" && request.query["key"]?.hasPrefix("icube.saved:") == true) {
+        return await savedStates(request)
+      }
       switch request.path {
       case "/continuity/v2/pair/start", "/continuity/v2/pair/complete", "/continuity/v2/auth/start", "/continuity/v2/auth/complete":
         return await access.handle(request)
@@ -45,7 +49,7 @@ final class ICubeHandoffHost: Sendable {
     #endif
   }
 
-  func start(session: ContinuityV2Session, device: String) async throws {
+  func start(session: ContinuityV2Session?, device: String) async throws {
     let port = try await listener.start()
     do {
       let origins = LANFilter.baseURLs(port: port, hostName: nil).compactMap { url -> URL? in
@@ -53,11 +57,14 @@ final class ICubeHandoffHost: Sendable {
         parts?.scheme = "https"
         return parts?.url
       }
-      let system = String(session.identity.system.dropFirst("com.provenance.".count))
+      let running = session.map { current in
+        ContinuityV2DiscoveryRecord.RunningGame(system: String(current.identity.system.dropFirst("com.provenance.".count)),
+                                                key: current.key, title: current.identity.title)
+      }
       guard !origins.isEmpty, let record = ContinuityV2DiscoveryRecord(
         app: .icube, peerID: ContinuityV2AuthPeer.peerID(for: identity.publicKeyData), publicKey: identity.publicKeyData,
-        deviceType: device, capabilities: [.handoff, .saves], systems: [system], origins: origins,
-        runningGame: .init(system: system, key: session.key, title: session.identity.title)
+        deviceType: device, capabilities: running == nil ? [.saves] : [.handoff, .saves],
+        systems: running.map { [$0.system] } ?? ["gamecube", "wii"], origins: origins, runningGame: running
       ) else { throw URLError(.cannotConnectToHost) }
       try listener.advertise(record, serviceName: identity.name)
     } catch {
