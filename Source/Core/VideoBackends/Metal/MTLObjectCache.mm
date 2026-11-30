@@ -11,8 +11,11 @@
 #include <shared_mutex>
 
 #include "Common/Assert.h"
+#include "Common/Config/Config.h"
 #include "Common/Logging/Log.h"
 #include "Common/MsgHandler.h"
+
+#include "Core/Config/GraphicsSettings.h"
 
 #include "VideoBackends/Metal/MTLPipeline.h"
 #include "VideoBackends/Metal/MTLUtil.h"
@@ -390,7 +393,7 @@ public:
 
   void OpenArchive()
   {
-    if (!g_ActiveConfig.bShaderCache)
+    if (!Config::Get(Config::GFX_SHADER_CACHE))
       return;
     const std::string path =
         GetDiskShaderCacheFileName(APIType::Metal, "pipelines-v1", true, false);
@@ -414,7 +417,7 @@ public:
   void SavePipelineArchive()
   {
     std::unique_lock lock(m_archive_mutex);
-    if (!m_archive_dirty)
+    if (!m_archive_dirty || !Config::Get(Config::GFX_SHADER_CACHE))
       return;
 
     @autoreleasepool
@@ -451,7 +454,7 @@ public:
                                                NSError** error)
   {
 #if TARGET_OS_IOS || TARGET_OS_TV
-    if (m_archive)
+    if (m_archive && Config::Get(Config::GFX_SHADER_CACHE))
     {
       if (m_loaded_archive)
       {
