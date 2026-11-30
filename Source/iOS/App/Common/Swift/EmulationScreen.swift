@@ -664,7 +664,7 @@ struct EmulationScreen: View {
           if handoff == .toolbar {
             if toolbarPadToken == nil { toolbarPadToken = PauseArbiter.shared.claim("controller-toolbar") }
             topBar.show(now: Date())
-            topBar.menuOpened("controller", now: Date())
+            topBar.menuOpened(TopBarVisibility.controllerSessionHold, now: Date())
             return
           }
           #endif

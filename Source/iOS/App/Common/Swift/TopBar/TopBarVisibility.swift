@@ -13,6 +13,8 @@ struct TopBarVisibility: Equatable {
   /// How long the bar stays up without any interaction once nothing is holding it open.
   static let idleInterval: TimeInterval = 3.5
 
+  static let controllerSessionHold = "controller-navigation-session"
+
   private(set) var isVisible = false
   /// When the bar should hide, or nil when it is hidden or held open by an open menu or panel.
   private(set) var deadline: Date?
