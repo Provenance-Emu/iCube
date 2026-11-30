@@ -40,6 +40,18 @@ import UIKit
 import GameController
 #endif
 
+#if os(iOS)
+@MainActor
+private func shaderPadInput() -> MenuControllerNav.Input? {
+  guard let pad = (GCController.current ?? ControllerManager.shared.controllers.first)?.extendedGamepad else { return nil }
+  return MenuControllerNav.Input(up: pad.dpad.up.isPressed, down: pad.dpad.down.isPressed,
+                                 stickY: pad.leftThumbstick.yAxis.value,
+                                 a: pad.buttonA.isPressed, b: pad.buttonB.isPressed,
+                                 left: pad.dpad.left.isPressed || pad.leftThumbstick.xAxis.value < -0.5,
+                                 right: pad.dpad.right.isPressed || pad.leftThumbstick.xAxis.value > 0.5)
+}
+#endif
+
 struct ShaderQuickPickerView: View {
   #if !os(tvOS)
   @Environment(\.dismiss) private var dismiss
@@ -249,15 +261,12 @@ struct ShaderQuickPickerView: View {
 
   @MainActor
   private func navigateWithPad(width: CGFloat) async {
-    var nav = MenuControllerNav()
+    var config = MenuControllerNav.Config()
+    config.activateOnRelease = true
+    var nav = MenuControllerNav(config: config)
     var resync = true
     while !Task.isCancelled {
-      if let pad = (GCController.current ?? ControllerManager.shared.controllers.first)?.extendedGamepad {
-        let input = MenuControllerNav.Input(up: pad.dpad.up.isPressed, down: pad.dpad.down.isPressed,
-                                           stickY: pad.leftThumbstick.yAxis.value,
-                                           a: pad.buttonA.isPressed, b: pad.buttonB.isPressed,
-                                           left: pad.dpad.left.isPressed || pad.leftThumbstick.xAxis.value < -0.5,
-                                           right: pad.dpad.right.isPressed || pad.leftThumbstick.xAxis.value > 0.5)
+      if let input = shaderPadInput() {
         let time = ProcessInfo.processInfo.systemUptime
         if resync || pushedParameterPath != nil {
           nav.resync(input, at: time)
@@ -292,6 +301,8 @@ struct ShaderQuickPickerView: View {
       padTarget = next[min(column, next.count - 1)]
     case .adjust(let step), .adjustRepeat(let step):
       padTarget = rows[row][min(max(column + step, 0), rows[row].count - 1)]
+    case .longActivate:
+      if case .preview(_, let path?) = target { openParameters(presetsByPath[path]) }
     case .activate:
       switch target {
       case .category(let id):
@@ -1050,7 +1061,26 @@ struct ShaderQuickParameterView: View {
   @State private var groups: [(id: String, title: String, indices: [Int])] = []
   @State private var selectedGroup: String = "ALL"
 
+  #if os(iOS)
+  @Environment(\.dismiss) private var dismiss
+  @State private var padIndex: Int?
+  #endif
+
   var body: some View {
+    #if os(iOS)
+    ScrollViewReader { proxy in
+      parameterList
+        .onChange(of: padIndex) { _, index in
+          if let index { proxy.scrollTo(index, anchor: .center) }
+        }
+        .task { await navigateParameters() }
+    }
+    #else
+    parameterList
+    #endif
+  }
+
+  private var parameterList: some View {
     List {
       if params.isEmpty {
         Text(L("No adjustable parameters in the current shader")).foregroundStyle(.secondary)
@@ -1098,6 +1128,10 @@ struct ShaderQuickParameterView: View {
               #endif
             }
             .padding(.vertical, 4)
+            #if os(iOS)
+            .listRowBackground(padIndex == p.index ? Color.accentColor.opacity(0.18) : Color.clear)
+            .id(p.index)
+            #endif
           }
         }
       }
@@ -1116,6 +1150,47 @@ struct ShaderQuickParameterView: View {
     }
     .onAppear { load() }
   }
+
+  #if os(iOS)
+  @MainActor
+  private func navigateParameters() async {
+    var nav = MenuControllerNav()
+    var resync = true
+    while !Task.isCancelled {
+      if let input = shaderPadInput() {
+        let time = ProcessInfo.processInfo.systemUptime
+        if resync {
+          nav.resync(input, at: time)
+          resync = false
+        }
+        if padIndex == nil { padIndex = params.first(where: { shouldShowParam($0.index) })?.index }
+        for event in nav.update(input, at: time) {
+          if event == .back { dismiss(); return }
+          let visible = params.filter { shouldShowParam($0.index) }
+          guard let index = visible.firstIndex(where: { $0.index == padIndex }) else {
+            padIndex = visible.first?.index
+            continue
+          }
+          let parameter = visible[index]
+          switch event {
+          case .move(let step):
+            padIndex = visible[min(max(0, index + step), visible.count - 1)].index
+          case .adjust(let step), .adjustRepeat(let step):
+            let bounds = ShaderParameterRangeHelper.safeRange(parameter)
+            let current = values[parameter.index] ?? parameter.initialCGFloat
+            let next = min(bounds.range.upperBound, max(bounds.range.lowerBound, current + CGFloat(step) * bounds.step))
+            if next != current { setValue(next, index: parameter.index) }
+          default: break
+          }
+        }
+      } else {
+        resync = true
+        if padIndex != nil { padIndex = nil }
+      }
+      try? await Task.sleep(for: .milliseconds(25))
+    }
+  }
+  #endif
 
   private func shouldShowParam(_ idx: Int) -> Bool {
     if selectedGroup == "ALL" { return true }
