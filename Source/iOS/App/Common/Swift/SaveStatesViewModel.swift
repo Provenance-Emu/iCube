@@ -52,21 +52,13 @@ final class SaveStatesViewModel: ObservableObject {
   func delete(state: SaveStateInfo, inGameID: String? = nil) {
     do {
       try provider.delete(state: state)
-      // Update single-game list if applicable
-      if let gid = inGameID {
-        states.removeAll { $0.id == state.id }
-        thumbnails[state.id] = nil
-        // Also update grouped cache for that game if it exists
-        if let idx = grouped.firstIndex(where: { $0.gameID == gid }) {
-          var arr = grouped[idx].states
-          arr.removeAll { $0.id == state.id }
-          grouped[idx].states = arr
-        }
-      } else {
-        // Update grouped list
-        for i in grouped.indices {
-          grouped[i].states.removeAll { $0.id == state.id }
-        }
+      let deleted = states.filter { $0.path == state.path }
+        + grouped.flatMap { $0.states.filter { $0.path == state.path } }
+      for item in deleted { thumbnails[item.id] = nil }
+      thumbnails[state.id] = nil
+      states.removeAll { $0.path == state.path }
+      for index in grouped.indices {
+        grouped[index].states.removeAll { $0.path == state.path }
       }
     } catch {
       // TODO: surface error to UI if needed
@@ -96,7 +88,10 @@ final class SaveStatesViewModel: ObservableObject {
     for item in items {
       let image = await provider.thumbnail(for: item)
       guard generation == refreshGeneration, !Task.isCancelled else { return }
-      if let image { thumbnails[item.id] = image }
+      if let image, states.contains(where: { $0.id == item.id }) ||
+        grouped.contains(where: { $0.states.contains(where: { $0.id == item.id }) }) {
+        thumbnails[item.id] = image
+      }
     }
   }
 }
