@@ -6129,3 +6129,21 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Cannot Load Save State" = "Cannot Load Save State";
 
 "Add the original game to your library to load this save state." = "Add the original game to your library to load this save state.";
+
+"Allow %@ to pair for this handoff and receive a compatible save state?" = "Allow %@ to pair for this handoff and receive a compatible save state?";
+
+"Could not load the local pairing identity." = "Could not load the local pairing identity.";
+
+"Enter this PIN on %@: %@" = "Enter this PIN on %@: %@";
+
+"Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN." = "Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN.";
+
+"Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";
+
+"Start Game" = "Start Game";
+
+"Starting game…" = "Starting game…";
+
+"The game is ready. The other device didn’t send a compatible save state." = "The game is ready. The other device didn’t send a compatible save state.";
+
+"Transferring…" = "Transferring…";
