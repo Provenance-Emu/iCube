@@ -195,6 +195,11 @@ public enum SaveStateService {
 
   private static let previewSessionLock = NSLock()
   private static var previewSessionIdentifier: UInt64?
+  /// When the last capture was asked for. The write is asynchronous and never lands while no frame is
+  /// presented, so a file older than this is a leftover (possibly another game's), not that capture.
+  private static var previewRequestedAt: Date?
+  /// File times and `Date()` can disagree by a tick; a file this much older than the request still counts.
+  static let previewClockSlack: TimeInterval = 1
 
   /// Stable scratch path for the "last frame before the pause menu opened" preview.
   public static var pausePreviewURL: URL {
@@ -207,6 +212,7 @@ public enum SaveStateService {
   public static func capturePausePreview() {
     previewSessionLock.lock()
     previewSessionIdentifier = TVEmulationBridge.currentSessionIdentifier()
+    previewRequestedAt = Date()
     previewSessionLock.unlock()
     TVEmulationBridge.captureScreenshot(toPath: pausePreviewURL.path)
   }
@@ -216,13 +222,20 @@ public enum SaveStateService {
   public static func currentPausePreview() -> (url: URL, modified: Date)? {
     previewSessionLock.lock()
     let captureSession = previewSessionIdentifier
+    let requestedAt = previewRequestedAt
     previewSessionLock.unlock()
     let url = pausePreviewURL
     let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-    guard let modified, ShaderPreviewFrame.isCurrent(
+    guard let modified, isPreviewFile(modified: modified, fromCaptureRequestedAt: requestedAt), ShaderPreviewFrame.isCurrent(
       captureSession: captureSession, runningSession: TVEmulationBridge.currentSessionIdentifier(), fileExists: true)
     else { return nil }
     return (url, modified)
+  }
+
+  /// Whether a preview file written at `modified` can be the capture asked for at `requestedAt`.
+  static func isPreviewFile(modified: Date, fromCaptureRequestedAt requestedAt: Date?) -> Bool {
+    guard let requestedAt else { return false }
+    return modified >= requestedAt.addingTimeInterval(-previewClockSlack)
   }
 
   /// Produce a thumbnail next to the state file. Adopts the fresh pause preview

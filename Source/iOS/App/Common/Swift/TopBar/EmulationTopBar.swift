@@ -560,6 +560,9 @@ private struct TopBarButton: View {
   let hold: (() -> Void)?
 
   @State private var isPressed = false
+  /// The bar is disabled while a quick save, load or quit is in flight; plain gestures ignore that
+  /// by themselves, so the button checks it.
+  @Environment(\.isEnabled) private var isEnabled
 
   private var tint: Color {
     if destructive { return ICubeDesign.color(.destructive) }
@@ -580,17 +583,18 @@ private struct TopBarButton: View {
     .foregroundStyle(tint)
     .background(selected || isPressed ? ICubeDesign.color(.selectedFill) : ICubeDesign.color(.rowSurface).opacity(0),
                 in: RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue))
-    .opacity(isPressed ? 0.7 : 1)
+    .opacity(TopBarLayout.buttonOpacity(isEnabled: isEnabled, isPressed: isPressed))
     .contentShape(Rectangle())
     .onTapGesture { tap() }
     .modifier(HoldGesture(hold: hold, isPressed: $isPressed))
+    .allowsHitTesting(isEnabled)
     .accessibilityElement(children: .ignore)
     .accessibilityAddTraits(.isButton)
     .accessibilityLabel(accessibility)
     .accessibilityValue(caption ?? "")
     .accessibilityAddTraits(selected ? .isSelected : [])
-    .accessibilityAction { tap() }
-    .modifier(HoldAccessibilityAction(title: holdTitle, action: hold))
+    .accessibilityAction { if isEnabled { tap() } }
+    .modifier(HoldAccessibilityAction(title: holdTitle, action: isEnabled ? hold : nil))
   }
 }
 

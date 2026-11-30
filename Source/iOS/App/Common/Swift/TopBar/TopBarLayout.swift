@@ -71,6 +71,12 @@ enum TopBarControl: String, CaseIterable {
 }
 
 enum TopBarLayout {
+  /// A bar button's opacity: dimmed while the bar is disabled, lighter while pressed.
+  static func buttonOpacity(isEnabled: Bool, isPressed: Bool) -> Double {
+    if !isEnabled { return 0.4 }
+    return isPressed ? 0.7 : 1
+  }
+
   static let minimumTarget: CGFloat = 44
   static let controlHeight: CGFloat = 60
   static let verticalPadding: CGFloat = 6
@@ -109,18 +115,19 @@ struct TopBarValues: Equatable {
   var bezelName: String?
 
   static let aspectOptions: [(title: String, raw: Int)] = [(L("Auto"), 0), ("16:9", 1), ("4:3", 2), (L("Stretch"), 3)]
-  /// Off, then the pause menu's speeds: one list, so the bar and the menu cannot drift.
-  static let speedOptions: [(title: String, percent: Int?)] = [
-    (L("Off"), nil), ("2x", 200), ("3x", 300), ("4x", 400), ("8x", 800), (L("Max"), 0),
-  ]
+  /// The pause menu's own speed list, titles included, so the bar and the menu cannot drift.
+  static let speedOptions: [(title: String, percent: Int?)] = PauseMenuModelBuilder.fastForwardOptions.compactMap { option in
+    guard let percent = option.1 as? Int else { return nil }
+    return (option.0, option.1 == PauseMenuModelBuilder.fastForwardOff ? nil : percent)
+  }
 
   static func aspectTitle(raw: Int) -> String {
     aspectOptions.first { $0.raw == raw }?.title ?? L("Auto")
   }
 
   static func speedTitle(percent: Int?) -> String {
+    if let listed = speedOptions.first(where: { $0.percent == percent }) { return listed.title }
     guard let percent else { return L("Off") }
-    if percent == 0 { return L("Max") }
     return percent % 100 == 0 ? "\(percent / 100)x" : String(format: "%.1fx", Double(percent) / 100)
   }
 

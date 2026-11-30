@@ -67,6 +67,14 @@ final class QuickScreenshotTests: XCTestCase {
     XCTAssertTrue(third.lastPathComponent.hasSuffix("-3.png"), third.lastPathComponent)
   }
 
+  func test_previewFile_olderThanItsCaptureRequestIsALeftover() {
+    let requested = Date()
+    XCTAssertFalse(SaveStateService.isPreviewFile(modified: requested.addingTimeInterval(-600), fromCaptureRequestedAt: requested))
+    XCTAssertFalse(SaveStateService.isPreviewFile(modified: requested, fromCaptureRequestedAt: nil))
+    XCTAssertTrue(SaveStateService.isPreviewFile(modified: requested.addingTimeInterval(0.2), fromCaptureRequestedAt: requested))
+    XCTAssertTrue(SaveStateService.isPreviewFile(modified: requested.addingTimeInterval(-SaveStateService.previewClockSlack / 2), fromCaptureRequestedAt: requested))
+  }
+
   func test_copyPausePreview_freshFileIsCopied() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

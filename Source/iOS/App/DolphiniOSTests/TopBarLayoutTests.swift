@@ -101,7 +101,7 @@ final class TopBarLayoutTests: XCTestCase {
 
   func testSpeedTitles() {
     XCTAssertEqual(TopBarValues.speedTitle(percent: nil), L("Off"))
-    XCTAssertEqual(TopBarValues.speedTitle(percent: 0), L("Max"))
+    XCTAssertEqual(TopBarValues.speedTitle(percent: 0), L("Unlimited"))
     XCTAssertEqual(TopBarValues.speedTitle(percent: 300), "3x")
     XCTAssertEqual(TopBarValues.speedTitle(percent: 150), "1.5x")
     XCTAssertEqual(TopBarValues.speedOptions.map(\.title), TopBarValues.speedOptions.map { TopBarValues.speedTitle(percent: $0.percent) })
@@ -111,6 +111,14 @@ final class TopBarLayoutTests: XCTestCase {
     let bar = TopBarValues.speedOptions.map { $0.percent ?? -1 }
     let pause = PauseMenuModelBuilder.fastForwardOptions.compactMap { $0.1 as? Int }
     XCTAssertEqual(bar, pause)
+    XCTAssertEqual(TopBarValues.speedOptions.map(\.title), PauseMenuModelBuilder.fastForwardOptions.map(\.0))
+  }
+
+  func testADisabledBarButtonIsDimmedWhateverItsPressState() {
+    XCTAssertEqual(TopBarLayout.buttonOpacity(isEnabled: true, isPressed: false), 1)
+    XCTAssertLessThan(TopBarLayout.buttonOpacity(isEnabled: true, isPressed: true), 1)
+    XCTAssertEqual(TopBarLayout.buttonOpacity(isEnabled: false, isPressed: false), TopBarLayout.buttonOpacity(isEnabled: false, isPressed: true))
+    XCTAssertLessThan(TopBarLayout.buttonOpacity(isEnabled: false, isPressed: false), TopBarLayout.buttonOpacity(isEnabled: true, isPressed: true))
   }
 
   func testAspectOptionsMatchTheSettingsEnum() {

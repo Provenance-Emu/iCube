@@ -36,11 +36,26 @@ struct QuickMenuView: View {
     self.onOpenPauseMenu = onOpenPauseMenu
   }
 
+  /// Bumped when the Shaders tile applies a preset: the choice lives in user defaults, which this view
+  /// does not observe, and the tile's order (most recent first) must follow it before the next press.
+  @State private var shaderRevision = 0
+
+  /// The host's bindings, with the shader one also redrawing this view.
+  private var liveBindings: PauseMenuBindings {
+    var live = bindings
+    let shader = bindings.shader
+    live.shader = Binding(get: { shader.wrappedValue }, set: { shader.wrappedValue = $0
+      shaderRevision += 1
+    })
+    return live
+  }
+
   /// A snapshot built from the live bindings, so the Mute icon and the slot badge follow them.
   private var state: PauseMenuState {
-    PauseMenuState(quickSlot: bindings.quickSlot.wrappedValue as? Int ?? 1, isMuted: bindings.mute.wrappedValue,
-                   activeCheatCount: 0, shaderOptions: QuickMenuHost.shaderOptions(), showsRecenterPointer: false,
-                   quickSaveMode: bindings.quickSaveMode.wrappedValue, isModded: ModdedBoot.isCurrentBootModded, showsBezels: showsBezels)
+    _ = shaderRevision
+    return PauseMenuState(quickSlot: bindings.quickSlot.wrappedValue as? Int ?? 1, isMuted: bindings.mute.wrappedValue,
+                          activeCheatCount: 0, shaderOptions: QuickMenuHost.shaderOptions(), showsRecenterPointer: false,
+                          quickSaveMode: bindings.quickSaveMode.wrappedValue, isModded: ModdedBoot.isCurrentBootModded, showsBezels: showsBezels)
   }
 
   private var model: MenuModel {
@@ -49,7 +64,7 @@ struct QuickMenuView: View {
     routed.requestExit = { openPauseMenu(.exitConfirm) }
     routed.openBezels = { openPauseMenu(.bezels) }
     return QuickMenuModelBuilder.make(
-      state: state, bindings: bindings, actions: routed,
+      state: state, bindings: liveBindings, actions: routed,
       extras: QuickMenuExtras(aspect: QuickMenuHost.aspectBinding(), openMenu: { openPauseMenu(.menu) }))
   }
 
