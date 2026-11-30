@@ -71,8 +71,8 @@ final class SaveStatesViewModel: ObservableObject {
 
   func rename(state: SaveStateInfo, to title: String, inGameID gameID: String?) async {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
     editError = nil
+    guard !trimmed.isEmpty else { return }
     do {
       try provider.rename(state: state, to: trimmed)
     } catch {
