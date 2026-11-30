@@ -276,7 +276,9 @@ struct ShaderQuickPickerView: View {
             padTarget = .preview(section: Self.offSectionKey, path: nil)
           }
           for event in nav.update(input, at: time) {
-            if event == .back { dismiss(); return }
+            if event == .back { dismiss()
+              return
+            }
             if !isLoading { handlePadEvent(event, width: width) }
           }
         }
@@ -1165,7 +1167,9 @@ struct ShaderQuickParameterView: View {
         }
         if padIndex == nil { padIndex = params.first(where: { shouldShowParam($0.index) })?.index }
         for event in nav.update(input, at: time) {
-          if event == .back { dismiss(); return }
+          if event == .back { dismiss()
+            return
+          }
           let visible = params.filter { shouldShowParam($0.index) }
           guard let index = visible.firstIndex(where: { $0.index == padIndex }) else {
             padIndex = visible.first?.index

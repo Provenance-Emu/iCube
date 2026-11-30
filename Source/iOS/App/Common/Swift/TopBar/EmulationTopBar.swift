@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #if os(iOS)
-import SwiftUI
 import GameController
+import SwiftUI
 
 /// One choice in the Controller menu's Player 1 section.
 struct TopBarDeviceOption: Identifiable, Equatable {
@@ -256,12 +256,12 @@ struct EmulationTopBar: View {
       holdTitle: control.longPressTitle,
       tap: { act { activate(control) } },
       hold: control.longPress.map { longPress in { act { perform(longPress) } } })
-    .overlay {
-      if padNavigation && padFocus == control {
-        RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue).strokeBorder(Color.accentColor, lineWidth: 3)
-          .allowsHitTesting(false)
+      .overlay {
+        if padNavigation && padFocus == control {
+          RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue).strokeBorder(Color.accentColor, lineWidth: 3)
+            .allowsHitTesting(false)
+        }
       }
-    }
   }
 
   private struct PadLayout: Equatable {
@@ -310,7 +310,8 @@ struct EmulationTopBar: View {
           case .move(let step) where layout.grid:
             padFocus = controls[min(max(0, index + 2 * step), controls.count - 1)]
           case .activate: act { activate(padFocus) }
-          case .back: visibility.hideNow(); return
+          case .back: visibility.hideNow()
+            return
           default: break
           }
         }
