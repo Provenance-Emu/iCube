@@ -52,6 +52,7 @@ Prefer targeted checks over full core rebuilds:
 - Tuist project definition: `Source/iOS/App/Project.swift`. Regenerate with `tuist generate` after structural changes.
 - ObjC notification name constants use `FOUNDATION_EXPORT` in headers and a single definition in one `.m`/`.mm` file — do not define string constants inline in headers.
 - Swift bridging header: `Source/iOS/App/Common/Swift/BridgingHeader.h`.
+- **Push first on an open PR.** When a branch already has a pull request, commit and push each fix as soon as it is written (review-bot fixes included), then run local builds and tests while CI runs. Never hold a push for a local build; if the local build fails, push a follow-up. Say in the PR what is still unverified.
 
 ## What not to do
 
