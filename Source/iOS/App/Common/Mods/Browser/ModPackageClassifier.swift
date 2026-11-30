@@ -381,7 +381,7 @@ enum ModPackageClassifier {
       let stem = (item.name as NSString).deletingPathExtension.lowercased()
         .split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace })
         .joined(separator: " ")
-      return ["", "md", "txt"].contains(item.ext) &&
+      return ["", "md", "txt", "nfo"].contains(item.ext) &&
         (["readme", "read me", "install", "installation", "instructions", "open me", "how to install", "install guide", "installation guide", "installation instructions"].contains(stem) ||
          stem.hasPrefix("readme ") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
@@ -408,11 +408,19 @@ enum ModPackageClassifier {
       encoding = .utf16BigEndian
       payload = data.dropFirst(2)
     } else {
-      // A consistent NUL lane identifies ASCII characters in otherwise Unicode UTF-16 text.
-      let nulOffsets = data.enumerated().filter { $0.element == 0 }.map { $0.offset }
-      if nulOffsets.count >= 2, nulOffsets.allSatisfy({ $0.isMultiple(of: 2) }) {
+      // Count ASCII text code units in each byte order. Non-ASCII characters can
+      // have a zero low byte too (for example U+0100).
+      var littleEndianASCII = 0
+      var bigEndianASCII = 0
+      for offset in stride(from: data.startIndex, to: data.endIndex - 1, by: 2) {
+        let first = data[offset]
+        let second = data[offset + 1]
+        if second == 0, isTextASCII(first) { littleEndianASCII += 1 }
+        if first == 0, isTextASCII(second) { bigEndianASCII += 1 }
+      }
+      if bigEndianASCII >= 2, bigEndianASCII > littleEndianASCII {
         encoding = .utf16BigEndian
-      } else if nulOffsets.count >= 2, nulOffsets.allSatisfy({ !$0.isMultiple(of: 2) }) {
+      } else if littleEndianASCII >= 2, littleEndianASCII > bigEndianASCII {
         encoding = .utf16LittleEndian
       } else {
         encoding = .utf8
@@ -427,9 +435,14 @@ enum ModPackageClassifier {
       }
     }
     guard encoding == .utf8,
-          let text = String(data: payload, encoding: .isoLatin1),
-          !payload.contains(where: { $0 == 0 || (0x7F...0x9F).contains($0) }) else { return nil }
+          let text = String(data: payload, encoding: .windowsCP1252),
+          text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || $0 == "\t" || $0 == "\n" || $0 == "\r" })
+    else { return nil }
     return text
+  }
+
+  private static func isTextASCII(_ byte: UInt8) -> Bool {
+    (0x20...0x7E).contains(byte) || byte == 9 || byte == 10 || byte == 13
   }
 
   // MARK: - File walking

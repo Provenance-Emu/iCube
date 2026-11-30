@@ -169,7 +169,7 @@ final class ModPackageClassifierTests: XCTestCase {
   }
 
   func testBOMLessUnicodeAndLegacyInstructionPreviews() throws {
-    let text = "Install: café 日本語"
+    let text = "AĀB — Install: café 日本語"
     let file = root.appendingPathComponent("README.txt")
     for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
       try XCTUnwrap(text.data(using: encoding)).write(to: file)
@@ -177,10 +177,12 @@ final class ModPackageClassifierTests: XCTestCase {
     }
     try Data([0x63, 0x61, 0x66, 0xE9]).write(to: file)
     XCTAssertEqual(classify().instructions, "café")
+    try Data([0x49, 0x74, 0x92, 0x73]).write(to: file)
+    XCTAssertEqual(classify().instructions, "It’s")
   }
 
   func testDescriptiveInstallationGuideFilenames() throws {
-    for name in ["Install Guide.txt", "Installation Instructions.md"] {
+    for name in ["Install Guide.txt", "Installation Instructions.md", "README.nfo"] {
       let file = try write(name, "Apply the patch first.")
       XCTAssertEqual(classify().instructions, "Apply the patch first.", name)
       try FileManager.default.removeItem(at: file)
