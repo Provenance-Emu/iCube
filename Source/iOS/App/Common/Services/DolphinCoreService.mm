@@ -12,6 +12,7 @@
 #import "Core/HW/GCPad.h"
 #import "Core/HW/Wiimote.h"
 #import "Core/System.h"
+#import "VideoBackends/Metal/VideoBackend.h"
 #import "VideoCommon/VideoConfig.h"  // Defines TriState enum (GraphicsSettings.h only forward-declares it)
 #ifdef USE_RETRO_ACHIEVEMENTS
 #import "Core/AchievementManager.h"
@@ -334,9 +335,10 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
       task = UIBackgroundTaskInvalid;
     });
   };
-  task = [application beginBackgroundTaskWithName:@"Save resume state" expirationHandler:endTask];
+  task = [application beginBackgroundTaskWithName:@"Persist game session" expirationHandler:endTask];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     [TVEmulationBridge saveResumeStateKeepingGameRunning];
+    Metal::FlushPipelineArchive();
     endTask();
   });
 }

@@ -3,17 +3,21 @@
 
 #include "VideoBackends/Metal/MTLObjectCache.h"
 
+#include <cerrno>
+#include <cstdio>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
 
 #include "Common/Assert.h"
+#include "Common/Logging/Log.h"
 #include "Common/MsgHandler.h"
 
 #include "VideoBackends/Metal/MTLPipeline.h"
 #include "VideoBackends/Metal/MTLUtil.h"
 #include "VideoBackends/Metal/MTLVertexFormat.h"
+#include "VideoBackends/Metal/VideoBackend.h"
 
 #include "VideoCommon/AbstractPipeline.h"
 #include "VideoCommon/NativeVertexFormat.h"
@@ -26,11 +30,15 @@ MRCOwned<id<MTLDevice>> Metal::g_device;
 MRCOwned<id<MTLCommandQueue>> Metal::g_queue;
 std::unique_ptr<Metal::ObjectCache> Metal::g_object_cache;
 
+// Serializes background flushes with publication and destruction of the cache.
+static std::mutex s_object_cache_lifetime_mutex;
+
 static void SetupDepthStencil(
     MRCOwned<id<MTLDepthStencilState>> (&dss)[Metal::DepthStencilSelector::N_VALUES]);
 
 void Metal::ObjectCache::Initialize(MRCOwned<id<MTLDevice>> device)
 {
+  std::lock_guard lock(s_object_cache_lifetime_mutex);
   g_device = std::move(device);
   g_queue = MRCTransfer([g_device newCommandQueue]);
   g_object_cache = std::unique_ptr<ObjectCache>(new ObjectCache);
@@ -38,6 +46,7 @@ void Metal::ObjectCache::Initialize(MRCOwned<id<MTLDevice>> device)
 
 void Metal::ObjectCache::Shutdown()
 {
+  std::lock_guard lock(s_object_cache_lifetime_mutex);
   g_object_cache.reset();
   g_queue = nullptr;
   g_device = nullptr;
@@ -400,17 +409,40 @@ public:
     }
   }
 
-  ~Internal()
+  ~Internal() { SavePipelineArchive(); }
+
+  void SavePipelineArchive()
   {
+    std::unique_lock lock(m_archive_mutex);
     if (!m_archive_dirty)
       return;
 
-    // Preserve the previous session's cache if serialization is interrupted.
-    NSURL* temp = [[m_archive_url URLByDeletingLastPathComponent]
-        URLByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
-    if ([m_archive serializeToURL:temp error:nullptr])
-      rename([temp fileSystemRepresentation], [m_archive_url fileSystemRepresentation]);
-    [[NSFileManager defaultManager] removeItemAtURL:temp error:nullptr];
+    @autoreleasepool
+    {
+      // Preserve the previous session's cache if serialization is interrupted.
+      NSURL* temp = [[m_archive_url URLByDeletingLastPathComponent]
+          URLByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+      NSError* error = nil;
+      if (![m_archive serializeToURL:temp error:&error])
+      {
+        WARN_LOG_FMT(VIDEO, "Couldn't serialize Metal pipeline archive: {}",
+                     error ? [[error localizedDescription] UTF8String] : "unknown error");
+      }
+      else if (std::rename([temp fileSystemRepresentation], [m_archive_url fileSystemRepresentation]) !=
+               0)
+      {
+        const int rename_error = errno;
+        WARN_LOG_FMT(VIDEO, "Couldn't replace Metal pipeline archive (errno {})", rename_error);
+      }
+      else
+      {
+        m_archive_dirty = false;
+        return;
+      }
+
+      // Discard the failed write and retry on the next background flush or shutdown.
+      [[NSFileManager defaultManager] removeItemAtURL:temp error:nullptr];
+    }
   }
 #endif
 
@@ -629,6 +661,15 @@ public:
     m_shaders.erase(it);
   }
 };
+
+void Metal::FlushPipelineArchive()
+{
+#if TARGET_OS_IOS || TARGET_OS_TV
+  std::lock_guard lock(s_object_cache_lifetime_mutex);
+  if (g_object_cache)
+    g_object_cache->m_internal->SavePipelineArchive();
+#endif
+}
 
 Metal::ObjectCache::ObjectCache()
 {
