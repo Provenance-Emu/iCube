@@ -222,6 +222,18 @@ struct ModFileView: View {
       infoSection
       actionSection
       if case .ready(let classification) = model.phase {
+        if let instructions = classification.instructions {
+          Section {
+            NavigationLink(L("Installation Instructions")) {
+              List {
+                ForEach(Array(instructions.components(separatedBy: .newlines).filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, line in
+                  Text(verbatim: line)
+                }
+              }
+              .navigationTitle(L("Installation Instructions"))
+            }
+          }
+        }
         installAllSection(classification)
         ForEach(Array(classification.kinds.enumerated()), id: \.offset) { index, kind in kindSection(kind, at: index) }
         if !classification.skippedPrograms.isEmpty {

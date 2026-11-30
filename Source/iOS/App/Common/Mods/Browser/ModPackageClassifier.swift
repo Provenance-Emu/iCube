@@ -64,6 +64,7 @@ struct ModPackageClassification: Equatable {
   var kinds: [ModPackageKind]
   /// Program files (`.exe` and the like) that were found and are never run or installed.
   var skippedPrograms: [String]
+  var instructions: String? = nil
 }
 
 /// Looks at an extracted download and says what it holds. Pure file-system inspection: it
@@ -152,7 +153,7 @@ enum ModPackageClassifier {
     if kinds.isEmpty {
       kinds = [.unsupported(reason: unsupportedReason(items: items, programs: programs))]
     }
-    return ModPackageClassification(kinds: kinds, skippedPrograms: programs)
+    return ModPackageClassification(kinds: kinds, skippedPrograms: programs, instructions: instructions(in: items))
   }
 
   // MARK: - Riivolution
@@ -361,7 +362,7 @@ enum ModPackageClassifier {
       return String(format: L("This mod is a program for another operating system (%@), which iCube never runs."), programs[0])
     }
     if !items.isEmpty, items.allSatisfy({ noteExtensions.contains($0.ext) }) {
-      return String(format: L("This download only holds a note (%@). The mod itself is hosted somewhere else: see its page on GameBanana."),
+      return String(format: L("This download contains documentation (%@). Check the author’s instructions on the mod page."),
                     items[0].name)
     }
     if items.isEmpty { return L("The download is empty.") }
@@ -371,6 +372,24 @@ enum ModPackageClassifier {
       .map { "\($0.value) × \($0.key)" }.joined(separator: ", ")
     return String(format: L("Nothing here is a texture pack, Gecko code, Riivolution pack, patch or game file that iCube can install. The download holds: %@."),
                   listed)
+  }
+
+  /// Prefer the outermost readme so a bundled tool's instructions do not hide the mod author's.
+  private static func instructions(in items: [Item]) -> String? {
+    let candidates = items.filter { item in
+      let stem = (item.name as NSString).deletingPathExtension.lowercased()
+      return ["", "md", "txt"].contains(item.ext) &&
+        ["readme", "read me", "install", "installation", "instructions", "open me"].contains(stem)
+    }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
+    let limit = 16 * 1024
+    for item in candidates.prefix(4) {
+      guard let handle = try? FileHandle(forReadingFrom: item.url) else { continue }
+      defer { try? handle.close() }
+      guard let data = try? handle.read(upToCount: limit + 1), !data.contains(0) else { continue }
+      let preview = String(decoding: data.prefix(limit), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+      if !preview.isEmpty { return data.count > limit ? preview + "…" : preview }
+    }
+    return nil
   }
 
   // MARK: - File walking

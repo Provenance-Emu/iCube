@@ -6111,3 +6111,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Compact" = "Compact";
 "Comfortable" = "Comfortable";
 "Large" = "Large";
+"Installation Instructions" = "Installation Instructions";
+"This download contains documentation (%@). Check the author’s instructions on the mod page." = "This download contains documentation (%@). Check the author’s instructions on the mod page.";
