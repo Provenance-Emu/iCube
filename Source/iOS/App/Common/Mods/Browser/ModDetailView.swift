@@ -207,6 +207,7 @@ struct ModFileView: View {
   /// keep: leaving this screen, or closing the browser, does not stop its download.
   @StateObject private var model: ModInstallModel
 
+  @State private var expandedCodeSections: Set<Int> = []
   private static let maxListedCodes = 8
   private static let maxListedOptions = 6
 
@@ -408,14 +409,26 @@ struct ModFileView: View {
     let names = model.codeNames[format]?[codesFile] ?? []
     return Section {
       Text(codesFile.lastPathComponent)
-      ForEach(Array(names.prefix(Self.maxListedCodes).enumerated()), id: \.offset) { _, name in
-        Label(name, systemImage: "wand.and.stars").icubeText(.detail)
+      if model.ownedGame != nil {
+        installButton(String(format: L("Install All (%d)"), names.count), at: index)
+      }
+      ForEach(Array(names.prefix(expandedCodeSections.contains(index) ? names.count : Self.maxListedCodes).enumerated()), id: \.offset) { offset, name in
+        if model.ownedGame != nil {
+          let installed = model.hasInstalledCode(section: index, index: offset)
+          Button {
+            model.installSingleCode(section: index, index: offset)
+          } label: {
+            Label(name, systemImage: installed ? "checkmark.circle.fill" : "plus.circle")
+          }
+          .disabled(installed || model.isInstalling)
+        } else {
+          Text(verbatim: name)
+        }
       }
       if names.count > Self.maxListedCodes {
-        Text(String(format: L("…and %d more"), names.count - Self.maxListedCodes)).icubeText(.detail)
-      }
-      if let game = model.ownedGame {
-        installButton(String(format: names.count == 1 ? L("Add %d Code to %@") : L("Add %d Codes to %@"), names.count, game.title), at: index)
+        Button(expandedCodeSections.contains(index) ? L("Show Less") : L("Show More")) {
+          if !expandedCodeSections.insert(index).inserted { expandedCodeSections.remove(index) }
+        }
       }
     } header: {
       Text(format == .gecko ? L("Gecko Codes") : L("Action Replay Codes"))

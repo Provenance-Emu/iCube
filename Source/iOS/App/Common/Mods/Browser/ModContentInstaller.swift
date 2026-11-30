@@ -100,8 +100,12 @@ enum ModContentInstaller {
 
   /// Adds the codes in `text` to the game, skipping any whose name the game already has, and turns
   /// the added ones on: installing a code is asking for it.
-  static func installGecko(text: String, gameID: String, revision: Int, store: some GeckoCodeStoring, format: ModCodeFormat = .gecko) throws -> GeckoResult {
-    let codes = GeckoCodeParser.parse(text, format: format)
+  static func installGecko(text: String, gameID: String, revision: Int, store: some GeckoCodeStoring, format: ModCodeFormat = .gecko, codeIndex: Int? = nil) throws -> GeckoResult {
+    var codes = GeckoCodeParser.parse(text, format: format)
+    if let codeIndex {
+      guard codes.indices.contains(codeIndex) else { throw InstallError.noGeckoCodes }
+      codes = [codes[codeIndex]]
+    }
     guard !codes.isEmpty else { throw InstallError.noGeckoCodes }
     var existing = Set(store.codeNames(gameID: gameID, revision: revision))
     var result = GeckoResult()

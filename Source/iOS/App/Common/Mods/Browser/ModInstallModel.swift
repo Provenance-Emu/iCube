@@ -470,12 +470,38 @@ final class ModInstallModel: ObservableObject {
     record(L("Cheats are on."))
   }
 
-  private func installCodes(file codesFile: URL, format: ModCodeFormat) throws {
+  private func singleCodeKey(section: Int, index: Int) -> String? {
+    guard case .ready(let result) = phase, result.kinds.indices.contains(section),
+          case .codes = result.kinds[section], let key = kindKey(of: result.kinds[section]) else { return nil }
+    return "single:\(index):\(key)"
+  }
+
+  func hasInstalledCode(section: Int, index: Int) -> Bool {
+    installedKinds.contains(section) || singleCodeKey(section: section, index: index).map(installedKeys.contains) == true
+  }
+
+  func installSingleCode(section: Int, index: Int) {
+    guard case .ready(let result) = phase, let key = singleCodeKey(section: section, index: index),
+          case .codes(let file, let format) = result.kinds[section],
+          let names = codeNames[format]?[file], names.indices.contains(index) else { return }
+    perform {
+      try self.installCodes(file: file, format: format, codeIndex: index)
+      self.installedKeys.insert(key)
+      if names.indices.allSatisfy({ self.hasInstalledCode(section: section, index: $0) }),
+         let sectionKey = self.kindKey(of: result.kinds[section]) {
+        self.installedKeys.insert(sectionKey)
+        self.installedKinds.insert(section)
+      }
+      self.remember(stage: .installed)
+    }
+  }
+
+  private func installCodes(file codesFile: URL, format: ModCodeFormat, codeIndex: Int? = nil) throws {
     guard let game = ownedGame else { throw ModContentInstaller.InstallError.geckoNeedsLibraryGame }
     let text = try ModContentInstaller.geckoText(of: codesFile)
     let store: any GeckoCodeStoring = format == .gecko ? CoreGeckoStore() : CoreActionReplayStore()
     let result = try ModContentInstaller.installGecko(text: text, gameID: game.gameID, revision: game.revision,
-                                                      store: store, format: format)
+                                                      store: store, format: format, codeIndex: codeIndex)
     var parts = [String(format: L("Added %d cheat codes to %@ and turned them on."), result.added.count, game.title)]
     if !result.alreadyPresent.isEmpty {
       parts.append(String(format: L("%d were already there."), result.alreadyPresent.count))
