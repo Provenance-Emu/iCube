@@ -360,9 +360,11 @@ import MetalKit
 
     if bezelRequested, let bezel, bezel.isReady {
       let picture = ShaderPictureGeometry.pictureRect(reported: TVEmulationBridge.currentPictureRectInFrame(), textureSize: srcSize)
-      let game = picture.flatMap { pictureSource(from: source, rect: $0, device: device, commandBuffer: cb) } ?? source
+      let crop = filter.hasShader ? picture.flatMap { pictureSource(from: source, rect: $0, device: device, commandBuffer: cb) } : nil
+      let game = crop ?? source
+      let rect = (filter.hasShader ? nil : picture) ?? CGRect(x: 0, y: 0, width: game.width, height: game.height)
       let flip = UserDefaults.standard.bool(forKey: "shader_flip_vertical")
-      if bezel.render(game: game, target: dst, pictureFilter: filter.hasShader ? filter : nil, commandBuffer: cb, flip: flip) {
+      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: filter.hasShader ? filter : nil, commandBuffer: cb, flip: flip) {
         return
       }
     }

@@ -125,6 +125,12 @@ final class ControllerManager: NSObject, ObservableObject {
     GCController.controllers().map { physicalProfileWrappers[ObjectIdentifier($0)] ?? $0 }
   }
 
+  #if os(iOS)
+  var navigationGamepad: GCExtendedGamepad? {
+    GCController.current?.extendedGamepad ?? controllers.lazy.compactMap(\.extendedGamepad).first
+  }
+  #endif
+
   /// What the system exposes for a pad, for a device log: a pad with `extended=0 micro=0`
   /// reaches a game only through the physical-profile adapter, and its element names are
   /// what the mapping has to recognise.

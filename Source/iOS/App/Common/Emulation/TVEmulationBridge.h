@@ -44,6 +44,12 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
             expectedSessionIdentifier:(uint64_t)session
     NS_SWIFT_NAME(stopForUser(savedStatePath:expectedGameID:expectedSessionIdentifier:));
 + (uint64_t)currentSessionIdentifier;
+/// Run a synchronous slot removal while the current core session is guarded.
++ (BOOL)withCurrentSaveSessionGameID:(NSString*)gameID
+                         identifier:(uint64_t)session
+                          statePath:(NSString*)path
+                          operation:(BOOL (NS_NOESCAPE ^)(void))operation
+    NS_SWIFT_NAME(withCurrentSaveSession(gameID:identifier:statePath:operation:));
 /// Explicit user recovery, or programmatic stop after its own save policy has run.
 + (void)stopWithoutSaving;
 + (BOOL)stopWithoutSavingForUserExpectedSessionIdentifier:(uint64_t)session
@@ -65,6 +71,7 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 + (void)resetSystem;
 /// Validates a local disc and queues the console's eject/insert events without rebooting.
 /// Keeps a paused core paused; insertion completes after the caller resumes through PauseArbiter.
++ (BOOL)isAvailableDiscFileAtPath:(NSString*)path NS_SWIFT_NAME(isAvailableDiscFile(atPath:));
 + (TVDiscChangeResult)changeDiscAtPath:(NSString*)path NS_SWIFT_NAME(changeDisc(atPath:));
 
 // Convenience wrappers for Swift

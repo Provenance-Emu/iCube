@@ -8,6 +8,89 @@ import XCTest
 /// The tvOS Save States pane's pure parts: `-ICubePauseFocus` parsing (Scripts/tvos_screens.sh captures a
 /// focused slot with it) and which state each slot card shows.
 final class TVSaveSlotsPaneTests: XCTestCase {
+  @MainActor
+  func testDeletePromptsForNewAndLegacySlotsAndOnlyConfirmationRemovesFile() async throws {
+    let (root, provider) = try makeDeletionFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    for name in ["GALE01.s01", "GALE01.s002", "GALE01 Slot-3.sav"] {
+      let path = root.appendingPathComponent(name)
+      try Data([1]).write(to: path)
+      let savedAt = Date(timeIntervalSince1970: 100)
+      if name == "GALE01.s01" {
+        XCTAssertTrue(SaveStateMetadataStore.write(
+          SaveStateMetadata(title: "New state", gameID: "GALE01", savedAt: savedAt, scmRevision: nil),
+          forStateFile: path))
+      }
+
+      let states = await provider.states(for: "GALE01")
+      let state = try XCTUnwrap(states.first { $0.path.lastPathComponent == name })
+      if name == "GALE01.s01" { XCTAssertEqual(state.modifiedAt, savedAt) }
+      var pending: SaveStateService.SlotFileIdentity?
+      let action = TVSaveSlotsPane.deleteItem(state: state, onStale: { XCTFail("Scan is current") },
+                                              onPrompt: { pending = $0 })
+      let dismiss = { pending = nil }
+      let confirmation = TVSaveSlotsPane.deleteConfirmation(onCancel: dismiss, onDelete: {
+        guard let identity = pending else { return XCTFail("Expected a pending deletion") }
+        XCTAssertTrue(SaveStateService.deleteConfirmedSlot(state, identity: identity, gameID: "GALE01",
+                                                           provider: provider))
+        dismiss()
+      }).sections[0].items
+
+      action.activateInPlace()
+      XCTAssertNotNil(pending)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: path.path))
+      confirmation[0].activateInPlace()
+      XCTAssertNil(pending)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: path.path))
+
+      action.activateInPlace()
+      dismiss() // Back uses the same dismissal as Cancel.
+      XCTAssertNil(pending)
+      XCTAssertTrue(FileManager.default.fileExists(atPath: path.path))
+
+      action.activateInPlace()
+      confirmation[1].activateInPlace()
+      XCTAssertFalse(FileManager.default.fileExists(atPath: path.path))
+    }
+  }
+
+  @MainActor
+  func testDeleteRejectsChangedFileOrGameAndStaleSession() async throws {
+    let (root, provider) = try makeDeletionFixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let path = root.appendingPathComponent("GALE01 Slot-3.sav")
+    try Data([1]).write(to: path)
+    let states = await provider.states(for: "GALE01")
+    let state = try XCTUnwrap(states.first)
+    let identity = try XCTUnwrap(state.slotFileIdentity)
+
+    XCTAssertFalse(SaveStateService.deleteConfirmedSlot(state, identity: identity, gameID: "RSBE01",
+                                                        provider: provider))
+    let outsideRoot = FilesystemSaveStateProvider(root: root.deletingLastPathComponent())
+    XCTAssertFalse(SaveStateService.deleteConfirmedSlot(state, identity: identity, gameID: "GALE01",
+                                                        provider: outsideRoot))
+    let deleted = await SaveStateService.deleteSlotAsync(state, identity: identity,
+                                                         session: .init(gameID: "GALE01", identifier: 0))
+    XCTAssertFalse(deleted)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: path.path))
+
+    try Data([1, 2]).write(to: path, options: .atomic)
+    var didReject = false
+    TVSaveSlotsPane.deleteItem(state: state, onStale: { didReject = true },
+                               onPrompt: { _ in XCTFail("File was replaced") }).activateInPlace()
+    XCTAssertTrue(didReject)
+    XCTAssertFalse(SaveStateService.deleteConfirmedSlot(state, identity: identity, gameID: "GALE01",
+                                                        provider: provider))
+    XCTAssertEqual(try Data(contentsOf: path), Data([1, 2]))
+  }
+
+  private func makeDeletionFixture() throws -> (URL, FilesystemSaveStateProvider) {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    return (root, FilesystemSaveStateProvider(root: root))
+  }
+
   func testDebugFocusSlotsUseTheUINumbering() {
     XCTAssertEqual(TVSaveSlotsPane.debugFocus("slot-1"), .slot(1))
     XCTAssertEqual(TVSaveSlotsPane.debugFocus("slot-10"), .slot(10))
@@ -26,7 +109,7 @@ final class TVSaveSlotsPaneTests: XCTestCase {
     let older = state(slot: 2, modified: 100)
     let newer = state(slot: 2, modified: 200)
     let other = state(slot: 5, modified: 50)
-    let bySlot = TVSaveSlotsPane.latestBySlot([older, other, newer])
+    let bySlot = TVSaveSlotsPane.latestBySlot([older, other, newer], destination: destination)
     XCTAssertEqual(bySlot[2]?.id, newer.id)
     XCTAssertEqual(bySlot[5]?.id, other.id)
     XCTAssertEqual(bySlot.count, 2)
@@ -35,13 +118,22 @@ final class TVSaveSlotsPaneTests: XCTestCase {
   func testLatestBySlotSkipsTheAutoStateAndSlotlessStates() {
     let auto = state(slot: 1, modified: 300, isAuto: true)
     let slotless = state(slot: nil, modified: 300)
-    XCTAssertTrue(TVSaveSlotsPane.latestBySlot([auto, slotless]).isEmpty)
+    XCTAssertTrue(TVSaveSlotsPane.latestBySlot([auto, slotless], destination: destination).isEmpty)
   }
 
   func testLatestBySlotFallsBackToCreatedAt() {
     let created = state(slot: 3, modified: nil, created: 500)
     let modified = state(slot: 3, modified: 400)
-    XCTAssertEqual(TVSaveSlotsPane.latestBySlot([modified, created])[3]?.id, created.id)
+    XCTAssertEqual(TVSaveSlotsPane.latestBySlot([modified, created], destination: destination)[3]?.id, created.id)
+  }
+
+  func testLatestBySlotUsesTheQuickLoadPathEvenWhenALegacyExportIsNewer() {
+    let canonical = state(slot: 2, modified: 100)
+    let legacy = state(slot: 2, modified: 200, filename: "GALE01-slot-2.sav")
+    let legacyOnly = state(slot: 3, modified: 300, filename: "GALE01-slot-3.sav")
+    let bySlot = TVSaveSlotsPane.latestBySlot([legacy, canonical, legacyOnly], destination: destination)
+    XCTAssertEqual(bySlot[2]?.path, canonical.path)
+    XCTAssertNil(bySlot[3])
   }
 
   @MainActor
@@ -139,11 +231,16 @@ final class TVSaveSlotsPaneTests: XCTestCase {
     XCTAssertFalse(managedRequiresOverwrite)
   }
 
-  private func state(slot: Int?, modified: TimeInterval?, created: TimeInterval? = nil, isAuto: Bool = false) -> SaveStateInfo {
+  private func destination(_ slot: Int) -> URL? {
+    URL(fileURLWithPath: "/tmp/GALE01.s0\(slot)")
+  }
+
+  private func state(slot: Int?, modified: TimeInterval?, created: TimeInterval? = nil,
+                     isAuto: Bool = false, filename: String? = nil) -> SaveStateInfo {
     SaveStateInfo(gameID: "GALE01", displayName: "State", slot: slot,
                   createdAt: created.map(Date.init(timeIntervalSince1970:)),
                   modifiedAt: modified.map(Date.init(timeIntervalSince1970:)),
                   sizeBytes: nil, versionHash: nil, isCompatible: true,
-                  path: URL(fileURLWithPath: "/tmp/GALE01.s0\(slot ?? 0)"), thumbnailURL: nil, isAuto: isAuto)
+                  path: URL(fileURLWithPath: "/tmp/" + (filename ?? "GALE01.s0\(slot ?? 0)")), thumbnailURL: nil, isAuto: isAuto)
   }
 }

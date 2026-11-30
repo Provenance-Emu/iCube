@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Darwin
 import SwiftUI
 import XCTest
 @testable import iCube
@@ -116,6 +117,16 @@ final class DefaultISOBridgeTests: XCTestCase {
     XCTAssertEqual(DOLConfigBridge.defaultISOSelectionPath(), renamed.path)
     XCTAssertEqual(DOLConfigBridge.mainDefaultISO(), "")
     assertNoSyncedPath()
+  }
+
+  func test_selectedImageReplacedByNamedPipeIsUnavailableAtBoot() throws {
+    let image = try disc()
+    XCTAssertTrue(DOLConfigBridge.setMainDefaultISO(image.path))
+    try FileManager.default.removeItem(at: image)
+    try XCTSkipUnless(mkfifo(image.path, 0o600) == 0, "Filesystem must support named pipes")
+    XCTAssertFalse(DOLConfigBridge.prepareDefaultISOForBoot())
+    XCTAssertEqual(DOLConfigBridge.mainDefaultISO(), "")
+    XCTAssertEqual(DOLConfigBridge.defaultISOSelectionPath(), image.path)
   }
 
   func test_clearRemovesSelection_andDoesNotBlockBoot() throws {

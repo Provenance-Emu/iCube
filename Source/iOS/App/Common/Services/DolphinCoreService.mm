@@ -12,6 +12,7 @@
 #import "Core/HW/GCPad.h"
 #import "Core/HW/Wiimote.h"
 #import "Core/System.h"
+#import "VideoBackends/Metal/VideoBackend.h"
 #import "VideoCommon/VideoConfig.h"  // Defines TriState enum (GraphicsSettings.h only forward-declares it)
 #ifdef USE_RETRO_ACHIEVEMENTS
 #import "Core/AchievementManager.h"
@@ -60,6 +61,7 @@ constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
 /// so registering this after UICommon::Init (and again in willTerminate) runs it before them.
 void ExitWithoutStaticDestructors()
 {
+  Metal::FlushPipelineArchive();
   ICubePGOFlush();
   Config::Save();
   _exit(0);
@@ -133,10 +135,7 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   SetBaseIfUnspecified(Config::GFX_SHADER_COMPILER_THREADS, threads);
   SetBaseIfUnspecified(Config::GFX_SHADER_PRECOMPILER_THREADS, threads);
 
-  // Compile shaders up front (a one-time wait at boot) rather than on first
-  // encounter during gameplay — far better than mid-game stutter on the jitless
-  // CPU-bound path. Pairs with the on-disk Metal binary-archive (persists PSOs
-  // across launches, so the boot wait shrinks on subsequent runs).
+  // Precompile known shaders during boot to reduce first-use stutter on the JIT-less path.
   SetBaseIfUnspecified(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, true);
 
   // Prefer asynchronous present on iOS/tvOS by default (can be toggled in UI)
@@ -320,6 +319,20 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   // No-op on a non-instrumented (shipping) core.
   ICubePGOFlush();
 
+  __block UIBackgroundTaskIdentifier archiveTask = UIBackgroundTaskInvalid;
+  void (^endArchiveTask)(void) = ^{
+    if (archiveTask == UIBackgroundTaskInvalid)
+      return;
+    [application endBackgroundTask:archiveTask];
+    archiveTask = UIBackgroundTaskInvalid;
+  };
+  archiveTask = [application beginBackgroundTaskWithName:@"Persist Metal pipeline archive"
+                                       expirationHandler:endArchiveTask];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    Metal::FlushPipelineArchive();
+    dispatch_async(dispatch_get_main_queue(), endArchiveTask);
+  });
+
   // "Resume Where I Left Off" used to save only at a clean Quit, so a game the system ended in the
   // background (memory pressure, swipe-away, low battery) resumed from the last Quit or not at all.
   // Save here, where the process is still guaranteed time. Off the main thread: the save takes the
@@ -337,7 +350,8 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
       task = UIBackgroundTaskInvalid;
     });
   };
-  task = [application beginBackgroundTaskWithName:@"Save resume state" expirationHandler:endTask];
+  task = [application beginBackgroundTaskWithName:@"Persist game session"
+                                expirationHandler:endTask];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     [TVEmulationBridge saveResumeStateKeepingGameRunning];
     endTask();

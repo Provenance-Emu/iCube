@@ -366,14 +366,19 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
   return Core::GetState(Core::System::GetInstance()) == Core::State::Paused;
 }
 
+// stat follows links to regular disc images without opening special files such as FIFOs.
++ (BOOL)isAvailableDiscFileAtPath:(NSString*)path
+{
+  struct stat info;
+  return path.isAbsolutePath && stat(path.fileSystemRepresentation, &info) == 0 &&
+         S_ISREG(info.st_mode) && [NSFileManager.defaultManager isReadableFileAtPath:path];
+}
+
 + (TVDiscChangeResult)changeDiscAtPath:(NSString*)path
 {
   // Never eject before validating: stale library entries and non-disc launchers must leave the
   // current disc untouched. The Swift picker filters first; this is the authoritative recheck.
-  BOOL directory = NO;
-  NSFileManager* files = NSFileManager.defaultManager;
-  if (!path.isAbsolutePath || ![files fileExistsAtPath:path isDirectory:&directory] || directory ||
-      ![files isReadableFileAtPath:path])
+  if (![self isAvailableDiscFileAtPath:path])
   {
     return TVDiscChangeResultFileUnavailable;
   }
@@ -546,6 +551,23 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
     if (StateOperationAllowed(system, "slot load"))
       State::Load(system, s);
   });
+}
+
++ (BOOL)withCurrentSaveSessionGameID:(NSString*)gameID
+                         identifier:(uint64_t)session
+                          statePath:(NSString*)path
+                          operation:(BOOL (NS_NOESCAPE ^)(void))operation
+{
+  auto& system = Core::System::GetInstance();
+  if (gameID.length == 0)
+    return NO;
+  const Core::CPUThreadGuard guard(system);
+  const auto state = Core::GetState(system);
+  if ((state != Core::State::Running && state != Core::State::Paused) ||
+      session != CurrentStateSessionIdentifier() || ![[self currentGameID] isEqualToString:gameID] ||
+      !CheckedStateSavesPath(path))
+    return NO;
+  return operation();
 }
 
 + (NSString*)currentGameID

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SaveStateInfo: Identifiable, Hashable {
+public struct SaveStateInfo: Identifiable, Hashable, Sendable {
   public let id: UUID = UUID()
   public let gameID: String
   public let displayName: String
@@ -10,6 +10,7 @@ public struct SaveStateInfo: Identifiable, Hashable {
   public let sizeBytes: Int64?
   public let versionHash: String?
   public let isCompatible: Bool
+  var slotFileIdentity: SaveStateService.SlotFileIdentity?
   public let path: URL
   public let thumbnailURL: URL?
   /// True for the dedicated "resume where I left off" auto-state ({GameID}.auto),
@@ -24,6 +25,9 @@ public struct SaveStateInfo: Identifiable, Hashable {
   /// sidecar recorded one. Nil for legacy saves with no sidecar, or a sidecar
   /// written before this field existed.
   public let playTimeSeconds: Double?
+
+  /// Modded sessions may load explicit numbered slots shared with the base game.
+  var isExplicitSlot: Bool { slot != nil && !isAuto && !isQuickSave }
 
   public init(gameID: String,
               displayName: String,

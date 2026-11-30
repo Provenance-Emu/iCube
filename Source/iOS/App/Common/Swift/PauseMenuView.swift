@@ -24,6 +24,7 @@ internal struct PauseMenuView: View {
   @Binding var selectedSlot: Int
   @AppStorage("quick_save_mode") private var quickSaveMode: QuickSaveMode = .history
   let onClose: () -> Void
+  var onResume: () -> Void = {}
   var onShowPerfOverlay: () -> Void = {}
   let platform: PlatformKind
   let game: TVGameItem
@@ -522,26 +523,18 @@ internal struct PauseMenuView: View {
     // Spec §5.3: Play/Pause on the remote resumes, from any pane.
     .onPlayPauseCommand {
       guard !quitRequestInFlight else { return }
-      PauseArbiter.shared.userResume()
-      onClose()
+      resumeGame()
     }
     #endif
     // D16: the pause menu gets the quick-preview picker (tap a card to apply,
     // long-press or its gear button for parameters) rather than the full
     // Settings-style `ShaderSettingsView` list — that view (and its debug tools)
     // is still reachable from Settings > Shaders and the in-game FX sheet.
-    .sheet(isPresented: $showShaders) {
-      NavigationStack {
-        ShaderQuickPickerView()
-      }
-      .pauseClaim("shaders")
-      #if os(tvOS)
-      .focusSection()
-      #endif
-      // Claims the controller so the pause menu's own raw handler
-      // (`setupPauseControllerNav`) stops driving the row list underneath.
-      .claimsController()
-    }
+    #if os(tvOS)
+    .fullScreenCover(isPresented: $showShaders) { shaderPicker }
+    #else
+    .sheet(isPresented: $showShaders) { shaderPicker }
+    #endif
     #if os(iOS)
     .sheet(isPresented: $showSettings, onDismiss: settingsClosed) {
       // Not wrapped in a NavigationStack: Settings owns its stack, and a second one around it left a leaf
@@ -858,7 +851,7 @@ internal struct PauseMenuView: View {
                             .claimsController()
       } else {
         tvHeroLayout {
-          TVSaveSlotsPane(game: game, selectedSlot: $selectedSlot, initialFocus: debugSavesFocus,
+          TVSaveSlotsPane(game: game, mode: $quickSaveMode, selectedSlot: $selectedSlot, initialFocus: debugSavesFocus,
                           onViewAll: { showFilmstripSheet = true })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -974,6 +967,20 @@ internal struct PauseMenuView: View {
     #endif
   }
 
+  private var shaderPicker: some View {
+    NavigationStack {
+      ShaderQuickPickerView()
+        #if os(tvOS)
+        .onExitCommand { showShaders = false }
+        #endif
+    }
+    .pauseClaim("shaders")
+    #if os(tvOS)
+    .focusSection()
+    #endif
+    .claimsController()
+  }
+
   private func refreshShaderState() {
     shaderOptions = ShaderQuickApply.options(
       mru: UserDefaults.standard.stringArray(forKey: ShaderQuickApply.mruKey) ?? [], current: ShaderQuickApply.currentPath)
@@ -996,9 +1003,7 @@ internal struct PauseMenuView: View {
       showsBezels: onOpenBezels != nil)
     let quick = quickSaveActions
     let actions = PauseMenuActions(
-      resume: { PauseArbiter.shared.userResume()
-        onClose()
-      },
+      resume: resumeGame,
       quickSave: quick.save,
       quickLoad: quick.load,
       screenshot: {
@@ -1042,8 +1047,7 @@ internal struct PauseMenuView: View {
         #else
         RemotePointerBinding.shared.recenter()
         #endif
-        PauseArbiter.shared.userResume()
-        onClose()
+        resumeGame()
       },
       openDiscPicker: { pane = .discs })
     var model = PauseMenuModelBuilder.make(state: state, bindings: pauseMenuBindings, actions: actions)
@@ -1075,6 +1079,12 @@ internal struct PauseMenuView: View {
         resetGame()
       }),
     ])])
+  }
+
+  private func resumeGame() {
+    onResume()
+    PauseArbiter.shared.userResume()
+    onClose()
   }
 
   /// Same as the console's reset button. It does not reload the auto-resume state, so it is also the way out of a

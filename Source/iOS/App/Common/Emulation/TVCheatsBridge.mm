@@ -1,6 +1,9 @@
 // Copyright 2025 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <bit>
+#include <string_view>
+
 #import "TVCheatsBridge.h"
 
 #include <fmt/format.h>
@@ -133,6 +136,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
                       creator:(NSString*)creator
                      codeText:(NSString*)codeText
                     notesText:(NSString*)notesText
+                      enabled:(BOOL)enabled
 {
   std::vector<Gecko::GeckoCode::Code> entries;
   std::vector<std::string> notes;
@@ -171,20 +175,29 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
   g.codes = std::move(entries);
   g.notes = std::move(notes);
   g.user_defined = true;
+  g.enabled = enabled;
   codes.push_back(std::move(g));
   Gecko::SaveCodes(gameIniLocal, codes);
-  gameIniLocal.Save(iniPath);
-  return YES;
+  return gameIniLocal.Save(iniPath);
 }
 
 + (BOOL)addActionReplayCodeForGameId:(NSString*)gameId
                             revision:(NSInteger)revision
                                 name:(NSString*)name
                             codeText:(NSString*)codeText
+                             enabled:(BOOL)enabled
 {
   NSArray<NSString*>* lines = [codeText componentsSeparatedByString:@"\n"];
   std::vector<ActionReplay::AREntry> entries;
   std::vector<std::string> encrypted;
+  const auto flushEncrypted = [&]() {
+    if (encrypted.empty())
+      return true;
+    const auto before = entries.size();
+    const auto verification = ActionReplay::DecryptARCode(encrypted, &entries);
+    encrypted.clear();
+    return verification.has_value() || entries.size() > before;
+  };
   for (NSString* line in lines)
   {
     if (line.length == 0)
@@ -192,22 +205,42 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
     const auto parsed = ActionReplay::DeserializeLine([line UTF8String]);
     if (std::holds_alternative<ActionReplay::AREntry>(parsed))
     {
+      if (!flushEncrypted())
+        return NO;
       entries.push_back(std::get<ActionReplay::AREntry>(parsed));
     }
     else if (std::holds_alternative<ActionReplay::EncryptedLine>(parsed))
     {
-      encrypted.emplace_back(std::get<ActionReplay::EncryptedLine>(parsed));
+      const auto& block = std::get<ActionReplay::EncryptedLine>(parsed);
+      // A line encodes 64 data bits plus one even-parity bit. Check it here so a
+      // bad downloaded code returns NO before the core opens its parity-error dialog.
+      constexpr std::string_view alphabet = "0123456789ABCDEFGHJKMNPQRTUVWXYZ";
+      unsigned parity = 0;
+      for (char c : block)
+      {
+        if (c >= 'a' && c <= 'z')
+          c -= 'a' - 'A';
+        if (c == 'I' || c == 'L')
+          c = '1';
+        else if (c == 'O')
+          c = '0';
+        else if (c == 'S')
+          c = '5';
+        const auto value = alphabet.find(c);
+        if (value == std::string_view::npos)
+          return NO;
+        parity ^= std::popcount(static_cast<unsigned>(value)) & 1;
+      }
+      if (parity != 0)
+        return NO;
+      encrypted.emplace_back(block);
     }
     else
     {
       return NO;
     }
   }
-  if (!encrypted.empty())
-  {
-    ActionReplay::DecryptARCode(encrypted, &entries);
-  }
-  if (entries.empty())
+  if (!flushEncrypted() || entries.empty())
   {
     return NO;
   }
@@ -222,10 +255,10 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
   ar.name = [name UTF8String];
   ar.ops = std::move(entries);
   ar.user_defined = true;
+  ar.enabled = enabled;
   codes.push_back(std::move(ar));
   ActionReplay::SaveCodes(&gameIniLocal, codes);
-  gameIniLocal.Save(iniPath);
-  return YES;
+  return gameIniLocal.Save(iniPath);
 }
 
 + (NSArray<TVGeckoCodeInfo*>*)geckoCodesForGameId:(NSString*)gameId revision:(NSInteger)revision
@@ -261,8 +294,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
     return NO;
   codes[(size_t)index].enabled = enabled;
   Gecko::SaveCodes(gameIniLocal, codes);
-  gameIniLocal.Save(iniPath);
-  return YES;
+  return gameIniLocal.Save(iniPath);
 }
 
 + (NSArray<TVActionReplayCodeInfo*>*)actionReplayCodesForGameId:(NSString*)gameId
@@ -299,8 +331,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
     return NO;
   codes[(size_t)index].enabled = enabled;
   ActionReplay::SaveCodes(&gameIniLocal, codes);
-  gameIniLocal.Save(iniPath);
-  return YES;
+  return gameIniLocal.Save(iniPath);
 }
 
 @end
