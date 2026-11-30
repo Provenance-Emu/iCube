@@ -30,7 +30,7 @@ final class ContinuityService: NSObject, UIApplicationDelegate {
   /// would leave a Bonjour record advertising a device that answers nothing.
   func applicationWillTerminate(_ application: UIApplication) {
     MainActor.assumeIsolated {
-      _ = Task { await ContinuityManager.shared.endHandoff() }
+      _ = Task { await ContinuityManager.shared.stopServing() }
     }
   }
 }

@@ -203,13 +203,9 @@ final class ContinuityManager: ObservableObject {
   // MARK: - Serving a handoff
 
   func beginHandoff(game: TVGameItem) async {
-    guard handoffHost == nil else { return }
-    let gameIdentity = GameIdentity(gameItem: game)
-    let libraryEntry = ContinuityLibraryEntry(game: gameIdentity, sizeBytes: Int64(game.fileSize), hasArtwork: false)
-    guard gameIdentity.hasAnyIdentifier, let entry = ICubeV2Library.convert(libraryEntry) else { return }
+    guard activeSession == nil, let session = ICubeLiveHandoff.session(for: game) else { return }
     let generation = UUID()
     handoffGeneration = generation
-    let session = ContinuityV2Session(key: entry.key, identity: entry.identity)
     let boot = TVEmulationBridge.currentSessionIdentifier()
     let previous = savedStateHost
     savedStateHost = nil
@@ -296,6 +292,21 @@ final class ContinuityManager: ObservableObject {
     await liveHandoff.end()
     await host?.stop()
     await refreshLibraryAdvertising()
+  }
+
+  func stopServing() async {
+    handoffGeneration = UUID()
+    let active = handoffHost
+    let saved = savedStateHost
+    activeSession = nil
+    handoffHost = nil
+    savedStateHost = nil
+    pendingPairing?.respond(false)
+    await active?.stop()
+    await saved?.stop()
+    await liveHandoff.end()
+    await saveServer?.forgetAllPeers()
+    await stopAdvertisingLibrary()
   }
 
   // MARK: - Nearby library sharing

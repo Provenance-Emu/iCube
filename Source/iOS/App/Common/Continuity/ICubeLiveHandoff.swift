@@ -14,6 +14,16 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
 
   private var offer: Offer?
 
+  @MainActor static func session(for game: TVGameItem) -> ContinuityV2Session? {
+    guard !game.isDemoItem, !game.gameID.isEmpty, (0 ... 2).contains(game.platform),
+          let size = UInt64(exactly: game.fileSize), size > 0 else { return nil }
+    let identity = ContinuityV2GameIdentity(system: game.platform == 0 ? "com.provenance.gamecube" : "com.provenance.wii",
+                                            title: game.title, sizeBytes: size, gameId: game.gameID,
+                                            discNumber: UInt(exactly: game.discNumber), revision: UInt(exactly: game.revision))
+    // A stale advertisement cannot resume a later offer, even for the same disc.
+    return .init(key: UUID().uuidString, identity: identity)
+  }
+
   func begin(_ session: ContinuityV2Session, boot: UInt64, disc: URL) {
     offer = Offer(session: .init(description: session), boot: boot, disc: disc)
   }
