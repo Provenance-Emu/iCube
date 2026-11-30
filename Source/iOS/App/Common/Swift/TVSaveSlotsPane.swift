@@ -15,6 +15,7 @@ struct TVSaveSlotsPane: View {
   }
 
   let game: TVGameItem
+  @Binding var mode: QuickSaveMode
   @Binding var selectedSlot: Int
   var initialFocus: Focus?
   let onViewAll: () -> Void
@@ -65,12 +66,12 @@ struct TVSaveSlotsPane: View {
     }
   }
 
-  /// The newest numbered state per slot (a slot can hold a legacy file and a sidecar-backed one); the auto-state
-  /// is not a slot.
-  static func latestBySlot(_ states: [SaveStateInfo]) -> [Int: SaveStateInfo] {
+  /// The newest scan entry at each numbered slot's quick-load path. Legacy exports remain in View All States.
+  static func latestBySlot(_ states: [SaveStateInfo], destination: (Int) -> URL?) -> [Int: SaveStateInfo] {
     var bySlot: [Int: SaveStateInfo] = [:]
     for state in states where !state.isAuto {
-      guard let slot = state.slot else { continue }
+      guard let slot = state.slot, let path = destination(slot),
+            state.path.standardizedFileURL.path == path.standardizedFileURL.path else { continue }
       if let current = bySlot[slot], date(of: current) >= date(of: state) { continue }
       bySlot[slot] = state
     }
@@ -82,7 +83,7 @@ struct TVSaveSlotsPane: View {
   private var accent: Color { platformAccent ?? ICubeDesign.color(.accent) }
 
   var body: some View {
-    let bySlot = Self.latestBySlot(scan.states)
+    let bySlot = Self.latestBySlot(scan.states) { operations.slotDestination($0) }
     return ZStack {
       VStack(alignment: .leading, spacing: ICubeDesign.Spacing.l.rawValue) {
         ICubeAccentHeader(text: L("Save States"))
@@ -134,6 +135,10 @@ struct TVSaveSlotsPane: View {
 
   // MARK: Slot card
 
+  private func isQuickSlot(_ slot: Int) -> Bool {
+    selectedSlot == slot && QuickSaveActions.effectiveMode(mode, modded: ModdedBoot.isCurrentBootModded) == .slots
+  }
+
   private func slotCard(_ slot: Int, state: SaveStateInfo?) -> some View {
     Button { activate(slot: slot, state: state) } label: {
       VStack(alignment: .leading, spacing: ICubeDesign.Spacing.s.rawValue) {
@@ -144,7 +149,7 @@ struct TVSaveSlotsPane: View {
             .foregroundStyle(ICubeDesign.color(.textPrimary))
             .lineLimit(1)
           Spacer(minLength: 0)
-          if selectedSlot == slot {
+          if isQuickSlot(slot) {
             Text(L("Quick"))
               .icubeText(.tag)
               .foregroundStyle(accent)
@@ -366,9 +371,10 @@ struct TVSaveSlotsPane: View {
     items.append(Self.loadItem(state: state, busy: busy, onLoad: { load($0) }))
     items.append(Self.saveItem(request: managedSaveRequest, requiresOverwrite: managedRequiresOverwrite,
                                busy: busy, onSave: { save($0, confirmed: $1) }))
-    if selectedSlot != slot {
+    if !isQuickSlot(slot) {
       items.append(MenuItem(id: "slot-quick", title: L("Use as Quick Slot"), icon: "bolt", role: .action {
         selectedSlot = slot
+        if !ModdedBoot.isCurrentBootModded { mode = .slots }
         closeManage()
       }))
     }
