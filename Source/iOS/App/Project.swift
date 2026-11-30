@@ -456,7 +456,11 @@ let iCube = Target.target(
         // WidgetKit for `EcosystemSurfaceRefresher`'s `WidgetCenter.reloadTimelines(ofKind:)` call
         // after every snapshot write. iOS/Catalyst only — RecentGamesWidget doesn't exist on tvOS.
         .sdk(name: "WidgetKit", type: .framework, condition: .when([.ios, .catalyst])),
-    ] + (APP_EMBEDS_APPEX ? [.target(name: "LiveActivityExtension", condition: .when([.ios]))] : [])
+    ] + (APP_EMBEDS_APPEX ? [
+        .target(name: "LiveActivityExtension", condition: .when([.ios])),
+        // Embed the widget's binary frameworks in the containing app's Frameworks directory.
+        .package(product: "PVWidgets", type: .runtime, condition: .when([.ios])),
+    ] : [])
       + [.target(name: "iCubeTopShelf", condition: .when([.tvos]))]
       + [.target(name: "iCubeThumbnail", condition: .when([.ios, .catalyst]))]
       + [.target(name: "iCubeQuickLookPreview", condition: .when([.ios, .catalyst]))],
@@ -913,8 +917,7 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.3")),
         .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .upToNextMajor(from: "1.1.0")),
         // Home screen game list widgets, shared with Provenance and iFly. 0.x: a minor may break.
-        // Keep the source release until the Live Activity extension can load the binary frameworks (ICUBE-X0).
-        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .exact("0.1.0")),
+        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .upToNextMinor(from: "0.1.1")),
         // Keep this wrapper local: Xcode rejects PLzmaSDK unsafe build flags
         // across a remote package boundary (see PLzmaShim/Package.swift).
         .local(path: "../PLzmaShim"),
