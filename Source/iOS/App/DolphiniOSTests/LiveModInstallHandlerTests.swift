@@ -31,9 +31,34 @@ final class LiveModInstallHandlerTests: XCTestCase {
   func test_aPackGoesToTheInstallerAndTheSummaryComesBack() async throws {
     let sd = root.appendingPathComponent("Load/Riivolution", isDirectory: true)
     let handler = LiveModInstallHandler(packRoot: { sd }, presentPatches: { _, _ in })
-    let message = try await handler.installRiivolutionPack(at: try writePack(named: "Newer"), named: "Newer SMBW")
+    let message = try await handler.installRiivolutionPack(at: try writePack(named: "Newer"), named: "Newer SMBW", replacingFolder: nil)
     XCTAssertEqual(message, "Installed Riivolution pack Newer SMBW (1 option)")
     XCTAssertTrue(FileManager.default.fileExists(atPath: sd.appendingPathComponent("riivolution/pack.xml").path))
+  }
+
+  func test_aGeneratedPacksFolderIsReplacedNotMerged() async throws {
+    let sd = root.appendingPathComponent("Load/Riivolution", isDirectory: true)
+    let stale = sd.appendingPathComponent("icube-mods/gamebanana-1/0/old.arc")
+    let other = sd.appendingPathComponent("icube-mods/gamebanana-2/0/keep.arc")
+    for file in [stale, other] {
+      try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data("x".utf8).write(to: file)
+    }
+    let pack = try writePack(named: "Generated")
+    let fresh = pack.appendingPathComponent("icube-mods/gamebanana-1/0/new.arc")
+    try FileManager.default.createDirectory(at: fresh.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("y".utf8).write(to: fresh)
+    let handler = LiveModInstallHandler(packRoot: { sd }, presentPatches: { _, _ in })
+
+    _ = try await handler.installRiivolutionPack(at: pack, named: "Generated", replacingFolder: "icube-mods/gamebanana-1")
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: stale.path), "a file the new version dropped is gone")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: sd.appendingPathComponent("icube-mods/gamebanana-1/0/new.arc").path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: other.path), "another pack's files are untouched")
+
+    // A path that would leave the SD root deletes nothing.
+    _ = try await handler.installRiivolutionPack(at: try writePack(named: "Again"), named: "Again", replacingFolder: "../Riivolution/icube-mods")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
   }
 
   func test_aFolderWithoutAPackIsAnError() async {
@@ -42,7 +67,7 @@ final class LiveModInstallHandlerTests: XCTestCase {
     let empty = root.appendingPathComponent("empty", isDirectory: true)
     try? FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
     do {
-      _ = try await handler.installRiivolutionPack(at: empty, named: "Nothing")
+      _ = try await handler.installRiivolutionPack(at: empty, named: "Nothing", replacingFolder: nil)
       XCTFail("expected the install to fail")
     } catch {
       XCTAssertFalse(error.localizedDescription.isEmpty)
@@ -67,7 +92,7 @@ final class LiveModInstallHandlerTests: XCTestCase {
 
 /// A handler that records what the install model asks of it.
 private struct RecordingHandler: ModInstallHandling {
-  func installRiivolutionPack(at root: URL, named name: String) async throws -> String {
+  func installRiivolutionPack(at root: URL, named name: String, replacingFolder: String?) async throws -> String {
     "Installed \(name)"
   }
 
@@ -81,10 +106,24 @@ final class ModInstallModelPackOfferTests: XCTestCase {
     return try JSONDecoder().decode(GameBananaFile.self, from: Data(json.utf8))
   }
 
+  private var scratch: URL!
+
+  override func setUpWithError() throws {
+    scratch = FileManager.default.temporaryDirectory.appendingPathComponent("ModPackOffer-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: scratch.appendingPathComponent("pack"), withIntermediateDirectories: true)
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: scratch)
+  }
+
   private func install(ownedGame: ModLibraryGame?) async throws -> ModInstallModel {
-    let model = ModInstallModel(file: try file(), ownedGame: ownedGame, handler: RecordingHandler())
-    model.installRiivolutionPack(root: URL(fileURLWithPath: "/tmp/pack"), named: "Newer")
+    let ledger = ModInstallLedger(fileURL: scratch.appendingPathComponent("ModInstalls.json"))
+    let model = ModInstallModel(file: try file(), modName: "Newer", ownedGame: ownedGame, handler: RecordingHandler(), ledger: ledger)
+    model.installRiivolutionPack(root: scratch.appendingPathComponent("pack"))
     while model.isInstalling { await Task.yield() }
+    XCTAssertEqual(ledger.record(forFileID: 1)?.installed, ["Installed Newer"], "what was installed is remembered")
+    XCTAssertEqual(ledger.record(forFileID: 1)?.stage, .installed)
     return model
   }
 
