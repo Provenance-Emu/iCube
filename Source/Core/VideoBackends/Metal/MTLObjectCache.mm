@@ -428,8 +428,8 @@ public:
         WARN_LOG_FMT(VIDEO, "Couldn't serialize Metal pipeline archive: {}",
                      error ? [[error localizedDescription] UTF8String] : "unknown error");
       }
-      else if (std::rename([temp fileSystemRepresentation], [m_archive_url fileSystemRepresentation]) !=
-               0)
+      else if (std::rename([temp fileSystemRepresentation],
+                           [m_archive_url fileSystemRepresentation]) != 0)
       {
         const int rename_error = errno;
         WARN_LOG_FMT(VIDEO, "Couldn't replace Metal pipeline archive (errno {})", rename_error);

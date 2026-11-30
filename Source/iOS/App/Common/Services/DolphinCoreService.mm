@@ -335,7 +335,8 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
       task = UIBackgroundTaskInvalid;
     });
   };
-  task = [application beginBackgroundTaskWithName:@"Persist game session" expirationHandler:endTask];
+  task = [application beginBackgroundTaskWithName:@"Persist game session"
+                                expirationHandler:endTask];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     [TVEmulationBridge saveResumeStateKeepingGameRunning];
     Metal::FlushPipelineArchive();
