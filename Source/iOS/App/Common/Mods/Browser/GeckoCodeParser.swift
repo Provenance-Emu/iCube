@@ -53,7 +53,8 @@ enum GeckoCodeParser {
           if !codes.isEmpty { codes[codes.count - 1].notes.append(String(line.dropFirst()).trimmingCharacters(in: .whitespaces)) }
         } else if format == .actionReplay, !codes.isEmpty, !line.hasPrefix("#"), !line.hasPrefix(";") {
           // Keep the entire block. Dolphin validates and decrypts it as one code.
-          codes[codes.count - 1].lines.append(line.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+          let code = line.prefix { $0 != "#" }.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+          if !code.isEmpty { codes[codes.count - 1].lines.append(code) }
         } else if let code = codeLine(line), !codes.isEmpty {
           codes[codes.count - 1].lines.append(code)
         }
