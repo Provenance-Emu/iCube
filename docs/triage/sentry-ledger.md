@@ -8,7 +8,7 @@ Whoever handles a triage report updates this file in the same change as the fix 
 not to fix). A row needs evidence: a commit, a symbolicated frame, or the build an event came from.
 A hypothesis that nobody has checked does not belong here.
 
-Last reviewed: 2026-11-24.
+Last reviewed: 2026-11-29.
 
 ## Reading a build
 
@@ -94,7 +94,10 @@ TestFlight "fixed in" is the commit's Unix time: any TestFlight build numbered a
 | ICUBE-R5 hang, `EmulationScreen.body` | One event, seconds after a cold launch of TestFlight 1794551144, a build that still had the ICUBE-Q4 launch block. Probably the same block seen by the hang detector. | An event from TestFlight 1795417420 or later. |
 | ICUBE-MC `ServiceManager.applicationWillTerminate` | Two events in three weeks, both TrollStore with legacy JIT, both while the app was being terminated: `objc_msgSend` jumped to a garbage address during a `respondsToSelector:` check. The user saw nothing. | An event from a build that is not TrollStore, or more than five users. |
 | ICUBE-PG, P8, MT, MR, M5, K8 single-user hangs | One event each, none repeated since. ICUBE-M5 was investigated in #69 without a reproduction. | Any of them gains a second user. |
-| ICUBE-CB, J2 SwiftUI abort on iOS 17 and 18 | No event since 2026-10-22. | Any new event. |
+| [ICUBE-CB](https://provenance-emu.sentry.io/issues/7765730589/), J2 SwiftUI abort | CB recurred on Nov 29 in build 1792472425 (Oct 20). The saved event shows a Swift symbolic-reference lookup abort. | A newer build with a symbolicated app frame. |
+| [ICUBE-WF](https://provenance-emu.sentry.io/issues/7874011356/) | The latest of three events is public release build 13 on iPad. The Swift runtime overflowed its stack during generic metadata resolution under library navigation. Type erasure reduces nesting between library content, destinations and sheets. | Verify on a build containing the change. |
+| ICUBE-WB, VR | SIGPIPE on builds 1795890646 and 1795777570. The interrupted frames leave the pipe unidentified. [PR #176](https://github.com/Provenance-Emu/iCube/pull/176) covers a verified debugger log pipe failure. | A post-fix event with evidence identifying the descriptor. |
+| ICUBE-9P, WE, VG | Saved samples are public release build 13. 9P and WE are fatal hang reports. VG is in CoreAudioSound::SetRunning. | A newer build with an actionable stack. |
 | ICUBE-G1 `ValueStepper` "max stride must be positive" | No event since 2026-10-19. | Any new event. |
 
 ## Symbolicating a `MetricKit crash`
