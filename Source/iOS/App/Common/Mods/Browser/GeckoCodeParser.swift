@@ -129,7 +129,7 @@ enum GeckoCodeParser {
     let alphabet = "0123456789ABCDEFGHJKMNPQRTUVWXYZILOS".utf8
     return groups.allSatisfy { group in
       group.utf8.allSatisfy { byte in
-        alphabet.contains(byte) || ((97...122).contains(byte) && alphabet.contains(byte - 32))
+        alphabet.contains(byte) || ((97 ... 122).contains(byte) && alphabet.contains(byte - 32))
       }
     }
   }

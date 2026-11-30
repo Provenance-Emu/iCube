@@ -376,12 +376,14 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(pack.groups.map(\.mapping), [.discTree])
     XCTAssertEqual(pack.groups[0].files, ["res/Object/Link.arc", "res/data.bin"])
   }
+
   func testMixedCheatFileOffersBothEngines() throws {
     let file = try write("mixed.ini", "[ActionReplay]\n$One\nABCD-EFGH-12345\n[Gecko]\n$Two\n04000000 00000000")
     let kinds = classify().kinds
     XCTAssertTrue(hasCodes(.gecko, at: file, in: kinds))
     XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
   }
+
   func testBareEncryptedActionReplayAndPlainGeckoUseSeparateEngines() throws {
     let file = try write("mixed.txt", "$One\nABCD-EFGH-12345 # encrypted\n$Two\n04000000 00000000")
     let kinds = classify().kinds

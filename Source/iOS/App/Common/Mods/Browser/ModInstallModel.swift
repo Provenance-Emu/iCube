@@ -541,8 +541,8 @@ final class ModInstallModel: ObservableObject {
     // Keep this section available for retry. Successfully added names will be skipped next time.
     if !result.rejected.isEmpty {
       throw ModContentInstaller.InstallError.rejectedCodes(file: codesFile.lastPathComponent,
-                                                          count: result.rejected.count,
-                                                          examples: result.rejected.prefix(3).joined(separator: ", "))
+                                                           count: result.rejected.count,
+                                                           examples: result.rejected.prefix(3).joined(separator: ", "))
     }
   }
 
