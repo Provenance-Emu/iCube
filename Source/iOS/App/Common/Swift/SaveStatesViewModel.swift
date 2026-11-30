@@ -7,7 +7,7 @@ final class SaveStatesViewModel: ObservableObject {
   @Published var grouped: [(gameID: String, states: [SaveStateInfo])] = []
   @Published var thumbnails: [UUID: UIImage] = [:]
 
-  private var thumbnailGeneration = 0
+  private var refreshGeneration = 0
   private let provider: SaveStateProviding
   private let isCurrentBootModded: () -> Bool
 
@@ -24,13 +24,19 @@ final class SaveStatesViewModel: ObservableObject {
   }
 
   func load(gameID: String) async {
+    refreshGeneration += 1
+    let generation = refreshGeneration
     let items = visible(await provider.states(for: gameID))
+    guard generation == refreshGeneration, !Task.isCancelled else { return }
     states = items
-    await preloadThumbnails(for: items)
+    await preloadThumbnails(for: items, generation: generation)
   }
 
   func loadAll() async {
+    refreshGeneration += 1
+    let generation = refreshGeneration
     let dict = await provider.statesGroupedByGame().mapValues(visible)
+    guard generation == refreshGeneration, !Task.isCancelled else { return }
     // Sort groups by most recent state date
     let sorted = dict.map { key, value in (key, value) }.sorted { a, b in
       let ad = a.1.first?.modifiedAt ?? a.1.first?.createdAt ?? .distantPast
@@ -40,7 +46,7 @@ final class SaveStatesViewModel: ObservableObject {
     grouped = sorted
     // Optionally preload a few thumbnails from each group
     let top = sorted.flatMap { $0.1.prefix(3) }
-    await preloadThumbnails(for: Array(top))
+    await preloadThumbnails(for: Array(top), generation: generation)
   }
 
   func delete(state: SaveStateInfo, inGameID: String? = nil) {
@@ -83,14 +89,13 @@ final class SaveStatesViewModel: ObservableObject {
     }
   }
 
-  private func preloadThumbnails(for items: [SaveStateInfo]) async {
+  private func preloadThumbnails(for items: [SaveStateInfo], generation: Int) async {
     // A filesystem scan creates fresh state IDs. Release the previous scan's decoded images.
-    thumbnailGeneration += 1
-    let generation = thumbnailGeneration
+    guard generation == refreshGeneration, !Task.isCancelled else { return }
     thumbnails.removeAll()
     for item in items {
       let image = await provider.thumbnail(for: item)
-      guard generation == thumbnailGeneration, !Task.isCancelled else { return }
+      guard generation == refreshGeneration, !Task.isCancelled else { return }
       if let image { thumbnails[item.id] = image }
     }
   }
