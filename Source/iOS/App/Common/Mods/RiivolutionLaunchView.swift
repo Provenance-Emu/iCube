@@ -71,7 +71,7 @@ struct RiivolutionLaunchView: View {
   private var emptyState: some View {
     Section {
       Text(L("No installed Riivolution pack is for this game."))
-      Text(L("To install a pack, import its .zip or .7z like a game (Import menu, Files, or Wi-Fi upload). It is unpacked into the Riivolution folder instead of the library."))
+      Text(L("To install a pack, import its .zip, .7z, or .rar like a game (Import menu, Files, or Wi-Fi upload). It is unpacked into the Riivolution folder instead of the library."))
         .foregroundStyle(.secondary)
       if ModBrowser.offersMods(forGameID: model.game.gameID) {
         Button {
