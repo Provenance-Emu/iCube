@@ -88,6 +88,7 @@ final class SkinLibrary: ObservableObject {
     self.rootURL = rootURL
     skins = Self.scan(rootURL)
     selection = Self.loadSelection(from: rootURL.appendingPathComponent(Self.selectionFileName))
+    migrateLegacyFamilySelections()
   }
 
   /// Pure path arithmetic, so default arguments can call it off the main actor.
@@ -172,6 +173,28 @@ final class SkinLibrary: ObservableObject {
   private func selectionKey(_ padKind: TouchOverlayPadKind, _ orientation: TouchOverlayOrientation, _ family: SkinFamily?) -> String {
     let key = TouchOverlayLayoutStore.key(padKind, orientation)
     return family.map { key + "." + $0.rawValue } ?? key
+  }
+
+  /// Earlier versions let NES and SNES skins occupy the default slot. Move those picks into their
+  /// family slots without replacing a family pick already present in the saved file.
+  private func migrateLegacyFamilySelections() {
+    var migrated = selection
+    for padKind in TouchOverlayPadKind.allCases {
+      for orientation in TouchOverlayOrientation.allCases {
+        let defaultKey = selectionKey(padKind, orientation, nil)
+        guard let id = selection[defaultKey],
+              let skin = skins.first(where: { $0.id == id }),
+              let family = SkinFamily(gameType: skin.gameType) else { continue }
+        let familyKey = selectionKey(padKind, orientation, family)
+        if migrated[familyKey] == nil, skin.gameType.padKinds.contains(padKind) {
+          migrated[familyKey] = id
+        }
+        migrated[defaultKey] = nil
+      }
+    }
+    guard migrated != selection else { return }
+    selection = migrated
+    saveSelection()
   }
 
   func selectedSkin(for padKind: TouchOverlayPadKind, orientation: TouchOverlayOrientation, family: SkinFamily? = nil) -> InstalledSkin? {

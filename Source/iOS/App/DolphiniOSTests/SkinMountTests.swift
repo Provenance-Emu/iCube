@@ -67,6 +67,27 @@ final class SkinMountTests: XCTestCase {
     XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, library: reloaded, isPad: false), .skin(cube))
   }
 
+  func testLegacyFamilySelectionsMigrateWhileOtherPicksStayInTheirSlots() throws {
+    let otherNES = Self.portraitOnlyInfo
+      .replacingOccurrences(of: "public.aoshuang.game.ngc", with: "com.rileytestut.delta.game.nes")
+      .replacingOccurrences(of: #""pocket""#, with: #""other-nes""#)
+    try install(otherNES, folder: "other-nes")
+    let portrait = TouchOverlayLayoutStore.key(.gameCube, .portrait)
+    let landscape = TouchOverlayLayoutStore.key(.gameCube, .landscape)
+    let wiiPortrait = TouchOverlayLayoutStore.key(.wiiRemoteSideways, .portrait)
+    let otherDefault = TouchOverlayLayoutStore.key(.wiiClassic, .portrait)
+    let file = scratch.appendingPathComponent("selection.json")
+    let oldSelection = [portrait: "nes", landscape: "nes", landscape + ".nes": "other-nes", wiiPortrait: "missing", otherDefault: "pocket"]
+    try JSONEncoder().encode(oldSelection).write(to: file)
+
+    let migrated = SkinLibrary(rootURL: scratch)
+    let persisted = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+    XCTAssertEqual(persisted, [portrait + ".nes": "nes", landscape + ".nes": "other-nes", wiiPortrait: "missing", otherDefault: "pocket"])
+    XCTAssertEqual(migrated.selectedSkin(for: .gameCube, orientation: .portrait, family: .nes)?.id, "nes")
+    XCTAssertEqual(migrated.selectedSkin(for: .gameCube, orientation: .landscape, family: .nes)?.id, "other-nes")
+    XCTAssertNil(migrated.selectedSkin(for: .gameCube, orientation: .portrait))
+  }
+
   func testFamilyPickWithoutUsableLayoutFallsBackToDefaultThenProgrammatic() throws {
     let cube = try skin("pocket")
     let nes = try skin("nes")
