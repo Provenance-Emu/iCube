@@ -258,7 +258,7 @@ struct EmulationTopBar: View {
       hold: control.longPress.map { longPress in { act { perform(longPress) } } })
       .overlay {
         if padNavigation && padFocus == control {
-          RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue).strokeBorder(Color.accentColor, lineWidth: 3)
+          RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue).strokeBorder(Color.accentColor, lineWidth: ICubeDesign.Line.focus.rawValue)
             .allowsHitTesting(false)
         }
       }
@@ -788,7 +788,7 @@ private struct PopoverPadRow: ViewModifier {
       .overlay {
         if pad.focus == id {
           RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue)
-            .strokeBorder(Color.accentColor, lineWidth: 3)
+            .strokeBorder(Color.accentColor, lineWidth: ICubeDesign.Line.focus.rawValue)
             .allowsHitTesting(false)
         }
       }
