@@ -61,6 +61,7 @@ constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
 /// so registering this after UICommon::Init (and again in willTerminate) runs it before them.
 void ExitWithoutStaticDestructors()
 {
+  Metal::FlushPipelineArchive();
   ICubePGOFlush();
   Config::Save();
   _exit(0);
@@ -335,11 +336,17 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
       task = UIBackgroundTaskInvalid;
     });
   };
+  UIBackgroundTaskIdentifier archiveTask =
+      [application beginBackgroundTaskWithName:@"Persist Metal pipeline archive" expirationHandler:nil];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    Metal::FlushPipelineArchive();
+    if (archiveTask != UIBackgroundTaskInvalid)
+      [application endBackgroundTask:archiveTask];
+  });
   task = [application beginBackgroundTaskWithName:@"Persist game session"
                                 expirationHandler:endTask];
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     [TVEmulationBridge saveResumeStateKeepingGameRunning];
-    Metal::FlushPipelineArchive();
     endTask();
   });
 }
