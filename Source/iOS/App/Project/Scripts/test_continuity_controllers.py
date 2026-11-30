@@ -6,6 +6,7 @@ read-only into an isolated package; only UIKit/ObjC app bridges are substituted.
 """
 import argparse
 import pathlib
+import re
 import subprocess
 import tempfile
 
@@ -29,12 +30,17 @@ for name in ("ContinuityLibraryBrowseController.swift", "ContinuityReceiveContro
     # Combine is implicitly available through the application target's imports.
     (host / name).write_text("import Combine\n" + (app / "Common/Continuity" / name).read_text())
 manager = (app / "Common/Continuity/ContinuityManager.swift").read_text()
-prompts = manager[manager.index("    struct PendingPairingPrompt"):manager.index("    // MARK: - Owned components")]
-methods = []
-for name in ("awaitPairingApproval", "awaitLibraryPullApproval"):
-    start = manager.index("    fileprivate func " + name)
-    end = manager.index("\n    }", start) + len("\n    }")
-    methods.append(manager[start:end].replace("fileprivate func", "func"))
+def declaration(start):
+    match = re.search(r"^(?P<indent> +)" + start, manager, re.MULTILINE)
+    if match is None:
+        raise ValueError(f"Missing Swift declaration matching {start}")
+    end = manager.index("\n" + match["indent"] + "}", match.end())
+    return manager[match.start():end + len(match["indent"]) + 2]
+
+prompts = "\n".join(declaration("struct " + name + r"\b") for name in
+                    ("PendingPairingPrompt", "PendingLibraryPullPrompt"))
+methods = [declaration(r"(?:fileprivate )?func " + name + r"\b").replace("fileprivate func", "func")
+           for name in ("awaitPairingApproval", "awaitLibraryPullApproval")]
 (host / "ApprovalManager.swift").write_text('''import Foundation
 import PVContinuity
 @MainActor final class HostApprovalManager {
@@ -64,13 +70,16 @@ if args.include_package_tests:
     .target(name: "PVContinuityTesting", dependencies: ["PVContinuity", "PVWebServer"]),
     .testTarget(name: "PVContinuityTests", dependencies: ["PVContinuity", "PVContinuityTesting", "PVWebServer"], path: "PackageTests")
 '''
+kit = scratch / "ContinuityKit"
+if not kit.exists():
+    kit.symlink_to(args.checkouts.resolve() / "ContinuityKit", target_is_directory=True)
 (scratch / "Package.swift").write_text('''// swift-tools-version:5.9
 import PackageDescription
-let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v14)], targets: [
+let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v14)], dependencies: [.package(path: "ContinuityKit")], targets: [
     .target(name: "PVSyncRules"),
     .target(name: "PVWebServer", resources: [.process("Resources")]),
     .target(name: "PVContinuity", dependencies: ["PVSyncRules", "PVWebServer"]),
-    .target(name: "Host", dependencies: ["PVContinuity", "PVSyncRules"]),
+    .target(name: "Host", dependencies: ["PVContinuity", "PVSyncRules", "ContinuityKit"]),
     .testTarget(name: "ControllerTests", dependencies: ["Host", "PVContinuity"], path: "Tests")
 ''' + extra_targets + "])\n")
 print(f"Harness: {scratch}", flush=True)
