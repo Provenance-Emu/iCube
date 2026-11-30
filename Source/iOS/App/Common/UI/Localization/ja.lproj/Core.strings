@@ -6057,6 +6057,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Comfortable" = "標準";
 "Large" = "大";
 
+"Could not delete “%@”. %@" = "「%1$@」を削除できませんでした。%2$@";
+
+"Could not rename “%@”. %@" = "「%1$@」の名前を変更できませんでした。%2$@";
 "Cannot Load Save State" = "ステートを読み込めません";
 
 "Add the original game to your library to load this save state." = "このステートを読み込むには、元のゲームをライブラリに追加してください。";
