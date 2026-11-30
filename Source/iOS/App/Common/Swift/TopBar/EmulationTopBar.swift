@@ -118,6 +118,8 @@ struct EmulationTopBar: View {
   @State private var volume: Double = 100
   @State private var values = TopBarValues()
 
+  @State private var popoverRows: [UUID] = []
+  @State private var rowPad = PopoverPadState()
   @State private var padFocus = TopBarControl.menu
   @Environment(\.isEnabled) private var isEnabled
 
@@ -138,9 +140,20 @@ struct EmulationTopBar: View {
           }
           .background(GeometryReader { Color.clear.preference(key: TopBarHeightKey.self, value: $0.size.height) })
           .popover(isPresented: popoverPresented) {
-            ScrollView {
-              popoverContents
-                .padding(.vertical, ICubeDesign.Spacing.xs.rawValue)
+            ScrollViewReader { proxy in
+              ScrollView {
+                popoverContents
+                  .id(popover)
+                  .environment(\.popoverPad, padNavigation ? rowPad : PopoverPadState())
+                  .padding(.vertical, ICubeDesign.Spacing.xs.rawValue)
+              }
+              .onPreferenceChange(PopoverRows.self) { rows in
+                popoverRows = rows
+                if !rows.contains(where: { $0 == rowPad.focus }) { rowPad.focus = rows.first }
+              }
+              .onChange(of: rowPad.focus) { _, id in
+                if let id { proxy.scrollTo(id) }
+              }
             }
             .frame(width: min(Self.popoverWidth, max(TopBarLayout.minimumTarget, geometry.size.width - 2 * ICubeDesign.Spacing.m.rawValue)))
             .frame(maxHeight: max(TopBarLayout.minimumTarget, geometry.size.height - TopBarLayout.standardHeight - 2 * ICubeDesign.Spacing.m.rawValue))
@@ -287,7 +300,7 @@ struct EmulationTopBar: View {
       } else {
         for event in nav.update(input, at: time) {
           if popover != nil {
-            if event == .back { popover = nil }
+            handlePopoverInput(event)
             continue
           }
           let index = controls.firstIndex(of: padFocus) ?? 0
@@ -303,6 +316,19 @@ struct EmulationTopBar: View {
         }
       }
       try? await Task.sleep(for: .milliseconds(25))
+    }
+  }
+
+  private func handlePopoverInput(_ event: MenuControllerNav.Event) {
+    switch event {
+    case .move(let step):
+      guard !popoverRows.isEmpty else { return }
+      let index = rowPad.focus.flatMap { popoverRows.firstIndex(of: $0) } ?? 0
+      rowPad.focus = popoverRows[min(max(0, index + step), popoverRows.count - 1)]
+    case .activate: rowPad.send(.activate)
+    case .adjust(let step), .adjustRepeat(let step): rowPad.send(.adjust(step))
+    case .back: popover = nil
+    default: break
     }
   }
 
@@ -346,19 +372,25 @@ struct EmulationTopBar: View {
       }
       VStack(alignment: .leading, spacing: ICubeDesign.Spacing.xxs.rawValue) {
         Text(L("Volume")).icubeText(.body)
-        Slider(value: Binding(get: { volume }, set: { value in
-          act { volume = value
-            runtime.setVolume(Int(value))
-            isMuted = value <= 0
-            refreshValues()
-          }
-        }), in: 0 ... 100, step: 1)
+        Slider(value: Binding(get: { volume }, set: setBarVolume), in: 0 ... 100, step: 1)
+          .modifier(PopoverPadRow { command in
+            if case .adjust(let step) = command { setBarVolume(min(100, max(0, volume + Double(step)))) }
+          })
           .accessibilityLabel(L("Volume"))
           .accessibilityValue("\(Int(volume))%")
           .frame(minHeight: TopBarLayout.minimumTarget)
       }
       .padding(.horizontal, ICubeDesign.Spacing.m.rawValue)
       PopoverRow(title: L("Audio Effects"), systemImage: "slider.horizontal.3") { closeThenOpen(.audioEffects) }
+    }
+  }
+
+  private func setBarVolume(_ value: Double) {
+    act {
+      volume = value
+      runtime.setVolume(Int(value))
+      isMuted = value <= 0
+      refreshValues()
     }
   }
 
@@ -709,6 +741,62 @@ private struct HoldAccessibilityAction: ViewModifier {
 // MARK: - Popover building blocks
 
 /// A setting with a few values, chosen in place: the popover stays open and the row shows the choice.
+private enum PopoverCommand: Equatable {
+  case activate, adjust(Int)
+}
+
+private struct PopoverPadState: Equatable {
+  var focus: UUID?
+  var command = PopoverCommand.activate
+  var recipient: UUID?
+  var sequence = 0
+
+  mutating func send(_ command: PopoverCommand) {
+    self.command = command
+    recipient = focus
+    sequence += 1
+  }
+}
+
+private struct PopoverPadKey: EnvironmentKey {
+  static let defaultValue = PopoverPadState()
+}
+
+private extension EnvironmentValues {
+  var popoverPad: PopoverPadState {
+    get { self[PopoverPadKey.self] }
+    set { self[PopoverPadKey.self] = newValue }
+  }
+}
+
+// Collect only rendered rows, in display order, including optional controller and bezel choices.
+private struct PopoverRows: PreferenceKey {
+  static let defaultValue: [UUID] = []
+  static func reduce(value: inout [UUID], nextValue: () -> [UUID]) { value += nextValue() }
+}
+
+private struct PopoverPadRow: ViewModifier {
+  @State private var id = UUID()
+  @Environment(\.popoverPad) private var pad
+  let run: (PopoverCommand) -> Void
+
+  func body(content: Content) -> some View {
+    content
+      .id(id)
+      .preference(key: PopoverRows.self, value: [id])
+      .overlay {
+        if pad.focus == id {
+          RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue)
+            .strokeBorder(Color.accentColor, lineWidth: 3)
+            .allowsHitTesting(false)
+        }
+      }
+      .onChange(of: pad.sequence) { _, _ in
+        if pad.recipient == id { run(pad.command) }
+      }
+  }
+}
+
 private struct PopoverChoiceRow: View {
   let title: String
   let options: [(title: String, value: Int)]
@@ -737,6 +825,16 @@ private struct PopoverChoiceRow: View {
     }
     .padding(.horizontal, ICubeDesign.Spacing.m.rawValue)
     .padding(.vertical, ICubeDesign.Spacing.xxs.rawValue)
+    .modifier(PopoverPadRow { command in
+      guard !options.isEmpty else { return }
+      let index = options.firstIndex { $0.value == selection } ?? 0
+      let step: Int
+      switch command {
+      case .activate: step = 1
+      case .adjust(let direction): step = direction
+      }
+      onSelect(options[(index + step + options.count) % options.count].value)
+    })
   }
 }
 
@@ -774,6 +872,7 @@ private struct PopoverRow: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .modifier(PopoverPadRow { if $0 == .activate { action() } })
     .accessibilityValue(value ?? "")
     .accessibilityAddTraits(isChecked ? .isSelected : [])
   }
