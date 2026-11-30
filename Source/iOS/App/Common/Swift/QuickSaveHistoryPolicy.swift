@@ -45,7 +45,8 @@ public enum QuickSaveHistoryPolicy {
   /// Other numbered extensions remain classic saves, even with a history-like name.
   static func historyGameID(for url: URL) -> String? {
     let name = url.lastPathComponent
-    guard name.hasSuffix(".s01") || name.hasSuffix(".sav"),
+    let ext = url.pathExtension.lowercased()
+    guard ext == "s01" || ext == "sav",
           let separator = name.range(of: ".quick-", options: .backwards) else { return nil }
     let gameID = String(name[..<separator.lowerBound])
     let identifier = String(name[separator.upperBound...].dropLast(4))

@@ -530,18 +530,11 @@ internal struct PauseMenuView: View {
     // long-press or its gear button for parameters) rather than the full
     // Settings-style `ShaderSettingsView` list — that view (and its debug tools)
     // is still reachable from Settings > Shaders and the in-game FX sheet.
-    .sheet(isPresented: $showShaders) {
-      NavigationStack {
-        ShaderQuickPickerView()
-      }
-      .pauseClaim("shaders")
-      #if os(tvOS)
-      .focusSection()
-      #endif
-      // Claims the controller so the pause menu's own raw handler
-      // (`setupPauseControllerNav`) stops driving the row list underneath.
-      .claimsController()
-    }
+    #if os(tvOS)
+    .fullScreenCover(isPresented: $showShaders) { shaderPicker }
+    #else
+    .sheet(isPresented: $showShaders) { shaderPicker }
+    #endif
     #if os(iOS)
     .sheet(isPresented: $showSettings, onDismiss: settingsClosed) {
       // Not wrapped in a NavigationStack: Settings owns its stack, and a second one around it left a leaf
@@ -972,6 +965,20 @@ internal struct PauseMenuView: View {
     onScreenControllerOptions = OnScreenControllerLive.options()
     onScreenController = OnScreenControllerLive.current()
     #endif
+  }
+
+  private var shaderPicker: some View {
+    NavigationStack {
+      ShaderQuickPickerView()
+        #if os(tvOS)
+        .onExitCommand { showShaders = false }
+        #endif
+    }
+    .pauseClaim("shaders")
+    #if os(tvOS)
+    .focusSection()
+    #endif
+    .claimsController()
   }
 
   private func refreshShaderState() {

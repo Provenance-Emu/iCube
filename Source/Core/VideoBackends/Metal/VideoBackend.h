@@ -8,6 +8,9 @@
 
 namespace Metal
 {
+// Persists newly cached render pipelines while the mobile renderer is active.
+void FlushPipelineArchive();
+
 class VideoBackend : public VideoBackendBase
 {
 public:

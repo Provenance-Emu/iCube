@@ -152,12 +152,13 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
   private static func association(for url: URL, metadata: SaveStateMetadata?) -> (String, Int?, Bool, Bool) {
     let ext = url.pathExtension.lowercased()
     let name = url.deletingPathExtension().lastPathComponent
-    let gameID = metadata?.gameID ?? extractGameID(from: name)
+    let historyID = QuickSaveHistoryPolicy.historyGameID(for: url)
+    let gameID = metadata?.gameID ?? historyID ?? (ext == "sav" ? extractGameID(from: name) : name)
     let isAuto = ext == "auto"
     // Keep history classification and legacy slot fallback consistent with scanning.
-    let isQuickSave = QuickSaveHistoryPolicy.historyGameID(for: url) == gameID &&
+    let isQuickSave = historyID == gameID &&
       metadata?.gameID == gameID && metadata?.isQuickSave == true && metadata?.isAuto == false && !isAuto
-    let slot = (isAuto || isQuickSave) ? nil : (extractSlot(fromExtension: ext) ?? extractSlot(from: name))
+    let slot = (isAuto || historyID != nil) ? nil : (extractSlot(fromExtension: ext) ?? extractSlot(from: name))
     return (gameID, slot, isAuto, isQuickSave)
   }
 

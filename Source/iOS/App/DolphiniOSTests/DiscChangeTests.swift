@@ -1,6 +1,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Darwin
 import XCTest
 @testable import iCube
 
@@ -36,6 +37,15 @@ final class DiscChangeTests: XCTestCase {
     XCTAssertTrue(DiscChangePolicy.isAvailableFile(disc.path))
     XCTAssertFalse(DiscChangePolicy.isAvailableFile(folder.path))
     XCTAssertFalse(DiscChangePolicy.isAvailableFile(folder.appendingPathComponent("missing.iso").path))
+  }
+
+  func test_discSelectionRejectsNamedPipeBeforeOpeningIt() throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let path = folder.appendingPathComponent("pipe.iso").path
+    try XCTSkipUnless(mkfifo(path, 0o600) == 0, "Filesystem must support named pipes")
+    XCTAssertFalse(DiscChangePolicy.isAvailableFile(path))
+    XCTAssertEqual(TVEmulationBridge.changeDisc(atPath: path), .fileUnavailable)
   }
 
   func test_cancelDoesNotSelectADisc_andSelectionUsesTheChosenPath() {

@@ -59,6 +59,12 @@ public:
       region = static_cast<u8*>(Common::AllocateExecutableMemory(total_region_size));
     else
       region = static_cast<u8*>(Common::AllocateMemoryPages(total_region_size));
+    if (!region)
+    {
+      region_size = 0;
+      total_region_size = 0;
+      return;
+    }
     T::SetCodePtr(region, region + size);
   
 #ifdef IPHONEOS

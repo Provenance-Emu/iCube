@@ -132,11 +132,6 @@ static bool ICubeDefaultISOUsable(NSString* path)
 {
   if (!path.isAbsolutePath)
     return false;
-  BOOL directory = NO;
-  NSFileManager* files = NSFileManager.defaultManager;
-  if (![files fileExistsAtPath:path isDirectory:&directory] || directory ||
-      ![files isReadableFileAtPath:path])
-    return false;
   // DiscIO sniffs the contents/container. ELF, DOL, WAD, URLs and arbitrary files cannot be discs.
   return DiscIO::CreateDisc(std::string(path.UTF8String)) != nullptr;
 }
