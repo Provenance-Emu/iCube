@@ -571,6 +571,8 @@ struct EmulationScreen: View {
     guard bezelStripToken == nil else { return }
     // Claimed before the menu lets go of its own, so the game never runs in between.
     bezelStripToken = PauseArbiter.shared.claim(ICubeBezels.pauseReason)
+    // Aspect Ratio may have been changed in the pause menu this strip opens from.
+    refreshBezelStretch()
     if bezelDrawnAspect == nil, let size = EmulationCoordinator.shared().mainDisplayView()?.bounds.size,
        size.width > 0, size.height > 0 {
       bezelDrawnAspect = size.width / size.height
@@ -972,9 +974,10 @@ struct EmulationScreen: View {
         if !isPaused {
           let aspect = CGFloat(TVEmulationBridge.currentDrawAspectRatio())
           if aspect.isFinite, aspect > 0 { tvPictureAspect = aspect }
-          refreshBezelStretch()
           if bezelStripToken == nil { bezelDrawnAspect = nil }
         }
+        // A setting, not the core's state: it is read while paused too.
+        refreshBezelStretch()
         if bezelStripToken == nil { checkNoControllerNotice() }
         // If the game resumed via any path other than a controller reconnect
         // (pill tap, pause menu Resume, new game), clear a stale disconnect banner.
@@ -1382,11 +1385,10 @@ struct EmulationScreen: View {
         if controllerManager.disconnectPause != nil && !TVEmulationBridge.isPaused() {
           controllerManager.clearDisconnectPause()
         }
-        if !isPaused {
-          refreshBezelStretch()
-          // "Stretch to Window" reports the surface's own shape back: following it would only echo the layout.
-          if !bezelStretchesPicture { refreshPictureAspect() }
-        }
+        // A setting, not the core's state: it is read while paused too.
+        refreshBezelStretch()
+        // "Stretch to Window" reports the surface's own shape back: following it would only echo the layout.
+        if !isPaused, !bezelStretchesPicture { refreshPictureAspect() }
         // The game is drawing again, so the surface can take the picture's own shape.
         if bezelDrawnAspect != nil, !bezelSwitcherIsUp, !isPaused { bezelDrawnAspect = nil }
       }
