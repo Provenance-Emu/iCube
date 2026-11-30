@@ -106,10 +106,11 @@ enum GeckoCodeParser {
       return true
     }
     let words = line.split(separator: " ")
-    // A command with one intact hex word or two eight-character fields may have a typo.
-    return words.count == 2 &&
-      (words.allSatisfy { $0.count == 8 } ||
-        words.contains { $0.count == 8 && $0.allSatisfy(\.isHexDigit) })
+    guard words.count >= 2 else { return false }
+    // Preserve extra fields and near-hex typos so the bridge can reject the original line.
+    let fields = words.prefix(2)
+    return fields.allSatisfy { $0.count == 8 && $0.filter(\.isHexDigit).count >= 7 } ||
+      fields.contains { $0.count == 8 && $0.allSatisfy(\.isHexDigit) }
   }
 
   private static func isActionReplayLine(_ line: String) -> Bool {
