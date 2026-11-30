@@ -382,7 +382,7 @@ enum ModPackageClassifier {
         .split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace })
         .joined(separator: " ")
       return ["", "md", "txt"].contains(item.ext) &&
-        (["readme", "read me", "install", "installation", "instructions", "open me", "how to install"].contains(stem) ||
+        (["readme", "read me", "install", "installation", "instructions", "open me", "how to install", "install guide", "installation guide", "installation instructions"].contains(stem) ||
          stem.hasPrefix("readme ") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
     let limit = 16 * 1024
