@@ -312,6 +312,7 @@ struct EmulationScreen: View {
   @State var userOverrideTouchControls = false
 
   /// Show/auto-hide state of the top bar; see `TopBarVisibility`.
+  @State private var toolbarPadToken: PauseArbiter.Token?
   @State var topBar = TopBarVisibility()
   /// The bar's measured height; the toast sits just under it.
   @State private var topBarHeight: CGFloat = 0
@@ -675,6 +676,14 @@ struct EmulationScreen: View {
           openPerformanceControls()
         }),
         onOpenPauseMenu: { handoff in
+          #if os(iOS)
+          if handoff == .toolbar {
+            if toolbarPadToken == nil { toolbarPadToken = PauseArbiter.shared.claim("controller-toolbar") }
+            topBar.show(now: Date())
+            topBar.menuOpened(TopBarVisibility.controllerSessionHold, now: Date())
+            return
+          }
+          #endif
           if handoff == .bezels {
             // The quick menu is an overlay, not a cover: there is no dismissal to wait for.
             openBezelStrip()
@@ -703,7 +712,7 @@ struct EmulationScreen: View {
     // the remote's focus and Menu to it, as it does for the menus.
     let visible = showPauseMenu || showQuickMenu || showNoControllerNotice || bezelStripToken != nil
     #else
-    let visible = showPauseMenu || showQuickMenu || bezelStripToken != nil
+    let visible = showPauseMenu || showQuickMenu || bezelStripToken != nil || toolbarPadToken != nil
     #endif
     NotificationCenter.default.post(name: Notification.Name(visible ? "DOLPauseOverlayShown" : "DOLPauseOverlayHidden"), object: nil)
   }
@@ -728,6 +737,11 @@ struct EmulationScreen: View {
       onShowPerfOverlay: { openPerformanceControls() },
       platform: platform,
       game: game)
+    #if os(iOS)
+    menu.onResume = {
+      if toolbarPadToken != nil { topBar.hideNow() }
+    }
+    #endif
     menu.onReopenSaveBrowser = {
       pauseStartsInSaveBrowser = true
       showPauseMenu = true
@@ -1251,6 +1265,14 @@ struct EmulationScreen: View {
 
     if showTopBar && !isEditingLayout && !bezelSwitcherIsUp {
       emulationTopBar
+        .onDisappear {
+          if let token = toolbarPadToken {
+            toolbarPadToken = nil
+            topBar.hideNow()
+            PauseArbiter.shared.release(token)
+            postOverlayVisibility()
+          }
+        }
         .onPreferenceChange(TopBarHeightKey.self) { topBarHeight = $0 }
         .transition(.move(edge: .top).combined(with: .opacity))
         .zIndex(2)
@@ -1473,11 +1495,17 @@ struct EmulationScreen: View {
       .modifier(TopBarChildPresentationHold(visibility: $topBar, isPresented: topBarChildPresented))
   }
 
+  private var toolbarShaderPreviewSource: ShaderQuickPickerView.PreviewFrameSource {
+    // Only this handoff owns the quick menu's capture. An unrelated pause can
+    // have a stale preview, and the screenshot bridge needs a presented frame.
+    if toolbarPadToken != nil { return .pausePreview }
+    return TVEmulationBridge.isPaused() ? .none : .liveCapture
+  }
+
   private var iosScreen: some View {
     iosNavigationCanvas
       .sheet(isPresented: $showShaderSheet) {
-        // The game runs on behind this sheet, so the picker asks for a frame of its own to preview.
-        NavigationStack { ShaderQuickPickerView(capturesLiveFrame: true) }
+        NavigationStack { ShaderQuickPickerView(previewFrameSource: toolbarShaderPreviewSource) }
           .claimsController()
       }
       .sheet(isPresented: $showShaderOptions) {
@@ -1960,7 +1988,8 @@ struct EmulationScreen: View {
       pointerIsThisGameOnly: PointerModeController.shared.isThisGameOnly,
       overscanApplicable: overscanApplicable,
       overscanFullscreen: overscanFullscreen,
-      childPresented: topBarChildPresented,
+      childPresented: topBarChildPresented || showQuickMenu,
+      padNavigation: toolbarPadToken != nil,
       open: openFromTopBar,
       onToggleOnScreenControls: toggleOnScreenControls,
       onSetPointerMode: { mode in
