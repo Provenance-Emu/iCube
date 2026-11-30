@@ -383,7 +383,7 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
   }
   func testBareEncryptedActionReplayAndPlainGeckoUseSeparateEngines() throws {
-    let file = try write("mixed.txt", "$One\nABCD-EFGH-12345 # encrypted\n04000000 00000000\n$Two\n04000000 00000000")
+    let file = try write("mixed.txt", "$One\nABCD-EFGH-12345 # encrypted\n$Two\n04000000 00000000")
     let kinds = classify().kinds
     XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
     XCTAssertTrue(hasCodes(.gecko, at: file, in: kinds))

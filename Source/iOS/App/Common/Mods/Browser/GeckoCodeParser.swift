@@ -78,6 +78,11 @@ enum GeckoCodeParser {
           entry.lines = entry.lines.filter(isActionReplayLine)
         }
       }
+      if format == .actionReplay,
+         entry.lines.contains(where: isEncryptedActionReplayLine),
+         entry.lines.contains(where: { isActionReplayLine($0) && !isEncryptedActionReplayLine($0) }) {
+        return nil
+      }
       guard !entry.lines.isEmpty else { return nil }
       entry.isEnabled = enabledNames.contains(entry.name)
       return entry

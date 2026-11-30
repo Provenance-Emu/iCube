@@ -420,7 +420,7 @@ final class ModInstallModel: ObservableObject {
   private func runInstall(of kind: ModPackageKind, at index: Int) async throws {
     switch kind {
     case .textures(let gameID, let root): try await installTextures(gameID: gameID, root: root)
-    case .codes(let file, let format): try installCodes(file: file, format: format)
+    case .codes(let file, let format): try installCodes(file: file, format: format, section: index)
     case .riivolution(let root): try await runRiivolutionPackInstall(root: root)
     case .gameFiles(let pack): try await installGameFiles(pack)
     case .discPatch, .unsupported: return
