@@ -89,3 +89,12 @@ fragment float4 basic_fragment_proj_tex(ColorInOut in [[stage_in]],
     half4 colorSample = tex.sample(samp, in.texCoord.xy);
     return float4(colorSample);
 }
+
+// Interpolate relative to the cropped picture to preserve nearest-sample rounding.
+fragment float4 bezel_picture(ColorInOut in [[stage_in]],
+                              constant uint4 &region [[buffer(0)]],
+                              texture2d<half, access::read> frame [[texture(TextureIndexColor)]])
+{
+    uint2 pixel = min(uint2(saturate(in.texCoord) * float2(region.zw)), region.zw - 1);
+    return float4(frame.read(region.xy + pixel));
+}
