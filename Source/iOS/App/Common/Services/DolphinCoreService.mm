@@ -39,6 +39,7 @@
 #import "PGOFlush.h"
 #import "TVEmulationBridge.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <thread>
@@ -46,11 +47,12 @@
 
 namespace
 {
-/// How long termination waits for the core to stop before saving and exiting anyway.
-constexpr auto kTerminateStopTimeout = std::chrono::seconds(3);
+/// Total time UIKit may wait for the host queue, core stop and final writes.
+constexpr auto kTerminateBudget = std::chrono::seconds(3);
 constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
+std::atomic<bool> s_terminationHandled{false};
 
-/// Runs before the C++ static destructors inside exit(), saves the config, and ends the process.
+/// Ends the process before C++ static destruction, with fallback writes when UIKit skips willTerminate.
 ///
 /// exit() is reached two ways, both while other threads still run: after willTerminate (the user
 /// swiping the app away), and straight from UIKit's SIGTERM handler, which skips willTerminate and
@@ -61,9 +63,12 @@ constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
 /// so registering this after UICommon::Init (and again in willTerminate) runs it before them.
 void ExitWithoutStaticDestructors()
 {
-  Metal::FlushPipelineArchive();
-  ICubePGOFlush();
-  Config::Save();
+  if (!s_terminationHandled.load())
+  {
+    Metal::FlushPipelineArchive();
+    ICubePGOFlush();
+    Config::Save();
+  }
   _exit(0);
 }
 
@@ -360,36 +365,39 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
 
 - (void)applicationWillTerminate:(UIApplication*)application
 {
-  // Flush PGO counters before anything else (no-op on a shipping build).
-  ICubePGOFlush();
+  // willTerminate owns the final writes. The exit hook must not wait for them again
+  // if this deadline expires while the host queue still holds a core or config lock.
+  s_terminationHandled.store(true);
+  const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
+  const auto timeout = dispatch_time(
+      DISPATCH_TIME_NOW, std::chrono::duration_cast<std::chrono::nanoseconds>(kTerminateBudget).count());
+  dispatch_semaphore_t finished = dispatch_semaphore_create(0);
 
-  // Save what must survive and stop the core, but tear nothing down. The process is about to die
-  // and the system reclaims everything; what it does NOT do is stop our other threads first. The
-  // old handler ran Core::Shutdown and UICommon::Shutdown here, which destroy Config's layers and
-  // the LogManager while controller, library, web server and Swift timer threads still call
-  // Config::Get and log. Those threads then locked destroyed mutexes and threw
-  // "mutex lock failed: Invalid argument" (Sentry ICUBE-G: app in the background, main thread in
-  // -[UIApplication _terminateWithStatus:]). The same race followed in exit(), whose C++ static
-  // destructors run while those threads are alive; see ExitWithoutStaticDestructors.
-  DOLHostQueueRunSync(^{
-    auto& system = Core::System::GetInstance();
-
-    if (Core::IsRunning(system))
+  // Save and stop without tearing down shared state while other threads still use
+  // Config and logging (ICUBE-G). The deadline includes Core::Stop itself (ICUBE-Q2).
+  DOLHostQueueRunAsync(^{
+    if (std::chrono::steady_clock::now() < deadline)
     {
-      // Stopping flushes memory cards and the save-state worker. iOS allows willTerminate only a
-      // few seconds, so never wait past kTerminateStopTimeout: a core that cannot stop in time
-      // loses nothing it would not lose to the system's own kill.
-      Core::Stop(system);
-      const auto deadline = std::chrono::steady_clock::now() + kTerminateStopTimeout;
-      while (Core::GetState(system) != Core::State::Uninitialized &&
-             std::chrono::steady_clock::now() < deadline)
+      ICubePGOFlush();
+      auto& system = Core::System::GetInstance();
+      if (Core::IsRunning(system) && std::chrono::steady_clock::now() < deadline)
       {
-        std::this_thread::sleep_for(kTerminateStopPoll);
+        Core::Stop(system);
+        while (Core::GetState(system) != Core::State::Uninitialized &&
+               std::chrono::steady_clock::now() < deadline)
+        {
+          std::this_thread::sleep_for(kTerminateStopPoll);
+        }
       }
-    }
 
-    Config::Save();
+      if (std::chrono::steady_clock::now() < deadline)
+        Config::Save();
+      if (std::chrono::steady_clock::now() < deadline)
+        Metal::FlushPipelineArchive();
+    }
+    dispatch_semaphore_signal(finished);
   });
+  dispatch_semaphore_wait(finished, timeout);
 
   // Every other service's willTerminate and Sentry's termination bookkeeping still run: they come
   // after this method returns. Registered last, this handler is the first to run inside exit(),
