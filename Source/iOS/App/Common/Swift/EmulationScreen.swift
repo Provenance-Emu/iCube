@@ -1477,8 +1477,8 @@ struct EmulationScreen: View {
   private var iosScreen: some View {
     iosNavigationCanvas
       .sheet(isPresented: $showShaderSheet) {
-        // The game runs on behind this sheet, so the picker asks for a frame of its own to preview.
-        NavigationStack { ShaderQuickPickerView(capturesLiveFrame: true) }
+        // The controller toolbar holds the quick menu's pause and already has its captured frame.
+        NavigationStack { ShaderQuickPickerView(capturesLiveFrame: !TVEmulationBridge.isPaused()) }
           .claimsController()
       }
       .sheet(isPresented: $showShaderOptions) {
