@@ -399,15 +399,15 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(entry?.notes, ["Use after the intro."])
   }
 
-  func testMixedActionReplayBlockIsNotOfferedForInstall() throws {
+  func testMixedActionReplayBlockIsOfferedInSourceOrder() throws {
     let file = try write("mixed.txt", "$Mixed\nABCD-EFGH-12345\n04000000 00000001")
     let kinds = classify().kinds
-    XCTAssertFalse(hasCodes(.actionReplay, at: file, in: kinds))
+    XCTAssertTrue(hasCodes(.actionReplay, at: file, in: kinds))
     XCTAssertFalse(hasCodes(.gecko, at: file, in: kinds))
   }
 
-  func testActionReplayProseStaysInReplacementTree() throws {
-    let file = try write("files/res/dialogue.txt", "[ActionReplay]\n$Title\nThis is dialogue.")
+  func testActionReplayShapedDataStaysInReplacementTree() throws {
+    let file = try write("files/res/dialogue.txt", "[ActionReplay]\n$Title\n04000000 00000001")
     let kinds = classify().kinds
     XCTAssertFalse(hasCodes(.actionReplay, at: file, in: kinds))
     XCTAssertEqual(try XCTUnwrap(gameFiles(kinds)).groups.flatMap(\.files), ["res/dialogue.txt"])

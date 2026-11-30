@@ -142,7 +142,7 @@ enum ModPackageClassifier {
     kinds += textureKinds
     remaining.removeAll { item in textureItems.contains { item.components.starts(with: $0) } }
 
-    let codeFiles = remaining.filter { geckoExtensions.contains($0.ext) }.sorted { $0.url.path < $1.url.path }
+    let codeFiles = remaining.filter { geckoExtensions.contains($0.ext) && discTreeRoot(of: $0) == nil }.sorted { $0.url.path < $1.url.path }
     var consumed: Set<URL> = []
     for item in codeFiles {
       guard let text = codeFileText(item.url) else { continue }
@@ -287,6 +287,12 @@ enum ModPackageClassifier {
 
   /// Loose disc files, a `files` tree and replacement programs, plus the reasons for what looks
   /// like game data and still cannot be installed (saves, files for inside a disc archive).
+  private static func discTreeRoot(of item: Item) -> [String]? {
+    guard let index = item.parent.firstIndex(where: { $0.lowercased() == discTreeFolderName }),
+          index <= maxDiscTreeDepth else { return nil }
+    return Array(item.components.prefix(index + 1))
+  }
+
   private static func findGameFiles(_ items: [Item], extractedRoot: URL) -> [ModPackageKind] {
     var kinds: [ModPackageKind] = []
     var remaining = items
@@ -306,8 +312,7 @@ enum ModPackageClassifier {
     var groups: [ModGameFilePack.Group] = []
     var treeRoots: [[String]] = []
     for item in remaining {
-      guard let index = item.parent.firstIndex(where: { $0.lowercased() == discTreeFolderName }), index <= maxDiscTreeDepth else { continue }
-      let root = Array(item.components.prefix(index + 1))
+      guard let root = discTreeRoot(of: item) else { continue }
       if !treeRoots.contains(root) { treeRoots.append(root) }
     }
     for root in treeRoots.sorted(by: { $0.joined(separator: "/") < $1.joined(separator: "/") }) {

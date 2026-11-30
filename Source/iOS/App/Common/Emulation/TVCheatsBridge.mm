@@ -187,6 +187,14 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
   NSArray<NSString*>* lines = [codeText componentsSeparatedByString:@"\n"];
   std::vector<ActionReplay::AREntry> entries;
   std::vector<std::string> encrypted;
+  const auto flushEncrypted = [&]() {
+    if (encrypted.empty())
+      return true;
+    const auto before = entries.size();
+    const auto verification = ActionReplay::DecryptARCode(encrypted, &entries);
+    encrypted.clear();
+    return verification.has_value() || entries.size() > before;
+  };
   for (NSString* line in lines)
   {
     if (line.length == 0)
@@ -194,26 +202,24 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
     const auto parsed = ActionReplay::DeserializeLine([line UTF8String]);
     if (std::holds_alternative<ActionReplay::AREntry>(parsed))
     {
+      if (!flushEncrypted())
+        return NO;
       entries.push_back(std::get<ActionReplay::AREntry>(parsed));
     }
     else if (std::holds_alternative<ActionReplay::EncryptedLine>(parsed))
     {
-      encrypted.emplace_back(std::get<ActionReplay::EncryptedLine>(parsed));
+      const auto& block = std::get<ActionReplay::EncryptedLine>(parsed);
+      if (block.find_first_not_of("0123456789ABCDEFGHJKMNPQRTUVWXYZILOSabcdefghjkmnpqrtuvwxyzilos") !=
+          std::string::npos)
+        return NO;
+      encrypted.emplace_back(block);
     }
     else
     {
       return NO;
     }
   }
-  if (!encrypted.empty())
-  {
-    // Dolphin decrypts the encrypted block as a batch. Interleaved plaintext
-    // cannot be appended without changing the original command order.
-    if (!entries.empty())
-      return NO;
-    ActionReplay::DecryptARCode(encrypted, &entries);
-  }
-  if (entries.empty())
+  if (!flushEncrypted() || entries.empty())
   {
     return NO;
   }

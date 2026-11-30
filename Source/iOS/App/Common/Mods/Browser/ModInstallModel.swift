@@ -442,7 +442,7 @@ final class ModInstallModel: ObservableObject {
     }
     switch kind {
     case .textures(let gameID, let root): return "textures:\(gameID):\(relative(root))"
-    case .codes(let codesFile, let format): return "\(format.rawValue):\(ownedGame?.gameID ?? ""):\(relative(codesFile))"
+    case .codes(let codesFile, let format): return "\(format.rawValue):\(ownedGame?.gameID ?? ""):\(ownedGame?.revision ?? 0):\(relative(codesFile))"
     case .riivolution(let root): return "riivolution:\(relative(root))"
     case .gameFiles: return "gameFiles"
     case .discPatch, .unsupported: return nil
