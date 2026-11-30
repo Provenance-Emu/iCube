@@ -184,6 +184,18 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(classify().instructions, "It’s")
   }
 
+  func testInstructionPreviewHandlesBOMAndPartialUTF8Scalar() throws {
+    let file = root.appendingPathComponent("README.txt")
+    let text = "日本語"
+    let utf16 = try XCTUnwrap(text.data(using: .utf16LittleEndian))
+    try (Data([0xFF, 0xFE]) + utf16).write(to: file)
+    XCTAssertEqual(classify().instructions, text)
+
+    let prefix = String(repeating: "a", count: 16 * 1024 - 1)
+    try Data((prefix + "日").utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, prefix + "…")
+  }
+
   func testDescriptiveInstallationGuideFilenames() throws {
     for name in ["Install Guide.txt", "Installation Instructions.md", "README.nfo", "ReadMeFirst.txt", "README.en.txt"] {
       let file = try write(name, "Apply the patch first.")
