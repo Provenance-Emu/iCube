@@ -194,6 +194,11 @@ final class QuickSaveHistoryPolicyTests: XCTestCase {
     }
     let states = await FilesystemSaveStateProvider(root: root).statesGroupedByGame().values.flatMap { $0 }
     XCTAssertEqual(states.count, 7)
+    for filename in [missing, mismatch, automatic, unmarked] {
+      let entry = try XCTUnwrap(states.first { $0.path.lastPathComponent == filename })
+      XCTAssertNil(entry.slot, filename)
+      XCTAssertNil(QuickSavePickerModel.slotState(1, states: [entry]), filename)
+    }
     XCTAssertEqual(states.filter(\.isQuickSave).map { $0.path.lastPathComponent }, [valid])
     XCTAssertTrue(try XCTUnwrap(states.first { $0.path.lastPathComponent == valid }).isKept)
     XCTAssertEqual(try XCTUnwrap(states.first { $0.path.lastPathComponent == valid }).modifiedAt, Date(timeIntervalSince1970: 123))

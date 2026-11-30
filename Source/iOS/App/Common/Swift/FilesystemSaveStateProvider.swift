@@ -54,10 +54,9 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
       let isQuickSave = QuickSaveHistoryPolicy.historyGameID(for: url) == gameID &&
         meta?.gameID == gameID && meta?.isQuickSave == true &&
         meta?.isAuto == false && !isAuto
-      // Validated history has no slot, even when a homebrew game ID contains
-      // text such as "Slot-3". Unmarked legacy saves retain their old heuristics.
-      // Dolphin numbered states put their slot in the extension (GALE01.s01).
-      let slot = (isAuto || isQuickSave) ? nil :
+      // A history filename never names a classic slot, even if sync has not delivered its sidecar.
+      // The metadata check above is still required before rotating or keeping it as history.
+      let slot = (isAuto || QuickSaveHistoryPolicy.historyGameID(for: url) != nil) ? nil :
         (Self.extractSlot(fromExtension: ext) ?? Self.extractSlot(from: name))
       let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey, .fileSizeKey])
       let created = values?.creationDate
