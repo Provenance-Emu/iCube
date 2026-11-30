@@ -254,6 +254,10 @@ final class ContinuityManager: ObservableObject {
     )
   }
 
+  func savedStateClient() throws -> NearbySaveClient {
+    try NearbySaveClient(identity: .init(id: identity.id, name: identity.name, privateKeyData: identity.privateKeyData))
+  }
+
   func savedStateConnection(for peerID: String) async throws -> (ContinuityV2PeerConnection, ContinuityV2AuthPeer) {
     guard let paired = await trustStore.peer(withId: peerID),
           let peer = securePeers.first(where: { $0.advertisement.app == .icube && $0.advertisement.publicKey == paired.publicKey }) else {

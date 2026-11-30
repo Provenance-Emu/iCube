@@ -139,8 +139,8 @@ struct NearbyGameOptionsView: View {
     error = nil
     requestTask = Task {
       do {
-        let result = try await NearbySaveClient(identity: ContinuityManager.shared.identity)
-          .catalog(from: advertisement, entry: entry)
+        let result = try await ContinuityManager.shared.savedStateClient()
+          .catalog(from: advertisement.peerId, gameKey: entry.key)
         try Task.checkCancellation()
         catalog = result
       } catch {

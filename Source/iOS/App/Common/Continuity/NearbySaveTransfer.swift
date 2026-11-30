@@ -1,4 +1,4 @@
-import enum ContinuityKit.ContinuityHash
+import ContinuityKit
 import struct ContinuityKit.ContinuityV2Request
 import struct ContinuityKit.ContinuityV2Response
 import struct ContinuityKit.ContinuityV2TransferManifest
@@ -7,9 +7,6 @@ import struct ContinuityKit.ContinuityV2TransferManifest
 // SPDX-License-Identifier: GPL-2.0-or-later
 import CryptoKit
 import Foundation
-import struct PVContinuity.ContinuityAdvertisement
-import struct PVContinuity.ContinuityLibraryEntry
-import struct PVContinuity.ContinuityPeerIdentity
 
 actor NearbySaveServer {
   private struct Grant {
@@ -167,12 +164,12 @@ actor NearbySaveServer {
 /// Saves arrive as new manual imports with generated filenames; existing slots,
 /// autosaves, thumbnails and memory cards are never overwritten.
 struct NearbySaveClient {
-  let identity: ContinuityPeerIdentity
-  func catalog(from advertisement: ContinuityAdvertisement, entry: ContinuityLibraryEntry) async throws -> NearbySaveWire.Catalog {
-    guard let serverID = advertisement.peerId else { throw URLError(.badURL) }
+  let identity: ContinuityKit.ContinuityPeerIdentity
+  func catalog(from serverID: String?, gameKey: String) async throws -> NearbySaveWire.Catalog {
+    guard let serverID else { throw URLError(.badURL) }
     let (connection, peer) = try await ContinuityManager.shared.savedStateConnection(for: serverID)
     let payload = try JSONEncoder().encode(NearbySaveWire.Request(peerID: identity.id, serverID: serverID,
-                                                                  gameKey: entry.key, nonce: UUID().uuidString, issuedAt: Date()))
+                                                                  gameKey: gameKey, nonce: UUID().uuidString, issuedAt: Date()))
     let signed = NearbySaveWire.SignedRequest(payload: payload, signature: try identity.signingKey.signature(for: NearbySaveWire.signingData(payload)))
     let response = try await connection.sendAuthenticated(.init(method: "POST", path: "/continuity/v2/icube/states", body: try JSONEncoder().encode(signed)), peer: peer)
     guard response.status == 200 else {
@@ -180,7 +177,7 @@ struct NearbySaveClient {
       throw SaveTransferError.declined
     }
     let catalog = try JSONDecoder().decode(NearbySaveWire.Catalog.self, from: response.body)
-    guard catalog.gameKey == entry.key, catalog.states.count <= NearbySaveWire.maxStates,
+    guard catalog.gameKey == gameKey, catalog.states.count <= NearbySaveWire.maxStates,
           Set(catalog.states.map(\.id)).count == catalog.states.count else { throw SaveTransferError.invalid }
     var total: Int64 = 0
     for state in catalog.states {
@@ -192,10 +189,10 @@ struct NearbySaveClient {
   }
 
   func copy(_ states: [NearbySaveWire.State], catalog: NearbySaveWire.Catalog,
-            from advertisement: ContinuityAdvertisement, entry: ContinuityLibraryEntry,
+            from serverID: String?, gameKey: String, gameID: String?, title: String,
             progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> [SaveStateInfo] {
-    guard let serverID = advertisement.peerId, let gameID = entry.game.gameID,
-          let root = DolphinPaths.stateSavesURL(), catalog.gameKey == entry.key,
+    guard let serverID, let gameID,
+          let root = DolphinPaths.stateSavesURL(), catalog.gameKey == gameKey,
           states.allSatisfy({ catalog.states.contains($0) }) else { throw SaveTransferError.invalid }
     let (connection, _) = try await ContinuityManager.shared.savedStateConnection(for: serverID)
     let total = states.reduce(Int64(0)) { $0 + $1.size }
@@ -211,7 +208,7 @@ struct NearbySaveClient {
       let temporary = staging.appendingPathComponent(UUID().uuidString)
       let previous = completed
       let file = ContinuityV2TransferManifest.File(path: state.id, kind: "save", sizeBytes: UInt64(state.size), sha256: state.sha256, required: true)
-      try await connection.download(file, key: "icube.saved:" + entry.key, token: catalog.token, staging: temporary) { bytes in
+      try await connection.download(file, key: "icube.saved:" + gameKey, token: catalog.token, staging: temporary) { bytes in
         progress(previous + Int64(bytes), total)
       }
       try Task.checkCancellation()
@@ -232,7 +229,7 @@ struct NearbySaveClient {
         try FileManager.default.moveItem(at: temporary, to: destination)
         imported.append(destination)
         guard SaveStateMetadataStore.write(.init(title: state.title, gameID: gameID,
-                                                 gameTitle: entry.game.displayName, savedAt: state.savedAt), forStateFile: destination) else {
+                                                 gameTitle: title, savedAt: state.savedAt), forStateFile: destination) else {
           throw CocoaError(.fileWriteUnknown)
         }
       }

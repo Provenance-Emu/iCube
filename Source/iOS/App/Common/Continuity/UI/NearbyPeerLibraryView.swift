@@ -552,8 +552,8 @@ struct NearbyPeerLibraryView: View {
         saveProgress = (0, options.states.reduce(0) { $0 + $1.size })
         onShowStatus()
         do {
-          _ = try await NearbySaveClient(identity: ContinuityManager.shared.identity)
-            .copy(options.states, catalog: catalog, from: advertisement, entry: entry) { bytes, total in
+          _ = try await ContinuityManager.shared.savedStateClient()
+            .copy(options.states, catalog: catalog, from: advertisement.peerId, gameKey: entry.key, gameID: entry.game.gameID, title: entry.game.displayName) { bytes, total in
               Task { @MainActor in
                 if transferID == id, copyingSaves { saveProgress = (bytes, total) }
               }
