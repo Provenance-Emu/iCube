@@ -480,13 +480,18 @@ final class ModInstallModel: ObservableObject {
     if !result.alreadyPresent.isEmpty {
       parts.append(String(format: L("%d were already there."), result.alreadyPresent.count))
     }
-    if !result.rejected.isEmpty {
-      parts.append(String(format: L("%d could not be read."), result.rejected.count))
-    }
     let stem = (codesFile.lastPathComponent as NSString).deletingPathExtension
     if let mismatch = Self.regionWarning(packID: stem, ownedID: game.gameID) { parts.append(mismatch) }
-    record(parts.joined(separator: " "))
+    if !result.added.isEmpty || result.rejected.isEmpty {
+      record(parts.joined(separator: " "))
+    }
     if !result.added.isEmpty, !DOLConfigBridge.mainEnableCheats() { offerCheats = true }
+    // Keep this section available for retry. Successfully added names will be skipped next time.
+    if !result.rejected.isEmpty {
+      throw ModContentInstaller.InstallError.rejectedCodes(file: codesFile.lastPathComponent,
+                                                          count: result.rejected.count,
+                                                          examples: result.rejected.prefix(3).joined(separator: ", "))
+    }
   }
 
   /// Installs the pack in `root` on its own, for a caller that holds a pack folder and no classification.

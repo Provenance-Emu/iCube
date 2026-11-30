@@ -27,11 +27,14 @@ enum ModContentInstaller {
     case emptyTexturePack
     case geckoNeedsLibraryGame
     case noGeckoCodes
+    case rejectedCodes(file: String, count: Int, examples: String)
 
     var errorDescription: String? {
       switch self {
+      case .rejectedCodes(let file, let count, let examples):
+        return String(format: L("%@: Dolphin could not add %d code(s). Check these entries: %@"), file, count, examples)
       case .emptyTexturePack: return L("The texture pack has no images to install.")
-      case .geckoNeedsLibraryGame: return L("Add the game to your library first; Gecko codes are stored per game.")
+      case .geckoNeedsLibraryGame: return L("Add the game to your library first; cheat codes are stored per game.")
       case .noGeckoCodes: return L("The file has no Gecko codes in Dolphin's format.")
       }
     }

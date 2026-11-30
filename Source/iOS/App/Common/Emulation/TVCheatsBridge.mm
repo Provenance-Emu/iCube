@@ -173,8 +173,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
   g.user_defined = true;
   codes.push_back(std::move(g));
   Gecko::SaveCodes(gameIniLocal, codes);
-  gameIniLocal.Save(iniPath);
-  return YES;
+  return gameIniLocal.Save(iniPath);
 }
 
 + (BOOL)addActionReplayCodeForGameId:(NSString*)gameId
@@ -224,8 +223,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
   ar.user_defined = true;
   codes.push_back(std::move(ar));
   ActionReplay::SaveCodes(&gameIniLocal, codes);
-  gameIniLocal.Save(iniPath);
-  return YES;
+  return gameIniLocal.Save(iniPath);
 }
 
 + (NSArray<TVGeckoCodeInfo*>*)geckoCodesForGameId:(NSString*)gameId revision:(NSInteger)revision
@@ -261,8 +259,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
     return NO;
   codes[(size_t)index].enabled = enabled;
   Gecko::SaveCodes(gameIniLocal, codes);
-  gameIniLocal.Save(iniPath);
-  return YES;
+  return gameIniLocal.Save(iniPath);
 }
 
 + (NSArray<TVActionReplayCodeInfo*>*)actionReplayCodesForGameId:(NSString*)gameId
@@ -299,8 +296,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
     return NO;
   codes[(size_t)index].enabled = enabled;
   ActionReplay::SaveCodes(&gameIniLocal, codes);
-  gameIniLocal.Save(iniPath);
-  return YES;
+  return gameIniLocal.Save(iniPath);
 }
 
 @end
