@@ -1274,6 +1274,8 @@ struct TVLibraryView: View {
             if isSelectionMode {
               exitSelectionMode()
             } else {
+              // Selecting is for this device's games: leave a nearby library first.
+              if tvNearbyPeerID != nil { tvLibraryDestination = .all }
               isSelectionMode = true
             }
           },
@@ -1314,6 +1316,7 @@ struct TVLibraryView: View {
       }
     }
     .onChange(of: tvLibraryDestination) { _, destination in
+      if case .nearby = destination, isSelectionMode { exitSelectionMode() }
       applyTVLibraryDestination(destination)
     }
     .onChange(of: nearby.peers.map(\.id)) { _, ids in
@@ -2468,10 +2471,20 @@ struct TVLibraryView: View {
   /// other way to them from the grid. Touch shows it once something is selected, as before.
   private var showsSelectionBar: Bool {
 #if os(tvOS)
-    isSelectionMode
+    // The batch actions act on this device's games, never on a nearby library's.
+    isSelectionMode && tvNearbyPeerID == nil
 #else
     isSelectionMode && !selectedFilePaths.isEmpty
 #endif
+  }
+
+  private var selectionBarState: LibrarySelectionBarState {
+    let visible = filteredGames(from: model.games)
+    return LibrarySelectionBarState(
+      selectedCount: selectedFilePaths.count,
+      visibleCount: visible.count,
+      selectedVisibleCount: visible.count(where: { selectedFilePaths.contains($0.filePath) })
+    )
   }
 
   @ViewBuilder
@@ -2479,10 +2492,7 @@ struct TVLibraryView: View {
     VStack(spacing: 6) {
       if showsSelectionBar {
         LibrarySelectionActionBar(
-          state: LibrarySelectionBarState(
-            selectedCount: selectedFilePaths.count,
-            visibleCount: filteredGames(from: model.games).count
-          ),
+          state: selectionBarState,
           onDelete: { pendingBatchDeletePaths = selectedFilePaths; showBatchDeleteConfirm = true },
           onFavorite: { batchSetFavorite(true) },
           onUnfavorite: { batchSetFavorite(false) },

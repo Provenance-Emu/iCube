@@ -72,13 +72,18 @@ enum LibraryGridSize: String, CaseIterable, Identifiable {
 /// What the library's batch bar offers for a selection, after iFly's: the bar shows for as long as selection
 /// mode is on, and an action is offered only once it has something to act on.
 struct LibrarySelectionBarState: Equatable {
+  /// Every selected game, including ones a filter or search has since hidden.
   let selectedCount: Int
+  /// Games on screen.
   let visibleCount: Int
+  /// Games on screen that are selected.
+  let selectedVisibleCount: Int
 
   /// Delete, Favorite, Unfavorite and Platform need at least one game.
   var canActOnSelection: Bool { selectedCount > 0 }
   /// Properties describes one game.
   var canShowProperties: Bool { selectedCount == 1 }
-  var canSelectAll: Bool { visibleCount > 0 && selectedCount < visibleCount }
+  /// Select All picks what is on screen, so it is offered while any of that is unpicked.
+  var canSelectAll: Bool { selectedVisibleCount < visibleCount }
   var canDeselectAll: Bool { selectedCount > 0 }
 }

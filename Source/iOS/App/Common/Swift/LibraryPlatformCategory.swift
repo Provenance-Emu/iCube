@@ -639,6 +639,13 @@ struct LibrarySelectionActionBar: View {
   var onProperties: (() -> Void)?
   let onDone: () -> Void
 
+  #if os(tvOS)
+  @State private var showsPlatformChoices = false
+  #endif
+
+  /// How far a chip dims when it has nothing to act on.
+  static let unavailableOpacity: Double = 0.4
+
   private var countText: String { "\(state.selectedCount) \(L("selected"))" }
 
   var body: some View {
@@ -661,10 +668,11 @@ struct LibrarySelectionActionBar: View {
         HStack(spacing: ICubeDesign.Spacing.s.rawValue) {
           actions
         }
-        // Room for a focused chip's ring and lift inside the scroll view.
+        // Room for a focused chip's ring and lift inside the scroll view, which clips: chips scrolled out
+        // must not draw over the count or Done.
         .padding(ICubeDesign.Spacing.s.rawValue)
       }
-      .scrollClipDisabled()
+      .clipped()
       actionButton(L("Done"), systemImage: "checkmark", action: onDone)
         .accessibilityIdentifier("library.selection.done")
     }
@@ -673,6 +681,9 @@ struct LibrarySelectionActionBar: View {
     .padding(.vertical, ICubeDesign.Spacing.xs.rawValue)
     .icubePanel()
     .focusSection()
+    .confirmationDialog(L("Platform"), isPresented: $showsPlatformChoices, titleVisibility: .visible) {
+      platformChoices
+    }
   }
   #else
   private var touchBody: some View {
@@ -754,20 +765,33 @@ struct LibrarySelectionActionBar: View {
   @ViewBuilder
   private var selectAllButtons: some View {
     actionButton(L("Select All"), systemImage: "checkmark.circle", action: onSelectAll)
-      .disabled(!state.canSelectAll)
+      .selectionAvailability(state.canSelectAll)
     actionButton(L("Deselect All"), systemImage: "circle", action: onDeselectAll)
-      .disabled(!state.canDeselectAll)
+      .selectionAvailability(state.canDeselectAll)
   }
 
+  @ViewBuilder
   private var platformMenu: some View {
+    #if os(tvOS)
+    // A dialog, not a `Menu`: a menu inside the bar's scroll view is not dependable under the remote.
+    actionButton(L("Platform"), systemImage: "arrow.left.arrow.right") { showsPlatformChoices = true }
+    #else
     Menu {
-      Button(L("Platform: Auto")) { onPlatformOverride(nil) }
-      Divider()
-      ForEach(LibraryPlatformCategory.filterCases) { cat in
-        Button(cat.displayName) { onPlatformOverride(cat) }
-      }
+      platformChoices
     } label: {
       actionLabel(L("Platform"), systemImage: "arrow.left.arrow.right")
+    }
+    #endif
+  }
+
+  @ViewBuilder
+  private var platformChoices: some View {
+    Button(L("Platform: Auto")) { onPlatformOverride(nil) }
+    #if !os(tvOS)
+    Divider()
+    #endif
+    ForEach(LibraryPlatformCategory.filterCases) { cat in
+      Button(cat.displayName) { onPlatformOverride(cat) }
     }
   }
 
@@ -794,6 +818,20 @@ struct LibrarySelectionActionBar: View {
   }
 }
 
+private extension View {
+  /// Select All and Deselect All each end their own availability when pressed. On a TV a chip that turned
+  /// unfocusable under the remote would throw focus out of the bar, so there it only dims and a press does
+  /// nothing; touch disables it.
+  @ViewBuilder
+  func selectionAvailability(_ available: Bool) -> some View {
+    #if os(tvOS)
+    opacity(available ? 1 : LibrarySelectionActionBar.unavailableOpacity)
+    #else
+    disabled(!available)
+    #endif
+  }
+}
+
 #if os(tvOS)
 /// One chip of the tvOS batch bar: a quiet capsule that fills with the accent and lifts under focus.
 private struct LibrarySelectionChipStyle: ButtonStyle {
@@ -809,7 +847,6 @@ private struct LibrarySelectionChip<Label: View>: View {
   @Environment(\.isFocused) private var isFocused
   @Environment(\.isEnabled) private var isEnabled
 
-  private static var disabledOpacity: Double { 0.4 }
   private static var pressedScale: CGFloat { 0.97 }
 
   var body: some View {
@@ -821,7 +858,7 @@ private struct LibrarySelectionChip<Label: View>: View {
       .background(Capsule().fill(isFocused ? ICubeDesign.color(.selectedFill) : ICubeDesign.color(.rowSurface)))
       .overlay(Capsule().strokeBorder(isFocused ? accent : ICubeDesign.color(.hairline),
                                       lineWidth: isFocused ? ICubeDesign.Line.hairline.rawValue * 2 : ICubeDesign.Line.hairline.rawValue))
-      .opacity(isEnabled ? 1 : Self.disabledOpacity)
+      .opacity(isEnabled ? 1 : LibrarySelectionActionBar.unavailableOpacity)
       .scaleEffect(isPressed ? Self.pressedScale : (isFocused ? ICubeDesign.Motion.rowFocusScale : 1))
       .animation(ICubeDesign.Motion.focusSpring, value: isFocused)
       .focusEffectDisabled()

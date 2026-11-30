@@ -220,6 +220,9 @@ struct SettingsSidebarShell: View {
   }
 
   #if os(tvOS)
+  /// Room between the sidebar's scroll view and its clip, for the focus ring of a row at the edge.
+  private static var tvFocusClearance: CGFloat { ICubeDesign.Spacing.s.rawValue }
+
   /// Token sidebar: accent section headers, nav labels, selected fill, focus ring. Not the stock list.
   private var tvSidebarList: some View {
     ScrollView {
@@ -255,10 +258,13 @@ struct SettingsSidebarShell: View {
           }
         }
       }
-      .padding(ICubeDesign.Spacing.l.rawValue)
+      .padding(.horizontal, ICubeDesign.Spacing.l.rawValue)
+      .padding(.vertical, ICubeDesign.Spacing.l.rawValue - Self.tvFocusClearance)
     }
     // tvOS scroll views draw past their bounds, so rows scrolled out of the panel showed above and below
-    // it. The rows' own padding keeps a focused row's ring and lift inside the clip.
+    // it. The clip sits `tvFocusClearance` outside the scroll view, so a focused row that scrolling leaves
+    // against the top or bottom edge keeps its ring and lift.
+    .padding(.vertical, Self.tvFocusClearance)
     .clipShape(RoundedRectangle(cornerRadius: ICubeDesign.Radius.large.rawValue, style: .continuous))
     .icubePanel()
   }
