@@ -71,7 +71,12 @@ enum GeckoCodeParser {
       if !hasSections {
         let isEncrypted = entry.lines.contains(where: isEncryptedActionReplayLine)
         guard isEncrypted == (format == .actionReplay) else { return nil }
-        if format == .gecko { entry.lines = entry.lines.compactMap(codeLine) }
+        if format == .gecko {
+          entry.lines = entry.lines.compactMap(codeLine)
+        } else {
+          entry.notes.append(contentsOf: entry.lines.filter { !isActionReplayLine($0) })
+          entry.lines = entry.lines.filter(isActionReplayLine)
+        }
       }
       guard !entry.lines.isEmpty else { return nil }
       entry.isEnabled = enabledNames.contains(entry.name)

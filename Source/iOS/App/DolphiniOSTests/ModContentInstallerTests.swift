@@ -98,13 +98,12 @@ final class ModContentInstallerTests: XCTestCase {
 
     func codeNames(gameID: String, revision: Int) -> [String] { names }
 
-    func add(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool {
+    func addEnabled(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool {
       guard !rejecting.contains(code.name) else { return false }
       names.append(code.name)
+      enabled.append(code.name)
       return true
     }
-
-    func enable(codeNamed name: String, gameID: String, revision: Int) { enabled.append(name) }
   }
 
   func testGeckoCodesAreMergedAndEnabled() throws {

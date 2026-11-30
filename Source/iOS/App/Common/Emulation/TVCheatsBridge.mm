@@ -133,6 +133,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
                       creator:(NSString*)creator
                      codeText:(NSString*)codeText
                     notesText:(NSString*)notesText
+                      enabled:(BOOL)enabled
 {
   std::vector<Gecko::GeckoCode::Code> entries;
   std::vector<std::string> notes;
@@ -171,6 +172,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
   g.codes = std::move(entries);
   g.notes = std::move(notes);
   g.user_defined = true;
+  g.enabled = enabled;
   codes.push_back(std::move(g));
   Gecko::SaveCodes(gameIniLocal, codes);
   return gameIniLocal.Save(iniPath);
@@ -180,6 +182,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
                             revision:(NSInteger)revision
                                 name:(NSString*)name
                             codeText:(NSString*)codeText
+                             enabled:(BOOL)enabled
 {
   NSArray<NSString*>* lines = [codeText componentsSeparatedByString:@"\n"];
   std::vector<ActionReplay::AREntry> entries;
@@ -225,6 +228,7 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
   ar.name = [name UTF8String];
   ar.ops = std::move(entries);
   ar.user_defined = true;
+  ar.enabled = enabled;
   codes.push_back(std::move(ar));
   ActionReplay::SaveCodes(&gameIniLocal, codes);
   return gameIniLocal.Save(iniPath);

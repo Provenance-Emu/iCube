@@ -6,8 +6,7 @@ import Foundation
 /// The game's user Gecko codes. Abstracted so the merge rules can be tested without the core.
 protocol GeckoCodeStoring {
   func codeNames(gameID: String, revision: Int) -> [String]
-  func add(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool
-  func enable(codeNamed name: String, gameID: String, revision: Int)
+  func addEnabled(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool
 }
 
 /// The two kinds of mod content the browser installs by itself.
@@ -110,9 +109,8 @@ enum ModContentInstaller {
     for (index, code) in codes.enumerated() where indices?.contains(index) ?? true {
       if existing.contains(code.name) {
         result.alreadyPresent.append(code.name)
-      } else if store.add(code, gameID: gameID, revision: revision) {
+      } else if store.addEnabled(code, gameID: gameID, revision: revision) {
         existing.insert(code.name)
-        store.enable(codeNamed: code.name, gameID: gameID, revision: revision)
         result.added.append(code.name)
       } else {
         result.rejected.append(code.name)
@@ -139,15 +137,9 @@ struct CoreGeckoStore: GeckoCodeStoring {
     TVCheatsBridge.geckoCodes(forGameId: gameID, revision: revision).map(\.name)
   }
 
-  func add(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool {
+  func addEnabled(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool {
     TVCheatsBridge.addGeckoCode(forGameId: gameID, revision: revision, name: code.name, creator: code.creator,
-                                codeText: code.codeText, notesText: code.notesText)
-  }
-
-  func enable(codeNamed name: String, gameID: String, revision: Int) {
-    let codes = TVCheatsBridge.geckoCodes(forGameId: gameID, revision: revision)
-    guard let index = codes.lastIndex(where: { $0.name == name }) else { return }
-    TVCheatsBridge.setGeckoCodeEnabled(true, at: index, forGameId: gameID, revision: revision)
+                                codeText: code.codeText, notesText: code.notesText, enabled: true)
   }
 }
 
@@ -156,12 +148,7 @@ struct CoreActionReplayStore: GeckoCodeStoring {
     TVCheatsBridge.actionReplayCodes(forGameId: gameID, revision: revision).map(\.name)
   }
 
-  func add(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool {
-    TVCheatsBridge.addActionReplayCode(forGameId: gameID, revision: revision, name: code.name, codeText: code.codeText)
-  }
-
-  func enable(codeNamed name: String, gameID: String, revision: Int) {
-    guard let index = codeNames(gameID: gameID, revision: revision).lastIndex(of: name) else { return }
-    TVCheatsBridge.setActionReplayCodeEnabled(true, at: index, forGameId: gameID, revision: revision)
+  func addEnabled(_ code: GeckoCodeEntry, gameID: String, revision: Int) -> Bool {
+    TVCheatsBridge.addActionReplayCode(forGameId: gameID, revision: revision, name: code.name, codeText: code.codeText, enabled: true)
   }
 }
