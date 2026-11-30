@@ -12,7 +12,7 @@ enum ModPackageKind: Equatable {
   /// A Dolphin texture pack. `root`'s contents belong in `Load/Textures/<gameID>/`.
   case textures(gameID: String, root: URL)
   /// A Dolphin-format Gecko codes file.
-  case gecko(file: URL)
+  case codes(file: URL, format: ModCodeFormat)
   /// Replacement game files with no Riivolution XML of their own. iCube writes the XML.
   case gameFiles(ModGameFilePack)
   case unsupported(reason: String)
@@ -142,10 +142,16 @@ enum ModPackageClassifier {
     kinds += textureKinds
     remaining.removeAll { item in textureItems.contains { item.components.starts(with: $0) } }
 
-    let geckoFiles = remaining.filter { geckoExtensions.contains($0.ext) && isGeckoFile($0.url) }
-      .sorted { $0.url.path < $1.url.path }
-    kinds += geckoFiles.map { .gecko(file: $0.url) }
-    remaining.removeAll { item in geckoFiles.contains { $0.components == item.components } }
+    let codeFiles = remaining.filter { geckoExtensions.contains($0.ext) && discTreeRoot(of: $0) == nil }.sorted { $0.url.path < $1.url.path }
+    var consumed: Set<URL> = []
+    for item in codeFiles {
+      guard let text = codeFileText(item.url) else { continue }
+      for format in ModCodeFormat.allCases where !GeckoCodeParser.parse(text, format: format).isEmpty {
+        kinds.append(.codes(file: item.url, format: format))
+        consumed.insert(item.url)
+      }
+    }
+    remaining.removeAll { consumed.contains($0.url) }
 
     kinds += findGameFiles(remaining, extractedRoot: extractedRoot)
 
@@ -281,6 +287,12 @@ enum ModPackageClassifier {
 
   /// Loose disc files, a `files` tree and replacement programs, plus the reasons for what looks
   /// like game data and still cannot be installed (saves, files for inside a disc archive).
+  private static func discTreeRoot(of item: Item) -> [String]? {
+    guard let index = item.parent.firstIndex(where: { $0.lowercased() == discTreeFolderName }),
+          index <= maxDiscTreeDepth else { return nil }
+    return Array(item.components.prefix(index + 1))
+  }
+
   private static func findGameFiles(_ items: [Item], extractedRoot: URL) -> [ModPackageKind] {
     var kinds: [ModPackageKind] = []
     var remaining = items
@@ -300,8 +312,7 @@ enum ModPackageClassifier {
     var groups: [ModGameFilePack.Group] = []
     var treeRoots: [[String]] = []
     for item in remaining {
-      guard let index = item.parent.firstIndex(where: { $0.lowercased() == discTreeFolderName }), index <= maxDiscTreeDepth else { continue }
-      let root = Array(item.components.prefix(index + 1))
+      guard let root = discTreeRoot(of: item) else { continue }
       if !treeRoots.contains(root) { treeRoots.append(root) }
     }
     for root in treeRoots.sorted(by: { $0.joined(separator: "/") < $1.joined(separator: "/") }) {
@@ -340,11 +351,11 @@ enum ModPackageClassifier {
 
   // MARK: - Gecko
 
-  private static func isGeckoFile(_ url: URL) -> Bool {
+  private static func codeFileText(_ url: URL) -> String? {
     guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0, size <= maxGeckoFileBytes,
           let data = try? Data(contentsOf: url),
-          let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return false }
-    return !GeckoCodeParser.parse(text).isEmpty
+          let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
+    return text
   }
 
   // MARK: - Unsupported

@@ -58,13 +58,15 @@ NS_ASSUME_NONNULL_BEGIN
                       creator:(NSString*)creator
                      codeText:(NSString*)codeText
                     notesText:(NSString*)notesText
-    NS_SWIFT_NAME(addGeckoCode(forGameId:revision:name:creator:codeText:notesText:));
+                      enabled:(BOOL)enabled
+    NS_SWIFT_NAME(addGeckoCode(forGameId:revision:name:creator:codeText:notesText:enabled:));
 
 + (BOOL)addActionReplayCodeForGameId:(NSString*)gameId
                             revision:(NSInteger)revision
                                 name:(NSString*)name
                             codeText:(NSString*)codeText
-    NS_SWIFT_NAME(addActionReplayCode(forGameId:revision:name:codeText:));
+                             enabled:(BOOL)enabled
+    NS_SWIFT_NAME(addActionReplayCode(forGameId:revision:name:codeText:enabled:));
 
 + (NSArray<TVGeckoCodeInfo*>*)geckoCodesForGameId:(NSString*)gameId
                                          revision:(NSInteger)revision
