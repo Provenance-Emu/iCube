@@ -69,35 +69,36 @@ struct SaveStateFilmstripView: View {
       }
       .padding(.horizontal)
 
-      if let message = vm.editError {
-        Label(message, systemImage: "exclamationmark.triangle")
-          .padding(.horizontal)
-      }
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          if let message = vm.editError {
+            Label(message, systemImage: "exclamationmark.triangle")
+          }
 
-      if vm.states.isEmpty {
-        emptyState
-      } else {
-        // A grid, not a filmstrip: cards are a consistent size regardless of
-        // how many states exist, so selecting a specific card is unambiguous
-        // even for a game with a dozen slots.
-        ScrollView {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.columnMinWidth), spacing: Self.gridSpacing)], spacing: Self.gridSpacing) {
-            ForEach(vm.states) { state in
-              Button {
-                actionTarget = state
-              } label: {
-                SaveStateCardView(state: state, thumbnail: vm.thumbnails[state.id])
+          if vm.states.isEmpty {
+            emptyState
+          } else {
+            // A grid, not a filmstrip: cards are a consistent size regardless of
+            // how many states exist, so selecting a specific card is unambiguous
+            // even for a game with a dozen slots.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.columnMinWidth), spacing: Self.gridSpacing)], spacing: Self.gridSpacing) {
+              ForEach(vm.states) { state in
+                Button {
+                  actionTarget = state
+                } label: {
+                  SaveStateCardView(state: state, thumbnail: vm.thumbnails[state.id])
+                }
+                #if os(tvOS)
+                .buttonStyle(ICubeTileButtonStyle())
+                #else
+                .buttonStyle(.plain)
+                #endif
               }
-              #if os(tvOS)
-              .buttonStyle(ICubeTileButtonStyle())
-              #else
-              .buttonStyle(.plain)
-              #endif
             }
           }
-          .padding(.horizontal)
-          .padding(.bottom, 16)
         }
+        .padding(.horizontal)
+        .padding(.bottom, 16)
       }
     }
     .disabled(saveTask != nil)
