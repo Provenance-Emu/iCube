@@ -87,7 +87,7 @@ final class ICubeHandoffReceiver: ObservableObject {
       }.map { URL(fileURLWithPath: $0.filePath) }
       let result = try await ContinuityTransferGate.shared.withPermit {
         let boot: URL
-        if let local, (try? ContinuityFileDigestCache.shared.digest(at: local).sha256) == disc.sha256 {
+        if let local, await Self.matches(local, sha256: disc.sha256) {
           boot = local
         } else {
           boot = try await Self.fetch(disc, ext: ext, connection: connection, key: session.key, token: grant.token)
@@ -105,6 +105,10 @@ final class ICubeHandoffReceiver: ObservableObject {
       return
     }
     throw URLError(.cannotConnectToHost)
+  }
+
+  private nonisolated static func matches(_ url: URL, sha256: String) async -> Bool {
+    (try? ContinuityFileDigestCache.shared.digest(at: url).sha256) == sha256
   }
 
   private nonisolated static func fetch(_ file: ContinuityV2TransferManifest.File, ext: String, connection: ContinuityV2PeerConnection,

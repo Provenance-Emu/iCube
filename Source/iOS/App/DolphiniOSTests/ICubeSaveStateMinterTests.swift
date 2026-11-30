@@ -1,4 +1,3 @@
-import PVContinuity
 import XCTest
 @testable import iCube
 
@@ -17,17 +16,13 @@ final class ICubeSaveStateMinterTests: XCTestCase {
       await probe.record(slot, gameID, session)
       return nil
     })
-    do {
-      _ = try await minter.mintHandoffState(identity: GameIdentity(gameID: "GALE01", displayName: "Test", platform: "gc"))
-      XCTFail("A failed save must not mint a descriptor for stale bytes")
-    } catch let error as ContinuityError {
-      guard case .noActiveSession = error else { return XCTFail("Unexpected error: \(error)") }
-    }
+    let minted = await minter.snapshot(gameID: "GALE01", boot: 7)
+    XCTAssertNil(minted)
     let requests = await probe.requests
     XCTAssertEqual(requests.count, 1)
     XCTAssertEqual(requests.first?.0, 99)
     XCTAssertEqual(requests.first?.1, "GALE01")
-    XCTAssertGreaterThan(requests.first?.2 ?? 0, 0)
+    XCTAssertEqual(requests.first?.2, 7)
     XCTAssertEqual(try Data(contentsOf: file), Data("old state".utf8))
   }
 }

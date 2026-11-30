@@ -629,16 +629,23 @@ final class ContinuityManager: ObservableObject {
   /// Revokes a peer. Takes effect on that peer's very next request — the
   /// pairing server reads the store live rather than caching it.
   func revokeTrust(peerId: String) async {
-    ICubeHandoffGrants.forget(peerId)
-    await handoffHost?.access.authorization.revoke(peerID: peerId)
-    libraryMirror.setEnabled(false, for: peerId)
-    await trustStore.removePeer(withId: peerId)
-    await grantStore.removeGrant(forPeerId: peerId)
-    // Drop the peer's library token and cached pull approvals too, or a
-    // transfer already under way would run to completion after the user
-    // forgot the device.
-    await libraryServer?.forgetPeer(peerId)
-    await saveServer?.forgetPeer(peerId)
+    let peers = await trustStore.allPeers()
+    let key = peers.first { $0.id == peerId }?.publicKey
+    var ids: Set<String> = [peerId]
+    if let key {
+      ids.insert(ContinuityV2AuthPeer.peerID(for: key))
+      ids.formUnion(peers.filter { $0.publicKey == key }.map(\.id))
+    }
+    for id in ids {
+      ICubeHandoffGrants.forget(id)
+      await handoffHost?.access.authorization.revoke(peerID: id)
+      await savedStateHost?.access.authorization.revoke(peerID: id)
+      libraryMirror.setEnabled(false, for: id)
+      await trustStore.removePeer(withId: id)
+      await grantStore.removeGrant(forPeerId: id)
+      await libraryServer?.forgetPeer(id)
+      await saveServer?.forgetPeer(id)
+    }
     await refreshTrustedPeers()
     await refreshLibraryGrants()
   }
@@ -646,6 +653,7 @@ final class ContinuityManager: ObservableObject {
   func revokeAllTrust() async {
     for peer in await trustStore.allPeers() { ICubeHandoffGrants.forget(peer.id) }
     await handoffHost?.access.reset()
+    await savedStateHost?.access.reset()
     libraryMirror.disableAll()
     await trustStore.removeAll()
     await grantStore.removeAll()

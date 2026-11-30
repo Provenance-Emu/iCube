@@ -40,11 +40,8 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
     var retained = false
     defer { if !retained, let temporary { try? FileManager.default.removeItem(at: temporary) } }
 
-    if grant.scopes.contains("saves"), grant.saveFormats.contains(stateKind) {
-      guard let snapshot = await SaveStateService.saveSlotSnapshotAsync(
-              ICubeSaveStateMinter.handoffSlot, expectedGameID: identity.gameId, expectedSessionIdentifier: current.boot),
-        snapshot.sessionIdentifier == current.boot, snapshot.gameID == identity.gameId else { return nil }
-      let source = URL(fileURLWithPath: snapshot.filePath)
+    if grant.scopes.contains("saves"), grant.saveFormats.contains(stateKind),
+       let source = await ICubeSaveStateMinter().snapshot(gameID: identity.gameId, boot: current.boot) {
       let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
       temporary = folder

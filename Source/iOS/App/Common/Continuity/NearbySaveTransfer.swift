@@ -1,3 +1,4 @@
+import enum ContinuityKit.ContinuityHash
 import struct ContinuityKit.ContinuityV2Request
 import struct ContinuityKit.ContinuityV2Response
 import struct ContinuityKit.ContinuityV2TransferManifest
@@ -6,7 +7,9 @@ import struct ContinuityKit.ContinuityV2TransferManifest
 // SPDX-License-Identifier: GPL-2.0-or-later
 import CryptoKit
 import Foundation
-import PVContinuity
+import struct PVContinuity.ContinuityAdvertisement
+import struct PVContinuity.ContinuityLibraryEntry
+import struct PVContinuity.ContinuityPeerIdentity
 
 actor NearbySaveServer {
   private struct Grant {
