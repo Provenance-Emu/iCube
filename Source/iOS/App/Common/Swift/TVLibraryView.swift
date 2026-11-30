@@ -618,8 +618,8 @@ struct TVLibraryView: View {
   // MARK: - Navigation Configuration (extracted to prevent compiler timeout)
 
   @ViewBuilder
-  private var navigationContent: some View {
-    mainContent
+  private var libraryDestinations: some View {
+    AnyView(mainContent)
 #if os(iOS) || targetEnvironment(macCatalyst)
       .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
         handleDrop(providers: providers)
@@ -649,6 +649,11 @@ struct TVLibraryView: View {
       .navigationDestinationItemCompat(item: $navigateToSaveStates) { route in
         SaveStateFilmstripView(gameID: route.id)
       }
+  }
+
+  private var navigationContent: some View {
+    // Bound the generic type SwiftUI resolves when building library navigation (ICUBE-WF).
+    AnyView(libraryDestinations)
       .sheet(isPresented: $showEmulationServers) { EmulationServerSettingsView(model: nearby) }
       .sheet(isPresented: $showRomM) {
         NavigationStack {
