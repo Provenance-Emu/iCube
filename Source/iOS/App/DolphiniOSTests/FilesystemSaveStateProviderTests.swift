@@ -2,6 +2,26 @@ import XCTest
 @testable import iCube
 
 final class FilesystemSaveStateProviderTests: XCTestCase {
+  func test_renamePreservesMalformedMetadataAndSupportsMissingLegacySidecar() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appendingPathComponent("GALE01.s01")
+    try Data([0]).write(to: url)
+    let provider = FilesystemSaveStateProvider(root: folder)
+    let states = await provider.states(for: "GALE01")
+    let state = try XCTUnwrap(states.first)
+    let sidecar = SaveStateMetadataStore.sidecarURL(forStateFile: url)
+    let damaged = Data("{".utf8)
+    try damaged.write(to: sidecar)
+    XCTAssertThrowsError(try provider.rename(state: state, to: "New title"))
+    XCTAssertEqual(try Data(contentsOf: sidecar), damaged)
+
+    try FileManager.default.removeItem(at: sidecar)
+    try provider.rename(state: state, to: "New title")
+    XCTAssertEqual(SaveStateMetadataStore.read(forStateFile: url)?.title, "New title")
+  }
+
   func test_scanExcludesWorkerRecordingAndUndoArtifactsButKeepsSlot99AndLegacyExports() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
