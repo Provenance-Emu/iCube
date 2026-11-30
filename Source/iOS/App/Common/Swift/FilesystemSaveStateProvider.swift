@@ -48,10 +48,13 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
 
       // Parse save state info; the filename is the fallback label.
       let name = url.deletingPathExtension().lastPathComponent
-      let gameID = meta?.gameID ?? Self.extractGameID(from: name)
+      let historyID = QuickSaveHistoryPolicy.historyGameID(for: url)
+      // Numbered and resume filenames carry the entire core ID, including short channel IDs
+      // and homebrew executable names. Only arbitrary .sav exports need the legacy heuristic.
+      let gameID = meta?.gameID ?? historyID ?? (ext == "sav" ? Self.extractGameID(from: name) : name)
       // History files without a matching sidecar remain visible as legacy/foreign
       // manual saves, but can never become automatic retention candidates.
-      let isQuickSave = QuickSaveHistoryPolicy.historyGameID(for: url) == gameID &&
+      let isQuickSave = historyID == gameID &&
         meta?.gameID == gameID && meta?.isQuickSave == true &&
         meta?.isAuto == false && !isAuto
       // Validated history has no slot, even when a homebrew game ID contains
