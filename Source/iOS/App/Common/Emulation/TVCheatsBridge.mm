@@ -1,6 +1,9 @@
 // Copyright 2025 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <bit>
+#include <string_view>
+
 #import "TVCheatsBridge.h"
 
 #include <fmt/format.h>
@@ -209,8 +212,26 @@ static TVActionReplayCodeInfo* MakeARInfo(const ActionReplay::ARCode& c)
     else if (std::holds_alternative<ActionReplay::EncryptedLine>(parsed))
     {
       const auto& block = std::get<ActionReplay::EncryptedLine>(parsed);
-      if (block.find_first_not_of("0123456789ABCDEFGHJKMNPQRTUVWXYZILOSabcdefghjkmnpqrtuvwxyzilos") !=
-          std::string::npos)
+      // A line encodes 64 data bits plus one even-parity bit. Check it here so a
+      // bad downloaded code returns NO before the core opens its parity-error dialog.
+      constexpr std::string_view alphabet = "0123456789ABCDEFGHJKMNPQRTUVWXYZ";
+      unsigned parity = 0;
+      for (char c : block)
+      {
+        if (c >= 'a' && c <= 'z')
+          c -= 'a' - 'A';
+        if (c == 'I' || c == 'L')
+          c = '1';
+        else if (c == 'O')
+          c = '0';
+        else if (c == 'S')
+          c = '5';
+        const auto value = alphabet.find(c);
+        if (value == std::string_view::npos)
+          return NO;
+        parity ^= std::popcount(static_cast<unsigned>(value)) & 1;
+      }
+      if (parity != 0)
         return NO;
       encrypted.emplace_back(block);
     }

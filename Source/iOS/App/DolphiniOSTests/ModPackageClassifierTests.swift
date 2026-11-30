@@ -413,6 +413,12 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(try XCTUnwrap(gameFiles(kinds)).groups.flatMap(\.files), ["res/dialogue.txt"])
   }
 
+  func testExplicitActionReplayKeepsDescriptionOutOfCommands() {
+    let entry = GeckoCodeParser.parse("[ActionReplay]\n$Start\n04000000 00000001\nPress Start to activate", format: .actionReplay).first
+    XCTAssertEqual(entry?.lines, ["04000000 00000001"])
+    XCTAssertEqual(entry?.notes, ["Press Start to activate"])
+  }
+
   func testRecognizedActionReplayFileRetainsMalformedBlocksForInstallErrors() {
     let text = "[ActionReplay]\n$Valid\n04000000 00000000\n$Broken\ninvalid"
     let entries = GeckoCodeParser.parse(text, format: .actionReplay)

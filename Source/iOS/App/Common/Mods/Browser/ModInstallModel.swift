@@ -333,6 +333,24 @@ final class ModInstallModel: ObservableObject {
       names[format, default: [:]][codesFile] = (try? ModContentInstaller.geckoText(of: codesFile)).map { GeckoCodeParser.parse($0, format: format).map(\.name) } ?? []
     }
     codeNames = names
+    if let game = ownedGame {
+      for kind in classification.kinds {
+        guard case .codes(let file, let format) = kind,
+              let current = kindKey(of: kind), let legacy = kindKey(of: kind, legacy: true),
+              let codes = names[format]?[file], !codes.isEmpty else { continue }
+        let wholeFile = installedKeys.contains(legacy)
+        let claimed = codes.indices.filter { wholeFile || installedKeys.contains("single:\($0):\(legacy)") }
+        guard !claimed.isEmpty else { continue }
+        // Older receipts had no revision. Only carry over codes present for this copy of the game.
+        let store: any GeckoCodeStoring = format == .gecko ? CoreGeckoStore() : CoreActionReplayStore()
+        let existing = Set(store.codeNames(gameID: game.gameID, revision: game.revision))
+        let verified = claimed.filter { existing.contains(codes[$0]) }
+        for index in verified { installedKeys.insert("single:\(index):\(current)") }
+        if verified.count == codes.count { installedKeys.insert(current) }
+        installedKeys.remove(legacy)
+        for index in claimed { installedKeys.remove("single:\(index):\(legacy)") }
+      }
+    }
     installedKinds = Set(classification.kinds.indices.filter { index in
       kindKey(of: classification.kinds[index]).map(installedKeys.contains) ?? false
     })
@@ -434,7 +452,7 @@ final class ModInstallModel: ObservableObject {
 
   /// A name for an installable kind that is the same after a relaunch: what it is and where it
   /// sits in the download.
-  private func kindKey(of kind: ModPackageKind) -> String? {
+  private func kindKey(of kind: ModPackageKind, legacy: Bool = false) -> String? {
     func relative(_ url: URL) -> String {
       let root = extractedRoot.standardizedFileURL.path
       let path = url.standardizedFileURL.path
@@ -442,7 +460,9 @@ final class ModInstallModel: ObservableObject {
     }
     switch kind {
     case .textures(let gameID, let root): return "textures:\(gameID):\(relative(root))"
-    case .codes(let codesFile, let format): return "\(format.rawValue):\(ownedGame?.gameID ?? ""):\(ownedGame?.revision ?? 0):\(relative(codesFile))"
+    case .codes(let codesFile, let format):
+      let revision = legacy ? "" : "\(ownedGame?.revision ?? 0):"
+      return "\(format.rawValue):\(ownedGame?.gameID ?? ""):\(revision)\(relative(codesFile))"
     case .riivolution(let root): return "riivolution:\(relative(root))"
     case .gameFiles: return "gameFiles"
     case .discPatch, .unsupported: return nil
