@@ -8,7 +8,7 @@ Whoever handles a triage report updates this file in the same change as the fix 
 not to fix). A row needs evidence: a commit, a symbolicated frame, or the build an event came from.
 A hypothesis that nobody has checked does not belong here.
 
-Last reviewed: 2026-11-29.
+Last reviewed: 2026-11-30.
 
 ## Reading a build
 
@@ -89,6 +89,7 @@ TestFlight "fixed in" is the commit's Unix time: any TestFlight build numbered a
 
 | Issues | Evidence so far | Report again when |
 |---|---|---|
+| [ICUBE-X0](https://provenance-emu.sentry.io/issues/7875439381/) | Nov 30: 16 reports from one re-signed bundle on sideload 809 (`8b2c979597`). In event `756009156cf34b14ac53718dd225a87d`, dyld aborted loading LiveActivityExtension because `@rpath/PVWidgetsLayout.framework/PVWidgetsLayout` was missing. The [published IPA](https://github.com/Provenance-Emu/iCube/actions/runs/46397720819) links both PVWidgets frameworks from the extension and ships neither. | Check the first IPA with the 0.1.0 source pin and launch its widget after re-signing. |
 | ICUBE-QD `MetricKit crash: SIGKILL / EXC_CRASH in unknown` | Four events whose frames did not parse. Three are iCube builds 546 and 1795200341, both older than the ICUBE-Q4 launch-watchdog fix and first seen the same day, so probably that kill; unproven without frames. The fourth has `crash.build` 3.8.11, a LiveContainer host. | An event whose `crash.build` is sideload 549 or later, or TestFlight 1795417420 or later. |
 | [ICUBE-W4](https://provenance-emu.sentry.io/issues/7873399542/) | Sideload 676 (`08ff46b`, re-signed, TXM) faulted in `ARM64CodeBlock::PoisonMemory` during vertex-loader construction. The TXM allocator can return null, and the loader previously attempted to write code after failed allocation. The stack does not establish why the target address was unmapped. | Check for recurrence on a build with the NEON fallback. |
 | ICUBE-R9 hang, `PlayerScreenModelBuilder.buttonSections` | One event, iPad on iOS 17.2. The frame is a single `String(format:)`; `PlayerScreenView.body` rebuilds the whole menu model on every state change, which is the suspect, unproven. | A second user, or an event with a different top frame under the same `body`. |

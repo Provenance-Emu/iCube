@@ -913,7 +913,8 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.3")),
         .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .upToNextMajor(from: "1.1.0")),
         // Home screen game list widgets, shared with Provenance and iFly. 0.x: a minor may break.
-        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .upToNextMinor(from: "0.1.1")),
+        // Keep the source release until the Live Activity extension can load the binary frameworks (ICUBE-X0).
+        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .exact("0.1.0")),
         // Keep this wrapper local: Xcode rejects PLzmaSDK unsafe build flags
         // across a remote package boundary (see PLzmaShim/Package.swift).
         .local(path: "../PLzmaShim"),
