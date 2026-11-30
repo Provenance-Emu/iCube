@@ -858,7 +858,7 @@ internal struct PauseMenuView: View {
                             .claimsController()
       } else {
         tvHeroLayout {
-          TVSaveSlotsPane(game: game, selectedSlot: $selectedSlot, initialFocus: debugSavesFocus,
+          TVSaveSlotsPane(game: game, mode: $quickSaveMode, selectedSlot: $selectedSlot, initialFocus: debugSavesFocus,
                           onViewAll: { showFilmstripSheet = true })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

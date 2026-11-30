@@ -15,6 +15,7 @@ struct TVSaveSlotsPane: View {
   }
 
   let game: TVGameItem
+  @Binding var mode: QuickSaveMode
   @Binding var selectedSlot: Int
   var initialFocus: Focus?
   let onViewAll: () -> Void
@@ -124,6 +125,10 @@ struct TVSaveSlotsPane: View {
 
   // MARK: Slot card
 
+  private func isQuickSlot(_ slot: Int) -> Bool {
+    selectedSlot == slot && QuickSaveActions.effectiveMode(mode, modded: ModdedBoot.isCurrentBootModded) == .slots
+  }
+
   private func slotCard(_ slot: Int, state: SaveStateInfo?) -> some View {
     Button { activate(slot: slot, state: state) } label: {
       VStack(alignment: .leading, spacing: ICubeDesign.Spacing.s.rawValue) {
@@ -134,7 +139,7 @@ struct TVSaveSlotsPane: View {
             .foregroundStyle(ICubeDesign.color(.textPrimary))
             .lineLimit(1)
           Spacer(minLength: 0)
-          if selectedSlot == slot {
+          if isQuickSlot(slot) {
             Text(L("Quick"))
               .icubeText(.tag)
               .foregroundStyle(accent)
@@ -326,9 +331,10 @@ struct TVSaveSlotsPane: View {
     items.append(Self.loadItem(state: state, busy: busy, onLoad: { load($0) }))
     items.append(Self.saveItem(request: managedSaveRequest, requiresOverwrite: managedRequiresOverwrite,
                                busy: busy, onSave: { save($0, confirmed: $1) }))
-    if selectedSlot != slot {
+    if !isQuickSlot(slot) {
       items.append(MenuItem(id: "slot-quick", title: L("Use as Quick Slot"), icon: "bolt", role: .action {
         selectedSlot = slot
+        if !ModdedBoot.isCurrentBootModded { mode = .slots }
         closeManage()
       }))
     }
