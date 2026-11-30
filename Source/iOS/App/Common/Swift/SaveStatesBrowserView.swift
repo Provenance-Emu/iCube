@@ -42,7 +42,7 @@ struct SaveStatesBrowserView: View {
             ScrollView(.horizontal) {
               LazyHStack(spacing: Self.cardSpacing) {
                 ForEach(group.states.prefix(10)) { state in
-                  SaveStateCardView(state: state, thumbnail: vm.thumbnails[state.id])
+                  BrowserSaveStateCard(state: state, model: vm)
                 }
               }
               .padding(.horizontal)
@@ -54,5 +54,21 @@ struct SaveStatesBrowserView: View {
     }
     .navigationTitle("Save States")
     .task { await vm.loadAll() }
+  }
+}
+
+/// Load a preview when the lazy row presents its card, including cards beyond the first screenful.
+private struct BrowserSaveStateCard: View {
+  let state: SaveStateInfo
+  let model: SaveStatesViewModel
+  @State private var thumbnail: UIImage?
+
+  var body: some View {
+    SaveStateCardView(state: state, thumbnail: thumbnail)
+      .task(id: state.id) {
+        let image = await model.thumbnail(for: state)
+        guard !Task.isCancelled else { return }
+        thumbnail = image
+      }
   }
 }
