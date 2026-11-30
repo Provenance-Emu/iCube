@@ -301,13 +301,16 @@ std::unique_ptr<VertexLoaderBase> VertexLoaderBase::CreateVertexLoader(const TVt
   if (loader_type == VertexLoaderType::NEON || loader_type == VertexLoaderType::Compare)
     native_loader = std::make_unique<VertexLoaderNEON>(vtx_desc, vtx_attr);
   else
-    native_loader = std::make_unique<VertexLoaderARM64>(vtx_desc, vtx_attr);
+  {
+    auto jit_loader = std::make_unique<VertexLoaderARM64>(vtx_desc, vtx_attr);
+    if (jit_loader->GetRegionPtr())
+      native_loader = std::move(jit_loader);
+    else
+      native_loader = std::make_unique<VertexLoaderNEON>(vtx_desc, vtx_attr);
+  }
 #endif
 
-  // Use the software loader as a fallback
-  // (not currently applicable, as both VertexLoaderX64 and VertexLoaderARM64
-  // are always usable, but if a loader that only works on some CPUs is created
-  // then this fallback would be used)
+  // Use the software loader on architectures without a native loader.
   if (!native_loader)
   {
     return std::make_unique<VertexLoader>(vtx_desc, vtx_attr);
