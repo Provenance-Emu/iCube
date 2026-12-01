@@ -65,7 +65,10 @@ struct SkinVirtualConsoleRemap: Equatable {
 
   /// The target a button presses: the player's choice, else the Virtual Console default; nil when the family has no such button.
   func target(for button: String, family: SkinFamily, padKind: TouchOverlayPadKind) -> String? {
-    overrides(family: family, padKind: padKind)[button] ?? SkinInputMap.defaultTarget(for: button, family: family, padKind: padKind)
+    guard let fallback = SkinInputMap.defaultTarget(for: button, family: family, padKind: padKind) else { return nil }
+    guard let override = overrides(family: family, padKind: padKind)[button],
+          SkinInputMap.remapTargets(padKind: padKind).contains(where: { $0.name == override }) else { return fallback }
+    return override
   }
 
   /// Presses `target` for `button`. Choosing the default drops the entry, so a reset state stores nothing.

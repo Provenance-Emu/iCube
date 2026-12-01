@@ -77,6 +77,9 @@ final class SkinVirtualConsoleRemapTests: XCTestCase {
 
   func testStoredEntriesNamingUnknownTargetsAreIgnored() {
     let remap = SkinVirtualConsoleRemap(json: #"{"nes":{"gameCube":{"a":"nonsense","b":"two","zz":"a"}}}"#)
+    XCTAssertEqual(remap.target(for: "a", family: .nes, padKind: .gameCube), "a")
+    XCTAssertEqual(remap.target(for: "b", family: .nes, padKind: .gameCube), "b")
+    XCTAssertNil(remap.target(for: "zz", family: .nes, padKind: .gameCube))
     XCTAssertEqual(action("a", .gameCube, .nes, remap), .control(.button(id: ID.gcA)), "unknown target")
     XCTAssertEqual(action("b", .gameCube, .nes, remap), .control(.button(id: ID.gcB)), "a Wii target on the GameCube pad")
     XCTAssertNil(action("zz", .gameCube, .nes, remap))
