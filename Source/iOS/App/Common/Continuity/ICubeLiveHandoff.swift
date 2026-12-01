@@ -73,10 +73,11 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
       let staged = folder.appendingPathComponent("state")
       try FileManager.default.copyItem(at: source, to: staged)
       let digest = try ContinuityFileDigestCache().digest(at: staged)
-      guard let size = UInt64(exactly: digest.fingerprint.size), size > 0 else { return nil }
-      let path = "states/" + source.lastPathComponent
-      files.append(.init(path: path, kind: stateKind, sizeBytes: size, sha256: digest.sha256, required: false))
-      urls[path] = staged
+      if let size = UInt64(exactly: digest.fingerprint.size), size > 0 {
+        let path = "states/" + source.lastPathComponent
+        files.append(.init(path: path, kind: stateKind, sizeBytes: size, sha256: digest.sha256, required: false))
+        urls[path] = staged
+      }
     }
     guard await currentSession()?.id == session.id else { return nil }
     let manifest = try ContinuityV2TransferManifest(key: session.description.key, identity: identity, files: files)
