@@ -102,6 +102,7 @@ final class ContinuityManager: ObservableObject {
   let grantStore: FileLibraryGrantStore
 
   let liveHandoff = ICubeLiveHandoff()
+  private var savedStateRetry: Task<Void, Never>?
   private var savedStateGeneration: UUID?
   private var savedStateHost: ICubeHandoffHost? {
     didSet { if savedStateHost == nil { savedStateGeneration = nil } }
@@ -254,7 +255,11 @@ final class ContinuityManager: ObservableObject {
         try ContinuityFileDigestCache.shared.digest(at: disc)
       }.value
       guard generation == handoffGeneration else { return }
-      guard boot == TVEmulationBridge.currentSessionIdentifier(), medium.uint64Value == TVEmulationBridge.currentMediumGeneration() else { throw CancellationError() }
+      guard boot == TVEmulationBridge.currentSessionIdentifier(), medium.uint64Value == TVEmulationBridge.currentMediumGeneration() else {
+        lastError = L("This game cannot be offered to nearby devices.")
+        await endHandoff()
+        return
+      }
       await liveHandoff.begin(session, boot: boot, medium: medium.uint64Value, disc: disc, digest: digest)
       guard generation == handoffGeneration else { return }
       let host = try makeSecureHost(generation: generation)
@@ -287,7 +292,7 @@ final class ContinuityManager: ObservableObject {
         guard let self else { return }
         if self.savedStateGeneration == generation {
           self.savedStateHost = nil
-          await self.refreshLibraryAdvertising()
+          self.scheduleSavedStateRetry()
         } else if self.handoffGeneration == generation {
           await self.endHandoff()
         }
@@ -372,6 +377,8 @@ final class ContinuityManager: ObservableObject {
   }
 
   func stopServing() async {
+    savedStateRetry?.cancel()
+    savedStateRetry = nil
     handoffGeneration = UUID()
     let active = handoffHost
     let saved = savedStateHost
@@ -478,18 +485,33 @@ final class ContinuityManager: ObservableObject {
           try await host.start(session: nil, device: Self.deviceTypeCode())
           if savedStateHost !== host { await host.stop() }
         } catch {
-          if savedStateGeneration == generation { savedStateHost = nil
+          if savedStateGeneration == generation {
+            savedStateHost = nil
             lastError = error.localizedDescription
+            scheduleSavedStateRetry()
           }
         }
       }
       guard sharesLibrary else { return }
       await startAdvertisingLibrary()
     } else {
+      savedStateRetry?.cancel()
+      savedStateRetry = nil
       let host = savedStateHost
       savedStateHost = nil
       await host?.stop()
       await stopAdvertisingLibrary()
+    }
+  }
+
+  private func scheduleSavedStateRetry() {
+    guard savedStateRetry == nil, sharesLibrary, activeSession == nil else { return }
+    savedStateRetry = Task { @MainActor [weak self] in
+      do { try await Task.sleep(for: .seconds(10)) } catch { return }
+      guard let self, !Task.isCancelled else { return }
+      self.savedStateRetry = nil
+      guard self.sharesLibrary, self.activeSession == nil, self.savedStateHost == nil else { return }
+      await self.refreshLibraryAdvertising()
     }
   }
 

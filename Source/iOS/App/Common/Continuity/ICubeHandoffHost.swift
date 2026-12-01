@@ -148,7 +148,7 @@ actor ICubePendingApprovals {
     let source: String
     let created: ContinuousClock.Instant
     let task: Task<Void, Never>
-    let expiry: Task<Void, Never>
+    var expiry: Task<Void, Never>
     var result: ContinuityV2Response?
   }
 
@@ -171,7 +171,14 @@ actor ICubePendingApprovals {
     let ticket = UUID().uuidString
     let task = Task {
       let response = await operation()
-      entries[ticket]?.result = response
+      guard var entry = entries[ticket] else { return }
+      entry.expiry.cancel()
+      entry.result = response
+      entry.expiry = Task { [weak self] in
+        do { try await Task.sleep(for: .seconds(15)) } catch { return }
+        await self?.expire(ticket)
+      }
+      entries[ticket] = entry
     }
     let expiry = Task { [weak self] in
       do { try await Task.sleep(for: .seconds(180)) } catch { return }
