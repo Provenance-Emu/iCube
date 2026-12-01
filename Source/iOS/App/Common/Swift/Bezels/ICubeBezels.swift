@@ -28,6 +28,79 @@ enum ICubeBezels {
   /// Where the stored seat lives. iCube's own key; the package stores nothing under this name.
   static let seatKey = settingsKeyPrefix + "seat"
 
+  static let screenEffectKey = settingsKeyPrefix + "screen_effect"
+
+  /// Keep the choice compatible with SkinKit's screen-effect API while iCube pins SkinKit 0.12/0.13.
+  enum ScreenEffect: String, CaseIterable, Sendable {
+    case automatic
+    case none
+    case builtin
+    case passthrough
+
+    var title: String {
+      switch self {
+      case .automatic: L("Automatic")
+      case .none: L("None")
+      case .builtin: L("Built-In Shader")
+      case .passthrough: L("Host Shader")
+      }
+    }
+
+    var usesFlatGlass: Bool? {
+      switch self {
+      case .automatic: nil
+      case .none, .passthrough: true
+      case .builtin: false
+      }
+    }
+
+    var usesStandaloneArtworkFallback: Bool { self == .none || self == .passthrough }
+
+    func pictureShader(for bezel: TVBezel, findPreset: (String) -> URL? = { GameplayBezelRenderer.presetURL($0) }) -> PictureShader {
+      switch self {
+      case .automatic, .passthrough: return .host
+      case .none: return .off
+      case .builtin:
+        guard let look = bezel.look, let url = findPreset(look.shader) else { return .off }
+        return .builtIn(url, look.values)
+      }
+    }
+  }
+
+  enum PictureShader: Equatable, Sendable {
+    case host
+    case off
+    case builtIn(URL, [String: Float])
+
+    func renderScalePath(hostPath: String?) -> String? {
+      switch self {
+      case .host: hostPath
+      case .off: nil
+      case let .builtIn(url, _): url.path
+      }
+    }
+  }
+
+  /// SkinKit's checked standalone presets share the bezel-only compositor's BORDER and LAYER2 textures.
+  /// Keep the per-preset frame values from SkinKit #203 until its successor release provides this fallback.
+  static let standaloneArtworkValues: [String: [String: Float]] = [
+    "uborder-bezel-reflections": ["bz_shine": 0.1, "bz_shine_size": 0.9],
+    "uborder-koko-ambi": ["bz_shine": 0.1, "bz_shine_size": 0.9],
+    "base_presets/uborder-bezel-reflections/crt/crt-geom": [:],
+    "base_presets/uborder-bezel-reflections/crt/phosphor-persistence": [:],
+    "base_presets/uborder-bezel-reflections/vector/uborder-bezel-reflections-vector": ["bz_shine_enable": 0, "bz_ambient_enable": 0],
+    "base_presets/uborder-koko-ambi/crt/crt-geom": [:],
+  ].reduce(into: [:]) { values, item in
+    values[TVBezelShader.presetID(libraryPath: "bezel/uborder/" + item.key)] = item.value
+  }
+
+  static func usesLiveScene(bezel: TVBezel, effect: ScreenEffect) -> Bool {
+    if let presetID = bezel.presetID {
+      return !effect.usesStandaloneArtworkFallback || standaloneArtworkValues[presetID] != nil
+    }
+    return bezel.image == nil
+  }
+
   /// Viewport-sized Metal passes scale quadratically with display scale.
   static func renderScale(displayScale: CGFloat, builtInPad: Bool, scene: Bool, filterPath: String?) -> CGFloat {
     guard builtInPad, displayScale > 1 else { return displayScale }

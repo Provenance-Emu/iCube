@@ -17,6 +17,7 @@ struct GameplayBezelStrip: View {
   let onClose: () -> Void
   /// "More…": the full list, in the strip's place.
   let onMore: () -> Void
+  @AppStorage(ICubeBezels.screenEffectKey) private var screenEffect = ICubeBezels.ScreenEffect.automatic
   /// How close the player sits to a built-in TV (`ICubeBezels.seat`), for the strip's Seat button.
   @AppStorage(ICubeBezels.seatKey) private var seatRaw = TVBezelSeat.back.rawValue
 
@@ -44,13 +45,13 @@ struct GameplayBezelStrip: View {
       .background(.regularMaterial, in: Capsule())
       #if os(tvOS)
       BezelSwitcherHost(session: session, commands: nil, showsControllerHints: false,
-                        supportsRoomLight: session.supportsRoomLight, seat: seat, onClose: onClose,
+                        supportsRoomLight: session.supportsRoomLight(for: screenEffect), seat: seat, onClose: onClose,
                         onMore: onMore)
       #else
       BezelSwitcherHost(session: session,
                         commands: pad.commands.eraseToAnyPublisher(),
                         showsControllerHints: !ControllerManager.shared.controllers.isEmpty,
-                        supportsRoomLight: session.supportsRoomLight,
+                        supportsRoomLight: session.supportsRoomLight(for: screenEffect),
                         seat: seat,
                         onClose: onClose,
                         onMore: onMore)
@@ -102,6 +103,7 @@ struct GameplayBezelLibrarySheet: View {
   let onDone: () -> Void
 
   @BezelSetting(\.chosenBezel) private var chosenBezel
+  @AppStorage(ICubeBezels.screenEffectKey) private var screenEffect = ICubeBezels.ScreenEffect.automatic
   /// How close the player sits to a built-in TV (`ICubeBezels.seat`).
   @AppStorage(ICubeBezels.seatKey) private var seat = TVBezelSeat.back.rawValue
 
@@ -116,7 +118,18 @@ struct GameplayBezelLibrarySheet: View {
         }),
         offersSystemAutomatic: true,
         game: game)
-        .safeAreaInset(edge: .bottom) { seatPicker }
+        .safeAreaInset(edge: .bottom) {
+          VStack {
+            Picker(L("Bezel Screen Shader"), selection: $screenEffect) {
+              ForEach(ICubeBezels.ScreenEffect.allCases, id: \.self) { effect in
+                Text(effect.title).tag(effect)
+              }
+            }
+            .padding(.horizontal)
+            seatPicker
+          }
+          .background(.regularMaterial)
+        }
         .toolbar {
           ToolbarItem(placement: .confirmationAction) { Button(L("Done"), action: onDone) }
         }
@@ -141,7 +154,6 @@ struct GameplayBezelLibrarySheet: View {
     }
     .padding(.horizontal)
     .padding(.vertical, 10)
-    .background(.regularMaterial)
   }
 }
 

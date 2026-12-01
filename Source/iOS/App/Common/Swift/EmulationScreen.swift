@@ -303,6 +303,7 @@ struct EmulationScreen: View {
 
   @Environment(\.displayScale) private var displayScale
   @AppStorage("shader_enabled") private var bezelHasPictureFilter = false
+  @AppStorage(ICubeBezels.screenEffectKey) private var bezelScreenEffect = ICubeBezels.ScreenEffect.automatic
   @AppStorage(ICubeBezels.seatKey) private var bezelSeat = TVBezelSeat.back.rawValue
 
   // iOS top overlay
@@ -518,6 +519,8 @@ struct EmulationScreen: View {
   /// Where the game surface and a TV's artwork go, in the emulation surface's coordinates.
   private struct BezelStage {
     var scene: GameplayBezelRenderer.Request? = nil
+    var pictureShader: ICubeBezels.PictureShader = .host
+    var renderRequest: GameplayBezelSession.RenderRequest { .init(scene: scene, pictureShader: pictureShader) }
     /// The TV and where its artwork goes; `nil` while the switcher previews the picture alone.
     var artwork: BezelArtwork?
     /// Where the game picture shows.
@@ -535,10 +538,14 @@ struct EmulationScreen: View {
                         height: proxy.size.height + insets.top + insets.bottom)
     let state = bezelScreenState(canvas: canvas)
     let pictureAspect = gameAR
+    var fallbackShader: ICubeBezels.PictureShader = .host
     if let bezel = bezels.bezel, !bezels.droppedForSession,
        ICubeBezels.showsTV(state, choiceIsAutomatic: bezels.choiceIsAutomatic) {
       let seat = TVBezelSeat(rawValue: bezelSeat) ?? .back
-      if canvas.width > canvas.height, bezel.image == nil, !bezels.sceneUnavailable.contains(bezel.id) {
+      let pictureShader = bezelScreenEffect.pictureShader(for: bezel)
+      let flatGlass = bezelScreenEffect.usesFlatGlass ?? bezelHasPictureFilter
+      let lightsRoom = bezels.rendersRoomLight(for: bezelScreenEffect)
+      if canvas.width > canvas.height, ICubeBezels.usesLiveScene(bezel: bezel, effect: bezelScreenEffect) {
         let bounds = CGRect(x: -insets.leading, y: -insets.top, width: canvas.width, height: canvas.height)
         let sceneCanvas = bezel.presetID == nil ? TVBezelCanvas.size(display: canvas, seat: seat) : TVBezelArtwork.canvas
         let frame = ICubeBezels.aspectFit(aspect: sceneCanvas.width / sceneCanvas.height, in: CGRect(origin: .zero, size: canvas))
@@ -548,21 +555,24 @@ struct EmulationScreen: View {
         let scene = GameplayBezelRenderer.Request(
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
-          lightsRoom: bezels.rendersRoomLight, flatGlass: bezelHasPictureFilter, stretchesPicture: bezelStretchesPicture)
-        return BezelStage(scene: scene, artwork: nil, picture: bounds, surface: bounds)
+          lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture)
+        if !bezels.sceneUnavailable.contains(scene.variant) {
+          return BezelStage(scene: scene, pictureShader: pictureShader, artwork: nil, picture: bounds, surface: bounds)
+        }
       }
       if let layout = ICubeBezels.layout(bezel: bezel, container: canvas, pictureAspect: CGSize(width: pictureAspect, height: 1),
                                          seat: seat, safeAreaTop: insets.top, bottomObscured: bezelBottomObscured) {
         // The surface's coordinates start inside the safe area.
         let picture = layout.pictureFrame.offsetBy(dx: -insets.leading, dy: -insets.top)
         return BezelStage(
-          artwork: BezelArtwork(bezel: bezel, frame: layout.artworkFrame.offsetBy(dx: -insets.leading, dy: -insets.top),
-                                placement: layout.placement, canvas: layout.canvas, shape: layout.shape,
-                                topInset: layout.canvasTopInset, layout: layout),
+          pictureShader: pictureShader, artwork: BezelArtwork(bezel: bezel, frame: layout.artworkFrame.offsetBy(dx: -insets.leading, dy: -insets.top),
+                                                              placement: layout.placement, canvas: layout.canvas, shape: layout.shape,
+                                                              topInset: layout.canvasTopInset, layout: layout),
           picture: picture, surface: ICubeBezels.surfaceFrame(showing: picture, drawnAspect: bezelDrawnAspect))
       }
+      fallbackShader = pictureShader
     }
-    guard bezelDrawnAspect != nil || bezelSwitcherIsUp else { return nil }
+    guard fallbackShader != .host || bezelDrawnAspect != nil || bezelSwitcherIsUp else { return nil }
     // Fit the old picture into the same bounds the unadorned surface would use.
     #if os(iOS)
     let plainBounds = plainIOSPicture(in: proxy, aspect: gameAR, portrait: proxy.size.height > proxy.size.width)
@@ -570,7 +580,7 @@ struct EmulationScreen: View {
     let plainBounds = CGRect(origin: .zero, size: proxy.size)
     #endif
     let picture = ICubeBezels.aspectFit(aspect: gameAR, in: plainBounds)
-    return BezelStage(artwork: nil, picture: picture, surface: ICubeBezels.surfaceFrame(showing: picture, drawnAspect: bezelDrawnAspect))
+    return BezelStage(pictureShader: fallbackShader, artwork: nil, picture: picture, surface: ICubeBezels.surfaceFrame(showing: picture, drawnAspect: bezelDrawnAspect))
   }
 
   private func bezelArtwork(_ artwork: BezelArtwork) -> some View {
@@ -892,8 +902,10 @@ struct EmulationScreen: View {
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
       .onChange(of: proxy.size, initial: true) { _, size in bezels.screenState = bezelScreenState(canvas: size) }
-      .onChange(of: stage?.scene, initial: true) { _, request in bezels.showScene(request) }
-      .onDisappear { bezels.showScene(nil) }
+      .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
+      .onDisappear {
+        bezels.clearPresentation()
+      }
     }
     .ignoresSafeArea()
   }
@@ -1183,8 +1195,10 @@ struct EmulationScreen: View {
       let stage = skinFrame == nil ? bezelStage(in: proxy, gameAR: stableAR ?? ICubeBezels.fallbackPictureAspect) : nil
       let picture = skinFrame ?? stage?.picture ?? plainIOSPicture(in: proxy, aspect: gameAR, portrait: isPortrait)
       let surface = stage?.surface ?? picture
-      let renderScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad, scene: stage?.scene != nil,
-                                                filterPath: bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil)
+      let hostPath = bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil
+      let filterPath = (stage?.pictureShader ?? .host).renderScalePath(hostPath: hostPath)
+      let renderScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad,
+                                                scene: stage?.scene != nil, filterPath: filterPath)
 
       ZStack {
         if stage != nil {
@@ -1202,12 +1216,12 @@ struct EmulationScreen: View {
           .position(x: picture.midX, y: picture.midY)
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
-      .onChange(of: stage?.scene, initial: true) { _, request in bezels.showScene(request) }
+      .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
       .onChange(of: renderScale < displayScale, initial: true) { _, enabled in
         EmulationCoordinator.shared().usesBezelRenderScale = enabled
       }
       .onDisappear {
-        bezels.showScene(nil)
+        bezels.clearPresentation()
         EmulationCoordinator.shared().usesBezelRenderScale = false
       }
     }

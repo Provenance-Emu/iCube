@@ -6188,3 +6188,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Auto-download matching game artwork" = "Auto-download matching game artwork";
 
 "Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens." = "Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens.";
+"Bezel Screen Shader" = "Bezel Screen Shader";
+"Built-In Shader" = "Built-In Shader";
+"Host Shader" = "Host Shader";
+"Could not load the bezel’s screen shader: %@" = "Could not load the bezel’s screen shader: %@";

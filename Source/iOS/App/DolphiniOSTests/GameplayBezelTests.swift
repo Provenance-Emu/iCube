@@ -30,6 +30,113 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: false, scene: true, filterPath: preset), 2)
   }
 
+  func testOnlyBezelPictureFiltersReduceTheBuiltInPadDisplayScale() {
+    let url = URL(fileURLWithPath: "/compiled_shaders/bezel/uborder/bezel.oecompiledshader")
+    let builtIn = ICubeBezels.PictureShader.builtIn(url, [:])
+    let hostPath = url.path
+    XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: true, scene: false,
+                                           filterPath: builtIn.renderScalePath(hostPath: nil)), 1)
+    XCTAssertEqual(ICubeBezels.PictureShader.host.renderScalePath(hostPath: hostPath), hostPath)
+    XCTAssertNil(ICubeBezels.PictureShader.off.renderScalePath(hostPath: hostPath))
+  }
+
+  func testFailedSceneVariantDoesNotSuppressOtherCompositors() throws {
+    let failed = try vgaMonitorRequest(lightsRoom: true, effect: .automatic)
+    let failures: Set = [failed.variant]
+    XCTAssertFalse(failures.contains(try vgaMonitorRequest(lightsRoom: true, effect: .none).variant))
+    XCTAssertFalse(failures.contains(try vgaMonitorRequest(lightsRoom: false, effect: .automatic).variant))
+  }
+
+  func testStandaloneCRTUsesSharedCabinetCompositorInNoneAndHostModes() throws {
+    let preset = TVBezel(presetID: TVBezelShader.ambientID, name: "uBorder Ambient")
+    var request = GameplayBezelRenderer.Request(
+      bezel: preset, canvas: TVBezelArtwork.canvas, viewport: CGRect(x: 0, y: 0, width: 1, height: 1),
+      surfaceAspect: 16.0 / 9.0, pixelWidth: 640, shape: .standard, lightsRoom: false, flatGlass: true)
+    let legacy = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.ambientID })
+    for effect in [ICubeBezels.ScreenEffect.none, .passthrough] {
+      request.screenEffect = effect
+      XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: preset, effect: effect))
+      let fallback = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.bezelOnlyID })
+      XCTAssertEqual(fallback.presetID, TVBezelShader.bezelOnlyID)
+      XCTAssertEqual(fallback.tubeRect, legacy.tubeRect)
+      XCTAssertEqual(fallback.values["bz_shine"], 0.1)
+      XCTAssertEqual(fallback.values[TVBezelShader.glassCurvatureName], 0)
+      XCTAssertNil(fallback.borderPNG, "Use the compositor's shared cabinet textures")
+    }
+    request.screenEffect = .builtin
+    XCTAssertEqual(GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.ambientID }?.presetID, TVBezelShader.ambientID)
+    XCTAssertEqual(ICubeBezels.ScreenEffect.builtin.pictureShader(for: preset), .off)
+
+    let unknown = TVBezel(presetID: TVBezelShader.presetID(libraryPath: "bezel/unknown"), name: "Unknown")
+    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: unknown, effect: .none))
+  }
+
+  func testScreenEffectChoosesExactlyOnePictureSource() throws {
+    let bezel = try makeBezel(frame: [:])
+    let url = URL(fileURLWithPath: "/lcd-grid-v2.oecompiledshader")
+    let findLCD: (String) -> URL? = { $0 == "slang:handheld/lcd-grid-v2" ? url : nil }
+    XCTAssertEqual(ICubeBezels.ScreenEffect.automatic.pictureShader(for: bezel, findPreset: findLCD), .host)
+    XCTAssertEqual(ICubeBezels.ScreenEffect.none.pictureShader(for: bezel, findPreset: findLCD), .off)
+    XCTAssertEqual(ICubeBezels.ScreenEffect.builtin.pictureShader(for: bezel, findPreset: findLCD), .builtIn(url, ["GRID": 0.5]))
+    XCTAssertEqual(ICubeBezels.ScreenEffect.builtin.pictureShader(for: bezel, findPreset: { _ in nil }), .off)
+    XCTAssertEqual(ICubeBezels.ScreenEffect.passthrough.pictureShader(for: bezel, findPreset: findLCD), .host)
+  }
+
+  func testUnlitVGAMonitorUsesGuardedReflectionSamplingWithItsShippedFrame() throws {
+    let request = try vgaMonitorRequest(lightsRoom: false, effect: .automatic)
+    let scene = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { _ in true })
+    XCTAssertEqual(request.bezel.name, "VGA Monitor")
+    XCTAssertEqual(scene.presetID, TVBezelShader.bezelOnlyID)
+    XCTAssertEqual(scene.values["bz_ref_str"], 0.22)
+    XCTAssertNotNil(scene.borderPNG)
+    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: request.bezel, effect: .automatic))
+
+    let url = try XCTUnwrap(GameplayBezelRenderer.presetURL(scene.presetID))
+    let container = try ZipCompiledShaderContainer.Decoder(url: url)
+    defer { container.removeExtractedFiles() }
+    let pass = try XCTUnwrap(container.shader.passes.first)
+    XCTAssertEqual(container.shader.passes.count, 1)
+    let guardExpression = try XCTUnwrap(pass.fragmentSource.range(of: "global.bz_ref_str != 0.0"))
+    let reflection = try XCTUnwrap(pass.fragmentSource.range(of: "level(0.0)"))
+    XCTAssertLessThan(guardExpression.upperBound, reflection.lowerBound)
+    XCTAssertTrue(pass.fragmentSource[guardExpression.upperBound ..< reflection.lowerBound].contains("if ("))
+    if MTLCreateSystemDefaultDevice() != nil {
+      XCTAssertNotNil(GameplayBezelRenderer.load(request))
+    }
+  }
+
+  func testExplicitVGAMonitorModesKeepRoomLightingWithNoCRTShader() throws {
+    for effect in [ICubeBezels.ScreenEffect.none, .builtin, .passthrough] {
+      let request = try vgaMonitorRequest(lightsRoom: true, effect: effect)
+      let scene = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { _ in true })
+      XCTAssertEqual(scene.presetID, GameplayBezelRenderer.plainRoomLightID)
+      XCTAssertEqual(scene.values[TVBezelShader.glassCurvatureName], effect == .builtin ? 1 : 0)
+      XCTAssertEqual(scene.values["bz_ref_str"], 0.22)
+      let fallback = GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.bezelOnlyID }
+      XCTAssertEqual(fallback?.presetID, TVBezelShader.bezelOnlyID)
+    }
+    let url = try XCTUnwrap(GameplayBezelRenderer.presetURL(GameplayBezelRenderer.plainRoomLightID))
+    let container = try ZipCompiledShaderContainer.Decoder(url: url)
+    defer { container.removeExtractedFiles() }
+    XCTAssertFalse(container.shader.parameters.contains { $0.name.hasPrefix("CN_") })
+    XCTAssertTrue(container.shader.passes.last?.textures.contains { $0.name == "ambi_temporal_pass" } == true)
+  }
+
+  private func vgaMonitorRequest(lightsRoom: Bool, effect: ICubeBezels.ScreenEffect) throws -> GameplayBezelRenderer.Request {
+    let bezel = try XCTUnwrap(TVBezelCatalog.bundled.first { $0.id == "vga-monitor" })
+    return .init(bezel: bezel, canvas: TVBezelArtwork.canvas, viewport: CGRect(x: 0, y: 0, width: 1, height: 1),
+                 surfaceAspect: 16.0 / 9.0, pixelWidth: 640, shape: .standard, lightsRoom: lightsRoom,
+                 flatGlass: effect.usesFlatGlass ?? false, screenEffect: effect)
+  }
+
+  private func makeBezel(frame: [String: Float]) throws -> TVBezel {
+    let data = try JSONSerialization.data(withJSONObject: [
+      "id": "lcd-fixture", "name": "LCD Fixture", "artwork": "lcd.skin.json", "lightsRoom": false,
+      "frame": frame, "look": ["shader": "slang:handheld/lcd-grid-v2", "values": ["GRID": 0.5]]
+    ])
+    return try JSONDecoder().decode(TVBezel.self, from: data)
+  }
+
   private func sceneRequest(lightsRoom: Bool) throws -> GameplayBezelRenderer.Request {
     let bezel = try XCTUnwrap(TVBezelCatalog.bundled.first { $0.lightsRoom })
     return .init(bezel: bezel, canvas: TVBezelArtwork.canvas, viewport: CGRect(x: 0, y: 0, width: 1, height: 1),
@@ -88,16 +195,16 @@ final class GameplayBezelTests: XCTestCase {
     let request = try sceneRequest(lightsRoom: false)
     let renderer = GameplayBezelRenderer(loader: { _ in nil })
     let failed = expectation(description: "the session is told")
-    var failedID: String?
-    renderer.didFail = { id in
-      failedID = id
+    var failedVariant: GameplayBezelRenderer.Request.Variant?
+    renderer.didFail = { variant in
+      failedVariant = variant
       failed.fulfill()
     }
     var didLoad = false
     XCTAssertTrue(renderer.update(request, didLoad: { didLoad = true }))
     XCTAssertTrue(renderer.isRequested)
     wait(for: [failed], timeout: 5)
-    XCTAssertEqual(failedID, request.bezel.id)
+    XCTAssertEqual(failedVariant, request.variant)
     XCTAssertFalse(didLoad)
     XCTAssertFalse(renderer.isRequested)
     XCTAssertFalse(renderer.isReady)
