@@ -515,8 +515,13 @@ enum ModPackageClassifier {
               CharacterSet.whitespacesAndNewlines.contains(next) else { continue }
         let continuation = data.suffix(data.count - utf8.utf8.count) + lookahead.prefix(encodingProbeSize)
         if let text = utf8Preview(continuation, lookahead: lookahead.dropFirst(encodingProbeSize)),
-           text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
-        { continue }
+           text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) }) {
+          // With two printable interpretations, prefer Japanese only if the sampled
+          // suffix resumes the same kana script. A split UTF-8 scalar alone is ambiguous.
+          let count = min(lookahead.count, encodingProbeSize) & ~1
+          let suffix = String(data: lookahead.prefix(count), encoding: order)
+          guard suffix?.unicodeScalars.contains(where: { (0x3041 ... 0x30FF).contains($0.value) }) == true else { continue }
+        }
       }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
           CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })

@@ -208,6 +208,8 @@ final class ModPackageClassifierTests: XCTestCase {
     // These next bytes also complete a valid split UTF-8 scalar.
     try XCTUnwrap((kana + "ャ芀").data(using: .utf16BigEndian)).write(to: file)
     XCTAssertEqual(classify().instructions, kana + "ャ…")
+    try XCTUnwrap((kana + "日肀あいう").data(using: .utf16BigEndian)).write(to: file)
+    XCTAssertEqual(classify().instructions, kana + "日…")
     for ending in ["仂耀", "仂迃"] {
       try XCTUnwrap((kana + ending).data(using: .utf16BigEndian)).write(to: file)
       XCTAssertEqual(classify().instructions, kana + "仂…")
