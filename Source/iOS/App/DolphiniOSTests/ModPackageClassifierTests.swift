@@ -199,8 +199,10 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(classify().instructions, prefix + "…")
 
     let kana = String(repeating: "あ", count: 8191)
-    try XCTUnwrap((kana + "日あ").data(using: .utf16BigEndian)).write(to: file)
-    XCTAssertEqual(classify().instructions, kana + "日…")
+    for order in [String.Encoding.utf16BigEndian, .utf16LittleEndian] {
+      try XCTUnwrap((kana + "日あ").data(using: order)).write(to: file)
+      XCTAssertEqual(classify().instructions, kana + "日…")
+    }
   }
 
   func testDescriptiveInstallationGuideFilenames() throws {
