@@ -22,6 +22,7 @@ import MetalKit
       DispatchQueue.main.async { self.activePresetPath = path }
     }
   }
+
   /// The game picture cut out of the core's frame, when the frame is larger than the picture. Video thread only.
   private var pictureTexture: MTLTexture?
   private weak var bezelRenderer: GameplayBezelRenderer?
