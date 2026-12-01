@@ -320,12 +320,12 @@ struct EmulationServerConnectionFields: View {
     guard connection == nil else { return }
     errorMessage = nil
     let attemptedAddress = address
+    let entered = token.trimmingCharacters(in: .whitespacesAndNewlines)
     let target = Result { try discoveredServer ?? EmulationServer(address: attemptedAddress) }
     connection = Task {
       defer { connection = nil }
       do {
         let server = try target.get()
-        let entered = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let credential = entered.isEmpty ? KeychainService.getPassword(for: server.id) : entered
         if let credential, !EmulationServerLibrary.isValidToken(credential) {
           throw EmulationServerLibrary.ServerError.accessDenied
@@ -334,9 +334,8 @@ struct EmulationServerConnectionFields: View {
       } catch EmulationServerLibrary.ServerError.accessDenied {
         guard !Task.isCancelled, address == attemptedAddress else { return }
         requiresCredential = true
-        if token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        if entered.isEmpty,
            let server = try? target.get(),
-           KeychainService.getPassword(for: server.id) == nil,
            server.origin.scheme == "https" || allowPairingHTTP {
           pairing = server
         } else {
