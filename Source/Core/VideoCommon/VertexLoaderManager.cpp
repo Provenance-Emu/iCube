@@ -25,6 +25,7 @@
 #include "VideoCommon/BPMemory.h"
 #include "VideoCommon/CPMemory.h"
 #include "VideoCommon/DataReader.h"
+#include "VideoCommon/IndexGenerator.h"
 #include "VideoCommon/NativeVertexFormat.h"
 #include "VideoCommon/Statistics.h"
 #include "VideoCommon/VertexLoaderBase.h"
@@ -53,7 +54,7 @@ static VertexLoaderMap s_vertex_loader_map;
 // TODO - change into array of pointers. Keep a map of all seen so far.
 
 // iCube (jitless): scratch buffer for re-running the CPU loader over the trailing three vertices
-// to populate the position cache after a GPU-compute decode. Single-threaded (video thread) use.
+// to populate the vertex caches after a skipped or GPU-decoded draw. Single-threaded (video thread) use.
 static std::vector<u8> s_cpu_cache_scratch;
 
 Common::EnumMap<u8*, CPArray::TexCoord7> cached_arraybases;
@@ -399,6 +400,15 @@ static bool CanSplit(OpcodeDecoder::Primitive primitive)
   }
 }
 
+// Z-freeze uses the final three positions. Lighting uses the final normal, tangent and binormal.
+static void UpdateTrailingVertexCaches(VertexLoaderBase* loader, const u8* src, int count)
+{
+  const int tail = std::min(count, 3);
+  const u8* tail_src = src + static_cast<size_t>(loader->m_vertex_size) * (count - tail);
+  s_cpu_cache_scratch.resize(static_cast<size_t>(tail) * loader->m_native_vtx_decl.stride + 4);
+  loader->RunVertices(tail_src, s_cpu_cache_scratch.data(), tail);
+}
+
 template <bool IsPreprocess>
 int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int count, const u8* src)
 {
@@ -435,6 +445,19 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
                                             loader->m_native_vertex_format->GetVertexDeclaration());
     }
 
+    const bool can_split = CanSplit(primitive);
+    if (!can_split && static_cast<u32>(count) > IndexGenerator::GetMaxVertexCount(primitive))
+        [[unlikely]]
+    {
+      // Consume the full FIFO payload without attempting to submit a partial strip.
+      WARN_LOG_FMT(VIDEO, "Skipping unsplittable draw with {} vertices (limit {})", count,
+                   IndexGenerator::GetMaxVertexCount(primitive));
+      // A pending triangle batch still needs its own cached positions for Z-freeze.
+      g_vertex_manager->Flush();
+      UpdateTrailingVertexCaches(loader, src, count);
+      return size;
+    }
+
     // CPUCull's performance increase comes from encoding fewer GPU commands, not sending less data
     // Therefore it's only useful to check if culling could remove a flush
     bool can_cpu_cull = g_ActiveConfig.bCPUCull &&
@@ -451,7 +474,7 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
     do
     {
       const int max_vertices = 16380;  // Max is 16383, but 16380 is divisible by both 4 and 3
-      const int run = CanSplit(primitive) && count > max_vertices ? max_vertices : count;
+      const int run = can_split && count > max_vertices ? max_vertices : count;
       count -= run;
       // iCube (jitless): when GPU-compute vertex decode is enabled, the compute kernel writes
       // straight into the streaming vertex buffer the following draw consumes. CPU cull reads that
@@ -473,16 +496,7 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
       if (try_gpu_decode &&
           g_vertex_manager->TryComputeDecodeVertices(loader, src, dst.GetPointer(), run))
       {
-        // The GPU decoded the bulk vertices into the streaming buffer, but the per-vertex CPU side
-        // effects (the trailing-three position cache used by zfreeze CalculateZSlope and lighting)
-        // were skipped. Re-run the CPU loader for just the last min(3, run) vertices into a scratch
-        // buffer: the software loader populates position_cache[m_remaining] for m_remaining < 3, so
-        // decoding the final three vertices reproduces exactly the cache state a full CPU run would
-        // leave. The scratch native output is discarded (the GPU already wrote the real buffer).
-        const int tail = std::min(run, 3);
-        const u8* tail_src = src + static_cast<size_t>(loader->m_vertex_size) * (run - tail);
-        s_cpu_cache_scratch.resize(static_cast<size_t>(tail) * stride + 4);
-        loader->RunVertices(tail_src, s_cpu_cache_scratch.data(), tail);
+        UpdateTrailingVertexCaches(loader, src, run);
         num_loaded = run;
       }
       else

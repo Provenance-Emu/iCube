@@ -324,12 +324,16 @@ void IndexGenerator::AddExternalIndices(const u16* indices, u32 num_indices, u32
   m_base_index += num_vertices;
 }
 
+u32 IndexGenerator::GetMaxVertexCount(OpcodeDecoder::Primitive primitive)
+{
+  if (g_Config.UseVSForLinePointExpand() && primitive >= OpcodeDecoder::Primitive::GX_DRAW_LINES)
+    return UINT16_MAX >> 2;
+  return UINT16_MAX;
+}
+
 u32 IndexGenerator::GetRemainingIndices(OpcodeDecoder::Primitive primitive) const
 {
-  u32 max_index = UINT16_MAX;
-
-  if (g_Config.UseVSForLinePointExpand() && primitive >= OpcodeDecoder::Primitive::GX_DRAW_LINES)
-    max_index >>= 2;
+  const u32 max_index = GetMaxVertexCount(primitive);
 
   // Although we reserve UINT16_MAX for primitive restart, we aren't allowed to use that as an
   // actual index. But, the maximum number of vertices a game can send is UINT16_MAX, so up to
