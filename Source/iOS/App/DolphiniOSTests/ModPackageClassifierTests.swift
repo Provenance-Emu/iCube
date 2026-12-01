@@ -205,6 +205,9 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(classify().instructions, ascii + "…")
 
     let kana = String(repeating: "あ", count: 8191)
+    // These next bytes also complete a valid split UTF-8 scalar.
+    try XCTUnwrap((kana + "ャ芀").data(using: .utf16BigEndian)).write(to: file)
+    XCTAssertEqual(classify().instructions, kana + "ャ…")
     for order in [String.Encoding.utf16BigEndian, .utf16LittleEndian] {
       try XCTUnwrap((kana + "日あ").data(using: order)).write(to: file)
       XCTAssertEqual(classify().instructions, kana + "日…")

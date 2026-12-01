@@ -454,7 +454,6 @@ enum ModPackageClassifier {
     }
     if encoding == .utf8 {
       let utf8 = utf8Preview(payload, lookahead: lookahead)
-      if let utf8, utf8.utf8.count < payload.count, !utf8.utf8.contains(0) { return utf8 }
       if let text = plausibleUTF16(payload, utf8: utf8) { return text }
       if let utf8 { return utf8.utf8.contains(0) ? nil : utf8 }
     } else {
