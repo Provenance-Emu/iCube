@@ -55,7 +55,8 @@ final class SettingsSnapshots {
   /// Rows of `{key, a, b}` for every key whose `["value"]` differs between the two
   /// snapshots (added/removed keys included — `a`/`b` is `NSNull()` on the missing side).
   static func diff(_ a: [String: Any], _ b: [String: Any]) -> [[String: Any]] {
-    DebugEventBus.settingsDiff(old: a, new: b).map { ["key": $0.key, "a": $0.old ?? NSNull(), "b": $0.new ?? NSNull()] }
-      .sorted { ($0["key"] as! String) < ($1["key"] as! String) }
+    DebugEventBus.settingsDiff(old: a, new: b)
+      .sorted { $0.key < $1.key }
+      .map { ["key": $0.key, "a": $0.old ?? NSNull(), "b": $0.new ?? NSNull()] }
   }
 }

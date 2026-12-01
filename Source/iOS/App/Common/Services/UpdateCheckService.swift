@@ -42,11 +42,10 @@ class UpdateCheckService: UIResponder, UIApplicationDelegate {
 
       let possibleJson = try? JSONSerialization.jsonObject(with: unwrappedData)
 
-      guard let json = possibleJson as? NSDictionary else {
+      guard let json = possibleJson as? [String: Any],
+            let updateRequiredBuilds = json["kbs"] as? [String] else {
         return
       }
-
-      let updateRequiredBuilds = json["kbs"] as! [String]
 
       if updateRequiredBuilds.contains(currentVersion.userFacing) {
         userDefaults.set(true, forKey: "update_required")
@@ -74,8 +73,8 @@ class UpdateCheckService: UIResponder, UIApplicationDelegate {
       #endif
       #endif
 
-      let versionInfo = json[key] as! [AnyHashable: Any]
-      let newVersionStr = versionInfo["version"] as! String
+      guard let versionInfo = json[key] as? [AnyHashable: Any],
+            let newVersionStr = versionInfo["version"] as? String else { return }
 
       let newVersion = DOLAppVersion(jsonVersion: newVersionStr)
 

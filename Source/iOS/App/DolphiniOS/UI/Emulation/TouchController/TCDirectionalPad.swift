@@ -60,7 +60,7 @@ class TCDirectionalPad: UIView {
   }
 
   @objc func handleLongPress(gesture: UILongPressGestureRecognizer) {
-    let imageView = gesture.view as! UIImageView
+    guard let imageView = gesture.view as? UIImageView else { return }
     let point = gesture.location(in: self)
     var buttonPresses: [Bool] = [false, false, false, false]
 

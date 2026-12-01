@@ -28,7 +28,9 @@ import UIKit
 
     // Load ourselves from the nib
     let name = String(describing: type(of: self))
-    let view = Bundle(for: type(of: self)).loadNibNamed(name, owner: self, options: nil)![0] as! UIView
+    guard let view = Bundle(for: type(of: self)).loadNibNamed(name, owner: self, options: nil)?.first as? UIView else {
+      preconditionFailure("Expected a view at the root of the \(name) nib")
+    }
     view.frame = bounds
     addSubview(view)
 

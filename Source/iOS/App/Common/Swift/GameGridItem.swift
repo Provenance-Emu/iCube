@@ -590,7 +590,7 @@ struct GameGridItem: View {
             .allowsHitTesting(false)
         }
 
-        ModTileBadge(info: moddedInfo, count: moddedVariants.count, cardSize: cardSize)
+        ModTileBadge(info: moddedInfo, variantCount: moddedVariants.count, cardSize: cardSize)
       }
 
       // Title and platform, after iFly's cards: a two-line semibold title over the platform tag in that
@@ -833,7 +833,7 @@ struct GameGridItem: View {
             .padding(8)
           }
 
-          ModTileBadge(info: moddedInfo, count: moddedVariants.count, cardSize: cardSize)
+          ModTileBadge(info: moddedInfo, variantCount: moddedVariants.count, cardSize: cardSize)
         }
 
         VStack(alignment: .leading, spacing: 6) {

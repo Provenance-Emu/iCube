@@ -270,7 +270,8 @@ final class WebDAVSource: RemoteLibrarySource, Identifiable {
         #endif
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            guard let response = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            let code = response.statusCode
             #if canImport(os)
             Self.logger.info("HTTP resp \(code, privacy: .public) for \(method, privacy: .public) \(url.absoluteString, privacy: .public) length=\(data.count, privacy: .public)")
             #endif
@@ -281,7 +282,7 @@ final class WebDAVSource: RemoteLibrarySource, Identifiable {
                 let (gcode, gdata, gresp) = try await request("GET", url: url, headers: hdrs, body: nil)
                 return (gcode, gdata, gresp)
             }
-            return (code, data, resp as! HTTPURLResponse)
+            return (code, data, response)
         } catch {
             #if canImport(os)
             Self.logger.error("HTTP error for \(method, privacy: .public) \(url.absoluteString, privacy: .public): \(error.localizedDescription, privacy: .public)")
