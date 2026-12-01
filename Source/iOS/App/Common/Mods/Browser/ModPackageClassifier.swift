@@ -439,10 +439,11 @@ enum ModPackageClassifier {
       // even when only one low byte is printable ASCII.
       let shortLatin = data.count == 4 && (data[0] == 0 && data[2] == 0 || data[1] == 0 && data[3] == 0) &&
         data.filter { $0 != 0 }.count == 2 && data.allSatisfy { $0 == 0 || isTextASCII($0) || $0 >= 0xA0 }
-      let requiredASCII = shortLatin ? 1 : 2
-      if bigEndianASCII >= requiredASCII, bigEndianASCII > littleEndianASCII {
+      if shortLatin {
+        encoding = data[0] == 0 ? .utf16BigEndian : .utf16LittleEndian
+      } else if bigEndianASCII >= 2, bigEndianASCII > littleEndianASCII {
         encoding = .utf16BigEndian
-      } else if littleEndianASCII >= requiredASCII, littleEndianASCII > bigEndianASCII {
+      } else if littleEndianASCII >= 2, littleEndianASCII > bigEndianASCII {
         encoding = .utf16LittleEndian
       } else {
         encoding = .utf8

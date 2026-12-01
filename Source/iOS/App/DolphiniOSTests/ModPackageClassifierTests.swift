@@ -174,7 +174,7 @@ final class ModPackageClassifierTests: XCTestCase {
     for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
       try XCTUnwrap(text.data(using: encoding)).write(to: file)
       XCTAssertEqual(classify().instructions, text)
-      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка", "é!"] {
+      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка", "é!", "éà"] {
         try XCTUnwrap(instructions.data(using: encoding)).write(to: file)
         XCTAssertEqual(classify().instructions, instructions)
       }
