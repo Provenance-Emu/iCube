@@ -93,8 +93,7 @@ std::string VideoBackendBase::BadShaderFilename(const char* shader_stage, int co
 
 // Run from the CPU thread (from VideoInterface.cpp)
 void VideoBackendBase::Video_OutputXFB(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
-                                       u32 native_frame_height, u32 interlaced_field_height,
-                                       u64 ticks)
+                                       u32 native_frame_height, u64 ticks)
 {
   if (!m_initialized || !g_presenter)
     return;
@@ -124,8 +123,7 @@ void VideoBackendBase::Video_OutputXFB(u32 xfb_addr, u32 fb_width, u32 fb_stride
   const auto next_swap_estimated_time = core_timing.GetTargetHostTime(next_swap_estimated_ticks);
 
   AsyncRequests::GetInstance()->PushEvent([=] {
-    g_presenter->SetNextSwapEstimatedTime(next_swap_estimated_ticks, next_swap_estimated_time,
-                                          interlaced_field_height);
+    g_presenter->SetNextSwapEstimatedTime(next_swap_estimated_ticks, next_swap_estimated_time);
   });
 }
 

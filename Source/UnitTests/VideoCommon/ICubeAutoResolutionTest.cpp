@@ -26,6 +26,9 @@ static_assert(ImmediateFrameHeight(240, 240) == 480);
 static_assert(ImmediateFrameHeight(480, 240) == 480);
 static_assert(ImmediateFrameHeight(240, 0) == 240);
 static_assert(ImmediateFrameHeight(448, 240) == 448);
+// Immediate output may start before the VI has scanned out any XFB.
+static_assert(IntegralScale(720, ImmediateFrameHeight(480, 0)) == 2);
+static_assert(IntegralScale(720, ImmediateFrameHeight(240, 240)) == 2);
 
 struct Picture
 {

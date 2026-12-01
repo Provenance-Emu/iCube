@@ -207,6 +207,8 @@ void VideoInterfaceManager::DoState(PointerWrap& p)
   p.Do(m_viskip_skip_current_field);
   p.Do(m_viskip_consecutive_skips);
   p.Do(m_viskip_fields_since_present);
+  if (p.IsReadMode())
+    UpdateInterlacedXFBFieldHeight();
 }
 
 // Executed after Init, before game boot
@@ -842,6 +844,7 @@ float VideoInterfaceManager::GetAspectRatio() const
 
 void VideoInterfaceManager::UpdateParameters()
 {
+  UpdateInterlacedXFBFieldHeight();
   const u32 equ_hl = 3 * m_vertical_timing_register.EQU;
   const u32 acv_hl = 2 * m_vertical_timing_register.ACV;
 
@@ -863,6 +866,13 @@ void VideoInterfaceManager::UpdateParameters()
   m_even_field_last_hl = m_even_field_first_hl + acv_hl - 1;
 
   UpdateRefreshRate();
+}
+
+void VideoInterfaceManager::UpdateInterlacedXFBFieldHeight()
+{
+  // Publish this alongside VI mode changes, including while the VI has no XFB address.
+  m_interlaced_xfb_field_height.store(IsInterlacedVideoMode() ? m_vertical_timing_register.ACV : 0,
+                                      std::memory_order_relaxed);
 }
 
 void VideoInterfaceManager::UpdateRefreshRate()
@@ -947,7 +957,6 @@ void VideoInterfaceManager::OutputField(FieldType field, u64 ticks)
   u32 fbHeight = m_vertical_timing_register.ACV;
   const u32 native_frame_height =
       VideoCommon::ICubeAutoResolution::VIFrameHeight(fbHeight, interlaced_video_mode);
-  const u32 interlaced_field_height = interlaced_video_mode ? fbHeight : 0;
 
   u32 xfbAddr;
 
@@ -1001,7 +1010,7 @@ void VideoInterfaceManager::OutputField(FieldType field, u64 ticks)
   // would need to collate all changes to the VI registers during scanout.
   if (xfbAddr)
     g_video_backend->Video_OutputXFB(xfbAddr, fbWidth, fbStride, fbHeight, native_frame_height,
-                                     interlaced_field_height, ticks);
+                                     ticks);
 }
 
 void VideoInterfaceManager::BeginField(FieldType field, u64 ticks)

@@ -15,6 +15,8 @@
 
 #include "Present.h"
 #include "VideoCommon/AbstractGfx.h"
+#include "VideoCommon/BPFunctions.h"
+#include "VideoCommon/BPMemory.h"
 #include "VideoCommon/FrameDumper.h"
 #include "VideoCommon/FramebufferManager.h"
 #include "VideoCommon/ICubeAutoResolution.h"
@@ -25,6 +27,7 @@
 #include "VideoCommon/VideoConfig.h"
 #include "VideoCommon/VideoEvents.h"
 #include "VideoCommon/Widescreen.h"
+#include "VideoCommon/XFMemory.h"
 
 std::unique_ptr<VideoCommon::Presenter> g_presenter;
 
@@ -177,11 +180,13 @@ bool Presenter::FetchXFB(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_heigh
 void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
                        u32 native_frame_height, u64 ticks, TimePoint presentation_time)
 {
+  // Consume the request with the duplicate-frame decision. A later request survives this present.
+  const bool picture_refresh = IsICubeAutoResolution() && s_icube_picture_changed.TestAndClear();
   const bool auto_output_changed =
       IsICubeAutoResolution() &&
       (m_last_xfb_width != fb_width || m_last_xfb_height != fb_height ||
        m_icube_native_xfb_height != native_frame_height || m_surface_resized.IsSet() ||
-       m_surface_changed.IsSet() || s_icube_picture_changed.IsSet() ||
+       m_surface_changed.IsSet() || picture_refresh ||
        AutoIntegralScale() != g_framebuffer_manager->GetEFBScale());
   m_icube_native_xfb_height = native_frame_height;
   bool is_duplicate = FetchXFB(xfb_addr, fb_width, fb_stride, fb_height, ticks);
@@ -237,7 +242,8 @@ void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
   }
 }
 
-void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height)
+void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
+                              bool restoring_state)
 {
   if (m_immediate_swap_happened_this_field.exchange(true, std::memory_order_relaxed) &&
       Config::Get(Config::GFX_HACK_CAP_IMMEDIATE_XFB))
@@ -247,10 +253,11 @@ void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_
 
   const u64 ticks = m_next_swap_estimated_ticks;
 
-  if (m_icube_interlaced_field_height)
+  if (USE_ICUBE_AUTO_RESOLUTION && !restoring_state)
   {
+    const auto& vi = Core::System::GetInstance().GetVideoInterface();
     m_icube_native_xfb_height =
-        ICubeAutoResolution::ImmediateFrameHeight(fb_height, *m_icube_interlaced_field_height);
+        ICubeAutoResolution::ImmediateFrameHeight(fb_height, vi.GetInterlacedXFBFieldHeight());
   }
   FetchXFB(xfb_addr, fb_width, fb_stride, fb_height, ticks);
 
@@ -274,12 +281,10 @@ void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_
   video_events.after_present_event.Trigger(present_info);
 }
 
-void Presenter::SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time,
-                                         u32 interlaced_field_height)
+void Presenter::SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time)
 {
   m_next_swap_estimated_ticks = ticks;
   m_next_swap_estimated_time = host_time;
-  m_icube_interlaced_field_height = interlaced_field_height;
 }
 
 void Presenter::ProcessFrameDumping(u64 ticks) const
@@ -734,6 +739,10 @@ void Presenter::UpdateICubeAutoResolution(const MathUtil::Rectangle<int>& target
   if (IsICubeAutoResolution() && AutoIntegralScale() != g_framebuffer_manager->GetEFBScale())
   {
     g_framebuffer_manager->RecreateEFBFramebuffer(EFB_SCALE_AUTO_INTEGRAL);
+    // Scissor conversion uses the current framebuffer height on lower-left-origin backends.
+    g_framebuffer_manager->BindEFBFramebuffer();
+    BPFunctions::SetScissorAndViewport(g_framebuffer_manager.get(), bpmem.scissorTL,
+                                       bpmem.scissorBR, bpmem.scissorOffset, xfmem.viewport);
     Core::System::GetInstance().GetPixelShaderManager().Dirty();
   }
 }
@@ -1039,7 +1048,6 @@ void Presenter::Present(PresentInfo* present_info)
   m_upscaled_xfb = nullptr;
   if (USE_ICUBE_AUTO_RESOLUTION)
   {
-    s_icube_picture_changed.Clear();
     m_icube_drawable_height = 0;
     m_icube_bezel_picture_height = 0;
   }
@@ -1221,8 +1229,7 @@ void Presenter::DoState(PointerWrap& p)
     // The save state stores the texture height but does not record whether it was a field.
     // Keep the current scale until the next live swap supplies fresh native geometry.
     m_icube_native_xfb_height = 0;
-    m_icube_interlaced_field_height.reset();
-    ImmediateSwap(m_last_xfb_addr, m_last_xfb_width, m_last_xfb_stride, m_last_xfb_height);
+    ImmediateSwap(m_last_xfb_addr, m_last_xfb_width, m_last_xfb_stride, m_last_xfb_height, true);
   }
 }
 

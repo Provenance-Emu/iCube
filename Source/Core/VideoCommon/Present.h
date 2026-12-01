@@ -14,7 +14,6 @@
 #include <array>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <tuple>
 
 class AbstractTexture;
@@ -38,9 +37,10 @@ public:
 
   void ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height, u32 native_frame_height,
               u64 ticks, TimePoint presentation_time);
-  void ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height);
+  void ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
+                     bool restoring_state = false);
 
-  void SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time, u32 interlaced_field_height);
+  void SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time);
 
   void Present(PresentInfo* present_info = nullptr);
   void ClearLastXfbId() { m_last_xfb_id = std::numeric_limits<u64>::max(); }
@@ -165,7 +165,6 @@ private:
   u32 m_icube_drawable_height = 0;
   u32 m_icube_bezel_picture_height = 0;
   u32 m_icube_native_xfb_height = 0;
-  std::optional<u32> m_icube_interlaced_field_height;
   u32 m_icube_auto_scale = 1;
 
   RcTcacheEntry m_xfb_entry;
