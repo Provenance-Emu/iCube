@@ -627,6 +627,7 @@ let iCubeTests = Target.target(
     ],
     dependencies: [
         .target(name: "iCube"),
+        .package(product: "ContinuityKit"),
         // Hardware-free audio regressions exercise the packaged CoreAudio DSP directly.
         .xcframework(path: "../../../build/xcframework/PVlibDolphin.xcframework"),
         // `.target(name: "iCube")` alone doesn't make a package the app links importable here —
