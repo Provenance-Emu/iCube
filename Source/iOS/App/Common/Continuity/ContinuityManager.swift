@@ -239,13 +239,14 @@ final class ContinuityManager: ObservableObject {
       lastError = L("This game cannot be offered to nearby devices.")
       return
     }
-    guard let medium = TVEmulationBridge.handoffMedium(gameID: game.gameID, filePath: game.filePath, discNumber: game.discNumber, revision: game.revision) else {
+    let boot = TVEmulationBridge.currentSessionIdentifier()
+    guard let medium = TVEmulationBridge.handoffMedium(gameID: game.gameID, filePath: game.filePath, platform: game.platform,
+                                                       discNumber: game.discNumber, revision: game.revision) else {
       lastError = L("This game cannot be offered to nearby devices.")
       return
     }
     let generation = UUID()
     handoffGeneration = generation
-    let boot = TVEmulationBridge.currentSessionIdentifier()
     let previous = savedStateHost
     savedStateHost = nil
     activeSession = session
@@ -258,12 +259,15 @@ final class ContinuityManager: ObservableObject {
         try ContinuityFileDigestCache.shared.digest(at: disc)
       }.value
       guard generation == handoffGeneration else { return }
-      guard boot == TVEmulationBridge.currentSessionIdentifier(), medium.uint64Value == TVEmulationBridge.currentMediumGeneration() else {
+      guard medium == TVEmulationBridge.handoffMedium(gameID: game.gameID, filePath: game.filePath, platform: game.platform,
+                                                      discNumber: game.discNumber, revision: game.revision),
+        boot == TVEmulationBridge.currentSessionIdentifier() else {
         lastError = L("This game cannot be offered to nearby devices.")
         await endHandoff()
         return
       }
-      await liveHandoff.begin(session, boot: boot, medium: medium.uint64Value, disc: disc, digest: digest)
+      await liveHandoff.begin(session, boot: boot, medium: medium.uint64Value, disc: disc, digest: digest,
+                              wadRevision: game.platform == 3 ? game.revision : nil)
       guard generation == handoffGeneration else { return }
       let host = try makeSecureHost(generation: generation)
       handoffHost = host

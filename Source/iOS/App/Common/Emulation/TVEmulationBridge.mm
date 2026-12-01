@@ -27,6 +27,7 @@
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
 #import "Core/Config/WiimoteSettings.h"
+#include "Core/Boot/Boot.h"
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
 #include "Core/HW/DVD/DVDInterface.h"
@@ -234,6 +235,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (NSNumber*)handoffMediumForGame:(NSString*)gameID
                          filePath:(NSString*)filePath
+                         platform:(NSInteger)platform
                        discNumber:(NSInteger)discNumber
                          revision:(NSInteger)revision
 {
@@ -245,10 +247,18 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     return nil;
   auto& dvd = system.GetDVDThread();
   const char* path = filePath.fileSystemRepresentation;
-  if (!path || system.GetDVDInterface().HasPendingDiscChange(guard) || discNumber < 0 ||
-      discNumber > UINT8_MAX || revision < 0 || revision > UINT16_MAX ||
-      !dvd.MatchesDisc(path, gameID.UTF8String, discNumber, revision))
+  if (!path || revision < 0 || revision > UINT16_MAX)
     return nil;
+  if (platform == static_cast<NSInteger>(DiscIO::Platform::WiiWAD))
+  {
+    if (!CBoot::MatchesBootedWAD(guard, path, revision))
+      return nil;
+  }
+  else if (system.GetDVDInterface().HasPendingDiscChange(guard) || discNumber < 0 ||
+           discNumber > UINT8_MAX || !dvd.MatchesDisc(path, gameID.UTF8String, discNumber, revision))
+  {
+    return nil;
+  }
   return @(dvd.GetMediumGeneration());
 }
 

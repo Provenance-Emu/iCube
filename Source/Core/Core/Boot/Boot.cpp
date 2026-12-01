@@ -34,6 +34,7 @@
 #include "Core/Config/MainSettings.h"
 #include "Core/Config/SYSCONFSettings.h"
 #include "Core/ConfigManager.h"
+#include "Core/Core.h"
 #include "Core/FifoPlayer/FifoPlayer.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HW/DVD/AMMediaboard.h"
@@ -277,7 +278,11 @@ std::unique_ptr<BootParameters> BootParameters::GenerateFromFile(std::vector<std
   {
     std::unique_ptr<DiscIO::VolumeWAD> wad = DiscIO::CreateWAD(path);
     if (wad)
-      return std::make_unique<BootParameters>(std::move(*wad), std::move(boot_session_data_));
+    {
+      auto boot = std::make_unique<BootParameters>(std::move(*wad), std::move(boot_session_data_));
+      boot->wad_path = std::move(path);
+      return boot;
+    }
   }
 
   if (extension == ".json")
@@ -528,10 +533,32 @@ static void CopyDefaultExceptionHandlers(Core::System& system)
     memory.Write_U32(RFI_INSTRUCTION, address);
 }
 
+namespace
+{
+struct BootedWAD
+{
+  std::string path;
+  u64 title_id;
+  u16 revision;
+};
+
+std::optional<BootedWAD> s_booted_wad;
+}  // namespace
+
+bool CBoot::MatchesBootedWAD(const Core::CPUThreadGuard& guard, std::string_view path,
+                             u16 revision)
+{
+  const auto& config = SConfig::GetInstance();
+  return Core::IsRunning(guard.GetSystem()) && s_booted_wad &&
+         s_booted_wad->path == path && s_booted_wad->revision == revision &&
+         s_booted_wad->title_id == config.GetTitleID() && revision == config.GetRevision();
+}
+
 // Third boot step after BootManager and Core. See Call schedule in BootManager.cpp
 bool CBoot::BootUp(Core::System& system, const Core::CPUThreadGuard& guard,
                    std::unique_ptr<BootParameters> boot)
 {
+  s_booted_wad.reset();
   SConfig& config = SConfig::GetInstance();
 
   // Triforce systems are region free and always must use the NTSC video mode
@@ -716,6 +743,13 @@ bool CBoot::BootUp(Core::System& system, const Core::CPUThreadGuard& guard,
     return false;
 
   DiscIO::Riivolution::ApplyGeneralMemoryPatches(guard, boot->riivolution_patches);
+
+  if (const auto* wad = std::get_if<DiscIO::VolumeWAD>(&boot->parameters);
+      wad && !boot->wad_path.empty())
+  {
+    const auto& tmd = wad->GetTMD();
+    s_booted_wad = BootedWAD{std::move(boot->wad_path), tmd.GetTitleId(), tmd.GetTitleVersion()};
+  }
 
   return true;
 }

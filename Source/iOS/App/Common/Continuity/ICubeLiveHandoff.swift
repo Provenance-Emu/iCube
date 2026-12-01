@@ -12,6 +12,7 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
     let boot: UInt64
     let disc: URL
     let digest: ContinuityFileDigestCache.Digest
+    let wadRevision: Int?
   }
 
   private var offer: Offer?
@@ -26,16 +27,25 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
     return .init(key: UUID().uuidString, identity: identity)
   }
 
-  func begin(_ session: ContinuityV2Session, boot: UInt64, medium: UInt64, disc: URL, digest: ContinuityFileDigestCache.Digest) {
-    offer = Offer(session: .init(description: session), medium: medium, boot: boot, disc: disc, digest: digest)
+  func begin(_ session: ContinuityV2Session, boot: UInt64, medium: UInt64, disc: URL, digest: ContinuityFileDigestCache.Digest,
+             wadRevision: Int? = nil) {
+    offer = Offer(session: .init(description: session), medium: medium, boot: boot, disc: disc, digest: digest, wadRevision: wadRevision)
   }
 
   func end() { offer = nil }
 
   func currentSession() async -> ContinuityV2ActiveSession? {
     guard let current = offer,
-          await MainActor.run(body: { TVEmulationBridge.currentSessionIdentifier() == current.boot &&
-              TVEmulationBridge.currentMediumGeneration() == current.medium
+          await MainActor.run(body: {
+            if let revision = current.wadRevision {
+              guard let gameID = current.session.description.identity.gameId,
+                    let medium = TVEmulationBridge.handoffMedium(gameID: gameID, filePath: current.disc.path,
+                                                                 platform: 3, discNumber: 0, revision: revision),
+                    medium.uint64Value == current.medium else { return false }
+            } else if TVEmulationBridge.currentMediumGeneration() != current.medium {
+              return false
+            }
+            return TVEmulationBridge.currentSessionIdentifier() == current.boot
           }),
           offer?.session.id == current.session.id else { return nil }
     return current.session
