@@ -110,9 +110,10 @@ jobs:
             DEVELOPER_DIR="$DEV" xcodebuild -downloadComponent MetalToolchain
           fi
 
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
           submodules: 'recursive'
+          fetch-depth: 0
 
       # - name: Set Xcode Version
       #   run: sudo xcode-select -s /Applications/Xcode_14.2.app
@@ -152,39 +153,17 @@ jobs:
           echo "XCODE_CONFIGURATION_TS=Release (TrollStore)" >> $GITHUB_ENV
           echo "DEB_CONTROL_NAME=control-normal" >> $GITHUB_ENV
       
-      # PVlibDolphin.xcframework is a PREBUILT dependency the Xcode project links
-      # against (build/xcframework/PVlibDolphin-ios*.framework). Nothing in CI
-      # ever produced it, so the archive died with
-      #   error: There is no XCFramework found at .../build/xcframework/PVlibDolphin...
-      # It existed only on a machine that had run BuildiOSXCFramework.py by hand.
-      #
-      # All four slices the pbxproj references: OS64 / SIMULATORARM64 (iOS
-      # device + simulator) and TVOS / SIMULATOR_TVOS. The iOS archive alone
-      # would only need the first two, but the project carries file references
-      # to all four, and a reference Xcode cannot resolve is a build error
-      # rather than a skipped target. The standalone core distribution also includes Catalyst.
-      #
-      # The script builds incrementally, so cache build/ with a PREFIX restore
-      # key rather than an exact one: a near-miss still restores the previous
-      # object files and only the delta is recompiled. Saving is split out so a
-      # later failure does not discard a completed Dolphin build.
-      - name: Restore Dolphin xcframework cache
-        id: dolphincache
+      - name: Prepare the released Dolphin core and symbols
         if: ${{ !inputs.export_core }}
-        uses: actions/cache/restore@v4
-        with:
-          path: build
-          key: dolphin-xcf-${{ runner.os }}-${{ github.sha }}
-          restore-keys: |
-            dolphin-xcf-${{ runner.os }}-
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash Tools/release-audit/prepare-release-core.sh
 
-      # Run 39389325141 exhausted the Studio disk while archiving the fourth
-      # required slice. Check capacity before starting the core, keeping all
-      # four slices and the static dependency configuration unchanged.
       - name: Check core build disk space
+        if: inputs.export_core
         env:
           DOL_MIN_FREE_DISK_GB: ${{ vars.DOL_MIN_FREE_DISK_GB || '20' }}
-          CORE_SLICE_COUNT: ${{ inputs.export_core && '5' || '4' }}
+          CORE_SLICE_COUNT: '5'
         run: |
           set -euo pipefail
           df -h .
@@ -213,19 +192,8 @@ jobs:
           PY
 
       - name: Build PVlibDolphin xcframework
-        id: dolphinbuild
-        run: |
-          set -euo pipefail
-          if [ -d build/xcframework/PVlibDolphin-ios.framework ]; then
-            echo "  cached slices present, letting the script confirm incrementally"
-          fi
-          args=(--platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS)
-          if [[ "${{ inputs.export_core }}" == "true" ]]; then
-            args+=(MAC_CATALYST --clean)
-          fi
-          python3 BuildiOSXCFramework.py "${args[@]}"
-          echo "--- produced ---"
-          ls -d build/xcframework/* 2>/dev/null || { echo "::error::BuildiOSXCFramework.py produced no xcframework output"; exit 1; }
+        if: inputs.export_core
+        run: python3 BuildiOSXCFramework.py --platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS MAC_CATALYST --clean
 
       - name: Package standalone Dolphin core
         if: inputs.export_core
@@ -244,13 +212,6 @@ jobs:
           name: PVlibDolphin-xcframework-${{ github.sha }}
           path: ${{ runner.temp }}/PVlibDolphin.xcframework.zip
           if-no-files-found: error
-
-      - name: Save Dolphin xcframework cache
-        if: always() && !inputs.export_core && steps.dolphinbuild.outcome == 'success'
-        uses: actions/cache/save@v4
-        with:
-          path: build
-          key: dolphin-xcf-${{ runner.os }}-${{ github.sha }}
 
       # Generate the Xcode project from Project.swift. The hand-maintained
       # DolphiniOS.xcodeproj this replaced has been deleted.
@@ -314,6 +275,11 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      - name: Check archived Dolphin binaries against the release symbols
+        if: ${{ !inputs.export_core }}
+        run: |
+          bash Tools/release-audit/check-sideload-archives.sh
+
       - name: Build IPA Files
         run: |
           mkdir "${{ github.workspace }}/products"
@@ -347,7 +313,7 @@ jobs:
       # Skipped on pull requests (they publish nothing); warns and continues without the token,
       # and is continue-on-error so symbol upload can never block the alpha.
       - name: Upload dSYMs to Sentry
-        if: success() && github.event_name != 'pull_request'
+        if: success() && !inputs.export_core && github.event_name != 'pull_request'
         continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -368,20 +334,12 @@ jobs:
           for archive in NonJailbroken Jailbroken TrollStore; do
             UPLOAD_PATHS+=("${{ github.workspace }}/archives/${archive}.xcarchive/dSYMs")
           done
-          CORE_DSYMS=()
-          while IFS= read -r d; do CORE_DSYMS+=("$d"); done < <(
-            find build-*-Release -name '*.dSYM' -maxdepth 6 -print 2>/dev/null || true)
-          # Guarded: bash 3.2 (macOS /bin/bash) treats an empty "${arr[@]}" as unbound under set -u.
-          if [ "${#CORE_DSYMS[@]}" -gt 0 ]; then UPLOAD_PATHS+=("${CORE_DSYMS[@]}"); fi
-          echo "dSYM search found ${#UPLOAD_PATHS[@]} path(s):"
-          printf '  %s\n' "${UPLOAD_PATHS[@]}"
+          UPLOAD_PATHS+=("$DOL_RELEASE_SYMBOLS/iphoneos.dSYM")
 
           "$RUNNER_TEMP/sentry-cli" debug-files upload --include-sources \
             "${UPLOAD_PATHS[@]}" 2>&1 | tee "$RUNNER_TEMP/sentry-upload.log"
 
-          # sentry-cli exits 0 when it finds nothing, so check both halves explicitly. A plain
-          # count is not enough here: three archives already make 3 app dSYMs, which would hide a
-          # missing core dSYM.
+          # sentry-cli also exits successfully on an empty upload.
           FOUND=$(grep -oE 'Found [0-9]+ debug information file' "$RUNNER_TEMP/sentry-upload.log" \
                   | grep -oE '[0-9]+' | head -1 || echo 0)
           echo "sentry-cli reported ${FOUND:-0} debug information file(s)"
@@ -389,17 +347,14 @@ jobs:
             echo "::error::No dSYMs uploaded — crashes from this alpha will not symbolicate."
             exit 1
           fi
-          if [ "${#CORE_DSYMS[@]}" -eq 0 ]; then
-            echo "::error::No Dolphin core dSYM found under build-*-Release — crashes in the core will not symbolicate."
-            exit 1
-          fi
+
 
   alpha-release:
     name: Update Alpha Release
     needs: build
     if: |
       always() &&
-      needs.build.result == 'success' &&
+      needs.build.result == 'success' && !inputs.export_core &&
       (
         github.event_name == 'workflow_dispatch' ||
         github.event_name == 'push'
@@ -480,6 +435,23 @@ jobs:
           echo "body_file=$BODY_FILE" >> "$GITHUB_OUTPUT"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
 
+      - name: Check immutable feed identity before changing the rolling release
+        run: |
+          set -euo pipefail
+          test -s products/Non-Jailbroken.ipa
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            asset="Non-Jailbroken-${GITHUB_RUN_NUMBER}.ipa"
+            existing=$(gh release view "$TAG" --repo "$REPO" --json assets --jq \
+              ".assets[] | select(.name == \"$asset\") | .name")
+            if [[ -n "$existing" ]]; then
+              gh release download "$TAG" --repo "$REPO" --pattern "$asset" --output "$RUNNER_TEMP/previous.ipa"
+              cmp -s products/Non-Jailbroken.ipa "$RUNNER_TEMP/previous.ipa" || {
+                echo "::error::Build $GITHUB_RUN_NUMBER already identifies a different IPA. Dispatch a new build to publish it."
+                exit 1
+              }
+            fi
+          fi
+
       - name: Move alpha tag
         run: |
           set -euo pipefail
@@ -493,7 +465,7 @@ jobs:
       - name: Publish alpha prerelease
         run: |
           set -euo pipefail
-          TITLE="iCube Alpha (${{ steps.prep_body.outputs.short_sha }})"
+          TITLE="iCube Nightly Alpha #${GITHUB_RUN_NUMBER} (${{ steps.prep_body.outputs.short_sha }})"
           shopt -s nullglob
           FILES=(products/*)
           if [ ${#FILES[@]} -eq 0 ]; then
@@ -509,10 +481,6 @@ jobs:
             if [ ${#FILES[@]} -gt 0 ]; then
               gh release upload "${TAG}" --repo "${REPO}" "${FILES[@]}" --clobber
             fi
-            REL_ID=$(gh api "repos/${REPO}/releases/tags/${TAG}" --jq .id)
-            gh api -X PATCH "repos/${REPO}/releases/${REL_ID}" -F draft=true >/dev/null
-            gh api -X PATCH "repos/${REPO}/releases/${REL_ID}" \
-              -F draft=false -F prerelease=true >/dev/null
           else
             gh release create "${TAG}" --repo "${REPO}" \
               --title "${TITLE}" \
@@ -522,165 +490,37 @@ jobs:
               "${FILES[@]}"
           fi
 
-      # ── Immutable per-build release ──────────────────────────────────
-      # The rolling `alpha` tag is the right thing for a human: one link, always
-      # the current tip. It is the wrong thing for a sideload feed to link.
-      #
-      # AltStore and SideStore verify a downloaded bundle against the version
-      # strings the feed advertised, and that feed is a snapshot taken whenever
-      # icube-emu.com last rebuilt. So every time this job clobbers the alpha
-      # assets, the live feed names a CFBundleVersion the rolling URL no longer
-      # serves, and installs fail until the site redeploys. Scoping
-      # FEED_DISPATCH_TOKEN shortens that window; it cannot remove it, because a
-      # static feed pointing at mutable bytes is wrong by construction.
-      #
-      # Giving each build its own tag removes it. The feed links bytes that can
-      # never be replaced, so a stale feed offers an OLDER alpha instead of a
-      # broken one. The tag carries the run number, which is exactly what
-      # CURRENT_PROJECT_VERSION was stamped with in the build job, so the tag
-      # name and the IPA's CFBundleVersion are the same number by construction
-      # and a mismatch is visible without downloading anything.
-      #
-      # Only the sideload IPA is pinned. The rolling `alpha` release still
-      # carries all four artifacts for people clicking through by hand; these
-      # exist to be linked by a machine.
-      - name: Publish immutable per-build release
+      # Retain distinct URLs for cached store feeds while updating one prerelease.
+      - name: Publish build-specific feed asset
         run: |
           set -euo pipefail
-          PIN_TAG="alpha-${GITHUB_RUN_NUMBER}"
-          IPA="products/Non-Jailbroken.ipa"
-          if [ ! -s "$IPA" ]; then
-            echo "::warning::no Non-Jailbroken.ipa to pin — skipping $PIN_TAG"
-            exit 0
+          asset="Non-Jailbroken-${GITHUB_RUN_NUMBER}.ipa"
+          test -s products/Non-Jailbroken.ipa
+          existing=$(gh release view "$TAG" --repo "$REPO" --json assets --jq \
+            ".assets[] | select(.name == \"$asset\" and .state == \"uploaded\") | .name")
+          if [[ -z "$existing" ]]; then
+            cp products/Non-Jailbroken.ipa "$RUNNER_TEMP/$asset"
+            gh release upload "$TAG" --repo "$REPO" "$RUNNER_TEMP/$asset"
           fi
 
-          NOTES="Immutable snapshot of alpha build ${GITHUB_RUN_NUMBER} (\`${GITHUB_SHA:0:7}\`).
-
-          This tag exists so the sideload feed can link bytes that never change.
-          Its \`Non-Jailbroken.ipa\` carries \`CFBundleVersion ${GITHUB_RUN_NUMBER}\`,
-          matching the tag name. For the newest build, use the rolling
-          [\`alpha\`](${GITHUB_SERVER_URL}/${REPO}/releases/tag/alpha) release instead.
-
-          Pruned automatically; only the most recent few are kept."
-
-          # A re-run reuses the run number, and rebuilds the same commit, so
-          # replacing the asset keeps the tag honest rather than failing the job.
-          if gh release view "$PIN_TAG" --repo "${REPO}" >/dev/null 2>&1; then
-            gh release upload "$PIN_TAG" --repo "${REPO}" "$IPA" --clobber
-            echo "Replaced asset on existing $PIN_TAG (workflow re-run)"
-          else
-            gh release create "$PIN_TAG" --repo "${REPO}" \
-              --title "iCube alpha build ${GITHUB_RUN_NUMBER}" \
-              --notes "$NOTES" \
-              --prerelease \
-              --target "${GITHUB_SHA}" \
-              "$IPA"
-            echo "Published $PIN_TAG"
-          fi
-
-      # Keep a handful for rollback and so a stale feed still links something
-      # that exists; delete the rest with their tags. The pattern is anchored on
-      # purpose -- `alpha` itself, and every `v*` release tag, must never match.
-      - name: Prune old per-build releases
-        continue-on-error: true
-        env:
-          KEEP: '5'
+      - name: Retain the 30 most recent feed builds
         run: |
-          set -uo pipefail
-          OLD=$(gh release list --repo "${REPO}" --limit 200 --json tagName --jq '.[].tagName' 2>/dev/null \
-                | grep -E '^alpha-[0-9]+$' \
-                | sort -t- -k2 -n -r \
-                | tail -n +$((KEEP + 1)) || true)
-          if [ -z "$OLD" ]; then
-            echo "nothing to prune"
-            exit 0
-          fi
-          echo "$OLD" | while read -r tag; do
-            [ -n "$tag" ] || continue
-            if gh release delete "$tag" --repo "${REPO}" --cleanup-tag --yes; then
-              echo "pruned $tag"
-            else
-              echo "::warning::could not prune $tag"
-            fi
-          done
+          set -euo pipefail
+          gh release view "$TAG" --repo "$REPO" --json assets --jq '
+            [.assets[].name | select(test("^Non-Jailbroken-[0-9]+\\.ipa$"))]
+            | sort_by(capture("-(?<n>[0-9]+)\\.ipa$").n | tonumber)
+            | .[:-30][]' > "$RUNNER_TEMP/expired-feed-assets"
+          while IFS= read -r asset; do
+            gh release delete-asset "$TAG" "$asset" --repo "$REPO" --yes
+          done < "$RUNNER_TEMP/expired-feed-assets"
 
-      # iCube is listed in the COMBINED sideload source at
-      # https://provenance-emu.com/apps.json, generated by
-      # Provenance-Emu/Provenance/.github/workflows/sideload-feed.yml. It reads
-      # this repo's public releases directly, picking Non-Jailbroken.ipa --
-      # TrollStore.tipa is deliberately excluded, since TrollStore installs by a
-      # different route and is wrong for AltStore/SideStore.
-      #
-      # Ping the generator so a new alpha appears in the feed immediately
-      # instead of waiting for the next Provenance develop build to regenerate
-      # it. GITHUB_TOKEN cannot dispatch across repos, so this needs a PAT with
-      # `repo` scope stored here as FEED_DISPATCH_TOKEN. It warns and skips when
-      # unset, and never fails the job -- a missed notification just means the
-      # feed refreshes on the next Provenance build.
-      - name: Refresh combined sideload feed
+      - name: Refresh the iCube store feeds
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FEED_DISPATCH_TOKEN }}
         run: |
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::warning::FEED_DISPATCH_TOKEN not set — skipping feed refresh. \
-          The combined feed will pick this release up on the next Provenance build."
-            exit 0
-          fi
-          gh api repos/Provenance-Emu/Provenance/dispatches \
-            -f event_type=companion-release \
-            -F client_payload[app]=icube \
-            && echo "Requested combined-feed refresh" \
-            || echo "::warning::Feed dispatch failed; next Provenance build will refresh it"
-
-      # icube-emu.com has its OWN AltStore/SideStore feed (/api/altstore,
-      # /api/sidestore) and also hosts the IPA the combined feed above links to.
-      # Its deploy.yml fetches the current alpha at build time, but only runs on
-      # a push to that repo or on this dispatch -- nothing else ever told it a
-      # release happened, which is why the site served a day-old IPA while
-      # GitHub had the new one. Same PAT, same event type deploy.yml listens for.
-      - name: Refresh icube-emu.com feed
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.FEED_DISPATCH_TOKEN }}
-        run: |
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::warning::FEED_DISPATCH_TOKEN not set — skipping icube-emu.com refresh."
-            exit 0
-          fi
-          # Report WHY, not just that it failed. This step has been failing
-          # silently since 2026-09-02: the site repo has never once received a
-          # repository_dispatch, while the identical call to Provenance-Emu/
-          # Provenance in the step above has succeeded 51 times with the same
-          # token. That is the signature of a fine-grained PAT whose repository
-          # access list includes Provenance but not icube-emu.github.io -- the
-          # permissions are already correct, the repo just is not on the list.
-          # A fine-grained PAT returns 404 (not 403) for a repo it cannot see,
-          # so both are treated as the same diagnosis.
-          #
-          # The consequence used to be cosmetic; it is not any more. The feed now
-          # publishes the alpha's real CFBundleVersion, so until the site
-          # redeploys it advertises a build number the rolling IPA no longer
-          # carries, and SideStore refuses to install it. deploy.yml's */15 cron
-          # is the only thing closing that window.
-          if out=$(gh api repos/Provenance-Emu/icube-emu.github.io/dispatches \
-            -f event_type=companion-release \
-            -F client_payload[app]=icube 2>&1); then
-            echo "Requested icube-emu.com redeploy"
-          else
-            case "$out" in
-              *404*|*403*|*"Not Found"*|*"Resource not accessible"*)
-                echo "::warning::FEED_DISPATCH_TOKEN cannot reach \
-          Provenance-Emu/icube-emu.github.io. Add that repo to the token's \
-          repository access list (github.com/settings/personal-access-tokens). \
-          Until then the site feed lags the alpha by up to its */15 cron, and \
-          installs fail during that window." ;;
-              *)
-                echo "::warning::icube-emu.com dispatch failed: ${out}" ;;
-            esac
-            echo "Close the window by hand with: \
-          gh workflow run deploy.yml -R Provenance-Emu/icube-emu.github.io"
-          fi
+          gh api repos/Provenance-Emu/icube-emu.github.io/dispatches \
+            -f event_type=companion-release -F 'client_payload[app]=icube'
 
       - name: Update pinned tracking issue
         continue-on-error: true
@@ -705,6 +545,7 @@ jobs:
             echo
             echo "---"
             echo
+            sed -n '/^### Commits since last alpha$/,/^### Artifacts$/{ /^### Artifacts$/!p; }' "$RUNNER_TEMP/alpha_body.md"
             echo "### What these are"
             echo
             echo "Every successful push to the **default branch** or \`develop\` rebuilds unsigned IPAs/debs and replaces the single [\`alpha\`](${GITHUB_SERVER_URL}/${REPO}/releases/tag/alpha) prerelease. There is only ever one alpha — the current tip."
@@ -766,3 +607,27 @@ jobs:
             echo "::warning::could not pin issue #${NUM} (already pinned, 3-pin cap, or permission)"
 
           echo "==> Tracking issue: ${GITHUB_SERVER_URL}/${REPO}/issues/${NUM}"
+
+
+      # Provenance copies the iCube website feed. Dispatching both generators at
+      # once can republish yesterday's metadata even when both jobs succeed.
+      - name: Refresh combined feed after iCube Pages publishes
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ secrets.FEED_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..45}; do
+            if curl -fsSL --max-time 10 https://icube-emu.com/api/altstore |
+              jq -e --arg build "$GITHUB_RUN_NUMBER" '
+                any(.apps[] | select(.name == "iCube") | .versions[];
+                    .buildVersion == $build and (.downloadURL | endswith("/alpha/Non-Jailbroken-" + $build + ".ipa")))' >/dev/null; then
+              gh api repos/Provenance-Emu/Provenance/dispatches \
+                -f event_type=companion-release -F 'client_payload[app]=icube'
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::warning::iCube Pages has not published the feed for build $GITHUB_RUN_NUMBER."
+          exit 1

@@ -33,6 +33,8 @@ permissions:
 
 jobs:
   build:
+    # Standalone Dolphin releases already contain the verified core and symbols.
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'dolphin-core-')
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
     # ["self-hosted","studio"]) to run this job on the Mac Studio; leave it unset to use
     # GitHub-hosted xcode-27. Pull requests from forks ALWAYS run on the hosted runner -
@@ -79,6 +81,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: 'recursive'
+          fetch-depth: 0
 
       # dpkg-deb for CreateDeb.sh; cmake and ninja are already on the runner.
       - name: Install dpkg
@@ -110,22 +113,11 @@ jobs:
           fi
           echo "Prerelease configurations: $PRERELEASE"
 
-      # Shares build.yml's cache: a release of a commit develop already built restores its slices.
-      - name: Restore Dolphin xcframework cache
-        uses: actions/cache/restore@v4
-        with:
-          path: build
-          key: dolphin-xcf-${{ runner.os }}-${{ github.sha }}
-          restore-keys: |
-            dolphin-xcf-${{ runner.os }}-
+      - name: Prepare the released Dolphin core and symbols
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash Tools/release-audit/prepare-release-core.sh
 
-      - name: Build PVlibDolphin xcframework
-        run: |
-          set -euo pipefail
-          python3 BuildiOSXCFramework.py --platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS
-          ls -d build/xcframework/* 2>/dev/null || { echo "::error::BuildiOSXCFramework.py produced no xcframework output"; exit 1; }
-
-      # After the xcframework build: `tuist generate` resolves the binary target eagerly.
       - name: Install Tuist
         run: |
           set -euo pipefail
@@ -160,6 +152,9 @@ jobs:
           path: ${{ runner.temp }}/xcodebuild-icube.log
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Check archived Dolphin binaries against the release symbols
+        run: bash Tools/release-audit/check-sideload-archives.sh
 
       - name: Build IPA Files
         run: |
