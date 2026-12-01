@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <atomic>
 #include <map>
+#include <string_view>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -71,6 +73,8 @@ public:
   IOS::ES::TMDReader GetTMD(const DiscIO::Partition& partition);
   IOS::ES::TicketReader GetTicket(const DiscIO::Partition& partition);
   bool IsInsertedDiscRunning();
+  bool MatchesDisc(std::string_view game_id, u8 number, u16 revision);
+  u64 GetMediumGeneration() const { return m_medium_generation.load(); }
   // This function returns true and calls SConfig::SetRunningGameMetadata(Volume&, Partition&)
   // if both of the following conditions are true:
   // - A disc is inserted
@@ -132,6 +136,7 @@ private:
   std::map<u64, ReadResult> m_result_map;
 
   std::unique_ptr<DiscIO::Volume> m_disc;
+  std::atomic<u64> m_medium_generation{0};
 
   FileMonitor::FileLogger m_file_logger;
 

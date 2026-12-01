@@ -438,12 +438,15 @@ enum ModPackageClassifier {
       }
       payload = data
     }
-    if encoding == .utf8, let text = plausibleUTF16(payload, truncated: truncated) { return text }
-    // A capped read can end mid-scalar. Retry after removing only the possible partial scalar.
-    let tailLengths = !truncated ? [0] : encoding == .utf8 ? [0, 1, 2, 3] : [0, 2]
-    for length in tailLengths {
-      if let text = String(data: payload.dropLast(length), encoding: encoding) {
-        return text.utf8.contains(0) ? nil : text
+    if encoding == .utf8 {
+      let utf8 = utf8Preview(payload, truncated: truncated)
+      if let text = plausibleUTF16(payload, utf8: utf8) { return text }
+      if let utf8 { return utf8.utf8.contains(0) ? nil : utf8 }
+    } else {
+      for length in truncated ? [0, 2] : [0] {
+        if let text = String(data: payload.dropLast(length), encoding: encoding) {
+          return text.utf8.contains(0) ? nil : text
+        }
       }
     }
     guard encoding == .utf8,
@@ -453,16 +456,32 @@ enum ModPackageClassifier {
     return text
   }
 
-  private static func plausibleUTF16(_ data: Data, truncated: Bool) -> String? {
-    guard data.count >= 6, data.count.isMultiple(of: 2) else { return nil }
-    // The preview limit can split the final UTF-8 scalar. Classify the
-    // decodable prefix before considering the bytes as pairs of UTF-16 units.
-    var utf8 = String(data: data, encoding: .utf8)
-    if truncated, utf8 == nil {
-      for count in 1 ... 3 where utf8 == nil {
-        utf8 = String(data: data.dropLast(count), encoding: .utf8)
-      }
+  private static func utf8Preview(_ data: Data, truncated: Bool) -> String? {
+    if let text = String(data: data, encoding: .utf8) { return text }
+    guard truncated, let lead = data.suffix(3).lastIndex(where: { $0 & 0xC0 != 0x80 }) else { return nil }
+    let byte = data[lead]
+    let width: Int
+    switch byte {
+    case 0xC2 ... 0xDF: width = 2
+    case 0xE0 ... 0xEF: width = 3
+    case 0xF0 ... 0xF4: width = 4
+    default: return nil
     }
+    let tail = data[lead...]
+    guard tail.count < width else { return nil }
+    // Validate the partial scalar by completing it with legal continuation bytes.
+    // E0 and F0 require a higher second byte to avoid an overlong encoding.
+    var completed = Data(tail)
+    if completed.count == 1 {
+      completed.append(byte == 0xE0 ? 0xA0 : byte == 0xF0 ? 0x90 : 0x80)
+    }
+    completed.append(contentsOf: repeatElement(UInt8(0x80), count: width - completed.count))
+    guard String(data: completed, encoding: .utf8) != nil else { return nil }
+    return String(data: data[..<lead], encoding: .utf8)
+  }
+
+  private static func plausibleUTF16(_ data: Data, utf8: String?) -> String? {
+    guard data.count >= 6, data.count.isMultiple(of: 2) else { return nil }
     let printableUTF8 = utf8?.unicodeScalars.allSatisfy {
       !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0)
     } == true
@@ -474,7 +493,11 @@ enum ModPackageClassifier {
       let kana = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) }.count
       // Plain ASCII pairs often form Han characters. Only override printable
       // UTF-8 for an uninterrupted kana run (e.g. BOM-less あいうえお).
-      if printableUTF8, kana != scalars.count { continue }
+      // A final Han character may itself end in a UTF-8 lead byte. Retain
+      // the kana interpretation when only that last code unit breaks the run.
+      let kanaBeforeSplit = utf8.map { $0.utf8.count < data.count } == true &&
+        kana >= 3 && kana + 1 == scalars.count && scalars.last.map { (0x4E00 ... 0x9FFF).contains($0.value) } == true
+      if printableUTF8, kana != scalars.count, !kanaBeforeSplit { continue }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
           CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
       else { continue }

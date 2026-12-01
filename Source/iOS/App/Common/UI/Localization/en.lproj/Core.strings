@@ -6134,7 +6134,6 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";
 
-"Allow %@ to pair for this handoff and receive a compatible save state?" = "Allow %@ to pair for this handoff and receive a compatible save state?";
 
 "Could not load the local pairing identity." = "Could not load the local pairing identity.";
 
@@ -6152,11 +6151,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "This game cannot be offered to nearby devices." = "This game cannot be offered to nearby devices.";
 
-"Trust %@ for nearby library and save sharing until you remove it from Paired Devices?" = "Trust %@ for nearby library and save sharing until you remove it from Paired Devices?";
+"Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?" = "Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?";
 
-"Allow this handoff and trust %@ for nearby library and save sharing until you remove it from Paired Devices?" = "Allow this handoff and trust %@ for nearby library and save sharing until you remove it from Paired Devices?";
+"Allow this handoff and remember %@ for future handoffs and save transfers?" = "Allow this handoff and remember %@ for future handoffs and save transfers?";
 
-"Pairing remembers this device for nearby library and save sharing. Remove it in Paired Devices to revoke access." = "Pairing remembers this device for nearby library and save sharing. Remove it in Paired Devices to revoke access.";
+"Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access." = "Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access.";
 
 "Allow Browsing Without Pairing" = "Allow Browsing Without Pairing";
 

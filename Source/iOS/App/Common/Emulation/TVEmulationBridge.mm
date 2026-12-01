@@ -30,6 +30,7 @@
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
 #include "Core/HW/DVD/DVDInterface.h"
+#include "Core/HW/DVD/DVDThread.h"
 #import "Core/HW/GCPad.h"
 #include "Core/HW/ProcessorInterface.h"
 #import "Core/HW/SI/SI_Device.h"
@@ -224,6 +225,30 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 + (uint32_t)saveStateFormatVersion
 {
     return State::GetVersion();
+}
+
++ (uint64_t)currentMediumGeneration
+{
+  return Core::System::GetInstance().GetDVDThread().GetMediumGeneration();
+}
+
++ (NSNumber*)handoffMediumForGame:(NSString*)gameID
+                         platform:(NSInteger)platform
+                       discNumber:(NSInteger)discNumber
+                         revision:(NSInteger)revision
+{
+  auto& system = Core::System::GetInstance();
+  if (!Core::IsRunning(system))
+    return nil;
+  const Core::CPUThreadGuard guard(system);
+  if (!Core::IsRunning(system) || ![[self currentGameID] isEqualToString:gameID])
+    return nil;
+  auto& dvd = system.GetDVDThread();
+  if (platform != static_cast<NSInteger>(DiscIO::Platform::WiiWAD) &&
+      (system.GetDVDInterface().HasPendingDiscChange(guard) || discNumber < 0 || discNumber > UINT8_MAX ||
+       revision < 0 || revision > UINT16_MAX || !dvd.MatchesDisc(gameID.UTF8String, discNumber, revision)))
+    return nil;
+  return @(dvd.GetMediumGeneration());
 }
 
 + (uint64_t)currentSessionIdentifier
