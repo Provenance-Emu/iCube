@@ -24,6 +24,7 @@
 #include "VideoCommon/AbstractGfx.h"
 #include "VideoCommon/BPMemory.h"
 #include "VideoCommon/CPMemory.h"
+#include "VideoCommon/IndexGenerator.h"
 #include "VideoCommon/DataReader.h"
 #include "VideoCommon/NativeVertexFormat.h"
 #include "VideoCommon/Statistics.h"
@@ -415,6 +416,16 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
     // Doing early return for the opposite case would be cleaner
     // but triggers a false unreachable code warning in MSVC debug builds.
 
+    const bool can_split = CanSplit(primitive);
+    if (!can_split && static_cast<u32>(count) > IndexGenerator::GetMaxVertexCount(primitive))
+        [[unlikely]]
+    {
+      // Consume the full FIFO payload without attempting to submit a partial strip.
+      WARN_LOG_FMT(VIDEO, "Skipping unsplittable draw with {} vertices (limit {})", count,
+                   IndexGenerator::GetMaxVertexCount(primitive));
+      return size;
+    }
+
     if (g_needs_cp_xf_consistency_check) [[unlikely]]
     {
       CheckCPConfiguration(vtx_attr_group);
@@ -451,7 +462,7 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
     do
     {
       const int max_vertices = 16380;  // Max is 16383, but 16380 is divisible by both 4 and 3
-      const int run = CanSplit(primitive) && count > max_vertices ? max_vertices : count;
+      const int run = can_split && count > max_vertices ? max_vertices : count;
       count -= run;
       // iCube (jitless): when GPU-compute vertex decode is enabled, the compute kernel writes
       // straight into the streaming vertex buffer the following draw consumes. CPU cull reads that
