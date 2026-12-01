@@ -53,6 +53,8 @@ private struct SkinOverlayContent: View {
 
   @StateObject private var infoBox: SkinInfoBox
   @Environment(\.displayScale) private var displayScale
+  /// Read so a change to the NES/SNES remap rebuilds the input below; `SkinVirtualConsoleRemap` decodes the value.
+  @AppStorage(SkinVirtualConsoleRemap.defaultsKey) private var remapJSON = ""
 
   init(skin: InstalledSkin, padKind: TouchOverlayPadKind, deviceId: Int, irMode: Int, previewDevice: SkinDevice?,
        onAction: @escaping (SkinAction) -> Void) {
@@ -78,12 +80,12 @@ private struct SkinOverlayContent: View {
         let opacity = representation.translucent
           ? TouchOverlayInput.resolvedOpacity(isEditing: false, configuredOpacity: DOLConfigBridge.mainTouchPadOpacity())
           : 1.0
-        let input = SkinOverlayInput(layout: layout, padKind: padKind, gameType: info.gameType)
+        let input = SkinOverlayInput(layout: layout, padKind: padKind, gameType: info.gameType, remap: SkinVirtualConsoleRemap(json: remapJSON))
         ZStack(alignment: .topLeading) {
           SkinArtLayer(representation: representation, layout: layout, directory: skin.directory,
                        displayScale: displayScale, controlOpacity: opacity)
             .allowsHitTesting(false)
-          SkinTouchLayer(input: input, directory: skin.directory, deviceId: deviceId, displayScale: displayScale,
+          SkinTouchLayer(input: input, remapJSON: remapJSON, directory: skin.directory, deviceId: deviceId, displayScale: displayScale,
                          controlOpacity: opacity, onAction: onAction)
             // A new layout (rotation, resize) starts with nothing pressed; the old layer releases what it held.
             .id(LayoutIdentity(canvas: canvas, orientation: orientation, skinID: skin.id, padKind: padKind))
@@ -172,6 +174,7 @@ private struct SkinArtLayer: View {
 /// single-touch surface on top of each thumbstick.
 private struct SkinTouchLayer: View {
   let input: SkinOverlayInput
+  let remapJSON: String
   let directory: URL
   let deviceId: Int
   let displayScale: CGFloat
@@ -218,14 +221,15 @@ private struct SkinTouchLayer: View {
       }
     }
     .onChange(of: pressed) { _, now in apply(now) }
+    .onChange(of: remapJSON) { _, _ in apply(applied) }
     .onDisappear { apply([]) }
   }
 
   private func apply(_ now: Set<SkinOverlayInput.Hit>) {
     let previous = applied
-    guard now != previous else { return }
-    applied = now
     let keys = input.keys(of: now)
+    guard now != previous || keys != held else { return }
+    applied = now
     let writes = SkinOverlayInput.writes(from: held, to: keys)
     held = keys
     for write in writes {

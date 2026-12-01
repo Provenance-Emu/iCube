@@ -6107,3 +6107,6 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Allow this handoff and remember %@ for future handoffs and save transfers?" = "このハンドオフを許可し、今後のハンドオフとセーブデータ転送のために %@ を登録しますか？";
 
 "Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access." = "ペアリングすると、ハンドオフとセーブデータ転送用にこのデバイスが登録されます。許可を取り消すには「ペアリング済みのデバイス」から削除してください。";
+"%@ buttons" = "%@ のボタン";
+"Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed." = "スキンの各ボタンに割り当てるコントローラのボタンを選びます。十字キー、メニュー、クイックセーブ、クイックロードは変更できません。";
+"Reset to Virtual Console defaults" = "バーチャルコンソールの初期設定に戻す";

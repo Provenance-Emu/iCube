@@ -193,16 +193,72 @@ enum SkinInputMap {
     ]
   }()
 
+  /// What a NES or SNES button can press on each pad: the pad's own buttons, by name, in the order the remap
+  /// picker lists them. Names are stored in `skin_vc_remap`, so never rename one.
+  static func remapTargets(padKind: TouchOverlayPadKind) -> [(name: String, kind: TouchOverlayControlKind)] {
+    let names: [String]
+    let controls: [String: TouchOverlayControlKind]
+    switch padKind {
+    case .gameCube:
+      names = ["a", "b", "x", "y", "start", "z", "l", "r"]
+      controls = gameCubeControls
+    case .wiiClassic:
+      names = ["a", "b", "x", "y", "plus", "minus", "home", "zl", "zr", "l", "r"]
+      controls = wiiClassicControls
+    case .wiiRemoteSideways:
+      names = ["a", "b", "one", "two", "plus", "minus", "home"]
+      controls = wiiRemoteControls
+    case .wiiRemote:
+      return []
+    }
+    return names.compactMap { name in controls[name].map { (name, $0) } }
+  }
+
+  private static func gameType(of family: SkinFamily) -> SkinGameType {
+    switch family {
+    case .nes: return .nes
+    case .snes: return .snes
+    }
+  }
+
+  /// The skin buttons `family` has on `padKind` (none when it cannot use the pad), in `SkinVirtualConsoleRemap.buttons` order.
+  static func remappableButtons(family: SkinFamily, padKind: TouchOverlayPadKind) -> [String] {
+    guard let table = virtualConsoleTables[GameTypePad(gameType: gameType(of: family), padKind: padKind)] else { return [] }
+    return SkinVirtualConsoleRemap.buttons.filter { table[$0.lowercased()] != nil }
+  }
+
+  /// The name of the pad button the Virtual Console defaults press for `button`; nil when the family has no such button there.
+  static func defaultTarget(for button: String, family: SkinFamily, padKind: TouchOverlayPadKind) -> String? {
+    let key = GameTypePad(gameType: gameType(of: family), padKind: padKind)
+    guard case .control(let kind)? = virtualConsoleTables[key]?[button.lowercased()] else { return nil }
+    return remapTargets(padKind: padKind).first { $0.kind == kind }?.name
+  }
+
+  /// The Virtual Console table for `gameType` on a pad with the player's remap merged over it. A change naming a
+  /// button the family lacks, or a target the pad lacks, is ignored rather than trusted.
+  private static func virtualConsoleTable(gameType: SkinGameType, padKind: TouchOverlayPadKind,
+                                          remap: SkinVirtualConsoleRemap) -> [String: SkinAction]? {
+    guard var table = virtualConsoleTables[GameTypePad(gameType: gameType, padKind: padKind)] else { return nil }
+    guard let family = SkinFamily(gameType: gameType) else { return table }
+    let targets = Dictionary(remapTargets(padKind: padKind).map { ($0.name, $0.kind) }) { first, _ in first }
+    for (button, target) in remap.overrides(family: family, padKind: padKind) {
+      let key = button.lowercased()
+      guard table[key] != nil, SkinVirtualConsoleRemap.buttons.contains(button), let kind = targets[target] else { continue }
+      table[key] = .control(kind)
+    }
+    return table
+  }
+
   /// The action of the first input in `inputs` the pad knows; unknown names are skipped. A NES or SNES
-  /// `gameType` uses that system's table for the pad, and a pad the system cannot use maps nothing.
-  static func action(for inputs: [String], padKind: TouchOverlayPadKind, gameType: SkinGameType? = nil) -> SkinAction? {
+  /// `gameType` uses that system's table for the pad with `remap` merged over it, and a pad the system
+  /// cannot use maps nothing.
+  static func action(for inputs: [String], padKind: TouchOverlayPadKind, gameType: SkinGameType? = nil,
+                     remap: SkinVirtualConsoleRemap = SkinVirtualConsoleRemap()) -> SkinAction? {
     let table: [String: SkinAction]?
     switch gameType {
-    case .nes?:
-      table = virtualConsoleTables[GameTypePad(gameType: .nes, padKind: padKind)]
-    case .snes?:
-      table = virtualConsoleTables[GameTypePad(gameType: .snes, padKind: padKind)]
-    case .gameCube?, .wii?, nil:
+    case .some(let type) where type == .nes || type == .snes:
+      table = virtualConsoleTable(gameType: type, padKind: padKind, remap: remap)
+    default:
       table = tables[padKind]
     }
     guard let table else { return nil }
