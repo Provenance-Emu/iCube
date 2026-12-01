@@ -541,8 +541,7 @@ struct EmulationScreen: View {
       let pictureShader = bezelScreenEffect.pictureShader(for: bezel)
       let flatGlass = bezelScreenEffect.usesFlatGlass ?? bezelHasPictureFilter
       let lightsRoom = bezels.rendersRoomLight(for: bezelScreenEffect)
-      if canvas.width > canvas.height, !bezels.sceneUnavailable.contains(bezel.id),
-         ICubeBezels.usesLiveScene(bezel: bezel, effect: bezelScreenEffect) {
+      if canvas.width > canvas.height, ICubeBezels.usesLiveScene(bezel: bezel, effect: bezelScreenEffect) {
         let bounds = CGRect(x: -insets.leading, y: -insets.top, width: canvas.width, height: canvas.height)
         let sceneCanvas = bezel.presetID == nil ? TVBezelCanvas.size(display: canvas, seat: seat) : TVBezelArtwork.canvas
         let frame = ICubeBezels.aspectFit(aspect: sceneCanvas.width / sceneCanvas.height, in: CGRect(origin: .zero, size: canvas))
@@ -553,7 +552,9 @@ struct EmulationScreen: View {
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
           lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture)
-        return BezelStage(scene: scene, pictureShader: pictureShader, artwork: nil, picture: bounds, surface: bounds)
+        if !bezels.sceneUnavailable.contains(scene.variant) {
+          return BezelStage(scene: scene, pictureShader: pictureShader, artwork: nil, picture: bounds, surface: bounds)
+        }
       }
       if let layout = ICubeBezels.layout(bezel: bezel, container: canvas, pictureAspect: CGSize(width: pictureAspect, height: 1),
                                          seat: seat, safeAreaTop: insets.top, bottomObscured: bezelBottomObscured) {
@@ -1183,9 +1184,10 @@ struct EmulationScreen: View {
       let stage = skinFrame == nil ? bezelStage(in: proxy, gameAR: stableAR ?? ICubeBezels.fallbackPictureAspect) : nil
       let picture = skinFrame ?? stage?.picture ?? plainIOSPicture(in: proxy, aspect: gameAR, portrait: isPortrait)
       let surface = stage?.surface ?? picture
-      let renderScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad, scene: stage?.scene != nil,
-                                                filterPath: bezelHasPictureFilter && (stage?.pictureShader ?? .host) == .host
-                                                  ? shaderProcessor.activePresetPath : nil)
+      let hostPath = bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil
+      let filterPath = (stage?.pictureShader ?? .host).renderScalePath(hostPath: hostPath)
+      let renderScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad,
+                                                scene: stage?.scene != nil, filterPath: filterPath)
 
       ZStack {
         if stage != nil {

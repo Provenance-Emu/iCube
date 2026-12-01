@@ -20,6 +20,17 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     /// The picture covers the whole tube ("Stretch to Window"); otherwise it is fitted to its own shape.
     var stretchesPicture = false
 
+    struct Variant: Hashable, Sendable {
+      let bezelID: String
+      let screenEffect: ICubeBezels.ScreenEffect
+      let lightsRoom: Bool
+      let flatGlass: Bool
+    }
+
+    var variant: Variant {
+      .init(bezelID: bezel.id, screenEffect: screenEffect, lightsRoom: lightsRoom, flatGlass: flatGlass)
+    }
+
     /// Whether the scene loaded for `self` can stay on screen while `next`'s loads: the same TV in the same
     /// place, drawn another way (a tube of another shape, the room light). The picture changing shape then
     /// swaps one TV for the next, with no frame of the bare picture in between.
@@ -103,7 +114,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
         }
         guard accepted else { return }
         if loaded == nil {
-          self.didFail?(next.bezel.id)
+          self.didFail?(next.variant)
         } else {
           didLoad()
         }
@@ -250,19 +261,19 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     requestFailed = true
     encodeFailures = 0
     let token = generation
-    let bezelID = request.bezel.id
+    let variant = request.variant
     NSLog("[Bezels] Could not encode the TV scene for %d frames; falling back", Self.encodeFailureLimit)
     DispatchQueue.main.async { [weak self] in
       guard let self, self.lock.withLock({ self.generation == token && self.requestFailed }) else { return }
-      self.didFail?(bezelID)
+      self.didFail?(variant)
       TVEmulationBridge.redrawPausedFrame()
     }
   }
 
   @MainActor var didDrop: (() -> Void)?
-  /// The scene of the TV with this id could not be loaded or drawn. The GPU is not at fault (that is `didDrop`),
+  /// This TV rendering variant could not be loaded or drawn. The GPU is not at fault (that is `didDrop`),
   /// so only this TV's scene is given up: the session shows it as an image instead.
-  @MainActor var didFail: ((String) -> Void)?
+  @MainActor var didFail: ((Request.Variant) -> Void)?
 
   @MainActor
   private func dropAfterGPUFailure(_ action: TVFrameFailure.Action) {

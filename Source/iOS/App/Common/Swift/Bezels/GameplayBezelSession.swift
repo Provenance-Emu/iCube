@@ -25,9 +25,8 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
 
   let renderer = GameplayBezelRenderer()
   @Published private(set) var droppedForSession = false
-  /// TVs whose Metal scene could not be loaded or drawn this session. The screen shows them the plain way, as an
-  /// image, where they have one; a shader-only TV shows the picture alone.
-  @Published private(set) var sceneUnavailable: Set<String> = []
+  /// Scene variants that failed. Choosing another screen effect or light state can load a different compositor.
+  @Published private(set) var sceneUnavailable: Set<GameplayBezelRenderer.Request.Variant> = []
 
   var supportsRoomLight: Bool { supportsRoomLight(for: .automatic) }
 
@@ -58,8 +57,8 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
       self?.droppedForSession = true
       self?.isBezelLoading = false
     }
-    renderer.didFail = { [weak self] id in
-      self?.sceneUnavailable.insert(id)
+    renderer.didFail = { [weak self] variant in
+      self?.sceneUnavailable.insert(variant)
       self?.isBezelLoading = false
     }
     let sceneChanged = renderer.update(request.scene, redrawImmediately: false,

@@ -30,6 +30,23 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: false, scene: true, filterPath: preset), 2)
   }
 
+  func testOnlyBezelPictureFiltersReduceTheBuiltInPadDisplayScale() {
+    let url = URL(fileURLWithPath: "/compiled_shaders/bezel/uborder/bezel.oecompiledshader")
+    let builtIn = ICubeBezels.PictureShader.builtIn(url, [:])
+    let hostPath = url.path
+    XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: true, scene: false,
+                                           filterPath: builtIn.renderScalePath(hostPath: nil)), 1)
+    XCTAssertEqual(ICubeBezels.PictureShader.host.renderScalePath(hostPath: hostPath), hostPath)
+    XCTAssertNil(ICubeBezels.PictureShader.off.renderScalePath(hostPath: hostPath))
+  }
+
+  func testFailedSceneVariantDoesNotSuppressOtherCompositors() throws {
+    let failed = try vgaMonitorRequest(lightsRoom: true, effect: .automatic)
+    let failures: Set = [failed.variant]
+    XCTAssertFalse(failures.contains(try vgaMonitorRequest(lightsRoom: true, effect: .none).variant))
+    XCTAssertFalse(failures.contains(try vgaMonitorRequest(lightsRoom: false, effect: .automatic).variant))
+  }
+
   func testStandaloneCRTUsesSharedCabinetCompositorInNoneAndHostModes() throws {
     let preset = TVBezel(presetID: TVBezelShader.ambientID, name: "uBorder Ambient")
     var request = GameplayBezelRenderer.Request(
@@ -178,16 +195,16 @@ final class GameplayBezelTests: XCTestCase {
     let request = try sceneRequest(lightsRoom: false)
     let renderer = GameplayBezelRenderer(loader: { _ in nil })
     let failed = expectation(description: "the session is told")
-    var failedID: String?
-    renderer.didFail = { id in
-      failedID = id
+    var failedVariant: GameplayBezelRenderer.Request.Variant?
+    renderer.didFail = { variant in
+      failedVariant = variant
       failed.fulfill()
     }
     var didLoad = false
     XCTAssertTrue(renderer.update(request, didLoad: { didLoad = true }))
     XCTAssertTrue(renderer.isRequested)
     wait(for: [failed], timeout: 5)
-    XCTAssertEqual(failedID, request.bezel.id)
+    XCTAssertEqual(failedVariant, request.variant)
     XCTAssertFalse(didLoad)
     XCTAssertFalse(renderer.isRequested)
     XCTAssertFalse(renderer.isReady)

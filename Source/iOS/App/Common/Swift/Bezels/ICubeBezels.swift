@@ -71,6 +71,14 @@ enum ICubeBezels {
     case host
     case off
     case builtIn(URL, [String: Float])
+
+    func renderScalePath(hostPath: String?) -> String? {
+      switch self {
+      case .host: hostPath
+      case .off: nil
+      case let .builtIn(url, _): url.path
+      }
+    }
   }
 
   /// SkinKit's checked standalone presets share the bezel-only compositor's BORDER and LAYER2 textures.
