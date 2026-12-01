@@ -109,7 +109,7 @@ struct ContinuityBrowseView: View {
           NavigationLink(destination: ICubeReadOnlyLibraryView(peer: peer)) {
             VStack(alignment: .leading) {
               Label(peer.name, systemImage: "books.vertical")
-              Text(L("Read-Only Library")).font(.caption).foregroundStyle(.secondary)
+              Text(L("Read-Only Library")).icubeText(.detail).foregroundStyle(.secondary)
             }
           }
         }
