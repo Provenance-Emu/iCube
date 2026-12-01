@@ -574,4 +574,9 @@ import MetalKit
     }
     UserDefaults.standard.set(value, forKey: persistenceKey(for: path, index: index))
   }
+
+  @objc(bezelPictureInViewportEncodedOn:)
+  func bezelPictureInViewport(encodedOn commandBuffer: MTLCommandBuffer) -> CGRect {
+    stateLock.withLock { bezelRenderer?.pictureInViewport(encodedOn: commandBuffer) ?? .null }
+  }
 }

@@ -1,2 +1,3 @@
 add_dolphin_test(VertexLoaderTest VertexLoaderTest.cpp)
 add_dolphin_test(OpcodeDecodingTest OpcodeDecodingTest.cpp)
+add_dolphin_test(ICubeAutoResolutionTest ICubeAutoResolutionTest.cpp)

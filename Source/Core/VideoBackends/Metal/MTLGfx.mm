@@ -20,6 +20,7 @@
 #include "Core/System.h"                     // iCube: GPU frame times -> PerformanceMetrics
 
 #include "VideoCommon/FramebufferManager.h"
+#include "VideoCommon/ICubeAutoResolution.h"
 #include "VideoCommon/PerformanceMetrics.h"
 #include "VideoCommon/Present.h"
 #include "VideoCommon/VideoBackendBase.h"
@@ -37,6 +38,7 @@
 - (void)renderSource:(id<MTLTexture>)source
        commandBuffer:(id<MTLCommandBuffer>)cb
             drawable:(id<CAMetalDrawable>)drawable;
+- (CGRect)bezelPictureInViewportEncodedOn:(id<MTLCommandBuffer>)commandBuffer;
 @end
 
 // This backend also builds for hosts that do not link the iCube app.
@@ -641,6 +643,7 @@ void Metal::Gfx::PresentBackbuffer()
       id<MTLCommandBuffer> cb = g_state_tracker->GetRenderCmdBuf();
       id<MTLTexture> source = [m_backbuffer->PassDesc() colorAttachments][0].texture;
       id<MTLTexture> dst = [m_drawable texture];
+      u32 bezel_picture_height = 0;
       // The bound attachment records the routing decision for this frame, even when
       // a picker changes the request between BindBackbuffer and PresentBackbuffer.
       if (cb && source && dst && source != dst)
@@ -651,6 +654,16 @@ void Metal::Gfx::PresentBackbuffer()
         {
           [processor configureWithDevice:g_device];
           [processor renderSource:source commandBuffer:cb drawable:m_drawable];
+          if (g_presenter &&
+              [processor respondsToSelector:@selector(bezelPictureInViewportEncodedOn:)])
+          {
+            const CGRect picture = [processor bezelPictureInViewportEncodedOn:cb];
+            if (!CGRectIsNull(picture) && !CGRectIsEmpty(picture))
+            {
+              bezel_picture_height = VideoCommon::ICubeAutoResolution::BezelPictureHeight(
+                  CGRectGetMinY(picture), CGRectGetMaxY(picture), static_cast<u32>(dst.height));
+            }
+          }
         }
         else if (id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder])
         {
@@ -666,6 +679,9 @@ void Metal::Gfx::PresentBackbuffer()
           [blit endEncoding];
         }
       }
+
+      if (g_presenter)
+        g_presenter->SetICubeDrawablePicture(static_cast<u32>(dst.height), bezel_picture_height);
 
       // PresentDrawable refuses to allow Dolphin to present faster than the display's refresh rate
       // when windowed (or fullscreen with vsync enabled, but that's more understandable).

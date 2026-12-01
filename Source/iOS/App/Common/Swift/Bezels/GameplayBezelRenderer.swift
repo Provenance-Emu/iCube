@@ -52,7 +52,13 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   }
 
   private var picture: CGRect?
+  private weak var pictureCommandBuffer: MTLCommandBuffer?
   private var tube: MTLTexture?
+
+  /// Restricts the measurement to the frame where the bezel actually drew.
+  func pictureInViewport(encodedOn commandBuffer: MTLCommandBuffer) -> CGRect? {
+    lock.withLock { pictureCommandBuffer === commandBuffer ? picture : nil }
+  }
 
   static func presetURL(_ id: String, in bundle: Bundle = .main) -> URL? {
     guard let path = TVBezelShader.libraryPath(ofPresetID: id),
@@ -199,6 +205,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
         x: (viewport.minX + scene.tubeRect.minX / scene.canvas.width * viewport.width + gameRect.minX) / size.width,
         y: (viewport.minY + scene.tubeRect.minY / scene.canvas.height * viewport.height + gameRect.minY) / size.height,
         width: gameRect.width / size.width, height: gameRect.height / size.height)
+      pictureCommandBuffer = commandBuffer
       commandBuffer.addCompletedHandler { [weak self] buffer in
         guard let error = buffer.error else { return }
         let action = TVFrameFailure.action(for: error)

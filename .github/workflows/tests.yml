@@ -45,6 +45,14 @@ permissions:
   contents: read
 
 jobs:
+  auto-resolution-regressions:
+    name: iCube Auto resolution regressions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile picture geometry and native XFB regression assertions
+        run: c++ -std=c++20 -Wall -Wextra -Werror -ISource/Core -fsyntax-only Source/UnitTests/VideoCommon/ICubeAutoResolutionTest.cpp
+
   test:
     name: iCubeTests (iOS Simulator)
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.

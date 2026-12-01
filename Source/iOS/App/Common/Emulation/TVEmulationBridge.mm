@@ -850,7 +850,10 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
     return;
   DOLHostQueueRunAsync(^{
     auto& system = Core::System::GetInstance();
-    if (Core::GetState(system) != Core::State::Paused)
+    const auto state = Core::GetState(system);
+    if (state == Core::State::Running)
+      VideoCommon::Presenter::RequestICubePictureRefresh();
+    if (state != Core::State::Paused)
       return;
     Core::RunOnCPUThread(system, [] {
       AsyncRequests::GetInstance()->PushEvent([] {

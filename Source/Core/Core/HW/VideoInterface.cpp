@@ -34,6 +34,7 @@
 
 #include "DiscIO/Enums.h"
 
+#include "VideoCommon/ICubeAutoResolution.h"
 #include "VideoCommon/VideoBackendBase.h"
 #include "VideoCommon/VideoConfig.h"
 #include "VideoCommon/VideoEvents.h"
@@ -939,11 +940,14 @@ void VideoInterfaceManager::OutputField(FieldType field, u64 ticks)
       m_picture_configuration.WPL != 0 &&
       ((m_picture_configuration.STD / m_picture_configuration.WPL) == 2);
   // Are there an odd number of half-lines per field (definition of interlaced video)
-  bool interlaced_video_mode = (GetHalfLinesPerEvenField() & 1) == 1;
+  const bool interlaced_video_mode = IsInterlacedVideoMode();
 
   u32 fbStride = m_picture_configuration.STD * 16;
   u32 fbWidth = m_picture_configuration.WPL * 16;
   u32 fbHeight = m_vertical_timing_register.ACV;
+  const u32 native_frame_height =
+      VideoCommon::ICubeAutoResolution::VIFrameHeight(fbHeight, interlaced_video_mode);
+  const u32 interlaced_field_height = interlaced_video_mode ? fbHeight : 0;
 
   u32 xfbAddr;
 
@@ -996,7 +1000,8 @@ void VideoInterfaceManager::OutputField(FieldType field, u64 ticks)
   // can change the register values during scanout. To correctly emulate the scanout process, we
   // would need to collate all changes to the VI registers during scanout.
   if (xfbAddr)
-    g_video_backend->Video_OutputXFB(xfbAddr, fbWidth, fbStride, fbHeight, ticks);
+    g_video_backend->Video_OutputXFB(xfbAddr, fbWidth, fbStride, fbHeight, native_frame_height,
+                                     interlaced_field_height, ticks);
 }
 
 void VideoInterfaceManager::BeginField(FieldType field, u64 ticks)

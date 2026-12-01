@@ -17,7 +17,9 @@
 #include "VideoCommon/AbstractGfx.h"
 #include "VideoCommon/FrameDumper.h"
 #include "VideoCommon/FramebufferManager.h"
+#include "VideoCommon/ICubeAutoResolution.h"
 #include "VideoCommon/OnScreenUI.h"
+#include "VideoCommon/PixelShaderManager.h"
 #include "VideoCommon/PostProcessing.h"
 #include "VideoCommon/VertexManagerBase.h"
 #include "VideoCommon/VideoConfig.h"
@@ -28,6 +30,13 @@ std::unique_ptr<VideoCommon::Presenter> g_presenter;
 
 namespace VideoCommon
 {
+#ifdef IPHONEOS
+constexpr bool USE_ICUBE_AUTO_RESOLUTION = true;
+#else
+constexpr bool USE_ICUBE_AUTO_RESOLUTION = false;
+#endif
+static Common::Flag s_icube_picture_changed;
+
 // Stretches the native/internal analog resolution aspect ratio from ~4:3 to ~16:9
 static float SourceAspectRatioToWidescreen(float source_aspect)
 {
@@ -165,9 +174,16 @@ bool Presenter::FetchXFB(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_heigh
   return old_xfb_id == m_last_xfb_id;
 }
 
-void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height, u64 ticks,
-                       TimePoint presentation_time)
+void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
+                       u32 native_frame_height, u64 ticks, TimePoint presentation_time)
 {
+  const bool auto_output_changed =
+      IsICubeAutoResolution() &&
+      (m_last_xfb_width != fb_width || m_last_xfb_height != fb_height ||
+       m_icube_native_xfb_height != native_frame_height || m_surface_resized.IsSet() ||
+       m_surface_changed.IsSet() || s_icube_picture_changed.IsSet() ||
+       AutoIntegralScale() != g_framebuffer_manager->GetEFBScale());
+  m_icube_native_xfb_height = native_frame_height;
   bool is_duplicate = FetchXFB(xfb_addr, fb_width, fb_stride, fb_height, ticks);
 
   PresentInfo present_info{
@@ -212,7 +228,7 @@ void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
 
   video_events.before_present_event.Trigger(present_info);
 
-  if (!is_duplicate || !g_ActiveConfig.bSkipPresentingDuplicateXFBs)
+  if (!is_duplicate || !g_ActiveConfig.bSkipPresentingDuplicateXFBs || auto_output_changed)
   {
     Present(&present_info);
     ProcessFrameDumping(ticks);
@@ -231,6 +247,11 @@ void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_
 
   const u64 ticks = m_next_swap_estimated_ticks;
 
+  if (m_icube_interlaced_field_height)
+  {
+    m_icube_native_xfb_height =
+        ICubeAutoResolution::ImmediateFrameHeight(fb_height, *m_icube_interlaced_field_height);
+  }
   FetchXFB(xfb_addr, fb_width, fb_stride, fb_height, ticks);
 
   PresentInfo present_info{
@@ -253,10 +274,12 @@ void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_
   video_events.after_present_event.Trigger(present_info);
 }
 
-void Presenter::SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time)
+void Presenter::SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time,
+                                         u32 interlaced_field_height)
 {
   m_next_swap_estimated_ticks = ticks;
   m_next_swap_estimated_time = host_time;
+  m_icube_interlaced_field_height = interlaced_field_height;
 }
 
 void Presenter::ProcessFrameDumping(u64 ticks) const
@@ -364,6 +387,9 @@ void Presenter::OnBackbufferSet(bool size_changed, bool is_first_set)
 {
   UpdateDrawRectangle();
 
+  if (USE_ICUBE_AUTO_RESOLUTION)
+    return;  // iCube updates from the final picture after presentation.
+
   // Automatically update the resolution scale if the window size changed,
   // or if the game XFB resolution changed.
   if (size_changed && !is_first_set && g_ActiveConfig.iEFBScale == EFB_SCALE_AUTO_INTEGRAL &&
@@ -379,6 +405,13 @@ void Presenter::OnBackbufferSet(bool size_changed, bool is_first_set)
 
 void Presenter::ConfigChanged(u32 changed_bits)
 {
+  if (IsICubeAutoResolution() &&
+      (changed_bits & (CONFIG_CHANGE_BIT_TARGET_SIZE | CONFIG_CHANGE_BIT_ASPECT_RATIO |
+                       CONFIG_CHANGE_BIT_STEREO_MODE)))
+  {
+    RequestICubePictureRefresh();
+  }
+
   // Check for post-processing shader changes. Done up here as it doesn't affect anything outside
   // the post-processor. Note that options are applied every frame, so no need to check those.
   if (changed_bits & ConfigChangeBits::CONFIG_CHANGE_BIT_POST_PROCESSING_SHADER && m_post_processor)
@@ -442,12 +475,17 @@ Presenter::ConvertStereoRectangle(const MathUtil::Rectangle<int>& rc) const
 
 MathUtil::Rectangle<int> Presenter::GetCustomCrop(const MathUtil::Rectangle<int>& rect) const
 {
+  return GetCustomCrop(rect, g_ActiveConfig.bCropCustom ? g_framebuffer_manager->GetEFBScale() : 1);
+}
+
+MathUtil::Rectangle<int> Presenter::GetCustomCrop(const MathUtil::Rectangle<int>& rect,
+                                                  int efb_scale) const
+{
   if (!g_ActiveConfig.bCropCustom)
     return MathUtil::Rectangle<int>(0, 0, 0, 0);
 
   const int uncropped_source_width = rect.GetWidth();
   const int uncropped_source_height = rect.GetHeight();
-  const int efb_scale = g_framebuffer_manager->GetEFBScale();
 
   // Determine amount of pixels to crop from the source rect.
   const int source_crop_left =
@@ -476,11 +514,18 @@ float Presenter::AdjustAspectRatioForCustomCrop(float input_aspect_ratio) const
   if (!g_ActiveConfig.bCropCustom)
     return input_aspect_ratio;
 
-  const MathUtil::Rectangle<int> rect = m_xfb_rect;
+  const bool auto_resolution = IsICubeAutoResolution();
+  const MathUtil::Rectangle<int> rect =
+      auto_resolution ? MathUtil::Rectangle<int>(0, 0, static_cast<int>(m_last_xfb_width),
+                                                 static_cast<int>(m_last_xfb_height)) :
+                        m_xfb_rect;
   if (rect.GetWidth() <= 0 || rect.GetHeight() <= 0)
     return input_aspect_ratio;
 
-  const MathUtil::Rectangle<int> cropped = AdjustForCustomCrop(rect);
+  const MathUtil::Rectangle<int> cropped =
+      auto_resolution ? GetICubeNativePicture() : AdjustForCustomCrop(rect);
+  if (auto_resolution && (cropped.GetWidth() <= 0 || cropped.GetHeight() <= 0))
+    return input_aspect_ratio;
   const float relative_width_difference =
       static_cast<float>(cropped.GetWidth()) / static_cast<float>(rect.GetWidth());
   const float relative_height_difference =
@@ -618,6 +663,13 @@ void* Presenter::GetNewSurfaceHandle()
 
 u32 Presenter::AutoIntegralScale() const
 {
+  if (USE_ICUBE_AUTO_RESOLUTION)
+  {
+    return ICubeAutoResolution::CappedScale(m_icube_auto_scale,
+                                            Config::Get(Config::GFX_MAX_EFB_SCALE),
+                                            g_backend_info.MaxTextureSize / EFB_WIDTH);
+  }
+
   // Take the source/native resolution (XFB) and stretch it on the target (window) aspect ratio.
   // If the target resolution is larger (on either x or y), we scale the source
   // by a integer multiplier until it won't have to be scaled up anymore.
@@ -640,6 +692,50 @@ u32 Presenter::AutoIntegralScale() const
   // Limit to the max to avoid creating textures larger than their max supported resolution.
   return std::min(std::max(width_scale, height_scale),
                   static_cast<u32>(Config::Get(Config::GFX_MAX_EFB_SCALE)));
+}
+
+bool Presenter::IsICubeAutoResolution() const
+{
+  return USE_ICUBE_AUTO_RESOLUTION && g_ActiveConfig.iEFBScale == EFB_SCALE_AUTO_INTEGRAL;
+}
+
+MathUtil::Rectangle<int> Presenter::GetICubeNativePicture() const
+{
+  const MathUtil::Rectangle<int> native(0, 0, static_cast<int>(m_last_xfb_width),
+                                        static_cast<int>(m_last_xfb_height));
+  const auto crop = GetCustomCrop(native, 1);
+  return {crop.left, crop.top, native.right - crop.right, native.bottom - crop.bottom};
+}
+
+void Presenter::SetICubeDrawablePicture(u32 drawable_height, u32 bezel_picture_height)
+{
+  m_icube_drawable_height = drawable_height;
+  m_icube_bezel_picture_height = bezel_picture_height;
+}
+
+void Presenter::RequestICubePictureRefresh()
+{
+  s_icube_picture_changed.Set();
+}
+
+void Presenter::UpdateICubeAutoResolution(const MathUtil::Rectangle<int>& target)
+{
+  if (m_icube_native_xfb_height == 0 || m_backbuffer_height <= 0)
+    return;
+
+  const u32 drawable_height =
+      m_icube_drawable_height > 0 ? m_icube_drawable_height : static_cast<u32>(m_backbuffer_height);
+  const u32 output_height = ICubeAutoResolution::PictureHeight(
+      target.top, target.bottom, drawable_height, m_icube_bezel_picture_height);
+  if (output_height == 0)
+    return;
+
+  m_icube_auto_scale = ICubeAutoResolution::IntegralScale(output_height, m_icube_native_xfb_height);
+  if (IsICubeAutoResolution() && AutoIntegralScale() != g_framebuffer_manager->GetEFBScale())
+  {
+    g_framebuffer_manager->RecreateEFBFramebuffer(EFB_SCALE_AUTO_INTEGRAL);
+    Core::System::GetInstance().GetPixelShaderManager().Dirty();
+  }
 }
 
 void Presenter::SetSuggestedWindowSize(int width, int height)
@@ -801,7 +897,7 @@ void Presenter::UpdateDrawRectangle()
     int_draw_height = std::get<1>(int_draw_res);
     if (!g_ActiveConfig.bCropToAspectRatio)
     {
-      if (g_ActiveConfig.aspect_mode != AspectMode::Stretch)
+      if (g_ActiveConfig.aspect_mode != AspectMode::Stretch && !IsICubeAutoResolution())
       {
         const MathUtil::Rectangle<int> rect = AdjustForCustomCrop(m_xfb_rect);
         TryToSnapToXFBSize(int_draw_width, int_draw_height, rect.GetWidth(), rect.GetHeight());
@@ -813,7 +909,8 @@ void Presenter::UpdateDrawRectangle()
   }
   else
   {
-    const MathUtil::Rectangle<int> rect = AdjustForCustomCrop(m_xfb_rect);
+    const MathUtil::Rectangle<int> rect =
+        IsICubeAutoResolution() ? GetICubeNativePicture() : AdjustForCustomCrop(m_xfb_rect);
     int_draw_width = rect.GetWidth();
     int_draw_height = rect.GetHeight();
   }
@@ -940,6 +1037,12 @@ void Presenter::Present(PresentInfo* present_info)
 {
   m_present_count++;
   m_upscaled_xfb = nullptr;
+  if (USE_ICUBE_AUTO_RESOLUTION)
+  {
+    s_icube_picture_changed.Clear();
+    m_icube_drawable_height = 0;
+    m_icube_bezel_picture_height = 0;
+  }
 
   if (g_gfx->IsHeadless() || (!m_onscreen_ui && !m_xfb_entry))
     return;
@@ -971,12 +1074,13 @@ void Presenter::Present(PresentInfo* present_info)
   // iCube: the upscaler encodes its own passes, so it runs before the backbuffer pass opens.
   m_upscaled_xfb = UpscaleXFBForPresent();
   const bool backbuffer_bound = g_gfx->BindBackbuffer({{0.0f, 0.0f, 0.0f, 1.0f}});
+  MathUtil::Rectangle<int> render_target_rc;
 
   // Render the XFB to the screen.
   if (backbuffer_bound && m_xfb_entry)
   {
     // Adjust the source rectangle instead of using an oversized viewport to render the XFB.
-    MathUtil::Rectangle<int> render_target_rc = GetTargetRectangle();
+    render_target_rc = GetTargetRectangle();
     MathUtil::Rectangle<int> render_source_rc = AdjustForCustomCrop(m_xfb_rect);
     AdjustRectanglesToFitBounds(&render_target_rc, &render_source_rc, m_backbuffer_width,
                                 m_backbuffer_height);
@@ -1016,6 +1120,16 @@ void Presenter::Present(PresentInfo* present_info)
     }
 
     g_gfx->PresentBackbuffer();
+  }
+
+  // PresentBackbuffer has ended the active encoder. Recreate here, before EndUtilityDrawing
+  // rebinds the EFB, so the just-presented frame and the render pass never see it change.
+  if (USE_ICUBE_AUTO_RESOLUTION)
+  {
+    if (backbuffer_bound && m_xfb_entry)
+      UpdateICubeAutoResolution(render_target_rc);
+    else if (IsICubeAutoResolution() && m_xfb_entry)
+      RequestICubePictureRefresh();
   }
 
   if (m_xfb_entry)
@@ -1104,6 +1218,10 @@ void Presenter::DoState(PointerWrap& p)
 
     m_immediate_swap_happened_this_field.store(false, std::memory_order_relaxed);
 
+    // The save state stores the texture height but does not record whether it was a field.
+    // Keep the current scale until the next live swap supplies fresh native geometry.
+    m_icube_native_xfb_height = 0;
+    m_icube_interlaced_field_height.reset();
     ImmediateSwap(m_last_xfb_addr, m_last_xfb_width, m_last_xfb_stride, m_last_xfb_height);
   }
 }
