@@ -35,7 +35,8 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
   func currentSession() async -> ContinuityV2ActiveSession? {
     guard let current = offer,
           await MainActor.run(body: { TVEmulationBridge.currentSessionIdentifier() == current.boot &&
-              TVEmulationBridge.currentMediumGeneration() == current.medium }),
+              TVEmulationBridge.currentMediumGeneration() == current.medium
+          }),
           offer?.session.id == current.session.id else { return nil }
     return current.session
   }
