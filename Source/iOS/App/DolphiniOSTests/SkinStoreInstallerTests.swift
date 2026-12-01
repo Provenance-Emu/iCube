@@ -272,7 +272,7 @@ final class SkinStoreInstallerTests: XCTestCase {
       let skin = try entry(id: "catalog-\(system)", systems: [system], url: "https://example.com/\(system).deltaskin")
       entries.append(skin)
       let host = SkinCatalogStoreHost.iCube(installer: .iCube(library: library, record: installedRecord,
-                                                             downloader: FakeDownloader(source: archive)))
+                                                              downloader: FakeDownloader(source: archive)))
       await host.installer.install(skin)
       XCTAssertEqual(host.installer.state(for: skin), .installed)
       XCTAssertEqual(host.installer.installedRecord.load()[skin.id], system == "n64" ? identifier + "-gamecube" : identifier)
