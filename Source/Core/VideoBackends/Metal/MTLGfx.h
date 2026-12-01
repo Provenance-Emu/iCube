@@ -101,6 +101,7 @@ public:
 private:
   MRCOwned<CAMetalLayer*> m_layer;
   MRCOwned<id<CAMetalDrawable>> m_drawable;
+  MRCOwned<id<MTLTexture>> m_postprocess_texture;
   std::unique_ptr<Texture> m_bb_texture;
   std::unique_ptr<Framebuffer> m_backbuffer;
 #ifdef ICUBE_METALFX

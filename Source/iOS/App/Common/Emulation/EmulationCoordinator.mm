@@ -635,7 +635,6 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   BOOL tripleBuffering = YES;
   if ([defaults objectForKey:@"gfx_triple_buffering"] != nil)
     tripleBuffering = [defaults boolForKey:@"gfx_triple_buffering"];
-  BOOL forceScaleOneOnNonProMotion = [defaults boolForKey:@"gfx_force_scale_one_non_promo"];
   BOOL edrEnabled = [defaults boolForKey:@"gfx_edr_enabled"];
 
   if (_metalLayer)
@@ -649,15 +648,17 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     {
       _metalLayer.maximumDrawableCount = tripleBuffering ? 3 : 2;
     }
-    UIScreen* screen = [self activeRenderScreen];
-    CGFloat surfaceScale = screen.scale;
-    if (forceScaleOneOnNonProMotion && screen.maximumFramesPerSecond <= 60)
-    {
-      surfaceScale = 1.0;
-    }
-    _metalLayer.contentsScale = surfaceScale;
+    _metalLayer.contentsScale = [self currentRenderSurfaceScale];
     _metalLayer.pixelFormat = edrEnabled ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm;
   }
+}
+
+- (void)setUsesBezelRenderScale:(BOOL)enabled
+{
+  if (_usesBezelRenderScale == enabled)
+    return;
+  _usesBezelRenderScale = enabled;
+  [self updateMetalLayerFrame];
 }
 
 - (CGFloat)currentRenderSurfaceScale
@@ -680,7 +681,10 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   }
   UIScreen* screen = [self activeRenderScreen];
   CGFloat surfaceScale = screen.scale;
-  if (forceScaleOneOnNonProMotion && screen.maximumFramesPerSecond <= 60)
+  const BOOL iPadBezel = _usesBezelRenderScale &&
+                         UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad &&
+                         screen == UIScreen.mainScreen;
+  if (iPadBezel || (forceScaleOneOnNonProMotion && screen.maximumFramesPerSecond <= 60))
   {
     surfaceScale = 1.0;
   }

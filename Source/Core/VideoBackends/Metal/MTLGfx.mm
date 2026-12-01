@@ -580,25 +580,25 @@ bool Metal::Gfx::BindBackbuffer(const ClearColor& clear_color)
         [processor wantsPostProcessing])
     {
       id<MTLTexture> draw_tex = [m_drawable texture];
-      MTLTextureDescriptor* desc =
-          [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:draw_tex.pixelFormat
-                                                             width:draw_tex.width
-                                                            height:draw_tex.height
-                                                         mipmapped:NO];
-      desc.storageMode = MTLStorageModePrivate;
-      // iCube: this also set bit 3, which is not an MTLTextureUsage value. A blit source or
-      // destination needs no usage flag, and Metal aborts in descriptor validation on a
-      // descriptor it rejects (ICUBE-NQ aborts creating this texture; the rule it tripped is not
-      // in the report, so this may or may not be it).
-      desc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-      static id<MTLTexture> s_offscreen = nil;
-      if (s_offscreen == nil || s_offscreen.width != draw_tex.width ||
-          s_offscreen.height != draw_tex.height || s_offscreen.pixelFormat != draw_tex.pixelFormat)
+      id<MTLTexture> cached = m_postprocess_texture.Get();
+      if (!cached || cached.width != draw_tex.width || cached.height != draw_tex.height ||
+          cached.pixelFormat != draw_tex.pixelFormat)
       {
-        s_offscreen = [g_device newTextureWithDescriptor:desc];
-        [s_offscreen setLabel:@"Dolphin Offscreen Color for PostProcess"];
+        MTLTextureDescriptor* desc =
+            [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:draw_tex.pixelFormat
+                                                               width:draw_tex.width
+                                                              height:draw_tex.height
+                                                           mipmapped:NO];
+        desc.storageMode = MTLStorageModePrivate;
+        // iCube: this also set bit 3, which is not an MTLTextureUsage value. A blit source or
+        // destination needs no usage flag, and Metal aborts in descriptor validation on a
+        // descriptor it rejects (ICUBE-NQ aborts creating this texture; the rule it tripped is not
+        // in the report, so this may or may not be it).
+        desc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        m_postprocess_texture = MRCTransfer([g_device newTextureWithDescriptor:desc]);
+        [m_postprocess_texture.Get() setLabel:@"Dolphin Offscreen Color for PostProcess"];
       }
-      m_backbuffer->UpdateBackbufferTexture(s_offscreen ?: [m_drawable texture]);
+      m_backbuffer->UpdateBackbufferTexture(m_postprocess_texture.Get() ?: draw_tex);
     }
     else
     {

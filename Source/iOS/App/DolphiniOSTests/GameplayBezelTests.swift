@@ -21,6 +21,15 @@ final class GameplayBezelTests: XCTestCase {
                             onExternalDisplay: external, editingLayout: editing)
   }
 
+  func testOnlyLiveBezelsOnTheBuiltInPadDisplayUseOnePixelPerPoint() {
+    let preset = "compiled_shaders/bezel/uborder/base_presets/koko-ambi/koko-ambi-crt-lottes.oecompiledshader"
+    XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: true, scene: true, filterPath: nil), 1)
+    XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: true, scene: false, filterPath: preset), 1)
+    XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: true, scene: false, filterPath: "crt/lottes"), 2)
+    XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: true, scene: false, filterPath: nil), 2)
+    XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: false, scene: true, filterPath: preset), 2)
+  }
+
   private func sceneRequest(lightsRoom: Bool) throws -> GameplayBezelRenderer.Request {
     let bezel = try XCTUnwrap(TVBezelCatalog.bundled.first { $0.lightsRoom })
     return .init(bezel: bezel, canvas: TVBezelArtwork.canvas, viewport: CGRect(x: 0, y: 0, width: 1, height: 1),
