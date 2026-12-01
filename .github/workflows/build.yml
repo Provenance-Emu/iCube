@@ -18,6 +18,11 @@ on:
       - 'Tools/mcp/**'
       - '**/*.md'
   workflow_dispatch:
+    inputs:
+      export_core:
+        description: Build and export all five PVlibDolphin XCFramework slices
+        type: boolean
+        default: false
 
 # The `alpha` release is a rolling tag -- one prerelease, always the current tip
 # -- and every successful run moves it and clobbers its assets. Without a
@@ -157,8 +162,7 @@ jobs:
       # device + simulator) and TVOS / SIMULATOR_TVOS. The iOS archive alone
       # would only need the first two, but the project carries file references
       # to all four, and a reference Xcode cannot resolve is a build error
-      # rather than a skipped target. MAC_CATALYST is deliberately omitted --
-      # nothing references it.
+      # rather than a skipped target. The standalone core distribution also includes Catalyst.
       #
       # The script builds incrementally, so cache build/ with a PREFIX restore
       # key rather than an exact one: a near-miss still restores the previous
@@ -212,9 +216,30 @@ jobs:
           if [ -d build/xcframework/PVlibDolphin-ios.framework ]; then
             echo "  cached slices present, letting the script confirm incrementally"
           fi
-          python3 BuildiOSXCFramework.py --platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS
+          platforms=(OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS)
+          if [[ "${{ inputs.export_core }}" == "true" ]]; then
+            platforms+=(MAC_CATALYST)
+          fi
+          python3 BuildiOSXCFramework.py --platforms "${platforms[@]}"
           echo "--- produced ---"
           ls -d build/xcframework/* 2>/dev/null || { echo "::error::BuildiOSXCFramework.py produced no xcframework output"; exit 1; }
+
+      - name: Package standalone Dolphin core
+        if: inputs.export_core
+        run: |
+          set -euo pipefail
+          for platform in ios tvos mac; do
+            python3 Tools/release-audit/check_device_core.py --platform "$platform"
+          done
+          ditto -c -k --keepParent --norsrc build/xcframework/PVlibDolphin.xcframework "$RUNNER_TEMP/PVlibDolphin.xcframework.zip"
+
+      - name: Upload standalone Dolphin core
+        if: inputs.export_core
+        uses: actions/upload-artifact@v4
+        with:
+          name: PVlibDolphin-xcframework-${{ github.sha }}
+          path: ${{ runner.temp }}/PVlibDolphin.xcframework.zip
+          if-no-files-found: error
 
       - name: Save Dolphin xcframework cache
         if: always() && steps.dolphinbuild.outcome == 'success'
