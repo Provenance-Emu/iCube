@@ -36,7 +36,7 @@ final class ICubeHandoffHost: Sendable {
                                                sharingEnabled: { false }, sessions: sessions, sessionSharingEnabled: { true })
     let approvals = ICubePendingApprovals()
     self.approvals = approvals
-    listener = try ContinuityV2LANListener(name: "iCube Handoff", tlsIdentity: ContinuityV2PeerTLS.listenerIdentity(for: identity, app: .icube),
+    listener = try ContinuityV2LANListener(name: "iCube Handoff", identityProvider: { try ContinuityV2PeerTLS.listenerIdentity(for: identity, app: .icube) },
                                            allowsAnonymousBrowse: allowsLANBrowse, onUnexpectedStop: stopped) { request in
       if request.method == "GET", request.path == ICubePendingApprovals.path {
         return await approvals.poll(request)
