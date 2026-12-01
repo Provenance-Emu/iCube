@@ -18,6 +18,11 @@ on:
       - 'Tools/mcp/**'
       - '**/*.md'
   workflow_dispatch:
+    inputs:
+      export_core:
+        description: Build and export all five PVlibDolphin XCFramework slices
+        type: boolean
+        default: false
 
 # The `alpha` release is a rolling tag -- one prerelease, always the current tip
 # -- and every successful run moves it and clobbers its assets. Without a
@@ -157,8 +162,7 @@ jobs:
       # device + simulator) and TVOS / SIMULATOR_TVOS. The iOS archive alone
       # would only need the first two, but the project carries file references
       # to all four, and a reference Xcode cannot resolve is a build error
-      # rather than a skipped target. MAC_CATALYST is deliberately omitted --
-      # nothing references it.
+      # rather than a skipped target. The standalone core distribution also includes Catalyst.
       #
       # The script builds incrementally, so cache build/ with a PREFIX restore
       # key rather than an exact one: a near-miss still restores the previous
@@ -166,6 +170,7 @@ jobs:
       # later failure does not discard a completed Dolphin build.
       - name: Restore Dolphin xcframework cache
         id: dolphincache
+        if: ${{ !inputs.export_core }}
         uses: actions/cache/restore@v4
         with:
           path: build
@@ -179,6 +184,7 @@ jobs:
       - name: Check core build disk space
         env:
           DOL_MIN_FREE_DISK_GB: ${{ vars.DOL_MIN_FREE_DISK_GB || '20' }}
+          CORE_SLICE_COUNT: ${{ inputs.export_core && '5' || '4' }}
         run: |
           set -euo pipefail
           df -h .
@@ -194,12 +200,13 @@ jobs:
               print("::error::DOL_MIN_FREE_DISK_GB must be a positive integer (GiB); the default is 20.")
               raise SystemExit(1)
 
+          minimum_gib = (minimum_gib * int(os.environ["CORE_SLICE_COUNT"]) + 3) // 4
           workspace = os.environ.get("GITHUB_WORKSPACE", ".")
           free_bytes = shutil.disk_usage(workspace).free
           required_bytes = minimum_gib * 1024 ** 3
           print(f"Core build disk budget: {free_bytes / 1024 ** 3:.2f} GiB free; {minimum_gib} GiB required at {workspace}.")
           if free_bytes < required_bytes:
-              print("::error::Insufficient runner disk space for the four-slice core build and app archives. "
+              print("::error::Insufficient runner disk space for the requested core build and app archives. "
                     "Reclaim approved CI intermediates or increase runner capacity before retrying. "
                     "The minimum is configurable with the DOL_MIN_FREE_DISK_GB repository variable.")
               raise SystemExit(1)
@@ -212,12 +219,34 @@ jobs:
           if [ -d build/xcframework/PVlibDolphin-ios.framework ]; then
             echo "  cached slices present, letting the script confirm incrementally"
           fi
-          python3 BuildiOSXCFramework.py --platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS
+          args=(--platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS)
+          if [[ "${{ inputs.export_core }}" == "true" ]]; then
+            args+=(MAC_CATALYST --clean)
+          fi
+          python3 BuildiOSXCFramework.py "${args[@]}"
           echo "--- produced ---"
           ls -d build/xcframework/* 2>/dev/null || { echo "::error::BuildiOSXCFramework.py produced no xcframework output"; exit 1; }
 
+      - name: Package standalone Dolphin core
+        if: inputs.export_core
+        run: |
+          set -euo pipefail
+          for platform in ios tvos mac; do
+            python3 Tools/release-audit/check_device_core.py --platform "$platform"
+          done
+          ditto -c -k --keepParent --norsrc build/xcframework/PVlibDolphin.xcframework "$RUNNER_TEMP/PVlibDolphin.xcframework.zip"
+
+      - name: Upload standalone Dolphin core
+        if: inputs.export_core
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: PVlibDolphin-xcframework-${{ github.sha }}
+          path: ${{ runner.temp }}/PVlibDolphin.xcframework.zip
+          if-no-files-found: error
+
       - name: Save Dolphin xcframework cache
-        if: always() && steps.dolphinbuild.outcome == 'success'
+        if: always() && !inputs.export_core && steps.dolphinbuild.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: build
