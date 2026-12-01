@@ -291,7 +291,12 @@ final class ContinuityManager: ObservableObject {
   }
 
   private func rememberHandoffPeer(_ peer: ContinuityV2AuthPeer, generation: UUID) async throws {
-    guard handoffGeneration == generation else { throw CancellationError() }
+    guard !Task.isCancelled, handoffGeneration == generation,
+          peer.pid == ContinuityV2AuthPeer.peerID(for: peer.publicKey) else { throw CancellationError() }
+    if let existing = await trustStore.peer(withId: peer.pid), existing.publicKey != peer.publicKey {
+      throw URLError(.userAuthenticationRequired)
+    }
+    guard !Task.isCancelled, handoffGeneration == generation else { throw CancellationError() }
     ICubeHandoffGrants.remember(peer)
     pendingPairing = nil
     await trustStore.add(.init(id: peer.pid, name: peer.name, publicKey: peer.publicKey))
@@ -299,6 +304,10 @@ final class ContinuityManager: ObservableObject {
   }
 
   func endHandoff() async {
+    guard activeSession != nil || handoffHost != nil else {
+      await refreshLibraryAdvertising()
+      return
+    }
     handoffGeneration = UUID()
     let host = handoffHost
     handoffHost = nil
@@ -578,20 +587,24 @@ final class ContinuityManager: ObservableObject {
       let local = ContinuityV2AuthPeer.peerID(for: identity.publicKeyData)
       handoffBrowseTask = Task {
         defer { if !Task.isCancelled { handoffBrowseTask = nil } }
-        do {
-          for try await peers in ContinuityV2Bonjour.peers(excluding: local) {
-            guard !Task.isCancelled else { return }
-            securePeers = peers.filter { $0.advertisement.capabilities.contains(.saves) }
-            var seen = Set<String>()
-            handoffPeers = peers.filter { peer in
-              guard let game = peer.advertisement.runningGame, ["gamecube", "wii"].contains(game.system),
-                    peer.advertisement.publicKey != nil else { return false }
-              return seen.insert(peer.advertisement.app.rawValue + ":" + peer.advertisement.peerID).inserted
+        while !Task.isCancelled {
+          do {
+            for try await peers in ContinuityV2Bonjour.peers(excluding: local) {
+              guard !Task.isCancelled else { return }
+              securePeers = peers.filter { $0.advertisement.capabilities.contains(.saves) }
+              var seen = Set<String>()
+              handoffPeers = peers.filter { peer in
+                guard let game = peer.advertisement.runningGame, ["gamecube", "wii"].contains(game.system),
+                      peer.advertisement.publicKey != nil else { return false }
+                return seen.insert(peer.advertisement.app.rawValue + ":" + peer.advertisement.peerID).inserted
+              }
             }
-          }
-        } catch { if !Task.isCancelled { handoffPeers = []
+          } catch {}
+          guard !Task.isCancelled else { return }
+          handoffPeers = []
           securePeers = []
-        } }
+          do { try await Task.sleep(for: .seconds(3)) } catch { return }
+        }
       }
     } else if !wantsPeers {
       securePeers = []

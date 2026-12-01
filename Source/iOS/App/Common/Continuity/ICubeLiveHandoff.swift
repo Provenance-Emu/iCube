@@ -15,7 +15,7 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
   private var offer: Offer?
 
   @MainActor static func session(for game: TVGameItem) -> ContinuityV2Session? {
-    guard !game.isDemoItem, !game.gameID.isEmpty, (0 ... 2).contains(game.platform),
+    guard !game.isDemoItem, !game.gameID.isEmpty, [0, 2, 3].contains(game.platform),
           let size = UInt64(exactly: game.fileSize), size > 0 else { return nil }
     let identity = ContinuityV2GameIdentity(system: game.platform == 0 ? "com.provenance.gamecube" : "com.provenance.wii",
                                             title: game.title, sizeBytes: size, gameId: game.gameID,

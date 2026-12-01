@@ -51,6 +51,7 @@ final class ICubeHandoffReceiver: ObservableObject {
   private func launch(_ game: URL, state: URL?) {
     TVLibraryBridge.rescanLocalAndFetchMetadata {}
     SaveStateService.skipResumeOnce = state == nil
+    SaveStateService.skipResumeOnce = state == nil
     SaveStateService.pendingBootStatePath = state?.path
     phase = .finished
     TVEmulationBridge.launchGame(atPath: game.path)
@@ -75,55 +76,59 @@ final class ICubeHandoffReceiver: ObservableObject {
     for origin in record.origins {
       try Task.checkCancellation()
       guard let connection = try? ContinuityV2PeerConnection(origin: origin, peer: remote) else { continue }
-      let client = ContinuityV2AccessClient(connection: ICubeApprovalConnection(connection: connection, peer: remote), identity: identity, app: .icube, remote: record)
-      let grant: ContinuityV2HostAuthorization.Token
       do {
-        grant = try await client.authorize(peer: remote, scopes: ICubeHandoffHost.scopes, saveFormats: [kind],
-                                           accountProof: ICubeHandoffHost.accountProof())
-      } catch ContinuityV2AccessClient.Failure.pairingRequired {
-        _ = try await client.pair { [weak self] _ in
-          guard let self else { throw CancellationError() }
-          return try await self.enterPIN()
-        }
-        grant = try await client.authorize(peer: remote, scopes: ICubeHandoffHost.scopes, saveFormats: [kind])
-        if remote.app == "icube" {
-          let response = try await connection.sendAuthenticated(.init(method: "GET", path: "/continuity/v2/icube/library-identity"), peer: remote)
-          if response.status == 200, let id = String(data: response.body, encoding: .utf8) {
-            try await ContinuityManager.shared.rememberHandoffHost(remote, libraryID: id)
+        let client = ContinuityV2AccessClient(connection: ICubeApprovalConnection(connection: connection, peer: remote), identity: identity, app: .icube, remote: record)
+        let grant: ContinuityV2HostAuthorization.Token
+        do {
+          grant = try await client.authorize(peer: remote, scopes: ICubeHandoffHost.scopes, saveFormats: [kind],
+                                             accountProof: ICubeHandoffHost.accountProof())
+        } catch ContinuityV2AccessClient.Failure.pairingRequired {
+          _ = try await client.pair { [weak self] _ in
+            guard let self else { throw CancellationError() }
+            return try await self.enterPIN()
           }
+          grant = try await client.authorize(peer: remote, scopes: ICubeHandoffHost.scopes, saveFormats: [kind])
+          if remote.app == "icube" {
+            let response = try await connection.sendAuthenticated(.init(method: "GET", path: "/continuity/v2/icube/library-identity"), peer: remote)
+            if response.status == 200, let id = String(data: response.body, encoding: .utf8) {
+              try await ContinuityManager.shared.rememberHandoffHost(remote, libraryID: id)
+            }
+          }
+        } catch let error as URLError where [.cannotConnectToHost, .timedOut, .networkConnectionLost].contains(error.code) {
+          continue
         }
-      } catch let error as URLError where [.cannotConnectToHost, .timedOut, .networkConnectionLost].contains(error.code) {
+        phase = .receiving
+        let session = try await connection.currentSession(token: grant.token)
+        guard session.key == game.key, session.identity.system == "com.provenance." + game.system else { throw URLError(.badServerResponse) }
+        let manifest = try await connection.mint(session, token: grant.token)
+        let files = try manifest.filesForTransfer(supportedKinds: ["game", kind], caseSensitive: false)
+        guard let disc = files.first, disc.kind == "game", files.filter({ $0.kind == "game" }).count == 1,
+              files.filter({ $0.kind == kind }).count <= 1 else { throw URLError(.cannotDecodeContentData) }
+        let ext = URL(fileURLWithPath: disc.path).pathExtension.lowercased()
+        guard ["iso", "gcm", "rvz", "gcz", "wia", "wbfs", "ciso", "tgc", "wad"].contains(ext) else { throw URLError(.unsupportedURL) }
+        let local = TVLibraryBridge.currentGames().first {
+          !$0.isDemoItem && $0.gameID == session.identity.gameId && UInt(exactly: $0.discNumber) == session.identity.discNumber &&
+            UInt(exactly: $0.revision) == session.identity.revision && UInt64(exactly: $0.fileSize) == disc.sizeBytes &&
+            ($0.platform == 0) == (game.system == "gamecube")
+        }.map { URL(fileURLWithPath: $0.filePath) }
+        let result = try await ContinuityTransferGate.shared.withPermit {
+          let boot: URL
+          if let local, await Self.matches(local, sha256: disc.sha256) {
+            boot = local
+          } else {
+            boot = try await Self.fetch(disc, ext: ext, connection: connection, key: session.key, token: grant.token)
+          }
+          var state: URL?
+          if let descriptor = files.first(where: { $0.kind == kind }) {
+            state = try await Self.fetch(descriptor, ext: "s99", connection: connection, key: session.key, token: grant.token)
+          }
+          return (boot, state)
+        }
+        try Task.checkCancellation()
+        return result
+      } catch let error as URLError where [.cannotConnectToHost, .timedOut, .networkConnectionLost, .notConnectedToInternet].contains(error.code) {
         continue
       }
-      phase = .receiving
-      let session = try await connection.currentSession(token: grant.token)
-      guard session.key == game.key, session.identity.system == "com.provenance." + game.system else { throw URLError(.badServerResponse) }
-      let manifest = try await connection.mint(session, token: grant.token)
-      let files = try manifest.filesForTransfer(supportedKinds: ["game", kind], caseSensitive: false)
-      guard let disc = files.first, disc.kind == "game", files.filter({ $0.kind == "game" }).count == 1,
-            files.filter({ $0.kind == kind }).count <= 1 else { throw URLError(.cannotDecodeContentData) }
-      let ext = URL(fileURLWithPath: disc.path).pathExtension.lowercased()
-      guard ["iso", "gcm", "rvz", "gcz", "wia", "wbfs", "ciso", "tgc", "wad"].contains(ext) else { throw URLError(.unsupportedURL) }
-      let local = TVLibraryBridge.currentGames().first {
-        !$0.isDemoItem && $0.gameID == session.identity.gameId && UInt(exactly: $0.discNumber) == session.identity.discNumber &&
-          UInt(exactly: $0.revision) == session.identity.revision && UInt64(exactly: $0.fileSize) == disc.sizeBytes &&
-          ($0.platform == 0) == (game.system == "gamecube")
-      }.map { URL(fileURLWithPath: $0.filePath) }
-      let result = try await ContinuityTransferGate.shared.withPermit {
-        let boot: URL
-        if let local, await Self.matches(local, sha256: disc.sha256) {
-          boot = local
-        } else {
-          boot = try await Self.fetch(disc, ext: ext, connection: connection, key: session.key, token: grant.token)
-        }
-        var state: URL?
-        if let descriptor = files.first(where: { $0.kind == kind }) {
-          state = try await Self.fetch(descriptor, ext: "s99", connection: connection, key: session.key, token: grant.token)
-        }
-        return (boot, state)
-      }
-      try Task.checkCancellation()
-      return result
     }
     throw URLError(.cannotConnectToHost)
   }

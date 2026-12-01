@@ -36,10 +36,10 @@ final class ICubeHandoffHost: Sendable {
       }
       if request.method == "POST", request.header("Prefer") == "respond-async" {
         if request.path == "/continuity/v2/pair/start" {
-          return await approvals.start { await access.handle(request) }
+          return await approvals.start(source: request.remoteAddress) { await access.handle(request) }
         }
         if request.path == "/continuity/v2/icube/states" {
-          return await approvals.start { await savedStates(request) }
+          return await approvals.start(source: request.remoteAddress) { await savedStates(request) }
         }
       }
       if request.path == "/continuity/v2/icube/states" || (request.path == "/continuity/v2/file" && request.query["key"]?.hasPrefix("icube.saved:") == true) {
@@ -127,6 +127,8 @@ enum ICubeHandoffGrants {
 actor ICubePendingApprovals {
   static let path = "/continuity/v2/icube/approval"
   private struct Entry {
+    let source: String
+    let created: ContinuousClock.Instant
     let task: Task<Void, Never>
     let expiry: Task<Void, Never>
     var result: ContinuityV2Response?
@@ -135,8 +137,19 @@ actor ICubePendingApprovals {
   private var entries: [String: Entry] = [:]
   private var stopped = false
 
-  func start(_ operation: @escaping @Sendable () async -> ContinuityV2Response) -> ContinuityV2Response {
-    guard !stopped, entries.count < 4 else { return .error(429, "Try again later.") }
+  func start(source: String?, _ operation: @escaping @Sendable () async -> ContinuityV2Response) -> ContinuityV2Response {
+    guard !stopped, let source, !source.isEmpty else { return .error(429, "Try again later.") }
+    // One caller cannot occupy every approval ticket, even by abandoning its polls.
+    if let prior = entries.first(where: { $0.value.source == source }) {
+      guard prior.value.result != nil else { return .error(429, "Approval already pending.") }
+      expire(prior.key)
+    }
+    if entries.count >= 16 {
+      guard let completed = entries.filter({ $0.value.result != nil }).min(by: { $0.value.created < $1.value.created }) else {
+        return .error(429, "Try again later.")
+      }
+      expire(completed.key)
+    }
     let ticket = UUID().uuidString
     let task = Task {
       let response = await operation()
@@ -146,7 +159,7 @@ actor ICubePendingApprovals {
       do { try await Task.sleep(for: .seconds(180)) } catch { return }
       await self?.expire(ticket)
     }
-    entries[ticket] = Entry(task: task, expiry: expiry)
+    entries[ticket] = Entry(source: source, created: .now, task: task, expiry: expiry)
     return .init(status: 202, headers: ["Cache-Control": "no-store"], body: .data(Data(ticket.utf8)))
   }
 

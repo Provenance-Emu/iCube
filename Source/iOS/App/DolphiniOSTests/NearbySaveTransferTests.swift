@@ -10,7 +10,7 @@ final class NearbySaveTransferTests: XCTestCase {
 
   func testPendingApprovalIsConsumedOnceAndStoppedHostRejectsRequests() async throws {
     let approvals = ICubePendingApprovals()
-    let start = await approvals.start { .init(status: 200) }
+    let start = await approvals.start(source: "fixture") { .init(status: 200) }
     guard case .data(let bytes) = start.body else { return XCTFail("Missing approval ticket") }
     let ticket = try XCTUnwrap(String(data: bytes, encoding: .utf8))
     let request = ContinuityV2Request(method: "GET", path: ICubePendingApprovals.path, headers: ["Authorization": ticket])
@@ -23,7 +23,7 @@ final class NearbySaveTransferTests: XCTestCase {
     let consumed = await approvals.poll(request)
     XCTAssertEqual(consumed.status, 404)
     await approvals.stop()
-    let stopped = await approvals.start { .init(status: 200) }
+    let stopped = await approvals.start(source: "fixture") { .init(status: 200) }
     XCTAssertEqual(stopped.status, 429)
   }
 
