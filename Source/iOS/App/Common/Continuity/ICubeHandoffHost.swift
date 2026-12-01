@@ -31,6 +31,9 @@ final class ICubeHandoffHost: Sendable {
       if request.path == "/continuity/v2/icube/states" || (request.path == "/continuity/v2/file" && request.query["key"]?.hasPrefix("icube.saved:") == true) {
         return await savedStates(request)
       }
+      if request.method == "GET", request.path == "/continuity/v2/icube/library-identity" {
+        return .init(status: 200, headers: ["Content-Type": "text/plain", "Cache-Control": "no-store"], body: .data(Data(identity.id.utf8)))
+      }
       switch request.path {
       case "/continuity/v2/pair/start", "/continuity/v2/pair/complete", "/continuity/v2/auth/start", "/continuity/v2/auth/complete":
         return await access.handle(request)
@@ -41,11 +44,15 @@ final class ICubeHandoffHost: Sendable {
     }
   }
 
+  private static let containerID = "iCloud.org.provenance-emu.provenance"
+  private static let allowsAccountProof = SignedCloudKitEntitlements.allowsCloudKit(identifier: containerID)
+
   static func accountProof() -> ContinuityV2PrivateAccountProof? {
     #if targetEnvironment(macCatalyst)
     return nil
     #else
-    return .init(container: CKContainer(identifier: "iCloud.org.provenance-emu.provenance"))
+    guard allowsAccountProof else { return nil }
+    return .init(container: CKContainer(identifier: containerID))
     #endif
   }
 

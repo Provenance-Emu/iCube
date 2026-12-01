@@ -53,6 +53,7 @@ for name in ("ICubeHandoffReceiver.swift", "ICubeHandoffHost.swift", "ICubeLiveH
     path = app / "Common/Continuity" / name
     if path.exists():
         (host / name).write_text(path.read_text())
+(host / "SignedCloudKitEntitlements.swift").write_text((app / "Common/Services/SignedCloudKitEntitlements.swift").read_text())
 fixtures = app / "Project/Tests/ContinuityControllers"
 (host / "Bridges.swift").write_text((fixtures / "Bridges.swift").read_text())
 tests = scratch / "Tests"

@@ -50,6 +50,7 @@ final class ICubeHandoffReceiver: ObservableObject {
 
   private func launch(_ game: URL, state: URL?) {
     TVLibraryBridge.rescanLocalAndFetchMetadata {}
+    SaveStateService.skipResumeOnce = state == nil
     SaveStateService.pendingBootStatePath = state?.path
     phase = .finished
     TVEmulationBridge.launchGame(atPath: game.path)
@@ -85,6 +86,12 @@ final class ICubeHandoffReceiver: ObservableObject {
           return try await self.enterPIN()
         }
         grant = try await client.authorize(peer: remote, scopes: ICubeHandoffHost.scopes, saveFormats: [kind])
+        if remote.app == "icube" {
+          let response = try await connection.sendAuthenticated(.init(method: "GET", path: "/continuity/v2/icube/library-identity"), peer: remote)
+          if response.status == 200, let id = String(data: response.body, encoding: .utf8) {
+            try await ContinuityManager.shared.rememberHandoffHost(remote, libraryID: id)
+          }
+        }
       } catch let error as URLError where [.cannotConnectToHost, .timedOut, .networkConnectionLost].contains(error.code) {
         continue
       }
@@ -130,10 +137,7 @@ final class ICubeHandoffReceiver: ObservableObject {
     let folder = file.kind == "game" ? "Software" : "Continuity/Received"
     let base = folder + "/" + file.sha256
     let final = try ContinuityPaths.validatedURL(forRelativePath: base + "." + ext)
-    if FileManager.default.fileExists(atPath: final.path) {
-      guard try ContinuityFileDigestCache.shared.digest(at: final).sha256 == file.sha256 else { throw CocoaError(.fileReadCorruptFile) }
-      return final
-    }
+    if await matches(final, sha256: file.sha256) { return final }
     let staging = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
       .appendingPathComponent("HandoffStaging", isDirectory: true)
     try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -141,7 +145,14 @@ final class ICubeHandoffReceiver: ObservableObject {
     try FileManager.default.createDirectory(at: final.deletingLastPathComponent(), withIntermediateDirectories: true)
     try await connection.download(file, key: key, token: token, staging: partial)
     try Task.checkCancellation()
-    try FileManager.default.moveItem(at: partial, to: final)
+    if FileManager.default.fileExists(atPath: final.path) {
+      guard try final.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+        throw CocoaError(.fileWriteFileExists)
+      }
+      _ = try FileManager.default.replaceItemAt(final, withItemAt: partial)
+    } else {
+      try FileManager.default.moveItem(at: partial, to: final)
+    }
     return final
   }
 }

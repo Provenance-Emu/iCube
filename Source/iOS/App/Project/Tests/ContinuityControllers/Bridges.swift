@@ -1,3 +1,4 @@
+import struct ContinuityKit.ContinuityV2AuthPeer
 import Foundation
 import PVContinuity
 
@@ -38,6 +39,7 @@ enum UserFolderUtil {
 func L(_ key: String) -> String { key }
 @MainActor final class ContinuityManager {
   static let shared = ContinuityManager()
+  func rememberHandoffHost(_ peer: ContinuityV2AuthPeer, libraryID: String) async throws {}
   var recordedHosts: [ContinuityPairingClient.PairingHandle] = []
   func rememberPairedHost(_ handle: ContinuityPairingClient.PairingHandle) async {
     recordedHosts.append(handle)

@@ -3,6 +3,7 @@
 import ContinuityKit
 import CryptoKit
 import Foundation
+import struct PVContinuity.TrustedPeer
 
 actor NearbySaveServer {
   private struct Grant {
@@ -60,12 +61,19 @@ actor NearbySaveServer {
     replayGuard.prune(now: now)
   }
 
+  private func trustedSigner(for id: String) async -> TrustedPeer? {
+    let peers = await manager.trustStore.allPeers()
+    // Prefer the legacy record, which also carries library grant decisions.
+    return peers.first { $0.id != id && ContinuityV2AuthPeer.peerID(for: $0.publicKey) == id }
+      ?? peers.first { $0.id == id }
+  }
+
   private func catalog(_ http: ContinuityV2Request) async -> ContinuityV2Response {
     prune()
     guard let body = http.body, body.count < 16384,
           let signed = try? JSONDecoder().decode(NearbySaveWire.SignedRequest.self, from: body),
           let unverified = try? JSONDecoder().decode(NearbySaveWire.Request.self, from: signed.payload),
-          let peer = await manager.trustStore.peer(withId: unverified.peerID),
+          let peer = await trustedSigner(for: unverified.peerID),
           let request = NearbySaveWire.verify(signed, publicKey: peer.publicKey,
                                               serverID: await manager.identity.id, now: Date()),
           await allowed(peerID: peer.id, gameKey: request.gameKey) else {
@@ -164,7 +172,7 @@ struct NearbySaveClient {
   func catalog(from serverID: String?, gameKey: String) async throws -> NearbySaveWire.Catalog {
     guard let serverID else { throw URLError(.badURL) }
     let (connection, peer) = try await ContinuityManager.shared.savedStateConnection(for: serverID)
-    let payload = try JSONEncoder().encode(NearbySaveWire.Request(peerID: identity.id, serverID: serverID,
+    let payload = try JSONEncoder().encode(NearbySaveWire.Request(peerID: ContinuityV2AuthPeer.peerID(for: identity.publicKeyData), serverID: serverID,
                                                                   gameKey: gameKey, nonce: UUID().uuidString, issuedAt: Date()))
     let signed = NearbySaveWire.SignedRequest(payload: payload, signature: try identity.signingKey.signature(for: NearbySaveWire.signingData(payload)))
     let response = try await connection.sendAuthenticated(.init(method: "POST", path: "/continuity/v2/icube/states", body: try JSONEncoder().encode(signed)), peer: peer)

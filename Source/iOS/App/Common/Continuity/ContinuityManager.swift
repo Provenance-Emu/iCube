@@ -203,7 +203,11 @@ final class ContinuityManager: ObservableObject {
   // MARK: - Serving a handoff
 
   func beginHandoff(game: TVGameItem) async {
-    guard activeSession == nil, let session = ICubeLiveHandoff.session(for: game) else { return }
+    guard activeSession == nil else { return }
+    guard let session = ICubeLiveHandoff.session(for: game) else {
+      lastError = L("This game cannot be offered to nearby devices.")
+      return
+    }
     let generation = UUID()
     handoffGeneration = generation
     let boot = TVEmulationBridge.currentSessionIdentifier()
@@ -211,9 +215,8 @@ final class ContinuityManager: ObservableObject {
     savedStateHost = nil
     activeSession = session
     await previous?.stop()
-    lastError = nil
-    await withdrawAdvertisement()
     guard generation == handoffGeneration else { return }
+    lastError = nil
     await liveHandoff.begin(session, boot: boot, disc: URL(fileURLWithPath: game.filePath))
     guard generation == handoffGeneration else { return }
     do {
@@ -252,6 +255,18 @@ final class ContinuityManager: ObservableObject {
 
   func savedStateClient() throws -> NearbySaveClient {
     try NearbySaveClient(identity: .init(id: identity.id, name: identity.name, privateKeyData: identity.privateKeyData))
+  }
+
+  /// Called after PIN pairing, using the legacy UUID returned over that peer's pinned TLS connection.
+  func rememberHandoffHost(_ peer: ContinuityV2AuthPeer, libraryID: String) async throws {
+    guard UUID(uuidString: libraryID) != nil, libraryID != identity.id,
+          peer.pid == ContinuityV2AuthPeer.peerID(for: peer.publicKey),
+          peer.publicKey != identity.publicKeyData else { throw SaveTransferError.invalid }
+    if let prior = await trustStore.peer(withId: libraryID), prior.publicKey != peer.publicKey {
+      throw SaveTransferError.invalid
+    }
+    await trustStore.add(.init(id: libraryID, name: peer.name, publicKey: peer.publicKey))
+    await refreshTrustedPeers()
   }
 
   func savedStateConnection(for peerID: String) async throws -> (ContinuityV2PeerConnection, ContinuityV2AuthPeer) {
@@ -379,9 +394,8 @@ final class ContinuityManager: ObservableObject {
   /// switches sharing on and then boots a game becomes unreachable the moment
   /// emulation starts, which is a green build and a dead feature.
   private func refreshLibraryAdvertising() async {
-    guard activeSession == nil else { return } // a handoff advert wins
     if sharesLibrary {
-      if savedStateHost == nil {
+      if savedStateHost == nil, activeSession == nil {
         let generation = UUID()
         handoffGeneration = generation
         do {
@@ -395,7 +409,7 @@ final class ContinuityManager: ObservableObject {
           }
         }
       }
-      guard activeSession == nil, sharesLibrary else { return }
+      guard sharesLibrary else { return }
       await startAdvertisingLibrary()
     } else {
       let host = savedStateHost
@@ -406,7 +420,7 @@ final class ContinuityManager: ObservableObject {
   }
 
   private func startAdvertisingLibrary() async {
-    guard sharesLibrary, activeSession == nil else { return }
+    guard sharesLibrary else { return }
     if !holdsLibraryServerSession {
       holdsLibraryServerSession = true
       NotificationCenter.default.post(name: .continuitySessionDidBegin, object: nil)
@@ -420,6 +434,7 @@ final class ContinuityManager: ObservableObject {
       await stopAdvertisingLibrary()
       return
     }
+    guard sharesLibrary, wantedAdvertisement == nil else { return }
     await publishAdvertisement(ContinuityAdvertisement(
       sessionId: UUID().uuidString,
       token: "",
@@ -443,9 +458,6 @@ final class ContinuityManager: ObservableObject {
 
   /// Takes the Bonjour record down without touching the lifecycle hold.
   ///
-  /// The split matters: a handoff replaces the record while sharing stays on,
-  /// and releasing the hold in between would stop and restart the listener
-  /// for no reason. See the call site in `beginHandoff`.
   private func withdrawAdvertisement() async {
     wantedAdvertisement = nil
     serverWatchTask?.cancel()
