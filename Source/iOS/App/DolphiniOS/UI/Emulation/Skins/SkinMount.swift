@@ -84,9 +84,9 @@ enum SkinMount {
 
   private static var clearBackgrounds: [URL: Bool] = [:]
 
-  static func allowsBezel(_ skin: InstalledSkin, orientation: TouchOverlayOrientation) -> Bool {
+  static func allowsBezel(_ skin: InstalledSkin, orientation: TouchOverlayOrientation, isPad: Bool = UIDevice.current.userInterfaceIdiom == .pad) -> Bool {
     guard let info = info(for: skin),
-          let layout = SkinOverlayInput.representation(info: info, isPad: UIDevice.current.userInterfaceIdiom == .pad, orientation: orientation) else { return false }
+          let layout = SkinOverlayInput.representation(info: info, isPad: isPad, orientation: orientation) else { return false }
     guard let name = layout.background?.backgroundName else { return true }
     let key = skin.directory.appendingPathComponent(name)
     if let cached = clearBackgrounds[key] { return cached }

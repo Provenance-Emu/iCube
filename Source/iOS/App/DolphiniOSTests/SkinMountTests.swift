@@ -113,6 +113,12 @@ final class SkinMountTests: XCTestCase {
     XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, family: .nes, library: library, isPad: false), .programmatic)
   }
 
+  func testBezelCompatibilityUsesTheActiveSkinRepresentation() throws {
+    let controls = try skin("bare")
+    XCTAssertTrue(SkinMount.allowsBezel(controls, orientation: .portrait, isPad: false))
+    XCTAssertFalse(SkinMount.allowsBezel(controls, orientation: .landscape, isPad: false))
+  }
+
   func testNoSelectionIsProgrammatic() {
     XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, library: library, isPad: false), .programmatic)
   }

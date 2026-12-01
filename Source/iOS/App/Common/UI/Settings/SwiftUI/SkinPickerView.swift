@@ -47,10 +47,10 @@ struct SkinPickerView: View {
   /// Families shown open. The one holding the current pick opens on load.
   @State private var expandedFamilies: Set<String> = []
 
-  private let onPick: ((InstalledSkin?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)?
+  private let onPick: ((SkinFamily?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)?
 
   init(padKinds: [TouchOverlayPadKind], library: SkinLibrary = .shared, initialKind: TouchOverlayPadKind? = nil, initialFamily: SkinFamily? = nil,
-       onPick: ((InstalledSkin?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)? = nil) {
+       onPick: ((SkinFamily?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)? = nil) {
     self.onPick = onPick
     _gameFamily = State(initialValue: initialFamily)
     self.padKinds = padKinds
@@ -92,7 +92,7 @@ struct SkinPickerView: View {
         }
       }
       Section {
-        row(title: gameFamily == nil ? L("Swift-drawn (default)") : L("Same as all games"), subtitle: nil, isSelected: selected == nil, onSelect: { library.select(nil, for: padKind, orientation: orientation, family: gameFamily) }, thumbnail: {
+        row(title: gameFamily == nil ? L("Swift-drawn (default)") : L("Same as all games"), subtitle: nil, isSelected: selected == nil, onSelect: { select(nil) }, thumbnail: {
           Image(systemName: "gamecontroller")
             .font(.title2)
             .frame(width: Self.thumbnailHeight, height: Self.thumbnailHeight)
@@ -194,8 +194,13 @@ struct SkinPickerView: View {
     }
   }
 
+  private func select(_ skin: InstalledSkin?) {
+    library.select(skin, for: padKind, orientation: orientation, family: gameFamily)
+    onPick?(gameFamily, padKind, orientation)
+  }
+
   private func skinRow(_ skin: InstalledSkin, title: String, selected: InstalledSkin?) -> some View {
-    row(title: title, subtitle: hasLayout(skin) ? nil : L("No layout for this orientation"), isSelected: selected == skin, onSelect: { library.select(skin, for: padKind, orientation: orientation, family: gameFamily); onPick?(skin, padKind, orientation) }, thumbnail: {
+    row(title: title, subtitle: hasLayout(skin) ? nil : L("No layout for this orientation"), isSelected: selected == skin, onSelect: { select(skin) }, thumbnail: {
       SkinThumbnail(skin: skin, padKind: padKind, orientation: orientation,
                     canvas: orientation == .portrait ? Self.portraitCanvas : Self.landscapeCanvas,
                     height: Self.thumbnailHeight, cornerRadius: Self.thumbnailCornerRadius)
