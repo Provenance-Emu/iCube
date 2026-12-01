@@ -901,36 +901,36 @@ let project = Project(
         // One package, two products: EmulatorContentClient and RomMClient (clients/swift and
         // clients/romm-swift there). The RomM client used to be a vendored snapshot under
         // Externals/RomMClient, kept only until the server repo published it as a product.
-        .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.7")),
-        .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.5")),
-        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("1.2.0")),
-        .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.3")),
+        .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.8")),
+        .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.6")),
+        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("1.2.1")),
+        .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.4")),
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
-        .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.4")),
-        .remote(url: "https://github.com/Provenance-Emu/PVSyncRules.git", requirement: .exact("1.0.6")),
-        .remote(url: "https://github.com/Provenance-Emu/PVHelp.git", requirement: .upToNextMajor(from: "1.0.2")),
+        .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.5")),
+        .remote(url: "https://github.com/Provenance-Emu/PVSyncRules.git", requirement: .exact("1.0.7")),
+        .remote(url: "https://github.com/Provenance-Emu/PVHelp.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; iCube's choices are in
         // Common/Swift/Controllers/PhysicalProfile/ICubePhysicalProfile.swift.
-        .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.3.3")),
-        .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.0.3")),
+        .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.3.4")),
+        .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.0.4")),
         // SystemIdentifier and per-system metadata, and game metadata + artwork lookup keyed on it.
         // Shared with Provenance and iFly; both resolve to prebuilt frameworks. PVLookup ships no
         // database bytes: see databases.lock.json and the "Fetch Lookup Databases" phase. Its
         // SQLite.swift and ZIPFoundation come from Provenance-Emu/PVDependencies, like SkinKit's.
-        .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.3")),
-        .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .upToNextMajor(from: "1.1.0")),
+        .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.4")),
+        .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .upToNextMajor(from: "1.1.1")),
         // Home screen game list widgets, shared with Provenance and iFly. 0.x: a minor may break.
-        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .exact("0.1.2")),
+        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .exact("0.1.3")),
         // Keep this wrapper local: Xcode rejects PLzmaSDK unsafe build flags
         // across a remote package boundary (see PLzmaShim/Package.swift).
         .local(path: "../PLzmaShim"),
         .local(path: "../RarArchive"),
         // PVSyncRules is declared once above and shared by PVContinuity (WS-4)
         // and PVCloudSync (WS-5); a duplicate .local(path:) fails tuist generate.
-        .remote(url: "https://github.com/Provenance-Emu/PVCloudSync.git", requirement: .upToNextMajor(from: "1.1.2")),
+        .remote(url: "https://github.com/Provenance-Emu/PVCloudSync.git", requirement: .upToNextMajor(from: "1.1.4")),
         // Streaming patch engine shared with iFly and Provenance. Change it in that repo, tag a
         // release, then bump the version here; there is no local copy to edit.
-        .remote(url: "https://github.com/Provenance-Emu/PVPatchEngine.git", requirement: .exact("1.0.4")),
+        .remote(url: "https://github.com/Provenance-Emu/PVPatchEngine.git", requirement: .exact("1.0.5")),
         .remote(url: "https://github.com/marmelroy/Zip.git", requirement: .upToNextMajor(from: "2.1.2")),
         // 0.8.0 is the first release that resolves to prebuilt frameworks (ZIPFoundation comes
         // with it, from Provenance-Emu/PVDependencies).
