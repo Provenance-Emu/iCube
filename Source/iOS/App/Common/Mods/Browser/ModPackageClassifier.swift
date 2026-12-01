@@ -521,7 +521,7 @@ enum ModPackageClassifier {
           let count = min(lookahead.count, encodingProbeSize) & ~1
           let suffix = String(data: lookahead.prefix(count), encoding: order)
           guard text.unicodeScalars.first.map(CharacterSet.whitespacesAndNewlines.contains) == true ||
-                suffix?.unicodeScalars.contains(where: { (0x3041 ... 0x30FF).contains($0.value) }) == true else { continue }
+            suffix?.unicodeScalars.contains(where: { (0x3041 ... 0x30FF).contains($0.value) }) == true else { continue }
         }
       }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
