@@ -170,6 +170,7 @@ jobs:
       # later failure does not discard a completed Dolphin build.
       - name: Restore Dolphin xcframework cache
         id: dolphincache
+        if: ${{ !inputs.export_core }}
         uses: actions/cache/restore@v4
         with:
           path: build
@@ -183,6 +184,7 @@ jobs:
       - name: Check core build disk space
         env:
           DOL_MIN_FREE_DISK_GB: ${{ vars.DOL_MIN_FREE_DISK_GB || '20' }}
+          CORE_SLICE_COUNT: ${{ inputs.export_core && '5' || '4' }}
         run: |
           set -euo pipefail
           df -h .
@@ -198,12 +200,13 @@ jobs:
               print("::error::DOL_MIN_FREE_DISK_GB must be a positive integer (GiB); the default is 20.")
               raise SystemExit(1)
 
+          minimum_gib = (minimum_gib * int(os.environ["CORE_SLICE_COUNT"]) + 3) // 4
           workspace = os.environ.get("GITHUB_WORKSPACE", ".")
           free_bytes = shutil.disk_usage(workspace).free
           required_bytes = minimum_gib * 1024 ** 3
           print(f"Core build disk budget: {free_bytes / 1024 ** 3:.2f} GiB free; {minimum_gib} GiB required at {workspace}.")
           if free_bytes < required_bytes:
-              print("::error::Insufficient runner disk space for the four-slice core build and app archives. "
+              print("::error::Insufficient runner disk space for the requested core build and app archives. "
                     "Reclaim approved CI intermediates or increase runner capacity before retrying. "
                     "The minimum is configurable with the DOL_MIN_FREE_DISK_GB repository variable.")
               raise SystemExit(1)
@@ -216,11 +219,11 @@ jobs:
           if [ -d build/xcframework/PVlibDolphin-ios.framework ]; then
             echo "  cached slices present, letting the script confirm incrementally"
           fi
-          platforms=(OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS)
+          args=(--platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS)
           if [[ "${{ inputs.export_core }}" == "true" ]]; then
-            platforms+=(MAC_CATALYST)
+            args+=(MAC_CATALYST --clean)
           fi
-          python3 BuildiOSXCFramework.py --platforms "${platforms[@]}"
+          python3 BuildiOSXCFramework.py "${args[@]}"
           echo "--- produced ---"
           ls -d build/xcframework/* 2>/dev/null || { echo "::error::BuildiOSXCFramework.py produced no xcframework output"; exit 1; }
 
@@ -237,12 +240,13 @@ jobs:
         if: inputs.export_core
         uses: actions/upload-artifact@v4
         with:
+          overwrite: true
           name: PVlibDolphin-xcframework-${{ github.sha }}
           path: ${{ runner.temp }}/PVlibDolphin.xcframework.zip
           if-no-files-found: error
 
       - name: Save Dolphin xcframework cache
-        if: always() && steps.dolphinbuild.outcome == 'success'
+        if: always() && !inputs.export_core && steps.dolphinbuild.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: build
