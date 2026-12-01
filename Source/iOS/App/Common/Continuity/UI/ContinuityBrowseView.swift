@@ -102,11 +102,12 @@ struct ContinuityBrowseView: View {
             Label(handoff.name, systemImage: "gamecontroller")
           }
         }
-        if manager.handoffPeers.isEmpty && manager.discoveredPeers.isEmpty {
+        let libraries = manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }
+        if manager.handoffPeers.isEmpty && libraries.isEmpty {
           Text(L("Looking for other devices running iCube on this network…"))
             .foregroundColor(.secondary)
         } else {
-          ForEach(manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }) { peer in
+          ForEach(libraries) { peer in
             NavigationLink(destination: ContinuityPeerDetailView(peer: peer)) {
               ContinuityPeerRow(peer: peer)
             }

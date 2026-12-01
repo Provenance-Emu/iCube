@@ -103,8 +103,9 @@ final class ICubeHandoffReceiver: ObservableObject {
         let files = try manifest.filesForTransfer(supportedKinds: ["game", kind], caseSensitive: false)
         guard let disc = files.first, disc.kind == "game", files.filter({ $0.kind == "game" }).count == 1,
               files.filter({ $0.kind == kind }).count <= 1 else { throw URLError(.cannotDecodeContentData) }
-        let ext = URL(fileURLWithPath: disc.path).pathExtension.lowercased()
-        guard ["iso", "gcm", "rvz", "gcz", "wia", "wbfs", "ciso", "tgc", "wad"].contains(ext) else { throw URLError(.unsupportedURL) }
+        let name = URL(fileURLWithPath: disc.path).lastPathComponent.lowercased()
+        let ext = ["nkit.iso", "nkit.gcz"].first { name.hasSuffix("." + $0) } ?? URL(fileURLWithPath: name).pathExtension
+        guard ["iso", "gcm", "rvz", "gcz", "wia", "wbfs", "ciso", "tgc", "wad", "nkit", "nkit.iso", "nkit.gcz"].contains(ext) else { throw URLError(.unsupportedURL) }
         let local = TVLibraryBridge.currentGames().first {
           !$0.isDemoItem && $0.gameID == session.identity.gameId && UInt(exactly: $0.discNumber) == session.identity.discNumber &&
             UInt(exactly: $0.revision) == session.identity.revision && UInt64(exactly: $0.fileSize) == disc.sizeBytes &&
