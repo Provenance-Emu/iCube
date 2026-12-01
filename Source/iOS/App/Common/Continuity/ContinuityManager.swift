@@ -226,6 +226,10 @@ final class ContinuityManager: ObservableObject {
       lastError = L("This game cannot be offered to nearby devices.")
       return
     }
+    guard let medium = TVEmulationBridge.handoffMedium(gameID: game.gameID, platform: game.platform, discNumber: game.discNumber, revision: game.revision) else {
+      lastError = L("This game cannot be offered to nearby devices.")
+      return
+    }
     let generation = UUID()
     handoffGeneration = generation
     let boot = TVEmulationBridge.currentSessionIdentifier()
@@ -241,8 +245,8 @@ final class ContinuityManager: ObservableObject {
         try ContinuityFileDigestCache.shared.digest(at: disc)
       }.value
       guard generation == handoffGeneration else { return }
-      guard boot == TVEmulationBridge.currentSessionIdentifier() else { throw CancellationError() }
-      await liveHandoff.begin(session, boot: boot, disc: disc, digest: digest)
+      guard boot == TVEmulationBridge.currentSessionIdentifier(), medium.uint64Value == TVEmulationBridge.currentMediumGeneration() else { throw CancellationError() }
+      await liveHandoff.begin(session, boot: boot, medium: medium.uint64Value, disc: disc, digest: digest)
       guard generation == handoffGeneration else { return }
       let host = try makeSecureHost(generation: generation)
       handoffHost = host

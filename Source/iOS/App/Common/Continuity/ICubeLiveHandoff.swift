@@ -8,6 +8,7 @@ import Foundation
 actor ICubeLiveHandoff: ContinuityV2SessionProviding {
   private struct Offer {
     let session: ContinuityV2ActiveSession
+    let medium: UInt64
     let boot: UInt64
     let disc: URL
     let digest: ContinuityFileDigestCache.Digest
@@ -25,15 +26,16 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
     return .init(key: UUID().uuidString, identity: identity)
   }
 
-  func begin(_ session: ContinuityV2Session, boot: UInt64, disc: URL, digest: ContinuityFileDigestCache.Digest) {
-    offer = Offer(session: .init(description: session), boot: boot, disc: disc, digest: digest)
+  func begin(_ session: ContinuityV2Session, boot: UInt64, medium: UInt64, disc: URL, digest: ContinuityFileDigestCache.Digest) {
+    offer = Offer(session: .init(description: session), medium: medium, boot: boot, disc: disc, digest: digest)
   }
 
   func end() { offer = nil }
 
   func currentSession() async -> ContinuityV2ActiveSession? {
     guard let current = offer,
-          await MainActor.run(body: { TVEmulationBridge.currentSessionIdentifier() }) == current.boot,
+          await MainActor.run(body: { TVEmulationBridge.currentSessionIdentifier() == current.boot &&
+              TVEmulationBridge.currentMediumGeneration() == current.medium }),
           offer?.session.id == current.session.id else { return nil }
     return current.session
   }

@@ -104,6 +104,7 @@ void DVDThread::SetDisc(std::unique_ptr<DiscIO::Volume> disc)
 {
   WaitUntilIdle();
   m_disc = std::move(disc);
+  ++m_medium_generation;
 }
 
 bool DVDThread::HasDisc() const
@@ -139,6 +140,15 @@ IOS::ES::TicketReader DVDThread::GetTicket(const DiscIO::Partition& partition)
 {
   WaitUntilIdle();
   return m_disc->GetTicket(partition);
+}
+
+bool DVDThread::MatchesDisc(std::string_view game_id, u8 number, u16 revision)
+{
+  if (!m_disc)
+    return false;
+  WaitUntilIdle();
+  return m_disc->GetGameID() == game_id && m_disc->GetDiscNumber() == number &&
+         m_disc->GetRevision() == revision;
 }
 
 bool DVDThread::IsInsertedDiscRunning()

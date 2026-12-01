@@ -12,6 +12,7 @@ import PVContinuity
 }
 
 @MainActor enum TVEmulationBridge {
+  static func currentMediumGeneration() -> UInt64 { 1 }
   static func currentSessionIdentifier() -> UInt64 { 1 }
   nonisolated static func saveStateFormatVersion() -> UInt32 { 193 }
   static var launched: [String] = []
