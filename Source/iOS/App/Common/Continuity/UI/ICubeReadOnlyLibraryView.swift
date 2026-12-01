@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import ContinuityKit
+import ImageIO
 import SwiftUI
 
 /// A host can share titles and artwork with the LAN without granting file access.
 struct ICubeReadOnlyLibraryView: View {
   let peer: ContinuityV2Bonjour.Peer
+  @State private var artworkClient: ContinuityV2AnonymousCatalogueClient?
   @State private var entries: [ContinuityV2CatalogueEntry] = []
   @State private var cursor: String?
   @State private var request = UUID()
@@ -18,7 +20,13 @@ struct ICubeReadOnlyLibraryView: View {
   var body: some View {
     List {
       ForEach(entries, id: \.key) { entry in
-        Text(entry.identity.title)
+        HStack {
+          if entry.hasArtwork, let artworkClient {
+            ICubeCatalogueArtwork(client: artworkClient, key: entry.key)
+              .id(currentVersion)
+          }
+          Text(entry.identity.title)
+        }
       }
       if loading {
         ProgressView()
@@ -40,7 +48,9 @@ struct ICubeReadOnlyLibraryView: View {
     failure = nil
     defer { if !Task.isCancelled { loading = false } }
     let record = peer.advertisement
-    guard let key = record.publicKey else { failure = URLError(.userAuthenticationRequired).localizedDescription; return }
+    guard let key = record.publicKey else { failure = URLError(.userAuthenticationRequired).localizedDescription
+      return
+    }
     let host = ContinuityV2AuthPeer(pid: record.peerID, app: record.app.rawValue, name: peer.name, publicKey: key)
     for origin in record.origins {
       do {
@@ -53,6 +63,7 @@ struct ICubeReadOnlyLibraryView: View {
         if let next = page.nextCursor, !seenCursors.insert(next).inserted { throw URLError(.badServerResponse) }
         var seen = Set(entries.map(\.key))
         entries.append(contentsOf: page.entries.filter { seen.insert($0.key).inserted })
+        artworkClient = client
         currentVersion = page.catalogVersion
         cursor = page.nextCursor
         failure = nil
@@ -71,5 +82,40 @@ struct ICubeReadOnlyLibraryView: View {
       }
     }
     if failure == nil { failure = URLError(.cannotConnectToHost).localizedDescription }
+  }
+}
+
+private struct ICubeCatalogueArtwork: View {
+  let client: ContinuityV2AnonymousCatalogueClient
+  let key: String
+  @State private var image: CGImage?
+
+  var body: some View {
+    Group {
+      if let image {
+        Image(decorative: image, scale: 1)
+          .resizable()
+          .aspectRatio(contentMode: .fit)
+      } else {
+        Color.clear
+      }
+    }
+    .frame(width: 44, height: 60)
+    .accessibilityHidden(true)
+    .task(id: key) {
+      image = nil
+      guard case let .image(data, _) = try? await client.artwork(key: key), !Task.isCancelled else { return }
+      let thumbnail = await Task.detached(priority: .utility) {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil as CGImage? }
+        let options: [CFString: Any] = [
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceCreateThumbnailWithTransform: true,
+          kCGImageSourceThumbnailMaxPixelSize: 192
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+      }.value
+      guard !Task.isCancelled else { return }
+      image = thumbnail
+    }
   }
 }
