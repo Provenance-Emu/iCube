@@ -658,10 +658,12 @@ void Metal::Gfx::PresentBackbuffer()
               [processor respondsToSelector:@selector(bezelPictureInViewportEncodedOn:)])
           {
             const CGRect picture = [processor bezelPictureInViewportEncodedOn:cb];
-            if (!CGRectIsNull(picture) && !CGRectIsEmpty(picture))
+            // The renderer returns a standardized rectangle, or a null rectangle with zero size.
+            if (picture.size.height > 0)
             {
               bezel_picture_height = VideoCommon::ICubeAutoResolution::BezelPictureHeight(
-                  CGRectGetMinY(picture), CGRectGetMaxY(picture), static_cast<u32>(dst.height));
+                  picture.origin.y, picture.origin.y + picture.size.height,
+                  static_cast<u32>(dst.height));
             }
           }
         }
