@@ -229,19 +229,20 @@ struct ModFileView: View {
       if case .ready(let classification) = model.phase {
         if classification.instructions != nil || !classification.additionalInstructionFiles.isEmpty {
           Section {
-            Button(L("Installation Instructions")) {
-              selectedInstructionText = classification.instructions
-              showInstructions = true
-            }
-            .sheet(isPresented: $showInstructions) {
+            Button(L("Installation Instructions")) { showInstructions = true }
+            .sheet(isPresented: $showInstructions, onDismiss: { selectedInstructionText = nil }) {
               NavigationStack {
                 List {
+                  if let instructions = classification.instructions { Text(verbatim: instructions) }
                   ForEach(classification.additionalInstructionFiles, id: \.self) { url in
                     Button(url.pathComponents.suffix(2).joined(separator: "/")) {
                       selectedInstructionText = ModPackageClassifier.instructionPreview(at: url) ?? L("Unavailable")
                     }
                   }
-                  if let selectedInstructionText { Text(verbatim: selectedInstructionText) }
+                }
+                .navigationDestination(item: $selectedInstructionText) { instructions in
+                  List { Text(verbatim: instructions) }
+                    .navigationTitle(L("Installation Instructions"))
                 }
                 .navigationTitle(L("Installation Instructions"))
                 .toolbar {
