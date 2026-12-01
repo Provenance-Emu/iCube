@@ -106,6 +106,7 @@ extension EmulationScreen {
     /// the live pad in place instead of tearing the overlay down (which dropped held buttons and
     /// re-ran every pad's lifecycle hooks).
     var irMode: Int = Int(DOLConfigBridge.mainTouchPadIRMode())
+    var activeSkinFamily: SkinFamily? = nil
 
     /// Phase 2 of the programmatic touch overlay (docs/superpowers/specs/
     /// 2026-09-24-programmatic-touch-overlay-design.md), on by default since 2026-10-01. When on, this
@@ -189,7 +190,7 @@ extension EmulationScreen {
       if let kind {
         // A fresh view has no size yet; the first layout reconciles again if this guess was wrong.
         let orientation = (view as? HostView)?.boundsOrientation ?? TouchOverlayOrientation(isPortrait: !UIDevice.current.orientation.isLandscape)
-        choice = SkinMount.overlayChoice(padKind: kind, orientation: orientation, library: .shared)
+        choice = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared)
       } else {
         choice = .programmatic
       }
@@ -200,7 +201,7 @@ extension EmulationScreen {
     /// Used by the screen to place the game picture.
     func activeSkin(orientation: TouchOverlayOrientation) -> InstalledSkin? {
       guard let kind = programmaticPadKind(),
-            case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, library: .shared) else { return nil }
+            case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) else { return nil }
       return skin
     }
 

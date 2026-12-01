@@ -89,6 +89,11 @@ internal struct PauseMenuView: View {
   /// Where Settings opens; nil opens the root.
   @State private var settingsLink: SettingsDeepLink?
   @State private var showControllersSheet: Bool = false
+  #if os(iOS)
+  @AppStorage(VirtualConsoleFamily.enabledKey) private var virtualConsoleSkins = true
+  @State private var showControlsLayout = false
+  @State private var controlsLayout: SkinFamilyOverrideStore.Choice = .auto
+  #endif
   /// Recenter Pointer is offered for a running Wii title on iOS, where touch or the gyro drives it,
   /// and on tvOS while the Siri Remote's motion is Wii Remote 1's pointer (`RemotePointerBinding`).
   @MainActor private static var showsRecenterPointer: Bool {
@@ -144,7 +149,7 @@ internal struct PauseMenuView: View {
     if pane != .main { return true }
     if showShaders || showContinuitySheet || showFilmstripSheet || showSettings { return true }
     #if os(iOS)
-    if showControllersSheet { return true }
+    if showControllersSheet || showControlsLayout { return true }
     #else
     // tvOS asks with the system confirmation dialog, which can disappear the menu under it like a sheet.
     if showExitDialog || showResetDialog { return true }
@@ -543,6 +548,7 @@ internal struct PauseMenuView: View {
         .pauseClaim("settings")
         .claimsController()
     }
+    .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: game) }
     .sheet(isPresented: $showControllersSheet, onDismiss: refreshOnScreenController) {
       NavigationStack {
         ControllerHubView(system: .forRunningGame, onBack: { showControllersSheet = false })
@@ -695,6 +701,12 @@ internal struct PauseMenuView: View {
         // Reset/Exit are in-place `MenuScreen` overlays: each self-claims its own coordinator scope on appear,
         // so the tiles underneath stop reacting for as long as one is up, and unlike a `.sheet` this never
         // touches `isPauseMenuChildPresented`.
+        #if os(iOS)
+        if showControlsLayout {
+          confirmOverlay(title: L("Controls layout"), message: game.title, model: controlsLayoutModel,
+                         onBack: { showControlsLayout = false })
+        }
+        #endif
         if showResetDialog {
           confirmOverlay(title: L("Reset System"),
                          message: L("Restart the game as if the console's reset button was pressed? Unsaved progress will be lost."),
@@ -782,13 +794,18 @@ internal struct PauseMenuView: View {
   private func tiles(columns: Int, compact: Bool) -> some View {
     // Modal while a confirm overlay is up: on tvOS the focus engine can otherwise land back on a tile.
     let confirmUp = showResetDialog || showExitDialog || quitSaveFailure != nil || quitRequestInFlight
+    #if os(iOS)
+    let modal = confirmUp || showControlsLayout
+    #else
+    let modal = confirmUp
+    #endif
     return MenuScreen(model: PauseMenuModelBuilder.touchLayout(pauseMenuModel), style: .cards(columns: columns, compact: compact), onBack: {
       guard !quitRequestInFlight else { return }
       guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
       onClose()
     })
-    .disabled(confirmUp)
-    .allowsHitTesting(!confirmUp)
+    .disabled(modal)
+    .allowsHitTesting(!modal)
   }
 
   /// The running game's platform (the user's library override wins): tile badges, chips and the hero use its colour.
@@ -1002,7 +1019,7 @@ internal struct PauseMenuView: View {
       onScreenController: onScreenController, onScreenControllerOptions: onScreenControllerOptions,
       showsBezels: onOpenBezels != nil)
     let quick = quickSaveActions
-    let actions = PauseMenuActions(
+    var actions = PauseMenuActions(
       resume: resumeGame,
       quickSave: quick.save,
       quickLoad: quick.load,
@@ -1050,6 +1067,13 @@ internal struct PauseMenuView: View {
         resumeGame()
       },
       openDiscPicker: { pane = .discs })
+    #if os(iOS)
+    if virtualConsoleSkins {
+      actions.controlsLayoutItem = MenuItem(
+        id: "controls-layout", title: L("Controls layout"), icon: "rectangle.and.hand.point.up.left",
+        tint: .green, role: .action { showControlsLayout = true }, badge: controlsLayout.title)
+    }
+    #endif
     var model = PauseMenuModelBuilder.make(state: state, bindings: pauseMenuBindings, actions: actions)
     if performanceControls.state.scalingOverride != .none {
       for section in model.sections.indices {
@@ -1067,6 +1091,19 @@ internal struct PauseMenuView: View {
     }
     return model
   }
+
+  #if os(iOS)
+  private var controlsLayoutModel: MenuModel {
+    let items = SkinFamilyOverrideStore.Choice.allCases.map { choice in
+      MenuItem(id: choice.rawValue, title: choice.title, icon: choice == controlsLayout ? "checkmark.circle.fill" : "circle", role: .action {
+        SkinFamilyOverrideStore.set(choice, for: game)
+        controlsLayout = choice
+        showControlsLayout = false
+      })
+    }
+    return MenuModel(sections: [MenuSection(id: "controls-layout", items: items)])
+  }
+  #endif
 
   /// Confirm overlay shown for `showResetDialog` -- Cancel first (the safe,
   /// non-destructive default focus/first-A target, matching the original
@@ -1222,6 +1259,7 @@ struct PauseMenuActions {
   var openSaveStates: () -> Void
   var openCheats: () -> Void
   var openControllers: () -> Void
+  var controlsLayoutItem: MenuItem? = nil
   var openShaders: () -> Void
   /// Closes the menu and shows the TV switcher strip over the paused game.
   var openBezels: () -> Void = {}
@@ -1430,6 +1468,9 @@ enum PauseMenuModelBuilder {
       MenuItem(id: "continuity", title: L("Continue Elsewhere"), icon: "arrow.triangle.branch", tint: .teal, role: .action(actions.openContinuity),
                description: L("Hand this game to a nearby device.")),
     ]
+    if let layout = actions.controlsLayoutItem, let controllers = game.firstIndex(where: { $0.id == "controllers" }) {
+      game.insert(layout, at: controllers + 1)
+    }
     if state.metalFXSupported, let upscaling = game.firstIndex(where: { $0.id == "upscaling" }) {
       game.insert(
         MenuItem(id: "metalfx", title: L("MetalFX"), icon: "sparkles", tint: .indigo, role: .toggle(bindings.metalFX),
