@@ -84,3 +84,7 @@ enum NearbyLibrariesModel {
     try await library.copy(entry) { value in Task { @MainActor in progress(value) } }
   }
 }
+
+enum ICubeCloudSync {
+  static func canOpenContainer(_: String) -> Bool { false }
+}

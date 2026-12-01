@@ -45,7 +45,9 @@ final class ICubeHandoffHost: Sendable {
     #if targetEnvironment(macCatalyst)
     return nil
     #else
-    return .init(container: CKContainer(identifier: "iCloud.org.provenance-emu.provenance"))
+    let identifier = "iCloud.org.provenance-emu.provenance"
+    guard ICubeCloudSync.canOpenContainer(identifier) else { return nil }
+    return .init(container: CKContainer(identifier: identifier))
     #endif
   }
 
