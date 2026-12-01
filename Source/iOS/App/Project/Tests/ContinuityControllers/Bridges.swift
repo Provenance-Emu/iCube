@@ -1,3 +1,4 @@
+import struct ContinuityKit.ContinuityV2AuthPeer
 import Foundation
 import PVContinuity
 
@@ -6,6 +7,7 @@ import PVContinuity
 @MainActor enum TVLibraryBridge {
   static func currentGames() -> [TVGameItem] { [] }
   static var registered: [String] = []
+  static func rescanLocalAndFetchMetadata(_ completion: () -> Void) { completion() }
   static func updateLibrary(withRemotePaths paths: [String], fetchMetadata: Bool) { registered += paths }
 }
 
@@ -37,6 +39,7 @@ enum UserFolderUtil {
 func L(_ key: String) -> String { key }
 @MainActor final class ContinuityManager {
   static let shared = ContinuityManager()
+  func rememberHandoffHost(_ peer: ContinuityV2AuthPeer, libraryID: String) async throws {}
   var recordedHosts: [ContinuityPairingClient.PairingHandle] = []
   func rememberPairedHost(_ handle: ContinuityPairingClient.PairingHandle) async {
     recordedHosts.append(handle)
@@ -83,8 +86,4 @@ enum NearbyLibrariesModel {
             progress: @escaping @MainActor @Sendable (PullProgress) -> Void) async throws -> [URL] {
     try await library.copy(entry) { value in Task { @MainActor in progress(value) } }
   }
-}
-
-enum ICubeCloudSync {
-  static func canOpenContainer(_: String) -> Bool { false }
 }

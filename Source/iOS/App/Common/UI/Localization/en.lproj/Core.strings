@@ -6149,3 +6149,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "The game is ready. The other device didn’t send a compatible save state." = "The game is ready. The other device didn’t send a compatible save state.";
 
 "Transferring…" = "Transferring…";
+
+"This game cannot be offered to nearby devices." = "This game cannot be offered to nearby devices.";
+
+"Trust %@ for nearby library and save sharing until you remove it from Paired Devices?" = "Trust %@ for nearby library and save sharing until you remove it from Paired Devices?";
+
+"Allow this handoff and trust %@ for nearby library and save sharing until you remove it from Paired Devices?" = "Allow this handoff and trust %@ for nearby library and save sharing until you remove it from Paired Devices?";
+
+"Pairing remembers this device for nearby library and save sharing. Remove it in Paired Devices to revoke access." = "Pairing remembers this device for nearby library and save sharing. Remove it in Paired Devices to revoke access.";

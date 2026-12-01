@@ -124,7 +124,11 @@ private struct ContinuityPairingPromptModifier: ViewModifier {
       if prompt.informational {
         Text(String(format: L("Enter this PIN on %@: %@"), prompt.peerName, prompt.code))
       } else if prompt.code.isEmpty {
-        Text(String(format: L("Allow %@ to pair for this handoff and receive a compatible save state?"), prompt.peerName))
+        if manager.activeSession == nil {
+          Text(String(format: L("Trust %@ for nearby library and save sharing until you remove it from Paired Devices?"), prompt.peerName))
+        } else {
+          Text(String(format: L("Allow this handoff and trust %@ for nearby library and save sharing until you remove it from Paired Devices?"), prompt.peerName))
+        }
       } else {
         Text(String(
           format: L("%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@"),

@@ -8,6 +8,7 @@ import Foundation
 /// A listener belongs to one explicit Offer action and can serve only that boot.
 final class ICubeHandoffHost: Sendable {
   let access: ContinuityV2AccessRoutes
+  private let approvals: ICubePendingApprovals
   let listener: ContinuityV2LANListener
   let identity: ContinuityPeerIdentity
   static let scopes: Set<String> = ["continue", "saves"]
@@ -26,10 +27,26 @@ final class ICubeHandoffHost: Sendable {
     self.access = access
     let transfers = ContinuityV2TransferRoutes(provider: ICubeV2Library(), authorization: access.authorization,
                                                sharingEnabled: { false }, sessions: sessions)
+    let approvals = ICubePendingApprovals()
+    self.approvals = approvals
     listener = try ContinuityV2LANListener(name: "iCube Handoff", tlsIdentity: ContinuityV2PeerTLS.listenerIdentity(for: identity, app: .icube),
                                            onUnexpectedStop: stopped) { request in
+      if request.method == "GET", request.path == ICubePendingApprovals.path {
+        return await approvals.poll(request)
+      }
+      if request.method == "POST", request.header("Prefer") == "respond-async" {
+        if request.path == "/continuity/v2/pair/start" {
+          return await approvals.start { await access.handle(request) }
+        }
+        if request.path == "/continuity/v2/icube/states" {
+          return await approvals.start { await savedStates(request) }
+        }
+      }
       if request.path == "/continuity/v2/icube/states" || (request.path == "/continuity/v2/file" && request.query["key"]?.hasPrefix("icube.saved:") == true) {
         return await savedStates(request)
+      }
+      if request.method == "GET", request.path == "/continuity/v2/icube/library-identity" {
+        return .init(status: 200, headers: ["Content-Type": "text/plain", "Cache-Control": "no-store"], body: .data(Data(identity.id.utf8)))
       }
       switch request.path {
       case "/continuity/v2/pair/start", "/continuity/v2/pair/complete", "/continuity/v2/auth/start", "/continuity/v2/auth/complete":
@@ -41,13 +58,15 @@ final class ICubeHandoffHost: Sendable {
     }
   }
 
+  private static let containerID = "iCloud.org.provenance-emu.provenance"
+  private static let allowsAccountProof = SignedCloudKitEntitlements.allowsCloudKit(identifier: containerID)
+
   static func accountProof() -> ContinuityV2PrivateAccountProof? {
     #if targetEnvironment(macCatalyst)
     return nil
     #else
-    let identifier = "iCloud.org.provenance-emu.provenance"
-    guard ICubeCloudSync.canOpenContainer(identifier) else { return nil }
-    return .init(container: CKContainer(identifier: identifier))
+    guard allowsAccountProof else { return nil }
+    return .init(container: CKContainer(identifier: containerID))
     #endif
   }
 
@@ -77,6 +96,7 @@ final class ICubeHandoffHost: Sendable {
 
   func stop() async {
     listener.stop()
+    await approvals.stop()
     await access.reset()
   }
 }
@@ -98,5 +118,87 @@ enum ICubeHandoffGrants {
 
   static func forget(_ pid: String) {
     for app in ["icube", "ifly", "provenance"] { UserDefaults.standard.removeObject(forKey: key(pid, app)) }
+  }
+}
+
+// ContinuityKit limits each idle HTTP request to 30 seconds. A PIN approval or
+// save snapshot may take longer. Poll over the same pinned connection without
+// resubmitting the signed request or repeating the host's approval prompt.
+actor ICubePendingApprovals {
+  static let path = "/continuity/v2/icube/approval"
+  private struct Entry {
+    let task: Task<Void, Never>
+    let expiry: Task<Void, Never>
+    var result: ContinuityV2Response?
+  }
+
+  private var entries: [String: Entry] = [:]
+  private var stopped = false
+
+  func start(_ operation: @escaping @Sendable () async -> ContinuityV2Response) -> ContinuityV2Response {
+    guard !stopped, entries.count < 4 else { return .error(429, "Try again later.") }
+    let ticket = UUID().uuidString
+    let task = Task {
+      let response = await operation()
+      entries[ticket]?.result = response
+    }
+    let expiry = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(180)) } catch { return }
+      await self?.expire(ticket)
+    }
+    entries[ticket] = Entry(task: task, expiry: expiry)
+    return .init(status: 202, headers: ["Cache-Control": "no-store"], body: .data(Data(ticket.utf8)))
+  }
+
+  func poll(_ request: ContinuityV2Request) -> ContinuityV2Response {
+    guard let ticket = request.header("Authorization"), let entry = entries[ticket] else {
+      return .error(404, "Request expired.")
+    }
+    guard let response = entry.result else { return .init(status: 202) }
+    entry.expiry.cancel()
+    entries[ticket] = nil
+    return response
+  }
+
+  private func expire(_ ticket: String) {
+    entries.removeValue(forKey: ticket)?.task.cancel()
+  }
+
+  func stop() {
+    stopped = true
+    for entry in entries.values {
+      entry.task.cancel()
+      entry.expiry.cancel()
+    }
+    entries.removeAll()
+  }
+}
+
+struct ICubeApprovalConnection: ContinuityV2AccessClient.Connection {
+  let connection: ContinuityV2PeerConnection
+  let peer: ContinuityV2AuthPeer
+
+  func sendPairing(_ request: ContinuityV2Request) async throws -> ContinuityResponse {
+    try await sendAuthenticated(request, peer: peer)
+  }
+
+  func sendAuthenticated(_ request: ContinuityV2Request, peer: ContinuityV2AuthPeer) async throws -> ContinuityResponse {
+    var start = request
+    if request.path == "/continuity/v2/pair/start" || request.path == "/continuity/v2/icube/states" {
+      start.headers["prefer"] = "respond-async"
+    }
+    let response = try await connection.sendAuthenticated(start, peer: peer)
+    guard response.status == 202 else { return response }
+    guard let ticket = String(data: response.body, encoding: .utf8), UUID(uuidString: ticket) != nil else {
+      throw URLError(.badServerResponse)
+    }
+    let poll = ContinuityV2Request(method: "GET", path: ICubePendingApprovals.path, headers: ["Authorization": ticket])
+    let deadline = ContinuousClock.now + .seconds(180)
+    while ContinuousClock.now < deadline {
+      try await Task.sleep(for: .seconds(1))
+      let next = try await connection.sendAuthenticated(poll, peer: peer)
+      if next.status != 202 { return next }
+    }
+    throw URLError(.timedOut)
   }
 }
