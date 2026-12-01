@@ -435,6 +435,23 @@ jobs:
           echo "body_file=$BODY_FILE" >> "$GITHUB_OUTPUT"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
 
+      - name: Check immutable feed identity before changing the rolling release
+        run: |
+          set -euo pipefail
+          test -s products/Non-Jailbroken.ipa
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            asset="Non-Jailbroken-${GITHUB_RUN_NUMBER}.ipa"
+            existing=$(gh release view "$TAG" --repo "$REPO" --json assets --jq \
+              ".assets[] | select(.name == \"$asset\") | .name")
+            if [[ -n "$existing" ]]; then
+              gh release download "$TAG" --repo "$REPO" --pattern "$asset" --output "$RUNNER_TEMP/previous.ipa"
+              cmp -s products/Non-Jailbroken.ipa "$RUNNER_TEMP/previous.ipa" || {
+                echo "::error::Build $GITHUB_RUN_NUMBER already identifies a different IPA. Dispatch a new build to publish it."
+                exit 1
+              }
+            fi
+          fi
+
       - name: Move alpha tag
         run: |
           set -euo pipefail
@@ -595,6 +612,7 @@ jobs:
       # Provenance copies the iCube website feed. Dispatching both generators at
       # once can republish yesterday's metadata even when both jobs succeed.
       - name: Refresh combined feed after iCube Pages publishes
+        continue-on-error: true
         timeout-minutes: 25
         env:
           GH_TOKEN: ${{ secrets.FEED_DISPATCH_TOKEN }}
@@ -611,5 +629,5 @@ jobs:
             fi
             sleep 20
           done
-          echo "::error::iCube Pages has not published the feed for build $GITHUB_RUN_NUMBER."
+          echo "::warning::iCube Pages has not published the feed for build $GITHUB_RUN_NUMBER."
           exit 1
