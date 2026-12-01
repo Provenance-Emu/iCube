@@ -30,6 +30,60 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: false, scene: true, filterPath: preset), 2)
   }
 
+  func testFlatUnlitLCDWithAnArtworkFrameNeedsNoLiveScene() throws {
+    let plain: [String: Float] = [
+      "h_curvature": 0, "bz_ref_str": 0, "bz_shine": 0, "bz_ambient": 0,
+      "bz_inner_bezel_x": 0, "bz_inner_bezel_y": 0, "bz_middle_bezel_x": 0, "bz_middle_bezel_y": 0,
+      "bz_outer_bezel_x": 0, "bz_outer_bezel_y": 0
+    ]
+    let lcd = try makeBezel(frame: plain)
+    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: lcd, lightsRoom: false, flatGlass: false, effect: .automatic))
+    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: lcd, lightsRoom: true, flatGlass: false, effect: .automatic))
+    for parameter in ["bz_ref_str", "bz_shine", "bz_ambient", "h_curvature", "bz_middle_bezel_x"] {
+      let live = try makeBezel(frame: plain.merging([parameter: 0.1]) { _, value in value })
+      XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: live, lightsRoom: false, flatGlass: false, effect: .automatic), parameter)
+    }
+    var defaultsToReflective = plain
+    defaultsToReflective.removeValue(forKey: "bz_ref_str")
+    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: try makeBezel(frame: defaultsToReflective),
+                                            lightsRoom: false, flatGlass: true, effect: .none))
+  }
+
+  func testStandalonePresetCannotAddItsBakedTubeEffectInNoneOrHostMode() {
+    let preset = TVBezel(presetID: TVBezelShader.ambientID, name: "Baked CRT")
+    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: false, effect: .automatic))
+    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: false, effect: .builtin))
+    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: true, effect: .none))
+    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: true, effect: .passthrough))
+    XCTAssertEqual(ICubeBezels.ScreenEffect.builtin.pictureShader(for: preset), .off)
+  }
+
+  func testScreenEffectChoosesExactlyOnePictureSource() throws {
+    let bezel = try makeBezel(frame: [:])
+    let url = URL(fileURLWithPath: "/lcd-grid-v2.oecompiledshader")
+    let findLCD: (String) -> URL? = { $0 == "slang:handheld/lcd-grid-v2" ? url : nil }
+    XCTAssertEqual(ICubeBezels.ScreenEffect.automatic.pictureShader(for: bezel, findPreset: findLCD), .host)
+    XCTAssertEqual(ICubeBezels.ScreenEffect.none.pictureShader(for: bezel, findPreset: findLCD), .off)
+    XCTAssertEqual(ICubeBezels.ScreenEffect.builtin.pictureShader(for: bezel, findPreset: findLCD), .builtIn(url, ["GRID": 0.5]))
+    XCTAssertEqual(ICubeBezels.ScreenEffect.builtin.pictureShader(for: bezel, findPreset: { _ in nil }), .off)
+    XCTAssertEqual(ICubeBezels.ScreenEffect.passthrough.pictureShader(for: bezel, findPreset: findLCD), .host)
+  }
+
+  func testExplicitScreenEffectsDoNotSelectTheAmbientCRTPreset() {
+    XCTAssertTrue(ICubeBezels.ScreenEffect.automatic.allowsRoomLight)
+    for effect in [ICubeBezels.ScreenEffect.none, .builtin, .passthrough] {
+      XCTAssertFalse(effect.allowsRoomLight)
+    }
+  }
+
+  private func makeBezel(frame: [String: Float]) throws -> TVBezel {
+    let data = try JSONSerialization.data(withJSONObject: [
+      "id": "lcd-fixture", "name": "LCD Fixture", "artwork": "lcd.skin.json", "lightsRoom": false,
+      "frame": frame, "look": ["shader": "slang:handheld/lcd-grid-v2", "values": ["GRID": 0.5]]
+    ])
+    return try JSONDecoder().decode(TVBezel.self, from: data)
+  }
+
   private func sceneRequest(lightsRoom: Bool) throws -> GameplayBezelRenderer.Request {
     let bezel = try XCTUnwrap(TVBezelCatalog.bundled.first { $0.lightsRoom })
     return .init(bezel: bezel, canvas: TVBezelArtwork.canvas, viewport: CGRect(x: 0, y: 0, width: 1, height: 1),

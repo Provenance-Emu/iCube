@@ -50,10 +50,17 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
       self?.sceneUnavailable.insert(id)
       self?.isBezelLoading = false
     }
-    if request != nil { DOLShaderPostProcessor.shared.useBezelRenderer(renderer) }
     if renderer.update(request, didLoad: { [weak self] in self?.isBezelLoading = false }), request != nil {
       isBezelLoading = true
     }
+  }
+
+  func showPictureShader(_ shader: ICubeBezels.PictureShader) {
+    DOLShaderPostProcessor.shared.useBezelRenderer(renderer, pictureShader: shader)
+  }
+
+  func clearPictureShader() {
+    DOLShaderPostProcessor.shared.removeBezelRenderer(renderer)
   }
 
   /// What the screen last reported, for `canShowBezel`.

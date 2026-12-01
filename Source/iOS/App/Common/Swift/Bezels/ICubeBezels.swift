@@ -28,6 +28,67 @@ enum ICubeBezels {
   /// Where the stored seat lives. iCube's own key; the package stores nothing under this name.
   static let seatKey = settingsKeyPrefix + "seat"
 
+  static let screenEffectKey = settingsKeyPrefix + "screen_effect"
+
+  /// Keep the choice compatible with SkinKit's screen-effect API while iCube pins SkinKit 0.12/0.13.
+  enum ScreenEffect: String, CaseIterable {
+    case automatic
+    case none
+    case builtin
+    case passthrough
+
+    var title: String {
+      switch self {
+      case .automatic: L("Automatic")
+      case .none: L("None")
+      case .builtin: L("Built-In Shader")
+      case .passthrough: L("Host Shader")
+      }
+    }
+
+    var usesFlatGlass: Bool? {
+      switch self {
+      case .automatic: nil
+      case .none, .passthrough: true
+      case .builtin: false
+      }
+    }
+
+    /// The ambient compositor has a built-in CRT pass. Only the legacy mode uses it.
+    var allowsRoomLight: Bool { self == .automatic }
+
+    /// Standalone presets draw their own screen effect and have no separate cabinet artwork.
+    var allowsStandaloneScene: Bool { self == .automatic || self == .builtin }
+
+    func pictureShader(for bezel: TVBezel, findPreset: (String) -> URL? = { GameplayBezelRenderer.presetURL($0) }) -> PictureShader {
+      switch self {
+      case .automatic, .passthrough: return .host
+      case .none: return .off
+      case .builtin:
+        guard let look = bezel.look, let url = findPreset(look.shader) else { return .off }
+        return .builtIn(url, look.values)
+      }
+    }
+  }
+
+  enum PictureShader: Equatable, Sendable {
+    case host
+    case off
+    case builtIn(URL, [String: Float])
+  }
+
+  /// Plain artwork can skip the two live Metal stages when it supplies the whole cabinet and glass.
+  /// A missing parameter keeps the uBorder default, which may still draw that effect.
+  static func usesLiveScene(bezel: TVBezel, lightsRoom: Bool, flatGlass: Bool, effect: ScreenEffect) -> Bool {
+    if bezel.presetID != nil { return effect.allowsStandaloneScene }
+    guard bezel.image == nil else { return false }
+    let frame = bezel.frame
+    guard !lightsRoom, flatGlass || frame[TVBezelShader.glassCurvatureName] == 0 else { return true }
+    return ["bz_ref_str", "bz_shine", "bz_ambient", "bz_inner_bezel_x", "bz_inner_bezel_y",
+            "bz_middle_bezel_x", "bz_middle_bezel_y", "bz_outer_bezel_x", "bz_outer_bezel_y"]
+      .contains { frame[$0] != 0 }
+  }
+
   /// Viewport-sized Metal passes scale quadratically with display scale.
   static func renderScale(displayScale: CGFloat, builtInPad: Bool, scene: Bool, filterPath: String?) -> CGFloat {
     guard builtInPad, displayScale > 1 else { return displayScale }
