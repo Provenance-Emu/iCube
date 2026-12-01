@@ -459,8 +459,26 @@ enum ModPackageClassifier {
     // decodable prefix before considering the bytes as pairs of UTF-16 units.
     var utf8 = String(data: data, encoding: .utf8)
     if truncated, utf8 == nil {
-      for count in 1 ... 3 where utf8 == nil {
+      for count in 1 ... min(3, data.count) {
+        let tail = data.suffix(count)
+        guard let lead = tail.first else { break }
+        let width: Int
+        switch lead {
+        case 0xC2 ... 0xDF: width = 2
+        case 0xE0 ... 0xEF: width = 3
+        case 0xF0 ... 0xF4: width = 4
+        default: continue
+        }
+        guard count < width else { continue }
+        var completed = Data(tail)
+        if count == 1 {
+          // These lead bytes require a higher first continuation to avoid overlong forms.
+          completed.append(lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80)
+        }
+        completed.append(contentsOf: repeatElement(UInt8(0x80), count: width - completed.count))
+        guard String(data: completed, encoding: .utf8) != nil else { continue }
         utf8 = String(data: data.dropLast(count), encoding: .utf8)
+        break
       }
     }
     let printableUTF8 = utf8?.unicodeScalars.allSatisfy {
