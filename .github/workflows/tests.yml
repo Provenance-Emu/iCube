@@ -49,10 +49,10 @@ jobs:
     name: iCubeTests (iOS Simulator)
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
     # ["self-hosted","studio"]) to run this job on the Mac Studio; leave it unset to use
-    # GitHub-hosted macos-26. Pull requests from forks ALWAYS run on the hosted runner -
+    # GitHub-hosted xcode-27. Pull requests from forks ALWAYS run on the hosted runner -
     # never run untrusted fork code on the self-hosted machine.
     # A manual run may explicitly opt into the hosted path without changing repo variables.
-    runs-on: ${{ (!(github.event_name == 'workflow_dispatch' && inputs.force_hosted) && vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'macos-26' }}
+    runs-on: ${{ (!(github.event_name == 'workflow_dispatch' && inputs.force_hosted) && vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
     # A hung simulator (nextDrawable deadlock class of bug, or a wedged
     # xcodebuild) must not burn hours of runner time silently.
     timeout-minutes: 90
@@ -60,8 +60,8 @@ jobs:
     env:
       # Keep in lockstep with build.yml's pins -- same Xcode, same Tuist.
       TUIST_VERSION: '4.200.0'
-      XCODE_VERSION: '26.3'
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      XCODE_VERSION: '27.2'
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # ccache for the simulator core compile (see "Install ccache").
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -70,7 +70,7 @@ jobs:
 
     steps:
       # Self-hosted only, and FIRST (before checkout): the job-level DEVELOPER_DIR names the
-      # hosted-only Xcode_26.3.app, and a missing Xcode breaks the /usr/bin/git shim that
+      # hosted-only Xcode_27.2.app, and a missing Xcode breaks the /usr/bin/git shim that
       # checkout uses.
       # The Studio has no sudo for `xcode-select -s`, so Xcode is selected with DEVELOPER_DIR
       # (written to GITHUB_ENV, which overrides any job-level value). It defaults to
@@ -91,7 +91,7 @@ jobs:
           # .ccache every run; keep the cache outside the workspace so it persists here.
           # (CCACHE_BASEDIR keeps hits valid across workspace paths.)
           echo "CCACHE_DIR=$HOME/Library/Caches/ccache-icube" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEV" xcodebuild -version
+          DEVELOPER_DIR="$DEV" xcodebuild -version | grep -E '^Xcode 27([.]|$)'
           # Xcode 26+ ships the Metal compiler as a separate component. The Studio's Xcode 27
           # had none ("cannot execute tool 'metal' due to missing Metal Toolchain"), and every
           # app build compiles shaders. Installed system-wide, so this is a no-op once present.

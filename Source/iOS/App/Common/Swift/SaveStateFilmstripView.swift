@@ -141,6 +141,7 @@ struct SaveStateFilmstripView: View {
           }
         }
         Button(L("Rename")) {
+          vm.beginRename()
           #if !os(tvOS)
           renameText = target.displayName
           #endif

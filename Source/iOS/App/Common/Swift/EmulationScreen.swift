@@ -395,6 +395,14 @@ struct EmulationScreen: View {
   @State private var overscanApplicable = false
 
   #if os(iOS)
+  @AppStorage(VirtualConsoleFamily.enabledKey) private var virtualConsoleSkins = true
+
+  @State private var activeSkinFamily: SkinFamily?
+
+  private func refreshSkinFamily() {
+    activeSkinFamily = SkinFamilyOverrideStore.activeFamily(for: game, enabled: virtualConsoleSkins)
+  }
+
   @State private var showSkyMenu = false
   @State private var showSkyImporter = false
   @State private var skyPickedURL: URL? = nil
@@ -420,7 +428,7 @@ struct EmulationScreen: View {
       case .wii: return true
       }
     }()
-    return TouchPadsContainer(forceVisible: true, isWii: isWiiToShow, irMode: irModeRaw)
+    return TouchPadsContainer(forceVisible: true, isWii: isWiiToShow, irMode: irModeRaw, activeSkinFamily: activeSkinFamily)
   }
 
   /// The skin's Menu, Quick Save and Quick Load items: the same things the top bar does.
@@ -438,7 +446,7 @@ struct EmulationScreen: View {
   private func skinGameArea(canvas: CGSize) -> CGRect? {
     let orientation = TouchOverlayOrientation(isPortrait: canvas.height >= canvas.width)
     // Runs on every body pass; with no skin picked anywhere, skip the pad-kind lookup (controller scan) entirely.
-    guard isTouchControlsActive, SkinLibrary.shared.hasSelection(orientation: orientation) else { return nil }
+    guard isTouchControlsActive, SkinLibrary.shared.hasSelection(orientation: orientation, family: activeSkinFamily) else { return nil }
     guard let skin = touchPadsContainer.activeSkin(orientation: orientation) else { return nil }
     return SkinMount.gamePictureFrame(for: skin, canvas: canvas)
   }
@@ -467,7 +475,7 @@ struct EmulationScreen: View {
   private func bezelScreenState(canvas: CGSize) -> ICubeBezels.ScreenState {
     let orientation = TouchOverlayOrientation(isPortrait: canvas.height >= canvas.width)
     // As in `skinGameArea`: with no skin picked anywhere, skip the pad-kind lookup.
-    let skinShown = isTouchControlsActive && SkinLibrary.shared.hasSelection(orientation: orientation)
+    let skinShown = isTouchControlsActive && SkinLibrary.shared.hasSelection(orientation: orientation, family: activeSkinFamily)
       && touchPadsContainer.activeSkin(orientation: orientation) != nil
     return ICubeBezels.ScreenState(
       canvas: canvas, touchControlsShown: isTouchControlsActive, skinShown: skinShown,
@@ -1403,8 +1411,12 @@ struct EmulationScreen: View {
 
   private var iosInputCanvas: some View {
     iosLifecycleCanvas
+      .onAppear { refreshSkinFamily() }
+      .onChange(of: virtualConsoleSkins) { _, _ in refreshSkinFamily() }
+      .onChange(of: game.filePath) { _, _ in refreshSkinFamily() }
       .onReceive(NotificationCenter.default.publisher(for: SkinLibrary.didChangeNotification)) { _ in
-        // A skin was picked, imported or deleted (possibly the one on screen): rebuild the pads and the game placement.
+        refreshSkinFamily()
+        // Refresh the pads and game placement when a skin or the game's layout changes.
         touchPadsRefreshToken = UUID()
       }
       .onReceive(NotificationCenter.default.publisher(for: SkinActionNotification.name)) { note in

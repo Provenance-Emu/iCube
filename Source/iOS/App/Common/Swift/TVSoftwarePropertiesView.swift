@@ -1,12 +1,13 @@
 import SwiftUI
 
-#if os(iOS)
-#endif
-
 struct TVSoftwarePropertiesView: View, Identifiable {
   let id = UUID()
   let item: TVGameItem
   @Environment(\.dismiss) private var dismiss
+  #if os(iOS)
+  @AppStorage(VirtualConsoleFamily.enabledKey) private var virtualConsoleSkins = true
+  @State private var controlsLayout: SkinFamilyOverrideStore.Choice = .auto
+  #endif
   @State private var profilesVersion: Int = 0
   /// Developer, publisher and release date from the shared lookup databases, when they know the game.
   @State private var lookupInfo: GameLookupInfo?
@@ -89,6 +90,17 @@ struct TVSoftwarePropertiesView: View, Identifiable {
             // Game Settings: this title's saved settings (`GameProfiles`), not a Dolphin input profile.
             VStack(alignment: .leading, spacing: 12) {
               Text(L("Game Settings")).font(.headline)
+              Picker(L("Controls layout"), selection: $controlsLayout) {
+                ForEach(SkinFamilyOverrideStore.Choice.allCases, id: \.self) { choice in
+                  Text(choice.title).tag(choice)
+                }
+              }
+              .pickerStyle(.menu)
+              .disabled(!virtualConsoleSkins)
+              .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: item) }
+              .onChange(of: controlsLayout) { _, choice in
+                SkinFamilyOverrideStore.set(choice, for: item)
+              }
               HStack(spacing: 12) {
                 if GameProfiles.shared.profile(for: item.gameID) != nil {
                   Button(L("Apply Recommended")) {
