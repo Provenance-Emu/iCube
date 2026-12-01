@@ -87,3 +87,6 @@ CMakeUserPresets.json
 
 # App Store Connect screenshots (captured by Source/iOS/App/tools/screenshots, uploaded by hand)
 /docs/app-store/screenshots/
+
+# Auto Claude data directory
+.auto-claude/
