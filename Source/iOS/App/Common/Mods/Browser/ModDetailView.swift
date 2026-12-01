@@ -230,28 +230,28 @@ struct ModFileView: View {
         if classification.instructions != nil || !classification.additionalInstructionFiles.isEmpty {
           Section {
             Button(L("Installation Instructions")) { showInstructions = true }
-            .sheet(isPresented: $showInstructions, onDismiss: { selectedInstructionText = nil }) {
-              NavigationStack {
-                List {
-                  if let instructions = classification.instructions { Text(verbatim: instructions) }
-                  ForEach(classification.additionalInstructionFiles, id: \.self) { url in
-                    Button(url.pathComponents.suffix(2).joined(separator: "/")) {
-                      selectedInstructionText = ModPackageClassifier.instructionPreview(at: url) ?? L("Unavailable")
+              .sheet(isPresented: $showInstructions, onDismiss: { selectedInstructionText = nil }) {
+                NavigationStack {
+                  List {
+                    if let instructions = classification.instructions { Text(verbatim: instructions) }
+                    ForEach(classification.additionalInstructionFiles, id: \.self) { url in
+                      Button(url.pathComponents.suffix(2).joined(separator: "/")) {
+                        selectedInstructionText = ModPackageClassifier.instructionPreview(at: url) ?? L("Unavailable")
+                      }
+                    }
+                  }
+                  .navigationDestination(item: $selectedInstructionText) { instructions in
+                    List { Text(verbatim: instructions) }
+                      .navigationTitle(L("Installation Instructions"))
+                  }
+                  .navigationTitle(L("Installation Instructions"))
+                  .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                      Button(L("Done")) { showInstructions = false }
                     }
                   }
                 }
-                .navigationDestination(item: $selectedInstructionText) { instructions in
-                  List { Text(verbatim: instructions) }
-                    .navigationTitle(L("Installation Instructions"))
-                }
-                .navigationTitle(L("Installation Instructions"))
-                .toolbar {
-                  ToolbarItem(placement: .confirmationAction) {
-                    Button(L("Done")) { showInstructions = false }
-                  }
-                }
               }
-            }
           }
         }
         if !model.codeNames.isEmpty {
