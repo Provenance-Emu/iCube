@@ -438,7 +438,7 @@ enum ModPackageClassifier {
       }
       payload = data
     }
-    if encoding == .utf8, let text = plausibleUTF16(payload) { return text }
+    if encoding == .utf8, let text = plausibleUTF16(payload, truncated: truncated) { return text }
     // A capped read can end mid-scalar. Retry after removing only the possible partial scalar.
     let tailLengths = !truncated ? [0] : encoding == .utf8 ? [0, 1, 2, 3] : [0, 2]
     for length in tailLengths {
@@ -453,9 +453,17 @@ enum ModPackageClassifier {
     return text
   }
 
-  private static func plausibleUTF16(_ data: Data) -> String? {
+  private static func plausibleUTF16(_ data: Data, truncated: Bool) -> String? {
     guard data.count >= 6, data.count.isMultiple(of: 2) else { return nil }
-    let printableUTF8 = String(data: data, encoding: .utf8)?.unicodeScalars.allSatisfy {
+    // The preview limit can split the final UTF-8 scalar. Classify the
+    // decodable prefix before considering the bytes as pairs of UTF-16 units.
+    var utf8 = String(data: data, encoding: .utf8)
+    if truncated, utf8 == nil {
+      for count in 1 ... 3 where utf8 == nil {
+        utf8 = String(data: data.dropLast(count), encoding: .utf8)
+      }
+    }
+    let printableUTF8 = utf8?.unicodeScalars.allSatisfy {
       !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0)
     } == true
     var best: String?
