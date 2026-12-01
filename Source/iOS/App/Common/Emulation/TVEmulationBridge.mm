@@ -852,7 +852,10 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
     auto& system = Core::System::GetInstance();
     const auto state = Core::GetState(system);
     if (state == Core::State::Running)
-      VideoCommon::Presenter::RequestICubePictureRefresh();
+    {
+      // Older pinned cores accept the existing Host_Message symbol and ignore the new message.
+      Host_Message(HostMessageID::WMUserRefreshGamePicture);
+    }
     if (state != Core::State::Paused)
       return;
     Core::RunOnCPUThread(system, [] {

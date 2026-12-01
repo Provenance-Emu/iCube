@@ -431,7 +431,6 @@ private:
 
   // Registers listed in order:
   UVIVerticalTimingRegister m_vertical_timing_register;
-  std::atomic<u32> m_interlaced_xfb_field_height{0};
   UVIDisplayControlRegister m_display_control_register;
   UVIHorizontalTiming0 m_h_timing_0;
   UVIHorizontalTiming1 m_h_timing_1;
@@ -487,5 +486,6 @@ private:
 
   Config::ConfigChangedCallbackID m_config_changed_callback_id;
   Core::System& m_system;
+  std::atomic<u32> m_interlaced_xfb_field_height{0};
 };
 }  // namespace VideoInterface

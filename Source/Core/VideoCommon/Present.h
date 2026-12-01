@@ -162,10 +162,6 @@ private:
   MathUtil::Rectangle<int> m_target_rectangle = {};
 
   u32 m_auto_resolution_scale = 1;
-  u32 m_icube_drawable_height = 0;
-  u32 m_icube_bezel_picture_height = 0;
-  u32 m_icube_native_xfb_height = 0;
-  u32 m_icube_auto_scale = 1;
 
   RcTcacheEntry m_xfb_entry;
   // Internal resolution multiplier scaled XFB size
@@ -211,6 +207,11 @@ private:
   TimePoint m_next_swap_estimated_time{Clock::now()};
 
   std::atomic_bool m_immediate_swap_happened_this_field{};
+
+  u32 m_icube_drawable_height = 0;
+  u32 m_icube_bezel_picture_height = 0;
+  u32 m_icube_native_xfb_height = 0;
+  u32 m_icube_auto_scale = 1;
 };
 
 }  // namespace VideoCommon
