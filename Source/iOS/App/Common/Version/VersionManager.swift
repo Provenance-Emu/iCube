@@ -16,8 +16,9 @@ import Foundation
   override private init() {
     self.appVersion = DOLAppVersion()
 
-    let info = Bundle.main.infoDictionary!
-
-    self.coreVersion = info["DOLCoreVersion"] as! String
+    guard let coreVersion = Bundle.main.object(forInfoDictionaryKey: "DOLCoreVersion") as? String else {
+      preconditionFailure("Missing DOLCoreVersion in the app bundle")
+    }
+    self.coreVersion = coreVersion
   }
 }

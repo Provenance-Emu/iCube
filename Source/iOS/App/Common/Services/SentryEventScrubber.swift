@@ -23,7 +23,11 @@ enum SentryEventScrubber {
     let end = #"(?:\.(?:"# + pathExtensions + #")(?=$|[\s:;,)\]"'?#]|\.(?:\s|$))|$)"#
     let pattern = #"(?:file://)?(?:(?:/private)?/var/mobile|/Users)/[^\n]*?"# + end
     // The pattern is built from constants, so failing to compile is a programmer error.
-    return try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines, .caseInsensitive])
+    do {
+      return try NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines, .caseInsensitive])
+    } catch {
+      preconditionFailure("Invalid Sentry path redaction pattern: \(error)")
+    }
   }()
 
   static func scrubTags(_ tags: [String: String]) -> [String: String] {

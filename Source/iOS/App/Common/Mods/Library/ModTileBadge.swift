@@ -10,7 +10,7 @@ import SwiftUI
 /// It takes no hits and no focus, so it cannot disturb the tvOS focus and tilt of the card it sits on.
 struct ModTileBadge: View {
   let info: ModdedTileInfo?
-  let count: Int
+  let variantCount: Int
   /// The cover the badge sits on; the library draws covers at more than one size.
   var cardSize: CGSize = LibraryLayout.cardSize
 
@@ -19,9 +19,9 @@ struct ModTileBadge: View {
   var body: some View {
     if let info {
       badge(Label(info.caption, systemImage: info.systemImage), alignment: .bottomLeading)
-    } else if count > 0 {
-      badge(Label("\(count)", systemImage: "puzzlepiece.extension"), alignment: .bottomTrailing)
-        .accessibilityLabel(String(format: L("%d patched or modded versions"), count))
+    } else if variantCount > 0 {
+      badge(Label("\(variantCount)", systemImage: "puzzlepiece.extension"), alignment: .bottomTrailing)
+        .accessibilityLabel(String(format: L("%d patched or modded versions"), variantCount))
     }
   }
 

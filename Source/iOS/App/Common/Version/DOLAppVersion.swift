@@ -70,14 +70,15 @@ import Foundation
   }
 
   override public convenience init() {
-    let info = Bundle.main.infoDictionary!
-
-    let shortVersion = info["CFBundleShortVersionString"] as! String
-    let version = info["CFBundleVersion"] as! String
+    let info = Bundle.main.infoDictionary
+    guard let shortVersion = info?["CFBundleShortVersionString"] as? String,
+          let version = info?["CFBundleVersion"] as? String else {
+      preconditionFailure("Missing app version in the bundle")
+    }
 
     let buildSource: DOLBuildSource
 
-    switch info["DOLBuildSource"] as! String {
+    switch info?["DOLBuildSource"] as? String {
     case "development":
       buildSource = .development
     case "unofficial":
