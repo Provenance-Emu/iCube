@@ -415,7 +415,7 @@ struct EmulationScreen: View {
   /// The pad being edited: the one on screen when editing began.
   @State private var layoutEditPadKind: TouchOverlayPadKind = .gameCube
 
-  @AppStorage("shader_preset_path") private var pictureFilterPath = ""
+  @ObservedObject private var shaderProcessor = DOLShaderPostProcessor.shared
   /// The picture is on an external display, where no TV is drawn around it.
   @State private var renderHostOnExternalDisplay = false
   private static let topRevealStripHeight: CGFloat = 80
@@ -1173,7 +1173,7 @@ struct EmulationScreen: View {
       let picture = skinFrame ?? stage?.picture ?? plainIOSPicture(in: proxy, aspect: gameAR, portrait: isPortrait)
       let surface = stage?.surface ?? picture
       let renderScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad, scene: stage?.scene != nil,
-                                                filterPath: bezelHasPictureFilter ? pictureFilterPath : nil)
+                                                filterPath: bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil)
 
       ZStack {
         if stage != nil {
