@@ -53,6 +53,8 @@ private struct SkinOverlayContent: View {
 
   @StateObject private var infoBox: SkinInfoBox
   @Environment(\.displayScale) private var displayScale
+  /// Read so a change to the NES/SNES remap rebuilds the input below; `SkinVirtualConsoleRemap` decodes the value.
+  @AppStorage(SkinVirtualConsoleRemap.defaultsKey) private var remapJSON = ""
 
   init(skin: InstalledSkin, padKind: TouchOverlayPadKind, deviceId: Int, irMode: Int, previewDevice: SkinDevice?,
        onAction: @escaping (SkinAction) -> Void) {
@@ -78,7 +80,7 @@ private struct SkinOverlayContent: View {
         let opacity = representation.translucent
           ? TouchOverlayInput.resolvedOpacity(isEditing: false, configuredOpacity: DOLConfigBridge.mainTouchPadOpacity())
           : 1.0
-        let input = SkinOverlayInput(layout: layout, padKind: padKind, gameType: info.gameType)
+        let input = SkinOverlayInput(layout: layout, padKind: padKind, gameType: info.gameType, remap: SkinVirtualConsoleRemap(json: remapJSON))
         ZStack(alignment: .topLeading) {
           SkinArtLayer(representation: representation, layout: layout, directory: skin.directory,
                        displayScale: displayScale, controlOpacity: opacity)

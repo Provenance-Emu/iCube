@@ -119,6 +119,9 @@ struct SkinPickerView: View {
       }
       Section {
         Toggle(L("Virtual Console skins"), isOn: $virtualConsoleSkins)
+        ForEach(SkinFamily.allCases, id: \.self) { family in
+          NavigationLink(String(format: L("%@ buttons"), family.title)) { SkinVirtualConsoleRemapView(family: family) }
+        }
       }
     }
     .onChange(of: gameFamilies) { _, available in
