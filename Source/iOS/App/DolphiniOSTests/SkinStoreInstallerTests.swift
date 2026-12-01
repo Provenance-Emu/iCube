@@ -5,6 +5,7 @@
 import Combine
 import SkinCatalogKit
 import SkinKitManager
+import SkinKitUI
 import XCTest
 import Zip
 @testable import iCube
@@ -245,6 +246,51 @@ final class SkinStoreInstallerTests: XCTestCase {
     try library.delete(XCTUnwrap(library.skins.first))
     installer.reconcileInstalled(with: Set(library.skins.map(\.id)))
     XCTAssertEqual(installer.state(for: skin), .idle, "a deleted skin is offered again")
+  }
+
+  func testExplorerUsesCatalogSystemsAcrossRealInstallsAndPersistsAfterUninstall() async throws {
+    let suite = "ExplorerTests-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let library = SkinLibrary(rootURL: scratch.appendingPathComponent("Skins"))
+    let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "TestCube", withExtension: "deltaskin", subdirectory: "Skins"))
+    let installedRecord = record()
+    var entries: [SkinCatalogEntry] = []
+
+    for system in ["n64", "nes", "snes"] {
+      let packed = scratch.appendingPathComponent(system)
+      try FileManager.default.copyItem(at: fixture, to: packed)
+      let info = packed.appendingPathComponent("info.json")
+      let identifier = "com.joemattiello.icube.explorer.\(system)"
+      let json = try String(contentsOf: info, encoding: .utf8)
+        .replacingOccurrences(of: "public.aoshuang.game.ngc", with: "com.rileytestut.delta.game.\(system)")
+        .replacingOccurrences(of: "com.joemattiello.icube.testcube", with: identifier)
+      try json.write(to: info, atomically: true, encoding: .utf8)
+      let archive = scratch.appendingPathComponent("\(system).deltaskin")
+      try Zip.zipFiles(paths: FileManager.default.contentsOfDirectory(at: packed, includingPropertiesForKeys: nil),
+                       zipFilePath: archive, password: nil, progress: nil)
+      let skin = try entry(id: "catalog-\(system)", systems: [system], url: "https://example.com/\(system).deltaskin")
+      entries.append(skin)
+      let host = SkinCatalogStoreHost.iCube(installer: .iCube(library: library, record: installedRecord,
+                                                             downloader: FakeDownloader(source: archive)))
+      await host.installer.install(skin)
+      XCTAssertEqual(host.installer.state(for: skin), .installed)
+      XCTAssertEqual(host.installer.installedRecord.load()[skin.id], system == "n64" ? identifier + "-gamecube" : identifier)
+    }
+
+    let catalog = SkinCatalog(skins: entries)
+    let tracker = SkinAchievementTracker(defaults: defaults, cloud: nil)
+    tracker.refresh(tracker.currentInputs(installedRecord: installedRecord, catalog: catalog))
+    XCTAssertEqual(tracker.stats.systemsTried, 3)
+    let earned = try XCTUnwrap(tracker.earned["user.systems.3"])
+
+    for skin in library.skins { try library.delete(skin) }
+    let installer = SkinStoreInstaller.iCube(library: library, record: installedRecord)
+    installer.reconcileInstalled(with: Set(library.skins.map(\.id)))
+    let restored = SkinAchievementTracker(defaults: defaults, cloud: nil)
+    restored.refresh(restored.currentInputs(installedRecord: installer.installedRecord, catalog: catalog))
+    XCTAssertEqual(restored.stats.systemsTried, 0)
+    XCTAssertEqual(restored.earned["user.systems.3"], earned)
   }
 
   func testNotInstallableAndCatalogMessagesUseICubeWording() {
