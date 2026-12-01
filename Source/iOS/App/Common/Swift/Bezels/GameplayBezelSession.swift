@@ -25,12 +25,14 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
 
   let renderer = GameplayBezelRenderer()
   @Published private(set) var droppedForSession = false
-  /// TVs whose Metal scene could not be loaded or drawn this session. The screen shows them the plain way, as an
-  /// image, where they have one; a shader-only TV shows the picture alone.
-  @Published private(set) var sceneUnavailable: Set<String> = []
+  /// Scene variants that failed. Choosing another screen effect or light state can load a different compositor.
+  @Published private(set) var sceneUnavailable: Set<GameplayBezelRenderer.Request.Variant> = []
 
-  var supportsRoomLight: Bool {
-    GameplayBezelRenderer.supportsRoomLight && screenState.canvas.width > screenState.canvas.height
+  var supportsRoomLight: Bool { supportsRoomLight(for: .automatic) }
+
+  func supportsRoomLight(for effect: ICubeBezels.ScreenEffect) -> Bool {
+    let hasPreset = effect == .automatic ? GameplayBezelRenderer.supportsRoomLight : GameplayBezelRenderer.supportsPlainRoomLight
+    return hasPreset && screenState.canvas.width > screenState.canvas.height
       && !droppedForSession && bezel?.image == nil && bezel?.lightsRoom == true
   }
 
@@ -39,21 +41,36 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   var lightsRoom: Bool { supportsRoomLight && wantsRoomLight }
 
   @Published private var reduceEffects = false
-  var rendersRoomLight: Bool { lightsRoom && !reduceEffects }
+  var rendersRoomLight: Bool { rendersRoomLight(for: .automatic) }
 
-  func showScene(_ request: GameplayBezelRenderer.Request?) {
+  func rendersRoomLight(for effect: ICubeBezels.ScreenEffect) -> Bool {
+    supportsRoomLight(for: effect) && wantsRoomLight && !reduceEffects
+  }
+
+  struct RenderRequest: Equatable {
+    var scene: GameplayBezelRenderer.Request?
+    var pictureShader: ICubeBezels.PictureShader = .host
+  }
+
+  func show(_ request: RenderRequest) {
     renderer.didDrop = { [weak self] in
       self?.droppedForSession = true
       self?.isBezelLoading = false
     }
-    renderer.didFail = { [weak self] id in
-      self?.sceneUnavailable.insert(id)
+    renderer.didFail = { [weak self] variant in
+      self?.sceneUnavailable.insert(variant)
       self?.isBezelLoading = false
     }
-    if request != nil { DOLShaderPostProcessor.shared.useBezelRenderer(renderer) }
-    if renderer.update(request, didLoad: { [weak self] in self?.isBezelLoading = false }), request != nil {
-      isBezelLoading = true
-    }
+    let sceneChanged = renderer.update(request.scene, redrawImmediately: false,
+                                       didLoad: { [weak self] in self?.isBezelLoading = false })
+    if sceneChanged, request.scene != nil { isBezelLoading = true }
+    let filterChanged = DOLShaderPostProcessor.shared.useBezelRenderer(renderer, pictureShader: request.pictureShader)
+    if sceneChanged || filterChanged { TVEmulationBridge.redrawPausedFrame() }
+  }
+
+  func clearPresentation() {
+    _ = renderer.update(nil, redrawImmediately: false, didLoad: {})
+    DOLShaderPostProcessor.shared.removeBezelRenderer(renderer)
   }
 
   /// What the screen last reported, for `canShowBezel`.
