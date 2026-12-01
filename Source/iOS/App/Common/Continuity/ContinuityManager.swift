@@ -59,6 +59,7 @@ final class ContinuityManager: ObservableObject {
   /// auth challenge.
   @Published private(set) var sharesLibrary: Bool = UserDefaults.standard
     .bool(forKey: ContinuityDefaultsKeys.sharesLibrary)
+  @Published private(set) var allowsLANBrowse = UserDefaults.standard.bool(forKey: ContinuityDefaultsKeys.lanBrowse)
   /// A peer waiting to be told whether it may copy a game, with the answer
   /// the owner gives. nil when nothing is pending.
   @Published private(set) var pendingLibraryPull: PendingLibraryPullPrompt?
@@ -241,6 +242,7 @@ final class ContinuityManager: ObservableObject {
         guard let self else { throw CancellationError() }
         try await self.rememberHandoffPeer(peer, generation: generation)
       },
+      allowsLANBrowse: { UserDefaults.standard.bool(forKey: ContinuityDefaultsKeys.sharesLibrary) && UserDefaults.standard.bool(forKey: ContinuityDefaultsKeys.lanBrowse) },
       savedStates: { [weak saveServer] request in
         guard let saveServer else { return .error(404, "not sharing") }
         return await saveServer.handle(request)
@@ -344,6 +346,7 @@ final class ContinuityManager: ObservableObject {
     guard shares != sharesLibrary else { return }
     sharesLibrary = shares
     UserDefaults.standard.set(shares, forKey: ContinuityDefaultsKeys.sharesLibrary)
+    updateSecureAdvertisement()
     if !shares {
       // Nothing is being served any more, so no token should still be
       // able to ask. Dropping them stops an in-flight transfer rather
@@ -352,6 +355,17 @@ final class ContinuityManager: ObservableObject {
       await saveServer?.forgetAllPeers()
     }
     await refreshLibraryAdvertising()
+  }
+
+  func setAllowsLANBrowse(_ allowed: Bool) {
+    allowsLANBrowse = allowed
+    UserDefaults.standard.set(allowed, forKey: ContinuityDefaultsKeys.lanBrowse)
+    updateSecureAdvertisement()
+  }
+
+  private func updateSecureAdvertisement() {
+    do { try (handoffHost ?? savedStateHost)?.updateAdvertisement(session: activeSession, device: Self.deviceTypeCode()) }
+    catch { lastError = error.localizedDescription }
   }
 
   func refreshLibraryGrants() async {
@@ -857,5 +871,6 @@ enum ContinuityNotificationNames {
 enum ContinuityDefaultsKeys {
   /// Bool. Absent is false — sharing is opt-in, so an upgrading user who has
   /// never seen the switch shares nothing.
+  static let lanBrowse = "continuity_allow_lan_browse"
   static let sharesLibrary = "continuity_shares_library"
 }

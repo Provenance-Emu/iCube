@@ -6076,3 +6076,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Cannot Load Save State" = "ステートを読み込めません";
 
 "Add the original game to your library to load this save state." = "このステートを読み込むには、元のゲームをライブラリに追加してください。";
+
+"Allow Browsing Without Pairing" = "ペアリングなしの閲覧を許可";
+
+"Anyone on this local network can view shared game titles and artwork." = "このローカルネットワーク上のすべての人が、共有中のゲームのタイトルとアートワークを閲覧できます。";

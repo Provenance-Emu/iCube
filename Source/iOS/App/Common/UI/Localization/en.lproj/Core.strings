@@ -6157,3 +6157,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Allow this handoff and trust %@ for nearby library and save sharing until you remove it from Paired Devices?" = "Allow this handoff and trust %@ for nearby library and save sharing until you remove it from Paired Devices?";
 
 "Pairing remembers this device for nearby library and save sharing. Remove it in Paired Devices to revoke access." = "Pairing remembers this device for nearby library and save sharing. Remove it in Paired Devices to revoke access.";
+
+"Allow Browsing Without Pairing" = "Allow Browsing Without Pairing";
+
+"Anyone on this local network can view shared game titles and artwork." = "Anyone on this local network can view shared game titles and artwork.";

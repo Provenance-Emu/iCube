@@ -8,6 +8,8 @@ import Foundation
 /// A listener belongs to one explicit Offer action and can serve only that boot.
 final class ICubeHandoffHost: Sendable {
   let access: ContinuityV2AccessRoutes
+  @MainActor private var publishedPort: UInt16?
+  private let allowsLANBrowse: @Sendable () -> Bool
   private let approvals: ICubePendingApprovals
   let listener: ContinuityV2LANListener
   let identity: ContinuityPeerIdentity
@@ -18,14 +20,19 @@ final class ICubeHandoffHost: Sendable {
        approve: @escaping @Sendable (ContinuityV2AuthPeer) async -> Bool,
        showPIN: @escaping @Sendable (ContinuityV2AuthPeer, String) async -> Void,
        save: @escaping @Sendable (ContinuityV2AuthPeer) async throws -> Void,
+       allowsLANBrowse: @escaping @Sendable () -> Bool,
        savedStates: @escaping ContinuityV2RequestHandler,
        stopped: @escaping @Sendable () -> Void) throws {
     self.identity = identity
+    self.allowsLANBrowse = allowsLANBrowse
     let access = ContinuityV2AccessRoutes(identity: identity, app: "icube", sharingEnabled: { true }, policy: policy,
                                           approvePairing: approve, displayPIN: showPIN, savePeer: save,
                                           accountProof: Self.accountProof(), accountScopes: { Self.scopes })
     self.access = access
-    let transfers = ContinuityV2TransferRoutes(provider: ICubeV2Library(), authorization: access.authorization,
+    let library = ICubeV2Library()
+    let catalogue = ContinuityV2CatalogueRoutes(provider: library, authorization: access.authorization,
+                                               sharingEnabled: allowsLANBrowse, allowsAnonymousBrowse: allowsLANBrowse)
+    let transfers = ContinuityV2TransferRoutes(provider: library, authorization: access.authorization,
                                                sharingEnabled: { false }, sessions: sessions)
     let approvals = ICubePendingApprovals()
     self.approvals = approvals
@@ -49,6 +56,8 @@ final class ICubeHandoffHost: Sendable {
         return .init(status: 200, headers: ["Content-Type": "text/plain", "Cache-Control": "no-store"], body: .data(Data(identity.id.utf8)))
       }
       switch request.path {
+      case "/continuity/v2/catalog", "/continuity/v2/art":
+        return await catalogue.handle(request)
       case "/continuity/v2/pair/start", "/continuity/v2/pair/complete", "/continuity/v2/auth/start", "/continuity/v2/auth/complete":
         return await access.handle(request)
       case "/continuity/v2/session", "/continuity/v2/session/mint", "/continuity/v2/file":
@@ -70,31 +79,40 @@ final class ICubeHandoffHost: Sendable {
     #endif
   }
 
-  func start(session: ContinuityV2Session?, device: String) async throws {
-    let port = try await listener.start()
+  @MainActor func start(session: ContinuityV2Session?, device: String) async throws {
+    publishedPort = try await listener.start()
     do {
-      let origins = LANFilter.baseURLs(port: port, hostName: nil).compactMap { url -> URL? in
-        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        parts?.scheme = "https"
-        return parts?.url
-      }
-      let running = session.map { current in
-        ContinuityV2DiscoveryRecord.RunningGame(system: String(current.identity.system.dropFirst("com.provenance.".count)),
-                                                key: current.key, title: current.identity.title)
-      }
-      guard !origins.isEmpty, let record = ContinuityV2DiscoveryRecord(
-        app: .icube, peerID: ContinuityV2AuthPeer.peerID(for: identity.publicKeyData), publicKey: identity.publicKeyData,
-        deviceType: device, capabilities: running == nil ? [.saves] : [.handoff, .saves],
-        systems: running.map { [$0.system] } ?? ["gamecube", "wii"], origins: origins, runningGame: running
-      ) else { throw URLError(.cannotConnectToHost) }
-      try listener.advertise(record, serviceName: identity.name)
+      try updateAdvertisement(session: session, device: device)
     } catch {
+      publishedPort = nil
       listener.stop()
       throw error
     }
   }
 
-  func stop() async {
+  @MainActor func updateAdvertisement(session: ContinuityV2Session?, device: String) throws {
+    guard let port = publishedPort else { return }
+    let origins = LANFilter.baseURLs(port: port, hostName: nil).compactMap { url -> URL? in
+      var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+      parts?.scheme = "https"
+      return parts?.url
+    }
+    let running = session.map { current in
+      ContinuityV2DiscoveryRecord.RunningGame(system: String(current.identity.system.dropFirst("com.provenance.".count)),
+                                              key: current.key, title: current.identity.title)
+    }
+    var capabilities: Set<ContinuityV2DiscoveryRecord.Capability> = running == nil ? [.saves] : [.handoff, .saves]
+    if allowsLANBrowse() { capabilities.insert(.library) }
+    guard !origins.isEmpty, let record = ContinuityV2DiscoveryRecord(
+      app: .icube, peerID: ContinuityV2AuthPeer.peerID(for: identity.publicKeyData), publicKey: identity.publicKeyData,
+      deviceType: device, capabilities: capabilities,
+      systems: ["gamecube", "wii"], origins: origins, runningGame: running
+    ) else { throw URLError(.cannotConnectToHost) }
+    try listener.advertise(record, serviceName: identity.name)
+  }
+
+  @MainActor func stop() async {
+    publishedPort = nil
     listener.stop()
     await approvals.stop()
     await access.reset()

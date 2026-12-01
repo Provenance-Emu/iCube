@@ -39,6 +39,7 @@ struct ContinuityLibrarySharingView: View {
     MenuScreen(
       model: ContinuitySharingModelBuilder.make(
         sharesLibrary: manager.sharesLibrary,
+        allowsLANBrowse: manager.allowsLANBrowse, setLANBrowse: manager.setAllowsLANBrowse,
         grants: grantRows.map {
           ContinuityGrantRowSummary(peerId: $0.peerId, name: $0.name, grantTitle: ContinuityGrantDetailView.describe($0.grant))
         },
@@ -82,6 +83,12 @@ struct ContinuityLibrarySharingView: View {
           get: { manager.sharesLibrary },
           set: { newValue in Task { await manager.setSharesLibrary(newValue) } }
         ))
+      }
+
+      if manager.sharesLibrary {
+        Section(footer: Text(L("Anyone on this local network can view shared game titles and artwork."))) {
+          Toggle(L("Allow Browsing Without Pairing"), isOn: Binding(get: { manager.allowsLANBrowse }, set: manager.setAllowsLANBrowse))
+        }
       }
 
       Section(
