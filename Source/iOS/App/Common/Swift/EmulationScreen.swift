@@ -2228,7 +2228,6 @@ struct EmulationScreen: View {
       SkinPickerView(padKinds: ControllerSetupSystem.forRunningGame.skinPadKinds, initialKind: touchPadsContainer.programmaticPadKind(),
                      initialFamily: activeSkinFamily) { family, kind, orientation in
         guard family == nil || family == activeSkinFamily, let id = bezels.bezelGameID, kind == touchPadsContainer.programmaticPadKind(),
-              orientation == TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width),
               case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared),
               !SkinMount.allowsBezel(skin, orientation: orientation), bezels.bezel != nil else { return }
         BezelChoice.apply(.set(ExternalDisplayBezelRules.noBezelID), toGame: id)

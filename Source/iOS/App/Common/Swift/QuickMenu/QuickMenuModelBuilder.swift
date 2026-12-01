@@ -25,7 +25,11 @@ enum QuickMenuModelBuilder {
   static let playSectionID = "quick-play"
   static let displaySectionID = "quick-display"
   /// Tiles per row: the longer row's count, so each section is one row.
+  #if os(iOS)
   static let columns = 7
+  #else
+  static let columns = 6
+  #endif
 
   static let scalingOptions: [(String, AnyHashable)] = TopBarValues.aspectOptions.map { ($0.title, AnyHashable($0.raw)) }
 
