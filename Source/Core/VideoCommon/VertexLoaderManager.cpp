@@ -452,6 +452,8 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
       // Consume the full FIFO payload without attempting to submit a partial strip.
       WARN_LOG_FMT(VIDEO, "Skipping unsplittable draw with {} vertices (limit {})", count,
                    IndexGenerator::GetMaxVertexCount(primitive));
+      // A pending triangle batch still needs its own cached positions for Z-freeze.
+      g_vertex_manager->Flush();
       UpdateTrailingVertexCaches(loader, src, count);
       return size;
     }
