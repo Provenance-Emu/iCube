@@ -901,18 +901,18 @@ let project = Project(
         // One package, two products: EmulatorContentClient and RomMClient (clients/swift and
         // clients/romm-swift there). The RomM client used to be a vendored snapshot under
         // Externals/RomMClient, kept only until the server repo published it as a product.
-        .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .revision("f779275a927e5140ac8da3e95fef00073b3421fd")),
+        .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.7")),
         .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.5")),
         .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("1.2.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
-        .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .upToNextMinor(from: "0.3.3")),
-        .remote(url: "https://github.com/Provenance-Emu/PVSyncRules.git", requirement: .upToNextMajor(from: "1.0.5")),
+        .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.4")),
+        .remote(url: "https://github.com/Provenance-Emu/PVSyncRules.git", requirement: .exact("1.0.6")),
         .remote(url: "https://github.com/Provenance-Emu/PVHelp.git", requirement: .upToNextMajor(from: "1.0.2")),
         // Shared with Provenance and iFly; iCube's choices are in
         // Common/Swift/Controllers/PhysicalProfile/ICubePhysicalProfile.swift.
-        .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .upToNextMinor(from: "0.3.2")),
-        .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .upToNextMajor(from: "1.0.2")),
+        .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.3.3")),
+        .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.0.3")),
         // SystemIdentifier and per-system metadata, and game metadata + artwork lookup keyed on it.
         // Shared with Provenance and iFly; both resolve to prebuilt frameworks. PVLookup ships no
         // database bytes: see databases.lock.json and the "Fetch Lookup Databases" phase. Its
@@ -920,7 +920,7 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.3")),
         .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .upToNextMajor(from: "1.1.0")),
         // Home screen game list widgets, shared with Provenance and iFly. 0.x: a minor may break.
-        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .upToNextMinor(from: "0.1.1")),
+        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .exact("0.1.2")),
         // Keep this wrapper local: Xcode rejects PLzmaSDK unsafe build flags
         // across a remote package boundary (see PLzmaShim/Package.swift).
         .local(path: "../PLzmaShim"),
@@ -930,7 +930,7 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVCloudSync.git", requirement: .upToNextMajor(from: "1.1.2")),
         // Streaming patch engine shared with iFly and Provenance. Change it in that repo, tag a
         // release, then bump the version here; there is no local copy to edit.
-        .remote(url: "https://github.com/Provenance-Emu/PVPatchEngine.git", requirement: .upToNextMajor(from: "1.0.3")),
+        .remote(url: "https://github.com/Provenance-Emu/PVPatchEngine.git", requirement: .exact("1.0.4")),
         .remote(url: "https://github.com/marmelroy/Zip.git", requirement: .upToNextMajor(from: "2.1.2")),
         // 0.8.0 is the first release that resolves to prebuilt frameworks (ZIPFoundation comes
         // with it, from Provenance-Emu/PVDependencies).

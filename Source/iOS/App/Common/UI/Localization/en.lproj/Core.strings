@@ -6134,7 +6134,6 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";
 
-
 "Could not load the local pairing identity." = "Could not load the local pairing identity.";
 
 "Enter this PIN on %@: %@" = "Enter this PIN on %@: %@";
@@ -6166,6 +6165,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "The library changed. Reload to see its current games." = "The library changed. Reload to see its current games.";
 
 "No compatible games found." = "No compatible games found.";
+
+"Pair with PIN" = "Pair with PIN";
+
+"Pair with a PIN or enter a read token to browse this server." = "Pair with a PIN or enter a read token to browse this server.";
+
 "Controls layout" = "Controls layout";
 "GameCube or Wii" = "GameCube or Wii";
 "Game type" = "Game type";
