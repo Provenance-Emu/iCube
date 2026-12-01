@@ -562,9 +562,9 @@ bool Metal::Gfx::BindBackbuffer(const ClearColor& clear_color)
     if ([layer respondsToSelector:@selector(setMaximumDrawableCount:)])
       layer.maximumDrawableCount = 3;
     id<CAMetalDrawable> next = [layer nextDrawable];
-    if (!next && g_ActiveConfig.bAsyncPresent)
+    if (!next)
     {
-      // No drawable ready: skip this frame rather than stall the CPU thread.
+      // Without a drawable there is no backbuffer to bind or post-process.
       // Instruments marker so present-side frame skips line up against CPU-thread stalls.
       ICUBE_STALL_POINT("present.frameskip", 0);
       return false;
