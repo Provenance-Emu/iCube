@@ -14,6 +14,8 @@ enum ShaderQuickApply {
 
   static var currentPath: String? { UserDefaults.standard.string(forKey: presetPathKey) }
 
+  static var activePath: String? { UserDefaults.standard.bool(forKey: enabledKey) ? currentPath : nil }
+
   static func displayName(forPath path: String) -> String {
     URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
   }
@@ -23,7 +25,7 @@ enum ShaderQuickApply {
     var paths: [String] = []
     if let current, !current.isEmpty { paths.append(current) }
     for path in mru where !paths.contains(path) { paths.append(path) }
-    return [(L("None"), noneValue)] + paths.map { (displayName(forPath: $0), AnyHashable($0)) }
+    return [(L("Off"), noneValue)] + paths.map { (displayName(forPath: $0), AnyHashable($0)) }
   }
 
   /// Applies to the live pipeline and persists. `nil` is "None": clears the preset without touching

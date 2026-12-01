@@ -934,7 +934,7 @@ internal struct PauseMenuView: View {
       fastForward: Binding(get: { fastForward.selection }, set: { applyFastForward(fastForward.select($0)) }),
       quickSlot: Binding(get: { AnyHashable(selectedSlot) }, set: { if let slot = $0 as? Int { selectedSlot = slot } }),
       shader: Binding(
-        get: { AnyHashable(ShaderQuickApply.currentPath ?? "") },
+        get: { AnyHashable(ShaderQuickApply.activePath ?? "") },
         set: { value in
           let path = value as? String
           ShaderQuickApply.apply(path: (path?.isEmpty ?? true) ? nil : path)
@@ -1540,7 +1540,7 @@ enum QuickMenuHost {
       }),
       quickSlot: Binding(get: { AnyHashable(selectedSlot.wrappedValue) }, set: { if let slot = $0 as? Int { selectedSlot.wrappedValue = slot } }),
       shader: Binding(
-        get: { AnyHashable(ShaderQuickApply.currentPath ?? "") },
+        get: { AnyHashable(ShaderQuickApply.activePath ?? "") },
         set: { value in
           let path = value as? String
           ShaderQuickApply.apply(path: (path?.isEmpty ?? true) ? nil : path)

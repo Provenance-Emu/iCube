@@ -96,6 +96,7 @@ enum SkinMount {
     if let image = SkinAssetRenderer.image(named: name, in: skin.directory, size: layout.mappingSize, scale: 1)?.cgImage,
        let alpha = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue), let bytes = alpha.data {
+      alpha.clear(CGRect(x: 0, y: 0, width: image.width, height: image.height))
       alpha.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
       clear = stride(from: 3, to: alpha.bytesPerRow * image.height, by: 4).allSatisfy { bytes.load(fromByteOffset: $0, as: UInt8.self) == 0 }
     } else {

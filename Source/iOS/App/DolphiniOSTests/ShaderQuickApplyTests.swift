@@ -12,14 +12,14 @@ final class ShaderQuickApplyTests: XCTestCase {
 
   func test_options_noneFirst_thenMRU_withCurrentIncluded() {
     let options = ShaderQuickApply.options(mru: ["/a/one.slangp", "/b/two.slangp"], current: "/c/three.slangp")
-    XCTAssertEqual(options.map(\.0), ["None", "three", "one", "two"])
+    XCTAssertEqual(options.map(\.0), ["Off", "three", "one", "two"])
     XCTAssertEqual(options.first?.1, ShaderQuickApply.noneValue)
     XCTAssertEqual(options[1].1, AnyHashable("/c/three.slangp"))
   }
 
   func test_options_currentAlreadyInMRU_isNotDuplicated() {
     let options = ShaderQuickApply.options(mru: ["/a/one.slangp"], current: "/a/one.slangp")
-    XCTAssertEqual(options.map(\.0), ["None", "one"])
+    XCTAssertEqual(options.map(\.0), ["Off", "one"])
   }
 
   func test_pushMRU_frontInsertsDedupesAndCaps() {
