@@ -24,10 +24,10 @@
 #include "Common/FileUtil.h"
 #include "Common/HookableEvent.h"
 #include "Common/Version.h"
+#include "Core/Boot/Boot.h"
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
 #import "Core/Config/WiimoteSettings.h"
-#include "Core/Boot/Boot.h"
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
 #include "Core/HW/DVD/DVDInterface.h"
@@ -225,7 +225,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (uint32_t)saveStateFormatVersion
 {
-    return State::GetVersion();
+  return State::GetVersion();
 }
 
 + (uint64_t)currentMediumGeneration
@@ -255,7 +255,8 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
       return nil;
   }
   else if (system.GetDVDInterface().HasPendingDiscChange(guard) || discNumber < 0 ||
-           discNumber > UINT8_MAX || !dvd.MatchesDisc(path, gameID.UTF8String, discNumber, revision))
+           discNumber > UINT8_MAX ||
+           !dvd.MatchesDisc(path, gameID.UTF8String, discNumber, revision))
   {
     return nil;
   }
