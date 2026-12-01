@@ -206,6 +206,7 @@ struct ModFileView: View {
   /// The centre's model for the file, fetched when the screen first appears. It is the centre's to
   /// keep: leaving this screen, or closing the browser, does not stop its download.
   @State private var showInstructions = false
+  @State private var selectedInstructionText: String?
   @StateObject private var model: ModInstallModel
 
   @State private var codeQuery = ""
@@ -226,12 +227,22 @@ struct ModFileView: View {
       infoSection
       actionSection
       if case .ready(let classification) = model.phase {
-        if let instructions = classification.instructions {
+        if classification.instructions != nil || !classification.additionalInstructionFiles.isEmpty {
           Section {
-            Button(L("Installation Instructions")) { showInstructions = true }
+            Button(L("Installation Instructions")) {
+              selectedInstructionText = classification.instructions
+              showInstructions = true
+            }
               .sheet(isPresented: $showInstructions) {
                 NavigationStack {
-                  List { Text(verbatim: instructions) }
+                  List {
+                    ForEach(classification.additionalInstructionFiles, id: \.self) { url in
+                      Button(url.pathComponents.suffix(2).joined(separator: "/")) {
+                        selectedInstructionText = ModPackageClassifier.instructionPreview(at: url) ?? L("Unavailable")
+                      }
+                    }
+                    if let selectedInstructionText { Text(verbatim: selectedInstructionText) }
+                  }
                     .navigationTitle(L("Installation Instructions"))
                     .toolbar {
                       ToolbarItem(placement: .confirmationAction) {

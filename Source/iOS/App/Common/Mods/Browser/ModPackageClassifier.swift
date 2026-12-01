@@ -65,6 +65,7 @@ struct ModPackageClassification: Equatable {
   /// Program files (`.exe` and the like) that were found and are never run or installed.
   var skippedPrograms: [String]
   var instructions: String? = nil
+  var additionalInstructionFiles: [URL] = []
 }
 
 /// Looks at an extracted download and says what it holds. Pure file-system inspection: it
@@ -125,7 +126,7 @@ enum ModPackageClassifier {
 
     if let image = items.first(where: { discImageExtensions.contains($0.ext) }) {
       let reason = String(format: L("The download contains a disc image (%@). iCube never installs game images from mods."), image.name)
-      return ModPackageClassification(kinds: [.unsupported(reason: reason)], skippedPrograms: programs, instructions: preview)
+      return ModPackageClassification(kinds: [.unsupported(reason: reason)], skippedPrograms: programs, instructions: preview.text, additionalInstructionFiles: preview.remaining)
     }
 
     let suggested = gameID.flatMap { $0.isEmpty ? nil : $0.uppercased() }
@@ -160,7 +161,7 @@ enum ModPackageClassifier {
     if kinds.isEmpty {
       kinds = [.unsupported(reason: unsupportedReason(items: items, programs: programs))]
     }
-    return ModPackageClassification(kinds: kinds, skippedPrograms: programs, instructions: preview)
+    return ModPackageClassification(kinds: kinds, skippedPrograms: programs, instructions: preview.text, additionalInstructionFiles: preview.remaining)
   }
 
   // MARK: - Riivolution
@@ -387,7 +388,7 @@ enum ModPackageClassifier {
   }
 
   /// Prefer the outermost readme so a bundled tool's instructions do not hide the mod author's.
-  private static func instructions(in items: [Item]) -> String? {
+  private static func instructions(in items: [Item]) -> (text: String?, remaining: [URL]) {
     let candidates = items.filter { item in
       let stem = (item.name as NSString).deletingPathExtension.lowercased()
         .split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace })
@@ -396,18 +397,22 @@ enum ModPackageClassifier {
         (["readme", "read me", "install", "installation", "instructions", "open me", "how to install", "install guide", "install instructions", "install notes", "installation notes", "installation guide", "installation instructions"].contains(stem) ||
           stem.hasPrefix("readme") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
-    let limit = 16 * 1024
-    // Bound failed reads as well as bytes per candidate on the classification path.
+    // Bound automatic reads. The reader can open the remaining candidates individually.
     for item in candidates.prefix(8) {
-      guard let handle = try? FileHandle(forReadingFrom: item.url) else { continue }
-      defer { try? handle.close() }
-      guard let data = try? handle.read(upToCount: limit + 1) else { continue }
-      let truncated = data.count > limit
-      guard let decoded = decodeInstructions(data.prefix(limit), truncated: truncated) else { continue }
-      let preview = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !preview.isEmpty { return truncated ? preview + "…" : preview }
+      if let text = instructionPreview(at: item.url) { return (text, []) }
     }
-    return nil
+    return (nil, candidates.dropFirst(8).map(\.url))
+  }
+
+  static func instructionPreview(at url: URL) -> String? {
+    let limit = 16 * 1024
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? handle.close() }
+    guard let data = try? handle.read(upToCount: limit + 1),
+          let decoded = decodeInstructions(data.prefix(limit), truncated: data.count > limit) else { return nil }
+    let preview = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !preview.isEmpty else { return nil }
+    return data.count > limit ? preview + "…" : preview
   }
 
   private static func decodeInstructions(_ data: Data, truncated: Bool) -> String? {

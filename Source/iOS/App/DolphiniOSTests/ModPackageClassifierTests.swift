@@ -206,7 +206,10 @@ final class ModPackageClassifierTests: XCTestCase {
       try write("README-\(index).txt", " ")
     }
     try write("nested/README.txt", "Nested instructions")
-    XCTAssertNil(classify().instructions)
+    let result = classify()
+    XCTAssertNil(result.instructions)
+    let nested = try XCTUnwrap(result.additionalInstructionFiles.first)
+    XCTAssertEqual(ModPackageClassifier.instructionPreview(at: nested), "Nested instructions")
     try FileManager.default.removeItem(at: root.appendingPathComponent("README-0.txt"))
     XCTAssertEqual(classify().instructions, "Nested instructions")
   }
