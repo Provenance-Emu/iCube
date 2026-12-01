@@ -124,6 +124,7 @@ final class ContinuityManager: ObservableObject {
   /// Serialises advert syncs: two interleaved ones would each publish a record.
   private var advertSyncTask: Task<Void, Never>?
   private let browser = ContinuityBrowser()
+  @Published private(set) var browsePeers: [ContinuityV2Bonjour.Peer] = []
   @Published private(set) var handoffPeers: [ContinuityV2Bonjour.Peer] = []
   private var handoffBrowseTask: Task<Void, Never>?
   private var browseTask: Task<Void, Never>?
@@ -623,6 +624,13 @@ final class ContinuityManager: ObservableObject {
             for try await peers in ContinuityV2Bonjour.peers(excluding: local) {
               guard !Task.isCancelled else { return }
               securePeers = peers.filter { $0.advertisement.capabilities.contains(.saves) }
+              var seenLibraries = Set<String>()
+              browsePeers = peers.filter { peer in
+                let record = peer.advertisement
+                return record.capabilities.contains(.library) && record.publicKey != nil &&
+                  !Set(record.systems).isDisjoint(with: ["gamecube", "wii"]) &&
+                  seenLibraries.insert(record.app.rawValue + ":" + record.peerID).inserted
+              }
               var seen = Set<String>()
               handoffPeers = peers.filter { peer in
                 guard let game = peer.advertisement.runningGame, ["gamecube", "wii"].contains(game.system),
@@ -633,6 +641,7 @@ final class ContinuityManager: ObservableObject {
           } catch {}
           guard !Task.isCancelled else { return }
           handoffPeers = []
+          browsePeers = []
           securePeers = []
           do { try await Task.sleep(for: .seconds(3)) } catch { return }
         }
@@ -642,6 +651,7 @@ final class ContinuityManager: ObservableObject {
       handoffBrowseTask?.cancel()
       handoffBrowseTask = nil
       handoffPeers = []
+      browsePeers = []
     }
 
     guard manualBrowsing || mirrorBrowsing || libraryBrowsing else {

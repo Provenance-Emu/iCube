@@ -49,6 +49,8 @@ struct ContinuityBrowseView: View {
         peers: manager.handoffPeers.map { peer in
           ContinuityPeerSummary(id: peer.handoffID, name: peer.name,
                                 subtitle: peer.advertisement.runningGame?.title ?? "", glyph: "gamecontroller")
+        } + manager.browsePeers.map { peer in
+          ContinuityPeerSummary(id: peer.catalogueID, name: peer.name, subtitle: L("Read-Only Library"), glyph: "books.vertical")
         } + manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }.map {
           ContinuityPeerSummary(
             id: $0.id, name: $0.serviceName,
@@ -61,6 +63,7 @@ struct ContinuityBrowseView: View {
         showsDone: showsDoneRow,
         peerDetail: { id in
           if let handoff = manager.handoffPeers.first(where: { $0.handoffID == id }) { return AnyView(ICubeHandoffDetail(peer: handoff)) }
+          if let peer = manager.browsePeers.first(where: { $0.catalogueID == id }) { return AnyView(ICubeReadOnlyLibraryView(peer: peer)) }
           guard let peer = manager.discoveredPeers.first(where: { $0.id == id }) else { return AnyView(EmptyView()) }
           return AnyView(ContinuityPeerDetailView(peer: peer))
         },
@@ -102,7 +105,15 @@ struct ContinuityBrowseView: View {
             Label(handoff.name, systemImage: "gamecontroller")
           }
         }
-        if manager.handoffPeers.isEmpty && manager.discoveredPeers.isEmpty {
+        ForEach(manager.browsePeers, id: \.catalogueID) { peer in
+          NavigationLink(destination: ICubeReadOnlyLibraryView(peer: peer)) {
+            VStack(alignment: .leading) {
+              Label(peer.name, systemImage: "books.vertical")
+              Text(L("Read-Only Library")).font(.caption).foregroundStyle(.secondary)
+            }
+          }
+        }
+        if manager.handoffPeers.isEmpty && manager.browsePeers.isEmpty && manager.discoveredPeers.allSatisfy({ $0.advertisement?.sharesLibrary != true }) {
           Text(L("Looking for other devices running iCube on this network…"))
             .foregroundColor(.secondary)
         } else {
@@ -263,6 +274,7 @@ private struct ContinuityPeerRow: View {
 }
 
 private extension ContinuityV2Bonjour.Peer {
+  var catalogueID: String { "catalog:" + handoffID }
   var handoffID: String { advertisement.app.rawValue + ":" + advertisement.peerID }
 }
 

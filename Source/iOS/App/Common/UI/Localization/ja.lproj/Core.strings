@@ -6080,3 +6080,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Allow Browsing Without Pairing" = "ペアリングなしの閲覧を許可";
 
 "Anyone on this local network can view shared game titles and artwork." = "このローカルネットワーク上のすべての人が、共有中のゲームのタイトルとアートワークを閲覧できます。";
+
+"Read-Only Library" = "読み取り専用ライブラリ";
+
+"The library changed. Reload to see its current games." = "ライブラリが変更されました。再読み込みして最新のゲームを表示してください。";
+
+"No compatible games found." = "対応するゲームが見つかりませんでした。";

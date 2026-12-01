@@ -33,7 +33,7 @@ final class ICubeHandoffHost: Sendable {
     let catalogue = ContinuityV2CatalogueRoutes(provider: library, authorization: access.authorization,
                                                sharingEnabled: allowsLANBrowse, allowsAnonymousBrowse: allowsLANBrowse)
     let transfers = ContinuityV2TransferRoutes(provider: library, authorization: access.authorization,
-                                               sharingEnabled: { false }, sessions: sessions)
+                                               sharingEnabled: { false }, sessions: sessions, sessionSharingEnabled: { true })
     let approvals = ICubePendingApprovals()
     self.approvals = approvals
     listener = try ContinuityV2LANListener(name: "iCube Handoff", tlsIdentity: ContinuityV2PeerTLS.listenerIdentity(for: identity, app: .icube),
