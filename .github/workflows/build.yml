@@ -501,70 +501,13 @@ jobs:
             gh release delete-asset "$TAG" "$asset" --repo "$REPO" --yes
           done < "$RUNNER_TEMP/expired-feed-assets"
 
-      - name: Refresh combined sideload feed
+      - name: Refresh the iCube store feeds
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FEED_DISPATCH_TOKEN }}
         run: |
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::warning::FEED_DISPATCH_TOKEN not set — skipping feed refresh. \
-          The combined feed will pick this release up on the next Provenance build."
-            exit 0
-          fi
-          gh api repos/Provenance-Emu/Provenance/dispatches \
-            -f event_type=companion-release \
-            -F client_payload[app]=icube \
-            && echo "Requested combined-feed refresh" \
-            || echo "::warning::Feed dispatch failed; next Provenance build will refresh it"
-
-      # icube-emu.com has its OWN AltStore/SideStore feed (/api/altstore,
-      # /api/sidestore) and also hosts the IPA the combined feed above links to.
-      # Its deploy.yml fetches the current alpha at build time, but only runs on
-      # a push to that repo or on this dispatch -- nothing else ever told it a
-      # release happened, which is why the site served a day-old IPA while
-      # GitHub had the new one. Same PAT, same event type deploy.yml listens for.
-      - name: Refresh icube-emu.com feed
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.FEED_DISPATCH_TOKEN }}
-        run: |
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::warning::FEED_DISPATCH_TOKEN not set — skipping icube-emu.com refresh."
-            exit 0
-          fi
-          # Report WHY, not just that it failed. This step has been failing
-          # silently since 2026-09-02: the site repo has never once received a
-          # repository_dispatch, while the identical call to Provenance-Emu/
-          # Provenance in the step above has succeeded 51 times with the same
-          # token. That is the signature of a fine-grained PAT whose repository
-          # access list includes Provenance but not icube-emu.github.io -- the
-          # permissions are already correct, the repo just is not on the list.
-          # A fine-grained PAT returns 404 (not 403) for a repo it cannot see,
-          # so both are treated as the same diagnosis.
-          #
-          # The consequence used to be cosmetic; it is not any more. The feed now
-          # publishes the alpha's real CFBundleVersion, so until the site
-          # redeploys it advertises a build number the rolling IPA no longer
-          # carries, and SideStore refuses to install it. deploy.yml's */15 cron
-          # is the only thing closing that window.
-          if out=$(gh api repos/Provenance-Emu/icube-emu.github.io/dispatches \
-            -f event_type=companion-release \
-            -F client_payload[app]=icube 2>&1); then
-            echo "Requested icube-emu.com redeploy"
-          else
-            case "$out" in
-              *404*|*403*|*"Not Found"*|*"Resource not accessible"*)
-                echo "::warning::FEED_DISPATCH_TOKEN cannot reach \
-          Provenance-Emu/icube-emu.github.io. Add that repo to the token's \
-          repository access list (github.com/settings/personal-access-tokens). \
-          Until then the site feed lags the alpha by up to its */15 cron, and \
-          installs fail during that window." ;;
-              *)
-                echo "::warning::icube-emu.com dispatch failed: ${out}" ;;
-            esac
-            echo "Close the window by hand with: \
-          gh workflow run deploy.yml -R Provenance-Emu/icube-emu.github.io"
-          fi
+          gh api repos/Provenance-Emu/icube-emu.github.io/dispatches \
+            -f event_type=companion-release -F 'client_payload[app]=icube'
 
       - name: Update pinned tracking issue
         continue-on-error: true
@@ -651,3 +594,26 @@ jobs:
             echo "::warning::could not pin issue #${NUM} (already pinned, 3-pin cap, or permission)"
 
           echo "==> Tracking issue: ${GITHUB_SERVER_URL}/${REPO}/issues/${NUM}"
+
+
+      # Provenance copies the iCube website feed. Dispatching both generators at
+      # once can republish yesterday's metadata even when both jobs succeed.
+      - name: Refresh combined feed after iCube Pages publishes
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ secrets.FEED_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..45}; do
+            if curl -fsSL --max-time 10 https://icube-emu.com/api/altstore |
+              jq -e --arg build "$GITHUB_RUN_NUMBER" '
+                any(.apps[] | select(.name == "iCube") | .versions[];
+                    .buildVersion == $build and (.downloadURL | endswith("/alpha/Non-Jailbroken-" + $build + ".ipa")))' >/dev/null; then
+              gh api repos/Provenance-Emu/Provenance/dispatches \
+                -f event_type=companion-release -F 'client_payload[app]=icube'
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::iCube Pages has not published the feed for build $GITHUB_RUN_NUMBER."
+          exit 1
