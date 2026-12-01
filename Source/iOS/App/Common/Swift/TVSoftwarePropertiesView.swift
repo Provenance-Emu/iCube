@@ -5,6 +5,7 @@ struct TVSoftwarePropertiesView: View, Identifiable {
   let item: TVGameItem
   @Environment(\.dismiss) private var dismiss
   #if os(iOS)
+  @AppStorage(VirtualConsoleFamily.enabledKey) private var virtualConsoleSkins = true
   @State private var controlsLayout: SkinFamilyOverrideStore.Choice = .auto
   #endif
   @State private var profilesVersion: Int = 0
@@ -95,6 +96,7 @@ struct TVSoftwarePropertiesView: View, Identifiable {
                 }
               }
               .pickerStyle(.menu)
+              .disabled(!virtualConsoleSkins)
               .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: item) }
               .onChange(of: controlsLayout) { _, choice in
                 SkinFamilyOverrideStore.set(choice, for: item)

@@ -55,7 +55,10 @@ enum SkinFamilyOverrideStore {
   private static let key = "skin_family_overrides"
 
   private static func storageKey(for game: TVGameItem) -> String {
-    game.gameID.isEmpty ? game.filePath : "game:" + game.gameID
+    let ext = URL(fileURLWithPath: game.filePath).pathExtension.lowercased()
+    guard !game.gameID.isEmpty, game.gameID != "<unknown>", !["dol", "elf"].contains(ext),
+          !ModdedBoot.isModdedPath(game.filePath) else { return game.filePath }
+    return "game:" + game.gameID
   }
 
   static func override(for game: TVGameItem, defaults: UserDefaults = .standard) -> Choice {

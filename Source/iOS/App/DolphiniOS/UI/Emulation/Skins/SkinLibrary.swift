@@ -187,7 +187,7 @@ final class SkinLibrary: ObservableObject {
               let skin = skins.first(where: { $0.id == id }),
               let family = SkinFamily(gameType: skin.gameType) else { continue }
         let familyKey = selectionKey(padKind, orientation, family)
-        if migrated[familyKey] == nil, skin.gameType.padKinds.contains(padKind) {
+        if selectedSkin(for: padKind, orientation: orientation, family: family) == nil, skin.gameType.padKinds.contains(padKind) {
           migrated[familyKey] = id
         }
         migrated[defaultKey] = nil

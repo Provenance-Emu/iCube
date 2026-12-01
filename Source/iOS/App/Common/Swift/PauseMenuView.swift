@@ -90,6 +90,7 @@ internal struct PauseMenuView: View {
   @State private var settingsLink: SettingsDeepLink?
   @State private var showControllersSheet: Bool = false
   #if os(iOS)
+  @AppStorage(VirtualConsoleFamily.enabledKey) private var virtualConsoleSkins = true
   @State private var showControlsLayout = false
   @State private var controlsLayout: SkinFamilyOverrideStore.Choice = .auto
   #endif
@@ -548,14 +549,6 @@ internal struct PauseMenuView: View {
         .claimsController()
     }
     .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: game) }
-    .confirmationDialog(L("Controls layout"), isPresented: $showControlsLayout, titleVisibility: .visible) {
-      ForEach(SkinFamilyOverrideStore.Choice.allCases, id: \.self) { choice in
-        Button(choice.title) {
-          SkinFamilyOverrideStore.set(choice, for: game)
-          controlsLayout = choice
-        }
-      }
-    }
     .sheet(isPresented: $showControllersSheet, onDismiss: refreshOnScreenController) {
       NavigationStack {
         ControllerHubView(system: .forRunningGame, onBack: { showControllersSheet = false })
@@ -708,6 +701,12 @@ internal struct PauseMenuView: View {
         // Reset/Exit are in-place `MenuScreen` overlays: each self-claims its own coordinator scope on appear,
         // so the tiles underneath stop reacting for as long as one is up, and unlike a `.sheet` this never
         // touches `isPauseMenuChildPresented`.
+        #if os(iOS)
+        if showControlsLayout {
+          confirmOverlay(title: L("Controls layout"), message: game.title, model: controlsLayoutModel,
+                         onBack: { showControlsLayout = false })
+        }
+        #endif
         if showResetDialog {
           confirmOverlay(title: L("Reset System"),
                          message: L("Restart the game as if the console's reset button was pressed? Unsaved progress will be lost."),
@@ -795,13 +794,18 @@ internal struct PauseMenuView: View {
   private func tiles(columns: Int, compact: Bool) -> some View {
     // Modal while a confirm overlay is up: on tvOS the focus engine can otherwise land back on a tile.
     let confirmUp = showResetDialog || showExitDialog || quitSaveFailure != nil || quitRequestInFlight
+    #if os(iOS)
+    let modal = confirmUp || showControlsLayout
+    #else
+    let modal = confirmUp
+    #endif
     return MenuScreen(model: PauseMenuModelBuilder.touchLayout(pauseMenuModel), style: .cards(columns: columns, compact: compact), onBack: {
       guard !quitRequestInFlight else { return }
       guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
       onClose()
     })
-    .disabled(confirmUp)
-    .allowsHitTesting(!confirmUp)
+    .disabled(modal)
+    .allowsHitTesting(!modal)
   }
 
   /// The running game's platform (the user's library override wins): tile badges, chips and the hero use its colour.
@@ -1064,9 +1068,11 @@ internal struct PauseMenuView: View {
       },
       openDiscPicker: { pane = .discs })
     #if os(iOS)
-    actions.controlsLayoutItem = MenuItem(
-      id: "controls-layout", title: L("Controls layout"), icon: "rectangle.and.hand.point.up.left",
-      tint: .green, role: .action { showControlsLayout = true }, badge: controlsLayout.title)
+    if virtualConsoleSkins {
+      actions.controlsLayoutItem = MenuItem(
+        id: "controls-layout", title: L("Controls layout"), icon: "rectangle.and.hand.point.up.left",
+        tint: .green, role: .action { showControlsLayout = true }, badge: controlsLayout.title)
+    }
     #endif
     var model = PauseMenuModelBuilder.make(state: state, bindings: pauseMenuBindings, actions: actions)
     if performanceControls.state.scalingOverride != .none {
@@ -1085,6 +1091,19 @@ internal struct PauseMenuView: View {
     }
     return model
   }
+
+  #if os(iOS)
+  private var controlsLayoutModel: MenuModel {
+    let items = SkinFamilyOverrideStore.Choice.allCases.map { choice in
+      MenuItem(id: choice.rawValue, title: choice.title, icon: choice == controlsLayout ? "checkmark.circle.fill" : "circle", role: .action {
+        SkinFamilyOverrideStore.set(choice, for: game)
+        controlsLayout = choice
+        showControlsLayout = false
+      })
+    }
+    return MenuModel(sections: [MenuSection(id: "controls-layout", items: items)])
+  }
+  #endif
 
   /// Confirm overlay shown for `showResetDialog` -- Cancel first (the safe,
   /// non-destructive default focus/first-A target, matching the original

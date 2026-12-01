@@ -397,11 +397,10 @@ struct EmulationScreen: View {
   #if os(iOS)
   @AppStorage(VirtualConsoleFamily.enabledKey) private var virtualConsoleSkins = true
 
-  @State private var skinFamilyOverrideRevision = UUID()
-  private var activeSkinFamily: SkinFamily? {
-    // The override store posts the same change notification as the skin library.
-    _ = skinFamilyOverrideRevision
-    return SkinFamilyOverrideStore.activeFamily(for: game, enabled: virtualConsoleSkins)
+  @State private var activeSkinFamily: SkinFamily?
+
+  private func refreshSkinFamily() {
+    activeSkinFamily = SkinFamilyOverrideStore.activeFamily(for: game, enabled: virtualConsoleSkins)
   }
 
   @State private var showSkyMenu = false
@@ -1412,8 +1411,11 @@ struct EmulationScreen: View {
 
   private var iosInputCanvas: some View {
     iosLifecycleCanvas
+      .onAppear { refreshSkinFamily() }
+      .onChange(of: virtualConsoleSkins) { _, _ in refreshSkinFamily() }
+      .onChange(of: game.filePath) { _, _ in refreshSkinFamily() }
       .onReceive(NotificationCenter.default.publisher(for: SkinLibrary.didChangeNotification)) { _ in
-        skinFamilyOverrideRevision = UUID()
+        refreshSkinFamily()
         // Refresh the pads and game placement when a skin or the game's layout changes.
         touchPadsRefreshToken = UUID()
       }
