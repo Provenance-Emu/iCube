@@ -224,7 +224,8 @@ final class SkinLibrary: ObservableObject {
     guard selection[key] != picked else { return }
     selection[key] = picked
     saveSelection()
-    announceChange()
+    // The selection changed, but the decoded artwork and any pending background scan are still valid.
+    NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
   }
 
   // MARK: - Helpers
