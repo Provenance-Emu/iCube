@@ -440,6 +440,13 @@ jobs:
           set -euo pipefail
           test -s products/Non-Jailbroken.ipa
           if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            newest=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '
+              [.assets[].name | select(test("^Non-Jailbroken-[0-9]+\\.ipa$"))
+               | capture("-(?<n>[0-9]+)\\.ipa$").n | tonumber] | max // 0')
+            if (( GITHUB_RUN_NUMBER < newest )) || ! git merge-base --is-ancestor "$TAG" "$GITHUB_SHA"; then
+              echo "::error::A newer alpha is already published. Use a new build of the current develop head."
+              exit 1
+            fi
             asset="Non-Jailbroken-${GITHUB_RUN_NUMBER}.ipa"
             existing=$(gh release view "$TAG" --repo "$REPO" --json assets --jq \
               ".assets[] | select(.name == \"$asset\") | .name")
@@ -516,6 +523,7 @@ jobs:
           done < "$RUNNER_TEMP/expired-feed-assets"
 
       - name: Refresh the iCube store feeds
+        id: refresh_site
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.FEED_DISPATCH_TOKEN }}
@@ -613,6 +621,7 @@ jobs:
       # Provenance copies the iCube website feed. Dispatching both generators at
       # once can republish yesterday's metadata even when both jobs succeed.
       - name: Refresh combined feed after iCube Pages publishes
+        if: steps.refresh_site.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 25
         env:

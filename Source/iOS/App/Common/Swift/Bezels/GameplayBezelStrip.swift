@@ -163,6 +163,6 @@ private struct BezelArtworkPreference: View {
   var body: some View {
     Toggle(L("Auto-download matching game artwork"), isOn: $enabled)
     Text(L("Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens."))
-      .font(.caption)
+      .icubeText(.detail)
   }
 }
