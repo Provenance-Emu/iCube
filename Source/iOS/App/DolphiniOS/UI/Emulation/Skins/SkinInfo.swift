@@ -56,6 +56,14 @@ struct SkinAsset: Equatable {
   }
 }
 
+extension SkinAsset {
+  /// A representation's background: the resizable PDF, else the largest raster the skin ships.
+  var backgroundName: String? {
+    [resizable, large, medium, small].lazy.compactMap { $0 }.first { !$0.isEmpty }
+  }
+}
+
+
 struct SkinScreen: Equatable {
   let outputFrame: CGRect
   let inputFrame: CGRect?

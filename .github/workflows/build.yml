@@ -504,6 +504,7 @@ jobs:
           fi
 
       - name: Retain the 30 most recent feed builds
+        continue-on-error: true
         run: |
           set -euo pipefail
           gh release view "$TAG" --repo "$REPO" --json assets --jq '

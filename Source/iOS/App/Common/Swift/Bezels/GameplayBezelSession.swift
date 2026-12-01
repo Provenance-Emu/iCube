@@ -76,6 +76,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   /// What the screen last reported, for `canShowBezel`.
   @Published var screenState = ICubeBezels.ScreenState()
 
+  private var lastLookup: (game: ExternalDisplayGameContext, style: BezelProjectStyle)?
   private var artworkContext: ExternalDisplayGameContext?
   private var gameKey: String?
   private var isWii = false
@@ -117,7 +118,9 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
 
   private func resolve() {
     if bezelPreview == nil, let context = artworkContext, BezelEnvironment.current.settings.showsGameArtwork,
-       BezelEnvironment.current.settings.pinnedBezel(forGame: context.gameID) == nil {
+       BezelEnvironment.current.settings.pinnedBezel(forGame: context.gameID) == nil,
+       lastLookup?.game != context || lastLookup?.style != BezelEnvironment.current.settings.bezelProjectStyle {
+      lastLookup = (context, BezelEnvironment.current.settings.bezelProjectStyle)
       Task { [weak self] in
         guard await BezelChoice.fetchGameArtwork(for: context), self?.artworkContext == context else { return }
         self?.resolve()

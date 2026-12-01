@@ -453,7 +453,7 @@ struct EmulationScreen: View {
     // Runs on every body pass; with no skin picked anywhere, skip the pad-kind lookup (controller scan) entirely.
     guard isTouchControlsActive, SkinLibrary.shared.hasSelection(orientation: orientation, family: activeSkinFamily) else { return nil }
     guard let skin = touchPadsContainer.activeSkin(orientation: orientation) else { return nil }
-    if SkinMount.allowsBezel(skin, orientation: orientation), bezels.bezel != nil { return nil }
+    if SkinMount.allowsBezel(skin, orientation: orientation), bezels.bezel != nil, !bezels.droppedForSession, !renderHostOnExternalDisplay, !isEditingLayout { return nil }
     return SkinMount.gamePictureFrame(for: skin, canvas: canvas)
   }
 
@@ -2248,8 +2248,12 @@ struct EmulationScreen: View {
                      initialOrientation: TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width), initialFamily: activeSkinFamily) { family, kind, orientation in
         guard family == nil || family == activeSkinFamily, let id = bezels.bezelGameID, kind == touchPadsContainer.programmaticPadKind(),
               case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared),
-              !SkinMount.allowsBezel(skin, orientation: orientation), bezels.bezel != nil else { return }
-        BezelChoice.apply(.set(ExternalDisplayBezelRules.noBezelID), toGame: id)
+              bezels.bezel != nil else { return }
+        SkinMount.allowsBezel(skin, orientation: orientation) { clear in
+          guard !clear, id == bezels.bezelGameID,
+                SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) == .skin(skin) else { return }
+          BezelChoice.apply(.set(ExternalDisplayBezelRules.noBezelID), toGame: id)
+        }
       }
       .toolbar { ToolbarItem(placement: .confirmationAction) { SkinPickerDoneButton() } }
     }

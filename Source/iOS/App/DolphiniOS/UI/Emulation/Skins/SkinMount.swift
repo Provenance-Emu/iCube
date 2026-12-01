@@ -84,16 +84,47 @@ enum SkinMount {
 
   private static var clearBackgrounds: [URL: Bool] = [:]
 
-  static func allowsBezel(_ skin: InstalledSkin, orientation: TouchOverlayOrientation, isPad: Bool = UIDevice.current.userInterfaceIdiom == .pad) -> Bool {
+  private static var pendingBackgrounds: [URL: Task<Bool, Never>] = [:]
+  private static var cacheGeneration = UUID()
+
+  @discardableResult
+  static func allowsBezel(_ skin: InstalledSkin, orientation: TouchOverlayOrientation, isPad: Bool = UIDevice.current.userInterfaceIdiom == .pad, onResolved: ((Bool) -> Void)? = nil) -> Bool {
     guard let info = info(for: skin),
-          let layout = SkinOverlayInput.representation(info: info, isPad: isPad, orientation: orientation) else { return false }
-    guard let name = layout.background?.backgroundName else { return true }
+          let layout = SkinOverlayInput.representation(info: info, isPad: isPad, orientation: orientation) else { onResolved?(false); return false }
+    guard let name = layout.background?.backgroundName else { onResolved?(true); return true }
     let key = skin.directory.appendingPathComponent(name)
-    if let cached = clearBackgrounds[key] { return cached }
+    if let cached = clearBackgrounds[key] { onResolved?(cached); return cached }
+    let generation = cacheGeneration
+    let task: Task<Bool, Never>
+    if let pending = pendingBackgrounds[key] {
+      task = pending
+    } else {
+      let directory = skin.directory
+      let size = layout.mappingSize
+      task = Task.detached(priority: .utility) { backgroundIsClear(name: name, directory: directory, size: size) }
+      pendingBackgrounds[key] = task
+      Task {
+        let clear = await task.value
+        guard generation == cacheGeneration else { return }
+        clearBackgrounds[key] = clear
+        pendingBackgrounds[key] = nil
+        if clear { NotificationCenter.default.post(name: SkinLibrary.didChangeNotification, object: nil) }
+      }
+    }
+    if let onResolved {
+      Task {
+        let clear = await task.value
+        if generation == cacheGeneration { onResolved(clear) }
+      }
+    }
+    return false
+  }
+
+  private nonisolated static func backgroundIsClear(name: String, directory: URL, size: CGSize) -> Bool {
     // Some control-only skins supply a fully transparent bitmap as their background.
     // Inspect its alpha once, using the same bounded decoder as the overlay.
     let clear: Bool
-    if let image = SkinAssetRenderer.image(named: name, in: skin.directory, size: layout.mappingSize, scale: 1)?.cgImage,
+    if let image = SkinAssetRenderer.image(named: name, in: directory, size: size, scale: 1)?.cgImage,
        let alpha = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue), let bytes = alpha.data {
       alpha.clear(CGRect(x: 0, y: 0, width: image.width, height: image.height))
@@ -102,7 +133,6 @@ enum SkinMount {
     } else {
       clear = false
     }
-    clearBackgrounds[key] = clear
     return clear
   }
 
@@ -130,6 +160,8 @@ enum SkinMount {
   /// Forgets every parsed `info.json`, so the next read comes from disk.
   static func clearInfoCache() {
     infoCache.removeAll()
+    cacheGeneration = UUID()
+    pendingBackgrounds.removeAll()
     clearBackgrounds.removeAll()
   }
 
