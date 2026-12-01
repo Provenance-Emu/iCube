@@ -415,8 +415,8 @@ struct EmulationScreen: View {
   /// The pad being edited: the one on screen when editing began.
   @State private var layoutEditPadKind: TouchOverlayPadKind = .gameCube
 
-  /// The picture is on an external display, where no TV is drawn around it.
   @AppStorage("shader_preset_path") private var pictureFilterPath = ""
+  /// The picture is on an external display, where no TV is drawn around it.
   @State private var renderHostOnExternalDisplay = false
   private static let topRevealStripHeight: CGFloat = 80
 
