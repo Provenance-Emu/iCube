@@ -122,7 +122,8 @@ struct ICubeDesign {
     case large = 16, small = 10
   }
 
-  /// `hairline` in the hairline colour; `focus` in the focus gradient. Selection is fill, never stroke.
+  /// Use `hairline` for dividers and `focus` for focus gradients or solid controller focus rings.
+  /// Use a fill to indicate selection.
   enum Line: CGFloat, CaseIterable {
     case hairline = 1, focus = 4
   }
