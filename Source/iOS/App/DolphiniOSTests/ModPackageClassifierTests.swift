@@ -199,6 +199,13 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(classify().instructions, prefix + "…")
   }
 
+  func testCappedMixedJapaneseInstructionsPreserveLastCompleteCharacter() throws {
+    let file = root.appendingPathComponent("README.txt")
+    let prefix = String(repeating: "あ", count: 8191) + "日"
+    try XCTUnwrap((prefix + "本").data(using: .utf16LittleEndian)).write(to: file)
+    XCTAssertEqual(classify().instructions, prefix + "…")
+  }
+
   func testDescriptiveInstallationGuideFilenames() throws {
     for name in ["Install Guide.txt", "Install Instructions.txt", "Installation Notes.md", "Installation Instructions.md", "README.nfo", "ReadMeFirst.txt", "README.en.txt"] {
       let file = try write(name, "Apply the patch first.")
