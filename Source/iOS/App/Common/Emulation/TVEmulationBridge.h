@@ -54,9 +54,9 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 + (uint32_t)saveStateFormatVersion;
 /// Run a synchronous slot removal while the current core session is guarded.
 + (BOOL)withCurrentSaveSessionGameID:(NSString*)gameID
-                         identifier:(uint64_t)session
-                          statePath:(NSString*)path
-                          operation:(BOOL (NS_NOESCAPE ^)(void))operation
+                          identifier:(uint64_t)session
+                           statePath:(NSString*)path
+                           operation:(BOOL(NS_NOESCAPE ^)(void))operation
     NS_SWIFT_NAME(withCurrentSaveSession(gameID:identifier:statePath:operation:));
 /// Explicit user recovery, or programmatic stop after its own save policy has run.
 + (void)stopWithoutSaving;

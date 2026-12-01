@@ -596,9 +596,9 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
 }
 
 + (BOOL)withCurrentSaveSessionGameID:(NSString*)gameID
-                         identifier:(uint64_t)session
-                          statePath:(NSString*)path
-                          operation:(BOOL (NS_NOESCAPE ^)(void))operation
+                          identifier:(uint64_t)session
+                           statePath:(NSString*)path
+                           operation:(BOOL(NS_NOESCAPE ^)(void))operation
 {
   auto& system = Core::System::GetInstance();
   if (gameID.length == 0)
@@ -606,8 +606,8 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
   const Core::CPUThreadGuard guard(system);
   const auto state = Core::GetState(system);
   if ((state != Core::State::Running && state != Core::State::Paused) ||
-      session != CurrentStateSessionIdentifier() || ![[self currentGameID] isEqualToString:gameID] ||
-      !CheckedStateSavesPath(path))
+      session != CurrentStateSessionIdentifier() ||
+      ![[self currentGameID] isEqualToString:gameID] || !CheckedStateSavesPath(path))
     return NO;
   return operation();
 }
