@@ -153,6 +153,7 @@ final class SkinLibrary: ObservableObject {
 
     let installed = InstalledSkin(id: info.identifier, name: info.name, gameType: info.gameType, directory: destination)
     skins = Self.scan(rootURL)
+    migrateLegacyFamilySelections()
     announceChange()
     return installed
   }

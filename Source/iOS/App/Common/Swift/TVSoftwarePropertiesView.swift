@@ -95,9 +95,9 @@ struct TVSoftwarePropertiesView: View, Identifiable {
                 }
               }
               .pickerStyle(.menu)
-              .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: item.filePath) }
+              .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: item) }
               .onChange(of: controlsLayout) { _, choice in
-                SkinFamilyOverrideStore.set(choice, forFilePath: item.filePath)
+                SkinFamilyOverrideStore.set(choice, for: item)
               }
               HStack(spacing: 12) {
                 if GameProfiles.shared.profile(for: item.gameID) != nil {

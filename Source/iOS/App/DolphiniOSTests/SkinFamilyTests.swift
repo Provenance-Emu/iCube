@@ -19,7 +19,7 @@ final class SkinFamilyTests: XCTestCase {
     XCTAssertEqual(VirtualConsoleFamily.detect(for: game("JABE", platform: disc, path: "/snes.WAD")), .snes)
   }
 
-  func testOverridesArePerFileAndOnlyApplyWhenEnabled() throws {
+  func testOverridesArePerGameAndOnlyApplyWhenEnabled() throws {
     let suite = UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -28,13 +28,15 @@ final class SkinFamilyTests: XCTestCase {
     let nes = game("FABE", platform: wad, path: "/nes.wad")
     let wiiWare = game("WABE", platform: wad, path: "/wiiware.wad")
     XCTAssertEqual(SkinFamilyOverrideStore.activeFamily(for: nes, enabled: true, defaults: defaults), .nes)
-    SkinFamilyOverrideStore.set(.nes, forFilePath: wiiWare.filePath, defaults: defaults)
+    SkinFamilyOverrideStore.set(.nes, for: wiiWare, defaults: defaults)
     XCTAssertEqual(SkinFamilyOverrideStore.activeFamily(for: wiiWare, enabled: true, defaults: defaults), .nes)
+    let moved = game("WABE", platform: wad, path: "/moved.wad")
+    XCTAssertEqual(SkinFamilyOverrideStore.activeFamily(for: moved, enabled: true, defaults: defaults), .nes)
     XCTAssertNil(SkinFamilyOverrideStore.activeFamily(for: wiiWare, enabled: false, defaults: defaults))
-    SkinFamilyOverrideStore.set(.none, forFilePath: nes.filePath, defaults: defaults)
+    SkinFamilyOverrideStore.set(.none, for: nes, defaults: defaults)
     XCTAssertNil(SkinFamilyOverrideStore.activeFamily(for: nes, enabled: true, defaults: defaults))
     XCTAssertEqual(SkinFamilyOverrideStore.activeFamily(for: wiiWare, enabled: true, defaults: defaults), .nes)
-    SkinFamilyOverrideStore.set(.auto, forFilePath: nes.filePath, defaults: defaults)
+    SkinFamilyOverrideStore.set(.auto, for: nes, defaults: defaults)
     XCTAssertEqual(SkinFamilyOverrideStore.activeFamily(for: nes, enabled: true, defaults: defaults), .nes)
   }
 

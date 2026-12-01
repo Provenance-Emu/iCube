@@ -54,22 +54,31 @@ enum SkinFamilyOverrideStore {
 
   private static let key = "skin_family_overrides"
 
-  static func override(for filePath: String, defaults: UserDefaults = .standard) -> Choice {
-    let value = defaults.dictionary(forKey: key)?[filePath] as? String
-    return value.flatMap(Choice.init(rawValue:)) ?? .auto
+  private static func storageKey(for game: TVGameItem) -> String {
+    game.gameID.isEmpty ? game.filePath : "game:" + game.gameID
   }
 
-  static func set(_ choice: Choice, forFilePath path: String, defaults: UserDefaults = .standard) {
-    guard choice != override(for: path, defaults: defaults) else { return }
+  static func override(for game: TVGameItem, defaults: UserDefaults = .standard) -> Choice {
+    let id = storageKey(for: game)
     var values = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
-    values[path] = choice == .auto ? nil : choice.rawValue
+    if id != game.filePath, let previous = values.removeValue(forKey: game.filePath) {
+      if values[id] == nil { values[id] = previous }
+      defaults.set(values, forKey: key)
+    }
+    return values[id].flatMap(Choice.init(rawValue:)) ?? .auto
+  }
+
+  static func set(_ choice: Choice, for game: TVGameItem, defaults: UserDefaults = .standard) {
+    guard choice != override(for: game, defaults: defaults) else { return }
+    var values = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+    values[storageKey(for: game)] = choice == .auto ? nil : choice.rawValue
     defaults.set(values, forKey: key)
     NotificationCenter.default.post(name: SkinLibrary.didChangeNotification, object: nil)
   }
 
   static func activeFamily(for game: TVGameItem, enabled: Bool, defaults: UserDefaults = .standard) -> SkinFamily? {
     guard enabled else { return nil }
-    switch override(for: game.filePath, defaults: defaults) {
+    switch override(for: game, defaults: defaults) {
     case .auto: return VirtualConsoleFamily.detect(for: game)
     case .none: return nil
     case .nes: return .nes

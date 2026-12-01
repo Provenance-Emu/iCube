@@ -148,7 +148,7 @@ internal struct PauseMenuView: View {
     if pane != .main { return true }
     if showShaders || showContinuitySheet || showFilmstripSheet || showSettings { return true }
     #if os(iOS)
-    if showControllersSheet { return true }
+    if showControllersSheet || showControlsLayout { return true }
     #else
     // tvOS asks with the system confirmation dialog, which can disappear the menu under it like a sheet.
     if showExitDialog || showResetDialog { return true }
@@ -547,11 +547,11 @@ internal struct PauseMenuView: View {
         .pauseClaim("settings")
         .claimsController()
     }
-    .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: game.filePath) }
+    .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: game) }
     .confirmationDialog(L("Controls layout"), isPresented: $showControlsLayout, titleVisibility: .visible) {
       ForEach(SkinFamilyOverrideStore.Choice.allCases, id: \.self) { choice in
         Button(choice.title) {
-          SkinFamilyOverrideStore.set(choice, forFilePath: game.filePath)
+          SkinFamilyOverrideStore.set(choice, for: game)
           controlsLayout = choice
         }
       }

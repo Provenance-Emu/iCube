@@ -88,6 +88,20 @@ final class SkinMountTests: XCTestCase {
     XCTAssertNil(migrated.selectedSkin(for: .gameCube, orientation: .portrait))
   }
 
+  func testMissingLegacyPickMigratesWhenReinstalled() throws {
+    let nes = try skin("nes")
+    let key = TouchOverlayLayoutStore.key(.gameCube, .portrait)
+    let file = scratch.appendingPathComponent("selection.json")
+    try JSONEncoder().encode([key: nes.id]).write(to: file)
+    // Keep the staged skin outside the library while its selections load.
+    let outside = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.moveItem(at: nes.directory, to: outside)
+    defer { try? FileManager.default.removeItem(at: outside) }
+    let reloaded = SkinLibrary(rootURL: scratch)
+    try reloaded.importUnpackedSkin(from: outside)
+    XCTAssertEqual(reloaded.selectedSkin(for: .gameCube, orientation: .portrait, family: .nes)?.id, nes.id)
+  }
+
   func testFamilyPickWithoutUsableLayoutFallsBackToDefaultThenProgrammatic() throws {
     let cube = try skin("pocket")
     let nes = try skin("nes")

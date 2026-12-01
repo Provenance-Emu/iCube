@@ -51,13 +51,13 @@ struct SkinPickerView: View {
 
   var body: some View {
     let gameFamilies = SkinFamily.allCases.filter { family in
-      library.skins.contains { SkinFamily(gameType: $0.gameType) == family }
-    }
-    let skins = library.skins.filter {
-      SkinFamily(gameType: $0.gameType) == gameFamily && $0.gameType.padKinds.contains(padKind) &&
-        (gameFamily == nil || hasLayout($0))
+      library.skins.contains { SkinFamily(gameType: $0.gameType) == family && $0.gameType.padKinds.contains(padKind) }
     }
     let selected = library.selectedSkin(for: padKind, orientation: orientation, family: gameFamily)
+    let skins = library.skins.filter {
+      SkinFamily(gameType: $0.gameType) == gameFamily && $0.gameType.padKinds.contains(padKind) &&
+        (gameFamily == nil || $0 == selected || hasLayout($0))
+    }
     List {
       Section {
         if padKinds.count > 1 {
