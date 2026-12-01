@@ -197,6 +197,12 @@ final class ModPackageClassifierTests: XCTestCase {
     let prefix = String(repeating: "a", count: 16 * 1024 - 1)
     try Data((prefix + "日").utf8).write(to: file)
     XCTAssertEqual(classify().instructions, prefix + "…")
+
+    let kana = String(repeating: "あ", count: 8191)
+    for order in [String.Encoding.utf16BigEndian, .utf16LittleEndian] {
+      try XCTUnwrap((kana + "日あ").data(using: order)).write(to: file)
+      XCTAssertEqual(classify().instructions, kana + "日…")
+    }
   }
 
   func testCappedMixedJapaneseInstructionsPreserveLastCompleteCharacter() throws {
