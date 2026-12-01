@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import enum ContinuityKit.ContinuityV2Bonjour
 import PVContinuity
 import SwiftUI
 
@@ -45,22 +46,29 @@ struct ContinuityBrowseView: View {
   private var tvBody: some View {
     MenuScreen(
       model: ContinuityBrowseModelBuilder.make(
-        peers: manager.discoveredPeers.map {
+        peers: manager.handoffPeers.map { peer in
+          ContinuityPeerSummary(id: peer.handoffID, name: peer.name,
+                                subtitle: peer.advertisement.runningGame?.title ?? "", glyph: "gamecontroller")
+        } + manager.browsePeers.map { peer in
+          ContinuityPeerSummary(id: peer.catalogueID, name: peer.name, subtitle: L("Read-Only Library"), glyph: "books.vertical")
+        } + manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }.map {
           ContinuityPeerSummary(
             id: $0.id, name: $0.serviceName,
             subtitle: ContinuityPeerRow.subtitle(for: $0),
             glyph: ContinuityPeerRow.glyph(for: $0.advertisement?.deviceType)
           )
         },
-        trusted: manager.trustedPeers.map { ($0.id, $0.name) },
+        trusted: manager.pairedDevices.map { ($0.id, $0.name) },
         sharesLibrary: manager.sharesLibrary,
         showsDone: showsDoneRow,
         peerDetail: { id in
+          if let handoff = manager.handoffPeers.first(where: { $0.handoffID == id }) { return AnyView(ICubeHandoffDetail(peer: handoff)) }
+          if let peer = manager.browsePeers.first(where: { $0.catalogueID == id }) { return AnyView(ICubeReadOnlyLibraryView(peer: peer)) }
           guard let peer = manager.discoveredPeers.first(where: { $0.id == id }) else { return AnyView(EmptyView()) }
           return AnyView(ContinuityPeerDetailView(peer: peer))
         },
         trustedDetail: { id in
-          guard let peer = manager.trustedPeers.first(where: { $0.id == id }) else { return AnyView(EmptyView()) }
+          guard let peer = manager.pairedDevices.first(where: { $0.id == id }) else { return AnyView(EmptyView()) }
           return AnyView(ContinuityTrustedPeerDetailView(peer: peer))
         },
         sharing: AnyView(ContinuityLibrarySharingView()),
@@ -92,11 +100,25 @@ struct ContinuityBrowseView: View {
       }
 
       Section(header: Text(L("Nearby Devices"))) {
-        if manager.discoveredPeers.isEmpty {
+        ForEach(manager.handoffPeers, id: \.handoffID) { handoff in
+          NavigationLink(destination: ICubeHandoffDetail(peer: handoff)) {
+            Label(handoff.name, systemImage: "gamecontroller")
+          }
+        }
+        ForEach(manager.browsePeers, id: \.catalogueID) { peer in
+          NavigationLink(destination: ICubeReadOnlyLibraryView(peer: peer)) {
+            VStack(alignment: .leading) {
+              Label(peer.name, systemImage: "books.vertical")
+              Text(L("Read-Only Library")).icubeText(.detail).foregroundStyle(.secondary)
+            }
+          }
+        }
+        let libraries = manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }
+        if manager.handoffPeers.isEmpty && manager.browsePeers.isEmpty && libraries.isEmpty {
           Text(L("Looking for other devices running iCube on this network…"))
             .foregroundColor(.secondary)
         } else {
-          ForEach(manager.discoveredPeers) { peer in
+          ForEach(libraries) { peer in
             NavigationLink(destination: ContinuityPeerDetailView(peer: peer)) {
               ContinuityPeerRow(peer: peer)
             }
@@ -130,9 +152,9 @@ struct ContinuityBrowseView: View {
         }
       }
 
-      if !manager.trustedPeers.isEmpty {
+      if !manager.pairedDevices.isEmpty {
         Section(header: Text(L("Paired Devices"))) {
-          ForEach(manager.trustedPeers) { peer in
+          ForEach(manager.pairedDevices) { peer in
             NavigationLink(destination: ContinuityTrustedPeerDetailView(peer: peer)) {
               Text(peer.name)
             }
@@ -252,40 +274,60 @@ private struct ContinuityPeerRow: View {
   }
 }
 
+private extension ContinuityV2Bonjour.Peer {
+  var catalogueID: String { "catalog:" + handoffID }
+  var handoffID: String { advertisement.app.rawValue + ":" + advertisement.peerID }
+}
+
+private struct ICubeHandoffDetail: View {
+  let peer: ContinuityV2Bonjour.Peer
+  @StateObject private var receiver = ICubeHandoffReceiver()
+  @State private var pin = ""
+
+  var body: some View {
+    List {
+      Text(peer.advertisement.runningGame?.title ?? peer.name)
+      switch receiver.phase {
+      case .idle, .failed:
+        Button(L("Continue On This Device")) {
+          let local = ContinuityManager.shared.identity
+          receiver.begin(peer, localID: local.id, localName: local.name, privateKey: local.privateKeyData)
+        }
+        if case .failed(let message) = receiver.phase { Text(message) }
+      case .pin:
+        Text(String(format: L("Enter the 6-digit code shown on %@."), peer.name))
+        Text(L("Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access."))
+        ContinuityPairingCodeField(code: $pin, onSubmit: submit)
+        Button(L("Pair")) { submit(pin) }.disabled(!ContinuityPairingCodeField.isComplete(pin))
+        Button(L("Cancel"), role: .cancel) { receiver.cancel() }
+      case .connecting, .receiving:
+        ProgressView(receiver.phase == .connecting ? L("Connecting…") : L("Transferring…"))
+        Button(L("Cancel"), role: .cancel) { receiver.cancel() }
+      case .gameOnly:
+        Text(L("The game is ready. The other device didn’t send a compatible save state."))
+        Button(L("Start Game")) { receiver.startWithoutRemoteState() }
+      case .finished:
+        Text(L("Starting game…"))
+      }
+    }
+    .navigationTitle(peer.name)
+    .onDisappear { receiver.cancel() }
+  }
+
+  private func submit(_ value: String) {
+    guard ContinuityPairingCodeField.isComplete(value) else { return }
+    receiver.submit(value)
+    pin = ""
+  }
+}
+
 /// Actions for one discovered peer, each on its own row so tvOS can focus them
 /// individually.
 private struct ContinuityPeerDetailView: View {
   let peer: ContinuityPeer
 
-  @StateObject private var controller = ContinuityReceiveController(
-    identity: ContinuityManager.shared.identity
-  )
-  @State private var pairingCode = ""
-
   var body: some View {
     List {
-      Section {
-        ContinuitySecurityNotice()
-      }
-
-      if let advertisement = peer.advertisement, let game = advertisement.game {
-        Section(header: Text(L("In Progress"))) {
-          Text(game.displayName)
-          if let gameID = game.gameID { Text(gameID).foregroundColor(.secondary) }
-        }
-        Section {
-          Button(L("Continue On This Device")) {
-            Task { await controller.receive(from: advertisement) }
-          }
-          .disabled(isBusy)
-        }
-      } else {
-        Section {
-          Text(L("This device isn't offering a game right now."))
-            .foregroundColor(.secondary)
-        }
-      }
-
       if let advertisement = peer.advertisement, advertisement.sharesLibrary {
         // Its own row rather than a second action inside the section
         // above: on tvOS a row holding two buttons is one focus target
@@ -298,80 +340,11 @@ private struct ContinuityPeerDetailView: View {
           }
         }
       }
-
-      Section(header: Text(L("Status"))) {
-        statusRows
-      }
     }
     .navigationTitle(peer.serviceName)
-    .onDisappear { controller.cancel() }
-  }
-
-  @ViewBuilder
-  private var statusRows: some View {
-    switch controller.phase {
-    case .idle:
-      Text(L("Ready")).foregroundColor(.secondary)
-    case .authenticating:
-      Text(L("Connecting…")).foregroundColor(.secondary)
-      Button(L("Cancel"), role: .destructive) { controller.cancel() }
-    case .awaitingPairing:
-      // A code entry field and a submit button are separate rows: on tvOS
-      // a row holding both would collapse into one focus target and the
-      // button would be unreachable.
-      Text(String(format: L("Enter the 6-digit code shown on %@."), peer.serviceName))
-        .foregroundColor(.secondary)
-      ContinuityPairingCodeField(code: $pairingCode, onSubmit: submitPairingCode)
-      Button(L("Pair")) { submitPairingCode(pairingCode) }
-        .disabled(!ContinuityPairingCodeField.isComplete(pairingCode))
-      Button(L("Cancel"), role: .destructive) { controller.cancel() }
-    case .fetchingManifest:
-      Text(L("Asking the other device to save…")).foregroundColor(.secondary)
-      Button(L("Cancel"), role: .destructive) { controller.cancel() }
-    case .pulling(let progress):
-      Text(progress.currentFile.relativePath).foregroundColor(.secondary)
-      ProgressView(value: progress.fractionComplete)
-      Button(L("Cancel"), role: .destructive) { controller.cancel() }
-    case .finished(let outcome):
-      Text(Self.describe(outcome))
-    }
-  }
-
-  private func submitPairingCode(_ code: String) {
-    guard ContinuityPairingCodeField.isComplete(code) else { return }
-    pairingCode = ""
-    Task { await controller.submitPairingCode(code) }
-  }
-
-  private var isBusy: Bool {
-    switch controller.phase {
-    case .idle, .finished: return false
-    default: return true
-    }
-  }
-
-  /// Every outcome gets a sentence. A failure in particular must never read
-  /// as a shrug — the user is told what happened and what it means for them.
-  private static func describe(_ outcome: ContinuityOutcome) -> String {
-    switch outcome {
-    case .proceedWithPulledState:
-      return L("Transferred. Starting where the other device left off.")
-    case .proceedWithPulledStatePartial(let missing):
-      return String(
-        format: L("Starting where the other device left off. %d file(s) didn't transfer."),
-        missing.count
-      )
-    case .bootWithLatestLocalState:
-      return L("Couldn't get the other device's save. Starting from your most recent save instead.")
-    case .bootFresh:
-      return L("Couldn't get the other device's save. Starting the game from the beginning.")
-    case .failed(let error):
-      return error.localizedDescription
-    }
   }
 }
 
-/// A paired device, with revocation on its own row.
 private struct ContinuityTrustedPeerDetailView: View {
   let peer: TrustedPeer
   @ObservedObject private var manager = ContinuityManager.shared

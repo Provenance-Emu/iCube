@@ -397,6 +397,7 @@ let iCube = Target.target(
         // shared "what may leave the device" table) and on PVWebServer, whose route
         // registry it hangs its HTTP API off.
         .package(product: "PVContinuity"),
+        .package(product: "ContinuityKit"),
         .package(product: "EmulatorContentClient"),
         .package(product: "RomMClient"),
         // One model of a game on a server, a RomM share or a nearby device, and the cover cache
@@ -630,6 +631,7 @@ let iCubeTests = Target.target(
     ],
     dependencies: [
         .target(name: "iCube"),
+        .package(product: "ContinuityKit"),
         // Hardware-free audio regressions exercise the packaged CoreAudio DSP directly.
         .xcframework(path: "../../../build/xcframework/PVlibDolphin.xcframework"),
         // `.target(name: "iCube")` alone doesn't make a package the app links importable here —
@@ -901,6 +903,7 @@ let project = Project(
         // Externals/RomMClient, kept only until the server repo published it as a product.
         .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.7")),
         .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.5")),
+        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("1.2.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
         .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.4")),

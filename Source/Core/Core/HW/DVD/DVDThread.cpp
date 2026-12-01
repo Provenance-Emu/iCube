@@ -57,6 +57,7 @@ void DVDThread::Stop()
   m_result_map.clear();
 
   m_disc.reset();
+  ++m_medium_generation;
 }
 
 void DVDThread::DoState(PointerWrap& p)
@@ -86,7 +87,10 @@ void DVDThread::DoState(PointerWrap& p)
     if (had_disc)
       PanicAlertFmtT("An inserted disc was expected but not found.");
     else
+    {
       m_disc.reset();
+      ++m_medium_generation;
+    }
   }
 
   // TODO: Savestates can be smaller if the buffers of results aren't saved,
@@ -100,10 +104,12 @@ void DVDThread::DoState(PointerWrap& p)
   // was made. Handling that properly may be more effort than it's worth.
 }
 
-void DVDThread::SetDisc(std::unique_ptr<DiscIO::Volume> disc)
+void DVDThread::SetDisc(std::unique_ptr<DiscIO::Volume> disc, std::string path)
 {
   WaitUntilIdle();
   m_disc = std::move(disc);
+  m_disc_path = m_disc ? std::move(path) : std::string{};
+  ++m_medium_generation;
 }
 
 bool DVDThread::HasDisc() const
@@ -139,6 +145,16 @@ IOS::ES::TicketReader DVDThread::GetTicket(const DiscIO::Partition& partition)
 {
   WaitUntilIdle();
   return m_disc->GetTicket(partition);
+}
+
+bool DVDThread::MatchesDisc(std::string_view path, std::string_view game_id, u8 number,
+                            u16 revision)
+{
+  if (!m_disc || path.empty() || m_disc_path != path)
+    return false;
+  WaitUntilIdle();
+  return m_disc->GetGameID() == game_id && m_disc->GetDiscNumber() == number &&
+         m_disc->GetRevision() == revision;
 }
 
 bool DVDThread::IsInsertedDiscRunning()

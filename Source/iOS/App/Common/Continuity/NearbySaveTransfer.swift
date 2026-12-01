@@ -1,9 +1,9 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
+import ContinuityKit
 import CryptoKit
 import Foundation
-import PVContinuity
-import PVWebServer
+import struct PVContinuity.TrustedPeer
 
 actor NearbySaveServer {
   private struct Grant {
@@ -22,9 +22,12 @@ actor NearbySaveServer {
 
   init(manager: ContinuityManager) { self.manager = manager }
 
-  func activate(on registrar: any WebRouteRegistering) {
-    registrar.addAsyncHandler(forMethod: "POST", path: NearbySaveWire.catalogPath) { [self] in await catalog($0) }
-    registrar.addAsyncHandler(forMethod: "GET", path: NearbySaveWire.filePath) { [self] in await file($0) }
+  func handle(_ request: ContinuityV2Request) async -> ContinuityV2Response {
+    switch (request.method, request.path) {
+    case ("POST", "/continuity/v2/icube/states"): return await catalog(request)
+    case ("GET", "/continuity/v2/file"): return await file(request)
+    default: return .error(404, "unknown route")
+    }
   }
 
   func forgetPeer(_ id: String) {
@@ -42,8 +45,9 @@ actor NearbySaveServer {
   }
 
   private func allowed(peerID: String, gameKey: String) async -> Bool {
-    guard await manager.sharesLibrary,
-          await manager.trustStore.peer(withId: peerID) != nil,
+    let libraryPeer = await manager.trustStore.peer(withId: peerID)
+    let handoffPeer = await manager.handoffTrustStore.peer(withId: peerID)
+    guard await manager.sharesLibrary, libraryPeer != nil || handoffPeer != nil,
           await manager.grantStore.grant(forPeerId: peerID) != .denied,
           !(await ICubeLibraryProvider().isExcludedFromSharing(key: gameKey)) else { return false }
     return true
@@ -58,28 +62,37 @@ actor NearbySaveServer {
     replayGuard.prune(now: now)
   }
 
-  private func catalog(_ http: WebRouteRequest) async -> WebRouteResponse {
+  private func trustedSigner(for id: String) async -> TrustedPeer? {
+    let libraryPeers = await manager.trustStore.allPeers()
+    let handoffPeers = await manager.handoffTrustStore.allPeers()
+    let peers = libraryPeers + handoffPeers
+    // Prefer the legacy record, which also carries library grant decisions.
+    return peers.first { $0.id != id && ContinuityV2AuthPeer.peerID(for: $0.publicKey) == id }
+      ?? peers.first { $0.id == id }
+  }
+
+  private func catalog(_ http: ContinuityV2Request) async -> ContinuityV2Response {
     prune()
     guard let body = http.body, body.count < 16384,
           let signed = try? JSONDecoder().decode(NearbySaveWire.SignedRequest.self, from: body),
           let unverified = try? JSONDecoder().decode(NearbySaveWire.Request.self, from: signed.payload),
-          let peer = await manager.trustStore.peer(withId: unverified.peerID),
+          let peer = await trustedSigner(for: unverified.peerID),
           let request = NearbySaveWire.verify(signed, publicKey: peer.publicKey,
                                               serverID: await manager.identity.id, now: Date()),
           await allowed(peerID: peer.id, gameKey: request.gameKey) else {
-      return .error(status: 403, message: "Save sharing is not authorized.")
+      return .error(403, "Save sharing is not authorized.")
     }
     guard !awaitingApproval, grants.count < 16 else {
-      return .error(status: 429, message: "Try again later.")
+      return .error(429, "Try again later.")
     }
     guard replayGuard.accept(request.nonce, now: Date()) else {
-      return .error(status: 403, message: "Request replayed or rate limited.")
+      return .error(403, "Request replayed or rate limited.")
     }
     awaitingApproval = true
     defer { awaitingApproval = false }
     guard let entry = await ICubeLibraryProvider().allEntries().first(where: { $0.key == request.gameKey }),
           let gameID = entry.game.gameID else {
-      return .error(status: 404, message: "Game not found.")
+      return .error(404, "Game not found.")
     }
     let admission = generation
     let approved = await withTaskGroup(of: Bool.self) { group in
@@ -96,10 +109,10 @@ actor NearbySaveServer {
       return result
     }
     guard approved, admission == generation, await allowed(peerID: peer.id, gameKey: entry.key) else {
-      return .error(status: 403, message: "Save sharing was declined or expired.")
+      return .error(403, "Save sharing was declined or expired.")
     }
     guard SyncLocalIOGate.shared.beginLocalIO() else {
-      return .error(status: 409, message: "Stop the game before sharing saves.")
+      return .error(409, "Stop the game before sharing saves.")
     }
     defer { SyncLocalIOGate.shared.endLocalIO() }
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("nearby-states-" + UUID().uuidString)
@@ -139,48 +152,40 @@ actor NearbySaveServer {
       return .json(try JSONEncoder().encode(NearbySaveWire.Catalog(gameKey: entry.key, token: token, states: descriptors)))
     } catch {
       try? FileManager.default.removeItem(at: directory)
-      return .error(status: 409, message: "The saves could not be snapshotted. Try again with the game stopped.")
+      return .error(409, "The saves could not be snapshotted. Try again with the game stopped.")
     }
   }
 
-  private func file(_ request: WebRouteRequest) async -> WebRouteResponse {
+  private func file(_ request: ContinuityV2Request) async -> ContinuityV2Response {
     prune()
     guard let authorization = request.header("Authorization"), authorization.hasPrefix("Bearer "),
           let grant = grants[String(authorization.dropFirst(7))],
-          let id = request.query["id"], let url = grant.files[id],
+          request.query["key"] == "icube.saved:" + grant.gameKey, let id = request.query["path"], let url = grant.files[id],
           await allowed(peerID: grant.peerID, gameKey: grant.gameKey) else {
-      return .error(status: 403, message: "Save grant expired or revoked.")
+      return .error(403, "Save grant expired or revoked.")
     }
-    return WebRouteResponse(status: 200, contentType: "application/octet-stream", body: .file(url: url, offset: 0, length: nil))
+    return .init(status: 200, headers: ["Cache-Control": "private, no-store"], body: .file(url, offset: 0, length: nil))
   }
 }
 
 /// Saves arrive as new manual imports with generated filenames; existing slots,
 /// autosaves, thumbnails and memory cards are never overwritten.
 struct NearbySaveClient {
-  let identity: ContinuityPeerIdentity
-  let transport: any ContinuityTransport
-
-  init(identity: ContinuityPeerIdentity) {
-    self.identity = identity
-    let config = URLSessionConfiguration.ephemeral
-    config.timeoutIntervalForRequest = 135
-    config.timeoutIntervalForResource = 900
-    transport = URLSessionContinuityTransport(session: URLSession(configuration: config))
-  }
-
-  func catalog(from advertisement: ContinuityAdvertisement, entry: ContinuityLibraryEntry) async throws -> NearbySaveWire.Catalog {
-    guard let base = advertisement.urlCandidates.first, let serverID = advertisement.peerId else { throw URLError(.badURL) }
-    let payload = try JSONEncoder().encode(NearbySaveWire.Request(peerID: identity.id, serverID: serverID,
-                                                                  gameKey: entry.key, nonce: UUID().uuidString, issuedAt: Date()))
+  let identity: ContinuityKit.ContinuityPeerIdentity
+  func catalog(from serverID: String?, gameKey: String) async throws -> NearbySaveWire.Catalog {
+    guard let serverID else { throw URLError(.badURL) }
+    let (connection, peer) = try await ContinuityManager.shared.savedStateConnection(for: serverID)
+    let payload = try JSONEncoder().encode(NearbySaveWire.Request(peerID: ContinuityV2AuthPeer.peerID(for: identity.publicKeyData), serverID: serverID,
+                                                                  gameKey: gameKey, nonce: UUID().uuidString, issuedAt: Date()))
     let signed = NearbySaveWire.SignedRequest(payload: payload, signature: try identity.signingKey.signature(for: NearbySaveWire.signingData(payload)))
-    let response = try await transport.request(.json(url: base.appendingPathComponent(NearbySaveWire.catalogPath), payload: signed))
+    let approval = ICubeApprovalConnection(connection: connection, peer: peer)
+    let response = try await approval.sendAuthenticated(.init(method: "POST", path: "/continuity/v2/icube/states", body: try JSONEncoder().encode(signed)), peer: peer)
     guard response.status == 200 else {
       if response.status == 404 { throw SaveTransferError.unsupported }
       throw SaveTransferError.declined
     }
-    let catalog = try response.decoded(NearbySaveWire.Catalog.self)
-    guard catalog.gameKey == entry.key, catalog.states.count <= NearbySaveWire.maxStates,
+    let catalog = try JSONDecoder().decode(NearbySaveWire.Catalog.self, from: response.body)
+    guard catalog.gameKey == gameKey, catalog.states.count <= NearbySaveWire.maxStates,
           Set(catalog.states.map(\.id)).count == catalog.states.count else { throw SaveTransferError.invalid }
     var total: Int64 = 0
     for state in catalog.states {
@@ -192,11 +197,12 @@ struct NearbySaveClient {
   }
 
   func copy(_ states: [NearbySaveWire.State], catalog: NearbySaveWire.Catalog,
-            from advertisement: ContinuityAdvertisement, entry: ContinuityLibraryEntry,
+            from serverID: String?, gameKey: String, gameID: String?, title: String,
             progress: @escaping @Sendable (Int64, Int64) -> Void) async throws -> [SaveStateInfo] {
-    guard let base = advertisement.urlCandidates.first, let gameID = entry.game.gameID,
-          let root = DolphinPaths.stateSavesURL(), catalog.gameKey == entry.key,
+    guard let serverID, let gameID,
+          let root = DolphinPaths.stateSavesURL(), catalog.gameKey == gameKey,
           states.allSatisfy({ catalog.states.contains($0) }) else { throw SaveTransferError.invalid }
+    let (connection, _) = try await ContinuityManager.shared.savedStateConnection(for: serverID)
     let total = states.reduce(Int64(0)) { $0 + $1.size }
     var completed: Int64 = 0
     var imported: [URL] = []
@@ -207,12 +213,12 @@ struct NearbySaveClient {
     var staged: [(NearbySaveWire.State, URL)] = []
     for state in states {
       try Task.checkCancellation()
-      var components = URLComponents(url: base.appendingPathComponent(NearbySaveWire.filePath), resolvingAgainstBaseURL: false)!
-      components.queryItems = [URLQueryItem(name: "id", value: state.id)]
       let temporary = staging.appendingPathComponent(UUID().uuidString)
       let previous = completed
-      _ = try await transport.download(.authorized(url: components.url!, token: catalog.token),
-                                       to: temporary, resumeOffset: 0) { bytes, _ in progress(previous + bytes, total) }
+      let file = ContinuityV2TransferManifest.File(path: state.id, kind: "save", sizeBytes: UInt64(state.size), sha256: state.sha256, required: true)
+      try await connection.download(file, key: "icube.saved:" + gameKey, token: catalog.token, staging: temporary) { bytes in
+        progress(previous + Int64(bytes), total)
+      }
       try Task.checkCancellation()
       let size = try temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize
       guard size.map(Int64.init) == state.size,
@@ -231,7 +237,7 @@ struct NearbySaveClient {
         try FileManager.default.moveItem(at: temporary, to: destination)
         imported.append(destination)
         guard SaveStateMetadataStore.write(.init(title: state.title, gameID: gameID,
-                                                 gameTitle: entry.game.displayName, savedAt: state.savedAt), forStateFile: destination) else {
+                                                 gameTitle: title, savedAt: state.savedAt), forStateFile: destination) else {
           throw CocoaError(.fileWriteUnknown)
         }
       }

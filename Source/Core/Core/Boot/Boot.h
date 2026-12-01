@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -149,6 +150,7 @@ struct BootParameters
   BootParameters(Parameters&& parameters_, BootSessionData boot_session_data_ = BootSessionData());
 
   Parameters parameters;
+  std::string wad_path;
   std::vector<DiscIO::Riivolution::Patch> riivolution_patches;
   BootSessionData boot_session_data;
 };
@@ -156,6 +158,9 @@ struct BootParameters
 class CBoot
 {
 public:
+  // The caller holds the CPU thread guard for the running core.
+  static bool MatchesBootedWAD(const Core::CPUThreadGuard& guard, std::string_view path,
+                               u16 revision);
   static bool BootUp(Core::System& system, const Core::CPUThreadGuard& guard,
                      std::unique_ptr<BootParameters> boot);
 

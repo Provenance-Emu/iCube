@@ -12,14 +12,20 @@ struct ContinuityGrantRowSummary: Equatable {
 
 /// Pure: Share My Library and one device's grant, as rows.
 enum ContinuitySharingModelBuilder {
-  static func make(sharesLibrary: Bool, grants: [ContinuityGrantRowSummary], excluded: [(gameID: String, title: String)],
+  static func make(sharesLibrary: Bool, allowsLANBrowse: Bool = false, setLANBrowse: @escaping (Bool) -> Void = { _ in },
+                   grants: [ContinuityGrantRowSummary], excluded: [(gameID: String, title: String)],
                    grantDetail: @escaping (String, String) -> AnyView,
                    setShares: @escaping (Bool) -> Void, shareAgain: @escaping (String) -> Void) -> MenuModel {
-    let share = MenuSection(
+    var share = MenuSection(
       id: "share", header: L("Share This Library"),
       footer: L("When this is on, devices you've paired with can browse this device's games and copy them. Only the game is sent — never your saves, memory cards or Wii save data."),
       items: [SettingsRow.toggle("share", L("Share My Library"), sharesLibrary, L("Serve this device's game list to paired devices."),
                                  icon: "square.stack.3d.up", set: setShares)])
+    if sharesLibrary {
+      share.items.append(SettingsRow.toggle("lan-browse", L("Allow Browsing Without Pairing"), allowsLANBrowse,
+                                            L("Anyone on this local network can view shared game titles and artwork."),
+                                            icon: "network", set: setLANBrowse))
+    }
     let grantRows: [MenuItem] = grants.map { g in
       var item = SettingsRow.destination("grant-\(g.peerId)", g.name, L("What this device may do with your library."),
                                          icon: "ipad.and.iphone", view: grantDetail(g.peerId, g.name))

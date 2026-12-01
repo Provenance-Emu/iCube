@@ -8,8 +8,6 @@ import Foundation
 /// nonce and timestamp. Every catalog needs fresh owner consent. File grants expire,
 /// recheck trust/exclusions live, and refer only to immutable snapshots, never wire paths.
 enum NearbySaveWire {
-  static let catalogPath = "/icube/library/states/v1/catalog"
-  static let filePath = "/icube/library/states/v1/file"
   static let maxStates = 100
   static let maxBytes: Int64 = 1_073_741_824
 

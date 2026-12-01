@@ -1,11 +1,31 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
+import struct ContinuityKit.ContinuityV2Request
 import CryptoKit
 import XCTest
 @testable import iCube
 
 final class NearbySaveTransferTests: XCTestCase {
   private let now = Date(timeIntervalSince1970: 1_000_000)
+
+  func testPendingApprovalIsConsumedOnceAndStoppedHostRejectsRequests() async throws {
+    let approvals = ICubePendingApprovals()
+    let start = await approvals.start(source: "fixture") { .init(status: 200) }
+    guard case .data(let bytes) = start.body else { return XCTFail("Missing approval ticket") }
+    let ticket = try XCTUnwrap(String(data: bytes, encoding: .utf8))
+    let request = ContinuityV2Request(method: "GET", path: ICubePendingApprovals.path, headers: ["Authorization": ticket])
+    var result = await approvals.poll(request)
+    while result.status == 202 {
+      await Task.yield()
+      result = await approvals.poll(request)
+    }
+    XCTAssertEqual(result.status, 200)
+    let consumed = await approvals.poll(request)
+    XCTAssertEqual(consumed.status, 404)
+    await approvals.stop()
+    let stopped = await approvals.start(source: "fixture") { .init(status: 200) }
+    XCTAssertEqual(stopped.status, 429)
+  }
 
   func testRequestIsBoundToPairedKeyServerGameAndTime() throws {
     let key = Curve25519.Signing.PrivateKey()

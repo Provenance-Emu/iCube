@@ -1,7 +1,6 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import PVContinuity
 import SwiftUI
 
 /// The sending side, reached from the in-game pause menu: offer the running
@@ -56,7 +55,7 @@ struct ContinuityHandoffSheet: View {
     NavigationStack {
       List {
         Section {
-          ContinuitySecurityNotice()
+          Text(ContinuityHandoffModelBuilder.sharingNotice)
         }
 
         Section(header: Text(L("Game"))) {
@@ -115,15 +114,29 @@ private struct ContinuityPairingPromptModifier: ViewModifier {
       ),
       presenting: manager.pendingPairing
     ) { prompt in
-      Button(L("Allow")) { prompt.respond(true) }
-      Button(L("Don't Allow"), role: .cancel) { prompt.respond(false) }
+      if prompt.informational {
+        Button(L("Done")) { prompt.respond(true) }
+      } else {
+        Button(L("Allow")) { prompt.respond(true) }
+        Button(L("Don't Allow"), role: .cancel) { prompt.respond(false) }
+      }
     } message: { prompt in
-      Text(String(
-        format: L("%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@"),
-        prompt.peerName,
-        prompt.code,
-        ContinuityManager.transportSecurityNotice
-      ))
+      if prompt.informational {
+        Text(String(format: L("Enter this PIN on %@: %@"), prompt.peerName, prompt.code))
+      } else if prompt.code.isEmpty {
+        if manager.activeSession == nil {
+          Text(String(format: L("Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?"), prompt.peerName))
+        } else {
+          Text(String(format: L("Allow this handoff and remember %@ for future handoffs and save transfers?"), prompt.peerName))
+        }
+      } else {
+        Text(String(
+          format: L("%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@"),
+          prompt.peerName,
+          prompt.code,
+          ContinuityManager.transportSecurityNotice
+        ))
+      }
     }
   }
 }

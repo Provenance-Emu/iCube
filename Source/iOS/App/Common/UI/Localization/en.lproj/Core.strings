@@ -6134,9 +6134,42 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";
 
+"Could not load the local pairing identity." = "Could not load the local pairing identity.";
+
+"Enter this PIN on %@: %@" = "Enter this PIN on %@: %@";
+
+"Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN." = "Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN.";
+
+"Start Game" = "Start Game";
+
+"Starting game…" = "Starting game…";
+
+"The game is ready. The other device didn’t send a compatible save state." = "The game is ready. The other device didn’t send a compatible save state.";
+
+"Transferring…" = "Transferring…";
+
+"This game cannot be offered to nearby devices." = "This game cannot be offered to nearby devices.";
+
+"Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?" = "Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?";
+
+"Allow this handoff and remember %@ for future handoffs and save transfers?" = "Allow this handoff and remember %@ for future handoffs and save transfers?";
+
+"Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access." = "Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access.";
+
+"Allow Browsing Without Pairing" = "Allow Browsing Without Pairing";
+
+"Anyone on this local network can view shared game titles and artwork." = "Anyone on this local network can view shared game titles and artwork.";
+
+"Read-Only Library" = "Read-Only Library";
+
+"The library changed. Reload to see its current games." = "The library changed. Reload to see its current games.";
+
+"No compatible games found." = "No compatible games found.";
+
 "Pair with PIN" = "Pair with PIN";
 
 "Pair with a PIN or enter a read token to browse this server." = "Pair with a PIN or enter a read token to browse this server.";
+
 "Controls layout" = "Controls layout";
 "GameCube or Wii" = "GameCube or Wii";
 "Game type" = "Game type";

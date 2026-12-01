@@ -24,12 +24,14 @@
 #include "Common/FileUtil.h"
 #include "Common/HookableEvent.h"
 #include "Common/Version.h"
+#include "Core/Boot/Boot.h"
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
 #import "Core/Config/WiimoteSettings.h"
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
 #include "Core/HW/DVD/DVDInterface.h"
+#include "Core/HW/DVD/DVDThread.h"
 #import "Core/HW/GCPad.h"
 #include "Core/HW/ProcessorInterface.h"
 #import "Core/HW/SI/SI_Device.h"
@@ -219,6 +221,46 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   return [self stopForUserWithSavedStatePath:savedStatePath
                               expectedGameID:expectedGameID
                    expectedSessionIdentifier:CurrentStateSessionIdentifier()];
+}
+
++ (uint32_t)saveStateFormatVersion
+{
+  return State::GetVersion();
+}
+
++ (uint64_t)currentMediumGeneration
+{
+  return Core::System::GetInstance().GetDVDThread().GetMediumGeneration();
+}
+
++ (NSNumber*)handoffMediumForGame:(NSString*)gameID
+                         filePath:(NSString*)filePath
+                         platform:(NSInteger)platform
+                       discNumber:(NSInteger)discNumber
+                         revision:(NSInteger)revision
+{
+  auto& system = Core::System::GetInstance();
+  if (!Core::IsRunning(system))
+    return nil;
+  const Core::CPUThreadGuard guard(system);
+  if (!Core::IsRunning(system) || ![[self currentGameID] isEqualToString:gameID])
+    return nil;
+  auto& dvd = system.GetDVDThread();
+  const char* path = filePath.fileSystemRepresentation;
+  if (!path || revision < 0 || revision > UINT16_MAX)
+    return nil;
+  if (platform == static_cast<NSInteger>(DiscIO::Platform::WiiWAD))
+  {
+    if (!CBoot::MatchesBootedWAD(guard, path, revision))
+      return nil;
+  }
+  else if (system.GetDVDInterface().HasPendingDiscChange(guard) || discNumber < 0 ||
+           discNumber > UINT8_MAX ||
+           !dvd.MatchesDisc(path, gameID.UTF8String, discNumber, revision))
+  {
+    return nil;
+  }
+  return @(dvd.GetMediumGeneration());
 }
 
 + (uint64_t)currentSessionIdentifier
