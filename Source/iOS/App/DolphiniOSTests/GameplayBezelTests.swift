@@ -422,6 +422,16 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertEqual(ICubeBezels.gameRect(gameSize: .zero, tube: tube, stretches: false), CGRect(origin: .zero, size: tube))
   }
 
+  func testPictureProjectsFromTheTubeTextureIntoTheDrawableAperture() {
+    let picture = GameplayBezelRenderer.projectPicture(
+      CGRect(x: 10, y: 20, width: 80, height: 60), tubeSize: CGSize(width: 100, height: 100),
+      aperture: CGRect(x: 100, y: 300, width: 400, height: 200), drawableSize: CGSize(width: 1000, height: 1000))
+    XCTAssertEqual(picture.minX, 0.14, accuracy: 0.000001)
+    XCTAssertEqual(picture.minY, 0.34, accuracy: 0.000001)
+    XCTAssertEqual(picture.width, 0.32, accuracy: 0.000001)
+    XCTAssertEqual(picture.height, 0.12, accuracy: 0.000001)
+  }
+
   func test_stretchesPicture_onlyForStretchToWindow() {
     XCTAssertTrue(ICubeBezels.stretchesPicture(aspectMode: AspectRatio.stretch.aspectRaw))
     for mode in [AspectRatio.auto, ._4_3, ._16_9] {

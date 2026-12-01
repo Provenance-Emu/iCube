@@ -64,6 +64,9 @@ static_assert(full_frame.OutputHeight(961) == 961);
 static_assert(Picture{1920, -150, 1100}.OutputHeight(960) == 960);
 static_assert(Picture{1920, 1440, 1700}.OutputHeight(960) == 0);
 static_assert(BezelPictureHeight(-0.2, 1.2, 1440) == 1440);
+static_assert(BezelPictureHeight(0.2, 0.8, 1600) == 960);
+static_assert(BezelPictureHeight(0.2, 0.800125, 1600) == 961);
+static_assert(IntegralScale(BezelPictureHeight(0.2, 0.800125, 1600), 480) == 3);
 
 static_assert(CappedScale(3, 2, 6) == 2);
 static_assert(CappedScale(3, 6, 2) == 2);

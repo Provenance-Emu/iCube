@@ -182,11 +182,15 @@ void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
 {
   // Consume the request with the duplicate-frame decision. A later request survives this present.
   const bool picture_refresh = IsICubeAutoResolution() && s_icube_picture_changed.TestAndClear();
+  // Under GPU pressure leave duplicate skipping enabled on most fields while awaiting a drawable.
+  constexpr u64 picture_retry_interval = 8;
+  const bool retry_picture =
+      m_icube_retry_picture_measurement && m_present_count % picture_retry_interval == 0;
   const bool auto_output_changed =
       IsICubeAutoResolution() &&
       (m_last_xfb_width != fb_width || m_last_xfb_height != fb_height ||
        m_icube_native_xfb_height != native_frame_height || m_surface_resized.IsSet() ||
-       m_surface_changed.IsSet() || picture_refresh ||
+       m_surface_changed.IsSet() || picture_refresh || retry_picture ||
        AutoIntegralScale() != g_framebuffer_manager->GetEFBScale());
   m_icube_native_xfb_height = native_frame_height;
   bool is_duplicate = FetchXFB(xfb_addr, fb_width, fb_stride, fb_height, ticks);
@@ -1136,8 +1140,7 @@ void Presenter::Present(PresentInfo* present_info)
   {
     if (backbuffer_bound && m_xfb_entry)
       UpdateICubeAutoResolution(render_target_rc);
-    else if (IsICubeAutoResolution() && m_xfb_entry)
-      RequestICubePictureRefresh();
+    m_icube_retry_picture_measurement = !backbuffer_bound && IsICubeAutoResolution() && m_xfb_entry;
   }
 
   if (m_xfb_entry)

@@ -201,8 +201,12 @@ final class GameplayBezelRenderer: @unchecked Sendable {
           if encodeFailures >= Self.encodeFailureLimit { giveUpLocked(request) }
         }
       }
-      let width = max(1, Int((scene.tubeRect.width / scene.canvas.width * viewport.width).rounded()))
-      let height = max(1, Int((scene.tubeRect.height / scene.canvas.height * viewport.height).rounded()))
+      let tubeInDrawable = CGRect(x: viewport.minX + scene.tubeRect.minX / scene.canvas.width * viewport.width,
+                                  y: viewport.minY + scene.tubeRect.minY / scene.canvas.height * viewport.height,
+                                  width: scene.tubeRect.width / scene.canvas.width * viewport.width,
+                                  height: scene.tubeRect.height / scene.canvas.height * viewport.height)
+      let width = max(1, Int(tubeInDrawable.width.rounded()))
+      let height = max(1, Int(tubeInDrawable.height.rounded()))
       if tube?.width != width || tube?.height != height || tube?.pixelFormat != target.pixelFormat {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: target.pixelFormat, width: width,
                                                                   height: height, mipmapped: false)
@@ -234,10 +238,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       guard chain.render(sourceTexture: tube, commandBuffer: commandBuffer, renderPassDescriptor: Self.pass(target),
                          requiresShader: true) else { return false }
 
-      picture = CGRect(
-        x: (viewport.minX + scene.tubeRect.minX / scene.canvas.width * viewport.width + gameRect.minX) / size.width,
-        y: (viewport.minY + scene.tubeRect.minY / scene.canvas.height * viewport.height + gameRect.minY) / size.height,
-        width: gameRect.width / size.width, height: gameRect.height / size.height)
+      picture = Self.projectPicture(gameRect, tubeSize: tubeSize, aperture: tubeInDrawable, drawableSize: size)
       pictureCommandBuffer = commandBuffer
       commandBuffer.addCompletedHandler { [weak self] buffer in
         guard let error = buffer.error else { return }
@@ -248,6 +249,16 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       encoded = true
       return true
     }
+  }
+
+  /// The tube texture's integral allocation can differ from the aperture the shader draws.
+  static func projectPicture(_ picture: CGRect, tubeSize: CGSize, aperture: CGRect, drawableSize: CGSize) -> CGRect {
+    let scaleX = aperture.width / tubeSize.width
+    let scaleY = aperture.height / tubeSize.height
+    return CGRect(x: (aperture.minX + picture.minX * scaleX) / drawableSize.width,
+                  y: (aperture.minY + picture.minY * scaleY) / drawableSize.height,
+                  width: picture.width * scaleX / drawableSize.width,
+                  height: picture.height * scaleY / drawableSize.height)
   }
 
   private static func pass(_ target: MTLTexture) -> MTLRenderPassDescriptor {

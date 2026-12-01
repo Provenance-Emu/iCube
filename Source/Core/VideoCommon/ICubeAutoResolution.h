@@ -10,8 +10,14 @@ namespace VideoCommon::ICubeAutoResolution
 // A successful Metal bezel pass supplies normalized coordinates of the game inside the drawable.
 constexpr unsigned int BezelPictureHeight(double top, double bottom, unsigned int drawable_height)
 {
-  const double height = std::min(bottom, 1.0) - std::max(top, 0.0);
-  return height > 0 ? static_cast<unsigned int>(height * drawable_height + 0.5) : 0;
+  const double extent = std::min(bottom, 1.0) - std::max(top, 0.0);
+  if (extent <= 0 || drawable_height == 0)
+    return 0;
+  const double pixels = extent * drawable_height;
+  const auto whole_pixels = static_cast<unsigned int>(pixels);
+  // Round outward for Auto. Ignore floating-point noise from normalizing an integral aperture.
+  constexpr double projection_tolerance = 1e-7;
+  return std::max(1u, whole_pixels + (pixels - whole_pixels > projection_tolerance));
 }
 
 constexpr unsigned int PictureHeight(int top, int bottom, unsigned int drawable_height,

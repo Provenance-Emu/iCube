@@ -212,6 +212,7 @@ private:
   u32 m_icube_bezel_picture_height = 0;
   u32 m_icube_native_xfb_height = 0;
   u32 m_icube_auto_scale = 1;
+  bool m_icube_retry_picture_measurement = false;
 };
 
 }  // namespace VideoCommon
