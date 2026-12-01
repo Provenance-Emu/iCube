@@ -607,7 +607,7 @@ struct EmulationScreen: View {
   /// The game on screen, as the TV rules key it.
   private func refreshBezelGame() {
     let isWii = TVEmulationBridge.isRunning() ? TVEmulationBridge.isCurrentSystemWii() : isWiiSystem
-    bezels.setGame(key: ICubeBezels.gameKey(running: TVEmulationBridge.currentGameID(), library: game.gameID), isWii: isWii)
+    bezels.setGame(key: ICubeBezels.gameKey(running: TVEmulationBridge.currentGameID(), library: game.gameID), isWii: isWii, filePath: game.filePath, title: game.title)
   }
 
   /// The pause menu's Bezels item. The menu is a cover, which hides the game, so it closes and the strip shows
@@ -2229,6 +2229,7 @@ struct EmulationScreen: View {
                      initialFamily: activeSkinFamily) { skin, kind, orientation in
         guard let skin, let id = bezels.bezelGameID, kind == touchPadsContainer.programmaticPadKind(),
               orientation == TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width),
+              SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) == .skin(skin),
               !SkinMount.allowsBezel(skin, orientation: orientation), bezels.bezel != nil else { return }
         BezelChoice.apply(.set(ExternalDisplayBezelRules.noBezelID), toGame: id)
       }

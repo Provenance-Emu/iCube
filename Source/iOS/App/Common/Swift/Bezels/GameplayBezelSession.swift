@@ -59,6 +59,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   /// What the screen last reported, for `canShowBezel`.
   @Published var screenState = ICubeBezels.ScreenState()
 
+  private var artworkContext: ExternalDisplayGameContext?
   private var gameKey: String?
   private var isWii = false
   /// TVs whose artwork could not be read this session; the picture is shown alone instead of in an empty frame.
@@ -77,8 +78,13 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   }
 
   /// The game on screen. Call it when the screen appears, when the core starts and when the system is re-inferred.
-  func setGame(key: String?, isWii: Bool) {
-    guard key != gameKey || isWii != self.isWii else { return }
+  func setGame(key: String?, isWii: Bool, filePath: String = "", title: String = "") {
+    let context = key.flatMap { id in
+      filePath.isEmpty ? nil : ExternalDisplayGameContext(gameID: id, systemID: ICubeBezels.systemID(isWii: isWii),
+                                                          romName: URL(fileURLWithPath: filePath).deletingPathExtension().lastPathComponent, title: title)
+    }
+    guard key != gameKey || isWii != self.isWii || context != artworkContext else { return }
+    artworkContext = context
     gameKey = key
     self.isWii = isWii
     resolve()
@@ -93,6 +99,13 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   }
 
   private func resolve() {
+    if bezelPreview == nil, let context = artworkContext, BezelEnvironment.current.settings.showsGameArtwork,
+       BezelEnvironment.current.settings.pinnedBezel(forGame: context.gameID) == nil {
+      Task { [weak self] in
+        guard await BezelChoice.fetchGameArtwork(for: context), self?.artworkContext == context else { return }
+        self?.resolve()
+      }
+    }
     wantsRoomLight = BezelChoice.lightsRoom(preview: bezelPreview)
     let resolved = BezelChoice.resolve(gameID: gameKey, systemID: bezelSystemID, systemSuitsTV: bezelSystemSuitsTV,
                                        preview: bezelPreview)

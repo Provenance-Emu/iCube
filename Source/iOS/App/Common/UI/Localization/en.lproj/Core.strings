@@ -6180,3 +6180,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "%@ buttons" = "%@ buttons";
 "Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed." = "Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed.";
 "Reset to Virtual Console defaults" = "Reset to Virtual Console defaults";
+
+"Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game." = "Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game.";
+
+"Game Artwork" = "Game Artwork";
+
+"Auto-download matching game artwork" = "Auto-download matching game artwork";
+
+"Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens." = "Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens.";

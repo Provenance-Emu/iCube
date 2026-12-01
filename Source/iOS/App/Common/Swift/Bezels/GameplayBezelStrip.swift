@@ -35,6 +35,13 @@ struct GameplayBezelStrip: View {
   var body: some View {
     VStack(spacing: 0) {
       Spacer(minLength: 0)
+      Menu {
+        BezelArtworkPreference()
+      } label: {
+        Label(L("Game Artwork"), systemImage: "photo")
+      }
+      .padding(.horizontal)
+      .background(.regularMaterial, in: Capsule())
       #if os(tvOS)
       BezelSwitcherHost(session: session, commands: nil, showsControllerHints: false,
                         supportsRoomLight: session.supportsRoomLight, seat: seat, onClose: onClose,
@@ -118,7 +125,9 @@ struct GameplayBezelLibrarySheet: View {
 
   /// Back, Middle or Front: a closer seat shows less of the room and a larger picture.
   private var seatPicker: some View {
-    HStack(spacing: 12) {
+    VStack {
+      BezelArtworkPreference()
+      HStack(spacing: 12) {
       Text(L("Seat"))
       Picker(L("Seat"), selection: $seat) {
         Text(L("Back")).tag(TVBezelSeat.back.rawValue)
@@ -129,8 +138,19 @@ struct GameplayBezelLibrarySheet: View {
       .pickerStyle(.segmented)
       #endif
     }
+    }
     .padding(.horizontal)
     .padding(.vertical, 10)
     .background(.regularMaterial)
+  }
+}
+
+private struct BezelArtworkPreference: View {
+  @BezelSetting(\.showsGameArtwork) private var enabled
+
+  var body: some View {
+    Toggle(L("Auto-download matching game artwork"), isOn: $enabled)
+    Text(L("Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens."))
+      .font(.caption)
   }
 }

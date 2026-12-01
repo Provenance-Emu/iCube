@@ -82,10 +82,27 @@ enum SkinMount {
     flag || choice.skinID != nil
   }
 
+  private static var clearBackgrounds: [URL: Bool] = [:]
+
   static func allowsBezel(_ skin: InstalledSkin, orientation: TouchOverlayOrientation) -> Bool {
     guard let info = info(for: skin),
           let layout = SkinOverlayInput.representation(info: info, isPad: UIDevice.current.userInterfaceIdiom == .pad, orientation: orientation) else { return false }
-    return layout.background == nil
+    guard let name = layout.background?.backgroundName else { return true }
+    let key = skin.directory.appendingPathComponent(name)
+    if let cached = clearBackgrounds[key] { return cached }
+    // Some control-only skins supply a fully transparent bitmap as their background.
+    // Inspect its alpha once, using the same bounded decoder as the overlay.
+    let clear: Bool
+    if let image = SkinAssetRenderer.image(named: name, in: skin.directory, size: layout.mappingSize, scale: 1)?.cgImage,
+       let alpha = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue), let bytes = alpha.data {
+      alpha.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      clear = stride(from: 3, to: alpha.bytesPerRow * image.height, by: 4).allSatisfy { bytes.load(fromByteOffset: $0, as: UInt8.self) == 0 }
+    } else {
+      clear = false
+    }
+    clearBackgrounds[key] = clear
+    return clear
   }
 
   /// Where the skin puts the game picture on `canvas` (the full screen, safe areas included), from the same
@@ -112,6 +129,7 @@ enum SkinMount {
   /// Forgets every parsed `info.json`, so the next read comes from disk.
   static func clearInfoCache() {
     infoCache.removeAll()
+    clearBackgrounds.removeAll()
   }
 
   /// The skin's parsed `info.json`, re-read only when the file changes (imports replace a skin in place).
