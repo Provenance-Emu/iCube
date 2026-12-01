@@ -406,11 +406,13 @@ enum ModPackageClassifier {
     return (nil, candidates.dropFirst(8).map(\.url))
   }
 
+  private static let encodingProbeSize = 32
+
   static func instructionPreview(at url: URL) -> String? {
     let limit = 16 * 1024
     guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
     defer { try? handle.close() }
-    guard let data = try? handle.read(upToCount: limit + 3),
+    guard let data = try? handle.read(upToCount: limit + encodingProbeSize + 3),
           let decoded = decodeInstructions(data.prefix(limit), lookahead: data.dropFirst(limit)) else { return nil }
     let preview = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !preview.isEmpty else { return nil }
@@ -503,11 +505,18 @@ enum ModPackageClassifier {
       // Plain ASCII pairs often form Han characters. Only override printable
       // UTF-8 for an uninterrupted kana run (e.g. BOM-less あいうえお).
       if printableUTF8, kana != scalars.count {
-        // A split UTF-8 scalar can also straddle two UTF-16 characters. A
-        // subsequent NUL contradicts the competing UTF-8 text interpretation.
+        // Both encodings can look printable right at the cutoff. Check the next
+        // code unit in the same byte order and whether UTF-8 stays valid past it.
         guard kana >= 3, kana == scalars.count - 1, let last = scalars.last,
               (0x4E00 ... 0x9FFF).contains(last.value),
-              utf8?.utf8.count != data.count, lookahead.contains(0) else { continue }
+              let utf8, utf8.utf8.count < data.count, lookahead.count >= 2,
+              let next = String(data: lookahead.prefix(2), encoding: order)?.unicodeScalars.first,
+              CharacterSet.alphanumerics.contains(next) || CharacterSet.punctuationCharacters.contains(next) ||
+              CharacterSet.whitespacesAndNewlines.contains(next) else { continue }
+        let continuation = data.suffix(data.count - utf8.utf8.count) + lookahead.prefix(encodingProbeSize)
+        if let text = utf8Preview(continuation, lookahead: lookahead.dropFirst(encodingProbeSize)),
+           text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
+        { continue }
       }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
           CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
