@@ -2081,7 +2081,12 @@ struct EmulationScreen: View {
     var values = TopBarValues()
     values.quickSlot = (quickSaveMode == .slots || ModdedBoot.isCurrentBootModded) ? selectedSlot : nil
     values.controllerName = player1.map { $0.qualifier == nil ? L("Touch") : $0.name }
-    values.bezelName = bezels.bezel?.name
+    let state = bezelScreenState(canvas: bezelCanvas)
+    if !bezels.droppedForSession, ICubeBezels.showsTV(state, choiceIsAutomatic: bezels.choiceIsAutomatic) {
+      values.bezelName = bezels.bezel?.name
+    }
+    let orientation = TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width)
+    values.skinName = touchPadsContainer.activeSkin(orientation: orientation)?.name
     return values
   }
 

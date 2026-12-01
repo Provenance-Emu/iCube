@@ -119,6 +119,9 @@ struct SkinPickerView: View {
           }
         }
       } footer: {
+        if onPick != nil {
+          Text(L("Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game."))
+        }
         if skins.isEmpty {
           if gameFamily == nil {
             Text(L("No skins imported for this controller yet. Use Import… to add a .deltaskin or .manicskin file."))

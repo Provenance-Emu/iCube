@@ -454,7 +454,7 @@ struct EmulationTopBar: View {
           refreshValues()
         }
       }
-      PopoverRow(title: L("Skins"), systemImage: "gamecontroller", showsChevron: true) { closeThenOpen(.skins) }
+      PopoverRow(title: L("Skins"), systemImage: "gamecontroller", value: values.skinName ?? L("Swift-drawn (default)"), showsChevron: true) { closeThenOpen(.skins) }
       if bezelsOffered {
         PopoverRow(title: L("Bezel"), systemImage: "tv", value: values.bezelName ?? L("None"), showsChevron: true) {
           closeThenOpen(.bezels)
