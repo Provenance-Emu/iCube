@@ -37,7 +37,7 @@ final class ICubeHandoffHost: Sendable {
     let approvals = ICubePendingApprovals()
     self.approvals = approvals
     listener = try ContinuityV2LANListener(name: "iCube Handoff", tlsIdentity: ContinuityV2PeerTLS.listenerIdentity(for: identity, app: .icube),
-                                           onUnexpectedStop: stopped) { request in
+                                           allowsAnonymousBrowse: allowsLANBrowse, onUnexpectedStop: stopped) { request in
       if request.method == "GET", request.path == ICubePendingApprovals.path {
         return await approvals.poll(request)
       }
@@ -92,7 +92,7 @@ final class ICubeHandoffHost: Sendable {
 
   @MainActor func updateAdvertisement(session: ContinuityV2Session?, device: String) throws {
     guard let port = publishedPort else { return }
-    let origins = LANFilter.baseURLs(port: port, hostName: nil).compactMap { url -> URL? in
+    let origins = LANFilter.baseURLs(port: port).compactMap { url -> URL? in
       var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
       parts?.scheme = "https"
       return parts?.url
