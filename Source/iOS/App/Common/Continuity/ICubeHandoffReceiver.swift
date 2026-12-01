@@ -49,7 +49,6 @@ final class ICubeHandoffReceiver: ObservableObject {
   }
 
   private func launch(_ game: URL, state: URL?) {
-    TVLibraryBridge.rescanLocalAndFetchMetadata {}
     SaveStateService.skipResumeOnce = state == nil
     SaveStateService.pendingBootStatePath = state?.path
     phase = .finished
@@ -118,10 +117,14 @@ final class ICubeHandoffReceiver: ObservableObject {
           } else {
             boot = try await Self.fetch(disc, ext: ext, connection: connection, key: session.key, token: grant.token)
           }
+          // The verified disc is already in Software, even if the player skips boot.
+          if boot != local { TVLibraryBridge.rescanLocalAndFetchMetadata {} }
           var state: URL?
           if let descriptor = files.first(where: { $0.kind == kind }) {
             do {
-              state = try await Self.fetch(descriptor, ext: "s99", connection: connection, key: session.key, token: grant.token)
+              let snapshot = try await Self.fetch(descriptor, ext: "s99", connection: connection, key: session.key, token: grant.token)
+              Self.pruneReceivedStates(keeping: snapshot, pendingPath: SaveStateService.pendingBootStatePath)
+              state = snapshot
             } catch {
               try Task.checkCancellation()
               if descriptor.required { throw error }
@@ -139,6 +142,26 @@ final class ICubeHandoffReceiver: ObservableObject {
     throw URLError(.cannotConnectToHost)
   }
 
+  /// Retain the incoming snapshot and one previous snapshot for the queued boot loader.
+  /// The transfer gate serializes this cleanup with subsequent handoff writes.
+  private nonisolated static func pruneReceivedStates(keeping snapshot: URL, pendingPath: String?) {
+    let manager = FileManager.default
+    let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey]
+    guard let files = try? manager.contentsOfDirectory(at: snapshot.deletingLastPathComponent(), includingPropertiesForKeys: Array(keys)) else { return }
+    let pending = pendingPath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+    let previous = files.compactMap { file -> (url: URL, date: Date)? in
+      guard file.lastPathComponent != snapshot.lastPathComponent, file.pathExtension == "s99",
+            file.deletingPathExtension().lastPathComponent.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
+            let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { return nil }
+      return (file, values.contentModificationDate ?? .distantPast)
+    }.sorted { $0.date > $1.date }
+    for entry in previous.dropFirst() where entry.url.resolvingSymlinksInPath().path != pending {
+      try? manager.removeItem(at: entry.url)
+    }
+    // A verified cache hit is also the most recently used snapshot.
+    try? manager.setAttributes([.modificationDate: Date()], ofItemAtPath: snapshot.path)
+  }
+
   private nonisolated static func matches(_ url: URL, sha256: String) async -> Bool {
     (try? ContinuityFileDigestCache.shared.digest(at: url).sha256) == sha256
   }
@@ -153,14 +176,15 @@ final class ICubeHandoffReceiver: ObservableObject {
       .appendingPathComponent("HandoffStaging", isDirectory: true)
     try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
     let partial = staging.appendingPathComponent(file.sha256 + ".part")
+    defer { try? FileManager.default.removeItem(at: partial) }
     try FileManager.default.createDirectory(at: final.deletingLastPathComponent(), withIntermediateDirectories: true)
     try await connection.download(file, key: key, token: token, staging: partial)
     try Task.checkCancellation()
     let verified = try ContinuityFileDigestCache.shared.digest(at: partial)
     guard UInt64(exactly: verified.fingerprint.size) == file.sizeBytes, verified.sha256 == file.sha256 else {
-      try? FileManager.default.removeItem(at: partial)
       throw URLError(.cannotDecodeContentData)
     }
+    try Task.checkCancellation()
     if FileManager.default.fileExists(atPath: final.path) {
       guard try final.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
         throw CocoaError(.fileWriteFileExists)
