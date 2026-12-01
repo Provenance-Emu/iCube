@@ -198,11 +198,11 @@ class DeviceCoreTests(unittest.TestCase):
             self.assert_rejected('tool')
 
 
-class WorkflowDeviceBuildTests(unittest.TestCase):
-    def run_build_step(self, platform, fail_script=''):
+class WorkflowDeviceReleaseTests(unittest.TestCase):
+    def run_release_step(self, platform, fail_script=''):
         workflow = CHECK.parents[2] / '.github/workflows/testflight.yml'
         lines = workflow.read_text().splitlines()
-        start = next(i for i, line in enumerate(lines) if 'name: Build PVlibDolphin xcframework' in line)
+        start = next(i for i, line in enumerate(lines) if 'name: Verify the tagged Dolphin device core' in line)
         run = next(i for i in range(start, len(lines)) if lines[i].strip() == 'run: |')
         body = []
         for line in lines[run + 1:]:
@@ -218,23 +218,22 @@ class WorkflowDeviceBuildTests(unittest.TestCase):
                             'sys.exit(7 if sys.argv[1] == os.environ.get("FAIL_SCRIPT") else 0)\n')
             stub.chmod(0o755)
             env = dict(os.environ, PATH=str(path) + ':/usr/bin:/bin', CALLS=str(calls),
-                       FAIL_SCRIPT=fail_script, DOL_ARCHIVE_PLATFORM=platform)
+                       FAIL_SCRIPT=fail_script, DOL_ARCHIVE_PLATFORM=platform,
+                       DOL_RELEASE_SYMBOLS="/symbols", GITHUB_ENV=str(path / "env"))
             result = subprocess.run(['/bin/bash', '-c', '\n'.join(body)], cwd=path, env=env,
                                     capture_output=True, text=True)
             return result.returncode, [json.loads(row) for row in calls.read_text().splitlines()] if calls.exists() else []
 
-    def test_each_archive_job_builds_only_its_device_then_validates(self):
-        for platform, core in [('ios', 'OS64'), ('tvos', 'TVOS'), ('mac', 'MAC_CATALYST')]:
-            status, calls = self.run_build_step(platform)
+    def test_each_archive_job_verifies_its_released_symbols(self):
+        for platform, sdk in [('ios', 'iphoneos'), ('tvos', 'appletvos'), ('mac', 'macosx')]:
+            status, calls = self.run_release_step(platform)
             self.assertEqual(status, 0)
-            self.assertEqual(calls, [['BuildiOSXCFramework.py', '--platforms', core],
-                                     ['Tools/release-audit/check_device_core.py', '--platform', platform]])
+            self.assertEqual(calls, [['Tools/release-audit/check_device_core.py', '--platform', platform,
+                                      '--dsym', f'/symbols/{sdk}.dSYM']])
 
-    def test_core_build_or_guard_failure_stops_step(self):
-        for failing in ('BuildiOSXCFramework.py', 'Tools/release-audit/check_device_core.py'):
-            status, calls = self.run_build_step('ios', failing)
-            self.assertEqual(status, 7)
-            self.assertEqual(len(calls), 1 if failing == 'BuildiOSXCFramework.py' else 2)
+    def test_guard_failure_stops_step(self):
+        status, _ = self.run_release_step('ios', 'Tools/release-audit/check_device_core.py')
+        self.assertEqual(status, 7)
 
 
 if __name__ == '__main__':
