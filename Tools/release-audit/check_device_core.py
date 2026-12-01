@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Check a freshly built device core and optionally its archived, stripped/signed copy.
-
-Unselected committed slices are generation scaffolding, not validated fresh cores.
-This does not replace building the selected platform from the current checkout.
-"""
+"""Check a built or released device core against its symbols and optional archived copy."""
 import argparse
 import hashlib
 import json
@@ -97,7 +93,7 @@ def scaffold(folder):
         raise IntegrityError(f'Invalid/missing XCFramework scaffold metadata: {error}') from error
 
 
-def validate(root, platform, archive=None):
+def validate(root, platform, archive=None, dsym=None):
     if platform not in ARCHIVE_PLATFORMS:
         raise IntegrityError(f'Unsupported archive platform: {platform}')
     key, macho_platform, sdk, frameworks = ARCHIVE_PLATFORMS[platform]
@@ -117,10 +113,10 @@ def validate(root, platform, archive=None):
         # nm -gU excludes undefined references: the API must be exported by this binary.
         if not any(re.match(r'^_+ZN', symbol) and owner in symbol and api in symbol for symbol in symbols):
             raise IntegrityError(f'Selected device core does not export current API {owner}::{api}')
-    candidates = sorted((root / f'build-{sdk}-Release/Source/iOS/Library').glob('*.dSYM'))
+    candidates = [dsym] if dsym else sorted((root / f'build-{sdk}-Release/Source/iOS/Library').glob('*.dSYM'))
     matches = [path for path in candidates if binary_uuid(path) == uuid]
     if not matches:
-        raise IntegrityError(f'No root {sdk} device dSYM matches core UUID {uuid}')
+        raise IntegrityError(f'No {sdk} device dSYM matches core UUID {uuid}')
     result = dict(platform=platform, uuid=uuid, alias=str(alias), packaged=str(packaged),
                   sha256=digest, dsym=str(matches[0]))
     if archive is not None:
@@ -141,9 +137,10 @@ def main():
     parser.add_argument('--platform', required=True, choices=tuple(ARCHIVE_PLATFORMS))
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument('--archive', type=Path)
+    parser.add_argument('--dsym', type=Path, help='verify this released dSYM instead of searching a build tree')
     args = parser.parse_args()
     try:
-        print(json.dumps(validate(args.root, args.platform, args.archive), indent=2))
+        print(json.dumps(validate(args.root, args.platform, args.archive, args.dsym), indent=2))
         return 0
     except (IntegrityError, OSError) as error:
         print(f'device-core: {error}', file=sys.stderr)
