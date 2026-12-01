@@ -112,7 +112,7 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
   public func rename(state: SaveStateInfo, to title: String) throws {
     // Update the existing sidecar, or synthesize one for a legacy slot that
     // predates metadata (so any save becomes labelable).
-    var meta = SaveStateMetadataStore.read(forStateFile: state.path)
+    var meta = try SaveStateMetadataStore.readIfPresent(forStateFile: state.path)
       ?? SaveStateMetadata(
         title: title,
         gameID: state.gameID,
