@@ -49,14 +49,14 @@ struct SkinPickerView: View {
 
   private let onPick: ((SkinFamily?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)?
 
-  init(padKinds: [TouchOverlayPadKind], library: SkinLibrary = .shared, initialKind: TouchOverlayPadKind? = nil, initialFamily: SkinFamily? = nil,
+  init(padKinds: [TouchOverlayPadKind], library: SkinLibrary = .shared, initialKind: TouchOverlayPadKind? = nil, initialOrientation: TouchOverlayOrientation? = nil, initialFamily: SkinFamily? = nil,
        onPick: ((SkinFamily?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)? = nil) {
     self.onPick = onPick
     _gameFamily = State(initialValue: initialFamily)
     self.padKinds = padKinds
     self.library = library
     _padKind = State(initialValue: initialKind ?? padKinds.first ?? .gameCube)
-    _orientation = State(initialValue: Self.currentOrientation())
+    _orientation = State(initialValue: initialOrientation ?? Self.currentOrientation())
   }
 
   var body: some View {
@@ -137,7 +137,7 @@ struct SkinPickerView: View {
         }
       }
     }
-    .onChange(of: gameFamilies) { _, available in
+    .onChange(of: gameFamilies, initial: true) { _, available in
       if let gameFamily, !available.contains(gameFamily) {
         self.gameFamily = nil
       }
