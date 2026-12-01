@@ -35,9 +35,9 @@ jobs:
     name: Swift (swiftlint + swiftformat)
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
     # ["self-hosted","studio"]) to run this job on the Mac Studio; leave it unset to use
-    # GitHub-hosted macos-latest. Pull requests from forks ALWAYS run on the hosted runner -
+    # GitHub-hosted xcode-27. Pull requests from forks ALWAYS run on the hosted runner -
     # never run untrusted fork code on the self-hosted machine.
-    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'macos-latest' }}
+    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
     # Blocking on a pull request (only its changed lines count). Advisory on a push
     # to develop: the tree as a whole is not yet clean against .swiftformat /
     # .swiftlint.yml.
@@ -60,7 +60,7 @@ jobs:
             exit 1
           fi
           echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEV" xcodebuild -version
+          DEVELOPER_DIR="$DEV" xcodebuild -version | grep -E '^Xcode 27([.]|$)'
 
       - uses: actions/checkout@v4
         # No submodules: lint doesn't need the Externals/ C++ tree.
@@ -116,7 +116,7 @@ jobs:
 
       - name: Install tools
         run: |
-          # Neither tool ships preinstalled on the current macos-latest (macos-26)
+          # Neither tool ships preinstalled on the hosted xcode-27 image
           # image; swiftlint was dropped from it, so install both via brew.
           command -v swiftlint >/dev/null || brew install swiftlint
           command -v swiftformat >/dev/null || brew install swiftformat
@@ -162,9 +162,9 @@ jobs:
     name: clang-format (iCube ObjC/ObjC++/C++)
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
     # ["self-hosted","studio"]) to run this job on the Mac Studio; leave it unset to use
-    # GitHub-hosted macos-latest. Pull requests from forks ALWAYS run on the hosted runner -
+    # GitHub-hosted xcode-27. Pull requests from forks ALWAYS run on the hosted runner -
     # never run untrusted fork code on the self-hosted machine.
-    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'macos-latest' }}
+    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
     # Blocking on a pull request (only its changed lines count). Advisory on a push
     # to develop: the checked-in iCube ObjC/C++ tree is not yet clang-formatted
     # (~12k violations vs Dolphin's Source/.clang-format).
