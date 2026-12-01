@@ -283,7 +283,7 @@ private struct ICubeHandoffDetail: View {
         if case .failed(let message) = receiver.phase { Text(message) }
       case .pin:
         Text(String(format: L("Enter the 6-digit code shown on %@."), peer.name))
-        Text(L("Pairing remembers this device for nearby library and save sharing. Remove it in Paired Devices to revoke access."))
+        Text(L("Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access."))
         ContinuityPairingCodeField(code: $pin, onSubmit: submit)
         Button(L("Pair")) { submit(pin) }.disabled(!ContinuityPairingCodeField.isComplete(pin))
         Button(L("Cancel"), role: .cancel) { receiver.cancel() }

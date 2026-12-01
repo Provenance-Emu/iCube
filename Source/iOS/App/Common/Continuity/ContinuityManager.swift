@@ -101,7 +101,14 @@ final class ContinuityManager: ObservableObject {
   let grantStore: FileLibraryGrantStore
 
   let liveHandoff = ICubeLiveHandoff()
-  private var savedStateHost: ICubeHandoffHost?
+  private var savedStateGeneration: UUID?
+  private var savedStateHost: ICubeHandoffHost? {
+    didSet { if savedStateHost == nil { savedStateGeneration = nil } }
+  }
+
+  private func ownsSecureHost(_ generation: UUID) -> Bool {
+    generation == handoffGeneration || generation == savedStateGeneration
+  }
   private var securePeers: [ContinuityV2Bonjour.Peer] = []
   private var handoffHost: ICubeHandoffHost?
   private var handoffGeneration = UUID()
@@ -275,9 +282,13 @@ final class ContinuityManager: ObservableObject {
         return await saveServer.handle(request)
       },
       stopped: { [weak self] in Task { @MainActor in
-        guard let self, self.handoffGeneration == generation else { return }
-        self.savedStateHost = nil
-        await self.endHandoff()
+        guard let self else { return }
+        if self.savedStateGeneration == generation {
+          self.savedStateHost = nil
+          await self.refreshLibraryAdvertising()
+        } else if self.handoffGeneration == generation {
+          await self.endHandoff()
+        }
       } }
     )
   }
@@ -317,10 +328,10 @@ final class ContinuityManager: ObservableObject {
   private func showHandoffPIN(peer: ContinuityV2AuthPeer, pin: String, generation: UUID) async {
     let deadline = ContinuousClock.now + .seconds(60)
     while pendingPairing != nil {
-      guard handoffGeneration == generation, ContinuousClock.now < deadline else { return }
+      guard ownsSecureHost(generation), ContinuousClock.now < deadline else { return }
       do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
     }
-    guard !Task.isCancelled, handoffGeneration == generation else { return }
+    guard !Task.isCancelled, ownsSecureHost(generation) else { return }
     handoffPINPeerID = peer.pid
     let id = UUID()
     pendingPairing = .init(id: id, peerName: peer.name, code: pin, informational: true, respond: { [weak self] _ in
@@ -331,12 +342,12 @@ final class ContinuityManager: ObservableObject {
   }
 
   private func rememberHandoffPeer(_ peer: ContinuityV2AuthPeer, generation: UUID) async throws {
-    guard !Task.isCancelled, handoffGeneration == generation,
+    guard !Task.isCancelled, ownsSecureHost(generation),
           peer.pid == ContinuityV2AuthPeer.peerID(for: peer.publicKey) else { throw CancellationError() }
     if let existing = await handoffTrustStore.peer(withId: peer.pid), existing.publicKey != peer.publicKey {
       throw URLError(.userAuthenticationRequired)
     }
-    guard !Task.isCancelled, handoffGeneration == generation else { throw CancellationError() }
+    guard !Task.isCancelled, ownsSecureHost(generation) else { throw CancellationError() }
     ICubeHandoffGrants.remember(peer)
     if handoffPINPeerID == peer.pid, pendingPairing?.informational == true { pendingPairing?.respond(true) }
     await handoffTrustStore.add(.init(id: peer.pid, name: peer.name, publicKey: peer.publicKey))
@@ -458,14 +469,14 @@ final class ContinuityManager: ObservableObject {
     if sharesLibrary {
       if savedStateHost == nil, activeSession == nil {
         let generation = UUID()
-        handoffGeneration = generation
+        savedStateGeneration = generation
         do {
           let host = try makeSecureHost(generation: generation)
           savedStateHost = host
           try await host.start(session: nil, device: Self.deviceTypeCode())
           if savedStateHost !== host { await host.stop() }
         } catch {
-          if handoffGeneration == generation { savedStateHost = nil
+          if savedStateGeneration == generation { savedStateHost = nil
             lastError = error.localizedDescription
           }
         }

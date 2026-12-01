@@ -6080,3 +6080,25 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Allow Browsing Without Pairing" = "ペアリングなしの閲覧を許可";
 
 "Anyone on this local network can view shared game titles and artwork." = "このローカルネットワーク上のすべての人が、共有中のゲームのタイトルとアートワークを閲覧できます。";
+
+"Could not load the local pairing identity." = "このデバイスのペアリング情報を読み込めませんでした。";
+
+"Enter this PIN on %@: %@" = "%@ に次の PIN を入力してください：%@";
+
+"Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN." = "ハンドオフでは、ゲームと互換性のあるステートセーブを暗号化されたローカル接続で送信します。お使いのほかの Apple デバイスは iCloud 経由で接続できます。新しいデバイスは PIN でペアリングできます。";
+
+"Start Game" = "ゲームを開始";
+
+"Starting game…" = "ゲームを起動中…";
+
+"The game is ready. The other device didn’t send a compatible save state." = "ゲームの準備ができました。相手のデバイスから互換性のあるステートセーブは送信されませんでした。";
+
+"Transferring…" = "転送中…";
+
+"This game cannot be offered to nearby devices." = "このゲームは近くのデバイスに引き継げません。";
+
+"Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?" = "「ペアリング済みのデバイス」から削除するまで、%@ とのハンドオフとセーブデータの転送を許可しますか？";
+
+"Allow this handoff and remember %@ for future handoffs and save transfers?" = "このハンドオフを許可し、今後のハンドオフとセーブデータ転送のために %@ を登録しますか？";
+
+"Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access." = "ペアリングすると、ハンドオフとセーブデータ転送用にこのデバイスが登録されます。許可を取り消すには「ペアリング済みのデバイス」から削除してください。";
