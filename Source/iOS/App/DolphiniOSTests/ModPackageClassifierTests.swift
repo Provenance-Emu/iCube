@@ -174,11 +174,13 @@ final class ModPackageClassifierTests: XCTestCase {
     for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
       try XCTUnwrap(text.data(using: encoding)).write(to: file)
       XCTAssertEqual(classify().instructions, text)
-      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка"] {
+      for instructions in ["説明書を読んでください", "あいうえお", "説明書Aを読む", "Установка", "é!", "éà"] {
         try XCTUnwrap(instructions.data(using: encoding)).write(to: file)
         XCTAssertEqual(classify().instructions, instructions)
       }
     }
+    try Data("ABCD".utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, "ABCD")
     try Data("Install this mod".utf8).write(to: file)
     XCTAssertEqual(classify().instructions, "Install this mod")
     try Data([0x63, 0x61, 0x66, 0xE9]).write(to: file)
@@ -198,11 +200,47 @@ final class ModPackageClassifierTests: XCTestCase {
     try Data((prefix + "日").utf8).write(to: file)
     XCTAssertEqual(classify().instructions, prefix + "…")
 
+    let ascii = String(repeating: "0B", count: 8191) + "e"
+    try Data((ascii + "日").utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, ascii + "…")
+
     let kana = String(repeating: "あ", count: 8191)
+    // These next bytes also complete a valid split UTF-8 scalar.
+    try XCTUnwrap((kana + "ャ芀").data(using: .utf16BigEndian)).write(to: file)
+    XCTAssertEqual(classify().instructions, kana + "ャ…")
+    try XCTUnwrap((kana + "日肀あいう").data(using: .utf16BigEndian)).write(to: file)
+    XCTAssertEqual(classify().instructions, kana + "日…")
+    for ending in ["仂耀", "仂迃", "仂ꁁ本本"] {
+      try XCTUnwrap((kana + ending).data(using: .utf16BigEndian)).write(to: file)
+      XCTAssertEqual(classify().instructions, kana + "仂…")
+    }
     for order in [String.Encoding.utf16BigEndian, .utf16LittleEndian] {
       try XCTUnwrap((kana + "日あ").data(using: order)).write(to: file)
       XCTAssertEqual(classify().instructions, kana + "日…")
     }
+  }
+
+  func testInstructionPreviewStopsAfterEightCandidates() throws {
+    for index in 0 ..< 8 {
+      try write("README-\(index).txt", " ")
+    }
+    try write("nested/README.txt", "Nested instructions")
+    let result = classify()
+    XCTAssertNil(result.instructions)
+    XCTAssertEqual(result.additionalInstructionFiles.count, 9)
+    let nested = try XCTUnwrap(result.additionalInstructionFiles.last)
+    XCTAssertEqual(ModPackageClassifier.instructionPreview(at: nested), "Nested instructions")
+    try FileManager.default.removeItem(at: root.appendingPathComponent("README-0.txt"))
+    XCTAssertEqual(classify().instructions, "Nested instructions")
+  }
+
+  func testPreviewKeepsOtherReadableGuides() throws {
+    try write("README-empty.txt", " ")
+    try write("README.txt", "Main guide")
+    try write("nested/Install.txt", "Alternate guide")
+    let result = classify()
+    XCTAssertEqual(result.instructions, "Main guide")
+    XCTAssertEqual(result.additionalInstructionFiles.map(\.lastPathComponent), ["README-empty.txt", "Install.txt"])
   }
 
   func testCappedMixedJapaneseInstructionsPreserveLastCompleteCharacter() throws {

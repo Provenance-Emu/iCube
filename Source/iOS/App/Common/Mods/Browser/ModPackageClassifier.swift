@@ -65,6 +65,7 @@ struct ModPackageClassification: Equatable {
   /// Program files (`.exe` and the like) that were found and are never run or installed.
   var skippedPrograms: [String]
   var instructions: String? = nil
+  var additionalInstructionFiles: [URL] = []
 }
 
 /// Looks at an extracted download and says what it holds. Pure file-system inspection: it
@@ -125,7 +126,7 @@ enum ModPackageClassifier {
 
     if let image = items.first(where: { discImageExtensions.contains($0.ext) }) {
       let reason = String(format: L("The download contains a disc image (%@). iCube never installs game images from mods."), image.name)
-      return ModPackageClassification(kinds: [.unsupported(reason: reason)], skippedPrograms: programs, instructions: preview)
+      return ModPackageClassification(kinds: [.unsupported(reason: reason)], skippedPrograms: programs, instructions: preview.text, additionalInstructionFiles: preview.remaining)
     }
 
     let suggested = gameID.flatMap { $0.isEmpty ? nil : $0.uppercased() }
@@ -160,7 +161,7 @@ enum ModPackageClassifier {
     if kinds.isEmpty {
       kinds = [.unsupported(reason: unsupportedReason(items: items, programs: programs))]
     }
-    return ModPackageClassification(kinds: kinds, skippedPrograms: programs, instructions: preview)
+    return ModPackageClassification(kinds: kinds, skippedPrograms: programs, instructions: preview.text, additionalInstructionFiles: preview.remaining)
   }
 
   // MARK: - Riivolution
@@ -387,7 +388,7 @@ enum ModPackageClassifier {
   }
 
   /// Prefer the outermost readme so a bundled tool's instructions do not hide the mod author's.
-  private static func instructions(in items: [Item]) -> String? {
+  private static func instructions(in items: [Item]) -> (text: String?, remaining: [URL]) {
     let candidates = items.filter { item in
       let stem = (item.name as NSString).deletingPathExtension.lowercased()
         .split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace })
@@ -396,20 +397,29 @@ enum ModPackageClassifier {
         (["readme", "read me", "install", "installation", "instructions", "open me", "how to install", "install guide", "install instructions", "install notes", "installation notes", "installation guide", "installation instructions"].contains(stem) ||
           stem.hasPrefix("readme") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
-    let limit = 16 * 1024
-    for item in candidates {
-      guard let handle = try? FileHandle(forReadingFrom: item.url) else { continue }
-      defer { try? handle.close() }
-      guard let data = try? handle.read(upToCount: limit + 1) else { continue }
-      let truncated = data.count > limit
-      guard let decoded = decodeInstructions(data.prefix(limit), truncated: truncated) else { continue }
-      let preview = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !preview.isEmpty { return truncated ? preview + "…" : preview }
+    // Bound automatic reads. The reader can open the remaining candidates individually.
+    for item in candidates.prefix(8) {
+      if let text = instructionPreview(at: item.url) {
+        return (text, candidates.map(\.url).filter { $0 != item.url })
+      }
     }
-    return nil
+    return (nil, candidates.map(\.url))
   }
 
-  private static func decodeInstructions(_ data: Data, truncated: Bool) -> String? {
+  private static let encodingProbeSize = 32
+
+  static func instructionPreview(at url: URL) -> String? {
+    let limit = 16 * 1024
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? handle.close() }
+    guard let data = try? handle.read(upToCount: limit + encodingProbeSize + 3),
+          let decoded = decodeInstructions(data.prefix(limit), lookahead: data.dropFirst(limit)) else { return nil }
+    let preview = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !preview.isEmpty else { return nil }
+    return data.count > limit ? preview + "…" : preview
+  }
+
+  private static func decodeInstructions(_ data: Data, lookahead: Data) -> String? {
     let encoding: String.Encoding
     let payload: Data
     if data.starts(with: [0xFF, 0xFE]) {
@@ -429,7 +439,13 @@ enum ModPackageClassifier {
         if second == 0, isTextASCII(first) { littleEndianASCII += 1 }
         if first == 0, isTextASCII(second) { bigEndianASCII += 1 }
       }
-      if bigEndianASCII >= 2, bigEndianASCII > littleEndianASCII {
+      // In a two-character Latin-1 note (e.g. é!), both high bytes are zero
+      // even when only one low byte is printable ASCII.
+      let shortLatin = data.count == 4 && (data[0] == 0 && data[2] == 0 || data[1] == 0 && data[3] == 0) &&
+        data.filter { $0 != 0 }.count == 2 && data.allSatisfy { $0 == 0 || isTextASCII($0) || $0 >= 0xA0 }
+      if shortLatin {
+        encoding = data[0] == 0 ? .utf16BigEndian : .utf16LittleEndian
+      } else if bigEndianASCII >= 2, bigEndianASCII > littleEndianASCII {
         encoding = .utf16BigEndian
       } else if littleEndianASCII >= 2, littleEndianASCII > bigEndianASCII {
         encoding = .utf16LittleEndian
@@ -439,11 +455,11 @@ enum ModPackageClassifier {
       payload = data
     }
     if encoding == .utf8 {
-      let utf8 = utf8Preview(payload, truncated: truncated)
-      if let text = plausibleUTF16(payload, utf8: utf8) { return text }
+      let utf8 = utf8Preview(payload, lookahead: lookahead)
+      if let text = plausibleUTF16(payload, utf8: utf8, lookahead: lookahead) { return text }
       if let utf8 { return utf8.utf8.contains(0) ? nil : utf8 }
     } else {
-      for length in truncated ? [0, 2] : [0] {
+      for length in lookahead.isEmpty ? [0] : [0, 2] {
         if let text = String(data: payload.dropLast(length), encoding: encoding) {
           return text.utf8.contains(0) ? nil : text
         }
@@ -456,9 +472,9 @@ enum ModPackageClassifier {
     return text
   }
 
-  private static func utf8Preview(_ data: Data, truncated: Bool) -> String? {
+  private static func utf8Preview(_ data: Data, lookahead: Data) -> String? {
     if let text = String(data: data, encoding: .utf8) { return text }
-    guard truncated, let lead = data.suffix(3).lastIndex(where: { $0 & 0xC0 != 0x80 }) else { return nil }
+    guard !lookahead.isEmpty, let lead = data.suffix(3).lastIndex(where: { $0 & 0xC0 != 0x80 }) else { return nil }
     let byte = data[lead]
     let width: Int
     switch byte {
@@ -469,18 +485,13 @@ enum ModPackageClassifier {
     }
     let tail = data[lead...]
     guard tail.count < width else { return nil }
-    // Validate the partial scalar by completing it with legal continuation bytes.
-    // E0 and F0 require a higher second byte to avoid an overlong encoding.
-    var completed = Data(tail)
-    if completed.count == 1 {
-      completed.append(byte == 0xE0 ? 0xA0 : byte == 0xF0 ? 0x90 : 0x80)
-    }
-    completed.append(contentsOf: repeatElement(UInt8(0x80), count: width - completed.count))
-    guard String(data: completed, encoding: .utf8) != nil else { return nil }
+    // Only trim a split character if the actual bytes after the cap finish it.
+    let missing = width - tail.count
+    guard lookahead.count >= missing, String(data: tail + lookahead.prefix(missing), encoding: .utf8) != nil else { return nil }
     return String(data: data[..<lead], encoding: .utf8)
   }
 
-  private static func plausibleUTF16(_ data: Data, utf8: String?) -> String? {
+  private static func plausibleUTF16(_ data: Data, utf8: String?, lookahead: Data) -> String? {
     guard data.count >= 6, data.count.isMultiple(of: 2) else { return nil }
     let printableUTF8 = utf8?.unicodeScalars.allSatisfy {
       !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0)
@@ -493,11 +504,26 @@ enum ModPackageClassifier {
       let kana = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) }.count
       // Plain ASCII pairs often form Han characters. Only override printable
       // UTF-8 for an uninterrupted kana run (e.g. BOM-less あいうえお).
-      // A final Han character may itself end in a UTF-8 lead byte. Retain
-      // the kana interpretation when only that last code unit breaks the run.
-      let kanaBeforeSplit = utf8.map { $0.utf8.count < data.count } == true &&
-        kana >= 3 && kana + 1 == scalars.count && scalars.last.map { (0x4E00 ... 0x9FFF).contains($0.value) } == true
-      if printableUTF8, kana != scalars.count, !kanaBeforeSplit { continue }
+      if printableUTF8, kana != scalars.count {
+        // Both encodings can look printable right at the cutoff. Check the next
+        // code unit in the same byte order and whether UTF-8 stays valid past it.
+        guard kana >= 3, kana == scalars.count - 1, let last = scalars.last,
+              (0x4E00 ... 0x9FFF).contains(last.value),
+              let utf8, utf8.utf8.count < data.count, lookahead.count >= 2,
+              let next = String(data: lookahead.prefix(2), encoding: order)?.unicodeScalars.first,
+              CharacterSet.alphanumerics.contains(next) || CharacterSet.punctuationCharacters.contains(next) ||
+              CharacterSet.whitespacesAndNewlines.contains(next) else { continue }
+        let continuation = data.suffix(data.count - utf8.utf8.count) + lookahead.prefix(encodingProbeSize)
+        if let text = utf8Preview(continuation, lookahead: lookahead.dropFirst(encodingProbeSize)),
+           text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) }) {
+          // A split UTF-8 letter is evidence for UTF-8. A separator at the
+          // cutoff carries no script information to outweigh the kana prefix.
+          let count = min(lookahead.count, encodingProbeSize) & ~1
+          let suffix = String(data: lookahead.prefix(count), encoding: order)
+          guard text.unicodeScalars.first.map(CharacterSet.whitespacesAndNewlines.contains) == true ||
+            suffix?.unicodeScalars.contains(where: { (0x3041 ... 0x30FF).contains($0.value) }) == true else { continue }
+        }
+      }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
           CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
       else { continue }
