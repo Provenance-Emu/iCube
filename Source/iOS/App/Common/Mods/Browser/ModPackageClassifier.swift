@@ -505,7 +505,11 @@ enum ModPackageClassifier {
       let kana = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) }.count
       // Plain ASCII pairs often form Han characters. Only override printable
       // UTF-8 for an uninterrupted kana run (e.g. BOM-less あいうえお).
-      if printableUTF8, kana != scalars.count { continue }
+      // A final Han character may itself end in a UTF-8 lead byte. Retain
+      // the kana interpretation when only that last code unit breaks the run.
+      let kanaBeforeSplit = utf8.map { $0.utf8.count < data.count } == true &&
+        kana >= 3 && kana + 1 == scalars.count && scalars.last.map { (0x4E00 ... 0x9FFF).contains($0.value) } == true
+      if printableUTF8, kana != scalars.count, !kanaBeforeSplit { continue }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
           CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
       else { continue }
