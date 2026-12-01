@@ -34,6 +34,8 @@ internal struct PauseMenuView: View {
   /// Opens on the Controllers hub (tvOS: the no-controller notice's Controllers button).
   var startsInControllers = false
   /// The quick menu's Shaders and Exit tiles: open on the shader picker, or on the exit confirmation.
+  var skinPicker: (() -> AnyView)?
+  @State private var showSkinPicker = false
   var startsInShaders = false
   var startsInExitConfirm = false
   /// Shows the TV switcher over the paused game. Set by the emulation screen only where a TV could show now; the
@@ -147,7 +149,7 @@ internal struct PauseMenuView: View {
   private var isPauseMenuChildPresented: Bool {
     if quitSaveFailure != nil { return true }
     if pane != .main { return true }
-    if showShaders || showContinuitySheet || showFilmstripSheet || showSettings { return true }
+    if showSkinPicker || showShaders || showContinuitySheet || showFilmstripSheet || showSettings { return true }
     #if os(iOS)
     if showControllersSheet || showControlsLayout { return true }
     #else
@@ -538,6 +540,7 @@ internal struct PauseMenuView: View {
     #if os(tvOS)
     .fullScreenCover(isPresented: $showShaders) { shaderPicker }
     #else
+    .sheet(isPresented: $showSkinPicker) { skinPicker?() }
     .sheet(isPresented: $showShaders) { shaderPicker }
     #endif
     #if os(iOS)
@@ -1041,6 +1044,7 @@ internal struct PauseMenuView: View {
       },
       openShaders: { showShaders = true },
       openBezels: { onOpenBezels?() },
+      openSkins: skinPicker == nil ? nil : { showSkinPicker = true },
       openContinuity: { showContinuitySheet = true },
       openSettings: {
         settingsLink = nil
@@ -1263,6 +1267,7 @@ struct PauseMenuActions {
   var openShaders: () -> Void
   /// Closes the menu and shows the TV switcher strip over the paused game.
   var openBezels: () -> Void = {}
+  var openSkins: (() -> Void)?
   var openContinuity: () -> Void
   var openSettings: () -> Void
   /// Opens Settings on a leaf, scrolled to a row (`PauseMenuModelBuilder.settingsLinks`).
@@ -1403,13 +1408,15 @@ enum PauseMenuModelBuilder {
   }
 
   private static func shadersItem(state: PauseMenuState, bindings: PauseMenuBindings, actions: PauseMenuActions) -> MenuItem {
+    let selected = bindings.shader.wrappedValue as? String ?? ""
+    let badge = UserDefaults.standard.bool(forKey: ShaderQuickApply.enabledKey) && !selected.isEmpty ? ShaderQuickApply.displayName(forPath: selected) : L("Off")
     if state.shaderOptions.count <= 1 {
       return MenuItem(id: "shaders", title: L("Shaders"), icon: "wand.and.stars", tint: .orange, role: .action(actions.openShaders),
-                      description: L("Choose a post-processing shader."))
+                      badge: badge, description: L("Choose a post-processing shader."))
     }
     return MenuItem(id: "shaders", title: L("Shaders"), icon: "wand.and.stars", tint: .orange,
                     role: .cycle(options: state.shaderOptions, selection: bindings.shader),
-                    description: L("Tap to cycle recent shaders. Long-press for the full picker."),
+                    badge: badge, description: L("Tap to cycle recent shaders. Long-press for the full picker."),
                     longPress: .action(actions.openShaders))
   }
 
@@ -1482,6 +1489,10 @@ enum PauseMenuModelBuilder {
         MenuItem(id: "bezels", title: L("Bezels"), icon: "tv", tint: .orange, role: .action(actions.openBezels),
                  description: L("Try a TV around the picture, over the paused game.")),
         at: shaders + 1)
+    }
+    if let open = actions.openSkins, let index = game.firstIndex(where: { $0.id == "shaders" }) {
+      game.insert(MenuItem(id: "skins", title: L("Skins"), icon: "gamecontroller", tint: .green, role: .action(open),
+                           description: L("Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game.")), at: index + 1)
     }
     if state.showsRecenterPointer {
       game.append(MenuItem(id: "recenter-pointer", title: L("Recenter Pointer"), icon: "scope", tint: .green, role: .action(actions.recenterPointer),

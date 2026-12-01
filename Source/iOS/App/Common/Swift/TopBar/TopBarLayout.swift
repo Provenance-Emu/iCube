@@ -12,6 +12,7 @@ enum TopBarDestination: Equatable {
   /// The on-screen controls' layout editor, over the game.
   case editLayout, saveStates
   /// The TV list: which TV is drawn around the picture.
+  case skins
   case bezels
 }
 

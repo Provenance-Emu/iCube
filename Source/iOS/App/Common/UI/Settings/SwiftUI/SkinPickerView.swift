@@ -20,6 +20,11 @@ extension ControllerSetupSystem {
 
 /// Controllers hub -> On-Screen Controls -> Skins: choose the skin that replaces the on-screen controller
 /// for a pad kind and orientation, import new ones, and delete ones no longer wanted.
+struct SkinPickerDoneButton: View {
+  @Environment(\.dismiss) private var dismiss
+  var body: some View { Button(L("Done")) { dismiss() } }
+}
+
 struct SkinPickerView: View {
   private static let thumbnailHeight: CGFloat = 64
   private static let thumbnailCornerRadius: CGFloat = 8
@@ -42,10 +47,15 @@ struct SkinPickerView: View {
   /// Families shown open. The one holding the current pick opens on load.
   @State private var expandedFamilies: Set<String> = []
 
-  init(padKinds: [TouchOverlayPadKind], library: SkinLibrary = .shared) {
+  private let onPick: ((InstalledSkin?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)?
+
+  init(padKinds: [TouchOverlayPadKind], library: SkinLibrary = .shared, initialKind: TouchOverlayPadKind? = nil, initialFamily: SkinFamily? = nil,
+       onPick: ((InstalledSkin?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)? = nil) {
+    self.onPick = onPick
+    _gameFamily = State(initialValue: initialFamily)
     self.padKinds = padKinds
     self.library = library
-    _padKind = State(initialValue: padKinds.first ?? .gameCube)
+    _padKind = State(initialValue: initialKind ?? padKinds.first ?? .gameCube)
     _orientation = State(initialValue: Self.currentOrientation())
   }
 
@@ -185,7 +195,7 @@ struct SkinPickerView: View {
   }
 
   private func skinRow(_ skin: InstalledSkin, title: String, selected: InstalledSkin?) -> some View {
-    row(title: title, subtitle: hasLayout(skin) ? nil : L("No layout for this orientation"), isSelected: selected == skin, onSelect: { library.select(skin, for: padKind, orientation: orientation, family: gameFamily) }, thumbnail: {
+    row(title: title, subtitle: hasLayout(skin) ? nil : L("No layout for this orientation"), isSelected: selected == skin, onSelect: { library.select(skin, for: padKind, orientation: orientation, family: gameFamily); onPick?(skin, padKind, orientation) }, thumbnail: {
       SkinThumbnail(skin: skin, padKind: padKind, orientation: orientation,
                     canvas: orientation == .portrait ? Self.portraitCanvas : Self.landscapeCanvas,
                     height: Self.thumbnailHeight, cornerRadius: Self.thumbnailCornerRadius)

@@ -82,6 +82,12 @@ enum SkinMount {
     flag || choice.skinID != nil
   }
 
+  static func allowsBezel(_ skin: InstalledSkin, orientation: TouchOverlayOrientation) -> Bool {
+    guard let info = info(for: skin),
+          let layout = SkinOverlayInput.representation(info: info, isPad: UIDevice.current.userInterfaceIdiom == .pad, orientation: orientation) else { return false }
+    return layout.background == nil
+  }
+
   /// Where the skin puts the game picture on `canvas` (the full screen, safe areas included), from the same
   /// layout the skin is drawn with. `nil` when the skin declares no game screen for this canvas.
   static func gamePictureFrame(for skin: InstalledSkin, canvas: CGSize,

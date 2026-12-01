@@ -18,7 +18,7 @@ struct QuickMenuExtras {
 enum QuickMenuModelBuilder {
   /// Ids taken from `PauseMenuModelBuilder.make`, in display order.
   static let playIDs = ["fast-forward", "mute", "quick-save", "quick-load", "screenshot", "record"]
-  static let displayIDs = ["perf-hud", scalingID, "shaders", "bezels"]
+  static let displayIDs = ["perf-hud", scalingID, "shaders", "skins", "bezels"]
   static let scalingID = "scaling"
   static let menuID = "menu"
   static let exitID = "exit"
