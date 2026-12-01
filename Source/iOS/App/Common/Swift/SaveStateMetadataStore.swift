@@ -41,9 +41,18 @@ public enum SaveStateMetadataStore {
   }
 
   public static func read(forStateFile stateURL: URL) -> SaveStateMetadata? {
-    let url = sidecarURL(forStateFile: stateURL)
-    guard let data = try? Data(contentsOf: url) else { return nil }
-    return try? makeDecoder().decode(SaveStateMetadata.self, from: data)
+    try? readIfPresent(forStateFile: stateURL)
+  }
+
+  /// Editing may create a legacy sidecar only when the original is actually absent.
+  static func readIfPresent(forStateFile stateURL: URL) throws -> SaveStateMetadata? {
+    let data: Data
+    do {
+      data = try Data(contentsOf: sidecarURL(forStateFile: stateURL))
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+      return nil
+    }
+    return try makeDecoder().decode(SaveStateMetadata.self, from: data)
   }
 
   /// Update just the user-facing title, preserving everything else.

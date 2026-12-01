@@ -70,6 +70,10 @@ final class SaveStatesViewModel: ObservableObject {
     }
   }
 
+  func beginRename() {
+    editError = nil
+  }
+
   func rename(state: SaveStateInfo, to title: String, inGameID gameID: String?) async {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     editError = nil

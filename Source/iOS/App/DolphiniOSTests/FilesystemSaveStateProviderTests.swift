@@ -3,6 +3,32 @@ import XCTest
 @testable import iCube
 
 final class FilesystemSaveStateProviderTests: XCTestCase {
+  @MainActor
+  func test_renamePreservesMalformedMetadataAndSupportsMissingLegacySidecar() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appendingPathComponent("GALE01.s01")
+    try Data([0]).write(to: url)
+    let provider = FilesystemSaveStateProvider(root: folder)
+    let states = await provider.states(for: "GALE01")
+    let state = try XCTUnwrap(states.first)
+    let sidecar = SaveStateMetadataStore.sidecarURL(forStateFile: url)
+    let damaged = Data("{".utf8)
+    try damaged.write(to: sidecar)
+    let model = SaveStatesViewModel(provider: provider, isCurrentBootModded: { false })
+    await model.rename(state: state, to: "New title", inGameID: "GALE01")
+    XCTAssertNotNil(model.editError)
+    model.beginRename()
+    XCTAssertNil(model.editError)
+    XCTAssertEqual(try Data(contentsOf: sidecar), damaged)
+
+    try FileManager.default.removeItem(at: sidecar)
+    await model.rename(state: state, to: "New title", inGameID: "GALE01")
+    XCTAssertNil(model.editError)
+    XCTAssertEqual(SaveStateMetadataStore.read(forStateFile: url)?.title, "New title")
+  }
+
   func test_scanKeepsFullCoreIDsWhenSidecarsAreMissing() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

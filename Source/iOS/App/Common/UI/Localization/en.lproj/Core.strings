@@ -6137,3 +6137,10 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Pair with PIN" = "Pair with PIN";
 
 "Pair with a PIN or enter a read token to browse this server." = "Pair with a PIN or enter a read token to browse this server.";
+"Controls layout" = "Controls layout";
+"GameCube or Wii" = "GameCube or Wii";
+"Game type" = "Game type";
+"All games" = "All games";
+"Same as all games" = "Same as all games";
+"Virtual Console skins" = "Virtual Console skins";
+"No skins for this controller and orientation." = "No skins for this controller and orientation.";

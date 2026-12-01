@@ -35,9 +35,9 @@ jobs:
   build:
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
     # ["self-hosted","studio"]) to run this job on the Mac Studio; leave it unset to use
-    # GitHub-hosted macos-26. Pull requests from forks ALWAYS run on the hosted runner -
+    # GitHub-hosted xcode-27. Pull requests from forks ALWAYS run on the hosted runner -
     # never run untrusted fork code on the self-hosted machine.
-    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'macos-26' }}
+    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
     permissions:
       contents: write
 
@@ -45,13 +45,13 @@ jobs:
       # Every slice is built up front, so the app's Build Dolphin Core phase skips its rebuild.
       DOL_SKIP_CORE_BUILD: '1'
       TUIST_VERSION: '4.200.0'
-      XCODE_VERSION: '26.3'
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      XCODE_VERSION: '27.2'
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       XCODE_COMMON_BUILD_ARGS: -workspace Source/iOS/App/iCube.xcworkspace -derivedDataPath "${{ github.workspace }}/build-Xcode" -sdk iphoneos -destination generic/platform=iOS DOL_BUILD_SOURCE="official" CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED="NO" CODE_SIGNING_REQUIRED="NO"
 
     steps:
       # Self-hosted only, and FIRST (before checkout): the job-level DEVELOPER_DIR names the
-      # hosted-only Xcode_26.3.app, and a missing Xcode breaks the /usr/bin/git shim that
+      # hosted-only Xcode_27.2.app, and a missing Xcode breaks the /usr/bin/git shim that
       # checkout uses.
       # The Studio has no sudo for `xcode-select -s`, so Xcode is selected with DEVELOPER_DIR
       # (written to GITHUB_ENV, which overrides any job-level value). It defaults to
@@ -68,7 +68,7 @@ jobs:
             exit 1
           fi
           echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEV" xcodebuild -version
+          DEVELOPER_DIR="$DEV" xcodebuild -version | grep -E '^Xcode 27([.]|$)'
           # Xcode 26+ ships the Metal compiler as a separate component. The Studio's Xcode 27
           # had none ("cannot execute tool 'metal' due to missing Metal Toolchain"), and every
           # app build compiles shaders. Installed system-wide, so this is a no-op once present.

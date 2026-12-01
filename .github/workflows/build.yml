@@ -47,23 +47,11 @@ permissions:
 
 jobs:
   build:
-    # GitHub-hosted by default (see the runner toggle below). This was `[self-hosted, macOS]`, but the repo had ZERO
-    # registered runners: run 33592678140 sat queued for hours with
-    # runner=unassigned, and every historical run was eventually cancelled.
-    # Nothing has published since 4.1.0beta5 (Sept 2025) as a result.
-    # macos-26 + Xcode 26.x, matching Provenance's build.yml. On macos-15 the
-    # runner default is Xcode 16.x / iPhoneOS18.5.sdk, and the app uses iOS 26
-    # APIs -- glassEffect, searchToolbarBehavior, navigationSubtitle. Those call
-    # sites are already correctly wrapped in `if #available(iOS 26.0, tvOS 26.0,
-    # *)`, but an availability guard cannot conjure a symbol the SDK does not
-    # ship, so they presented as compile errors when the real fault was the
-    # toolchain. Adding #if guards would have been the wrong fix -- it would
-    # delete working iOS 26 code to satisfy a toolchain that should not be in use.
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
     # ["self-hosted","studio"]) to run this job on the Mac Studio; leave it unset to use
-    # GitHub-hosted macos-26. Pull requests from forks ALWAYS run on the hosted runner -
+    # GitHub-hosted xcode-27. Pull requests from forks ALWAYS run on the hosted runner -
     # never run untrusted fork code on the self-hosted machine.
-    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'macos-26' }}
+    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
 
     env:
       # Every slice is built up front, so the app's Build Dolphin Core phase skips its rebuild.
@@ -78,8 +66,8 @@ jobs:
       # Pinned deliberately: nothing in the repo pins Tuist, so an unpinned
       # install tracks latest and any Tuist release could break generation.
       TUIST_VERSION: '4.200.0'
-      XCODE_VERSION: '26.3'
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      XCODE_VERSION: '27.2'
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # CURRENT_PROJECT_VERSION is stamped here for the same reason release.yml
       # stamps it. The pbxproj hardcodes 13, so before this EVERY alpha shipped
       # as CFBundleVersion 13 forever. AltStore/SideStore decide an update exists
@@ -92,7 +80,7 @@ jobs:
       XCODE_COMMON_BUILD_ARGS: -workspace Source/iOS/App/iCube.xcworkspace -derivedDataPath "${{ github.workspace }}/build-Xcode" -sdk iphoneos -destination generic/platform=iOS DOL_BUILD_SOURCE="development" CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED="NO" CODE_SIGNING_REQUIRED="NO"
     steps:
       # Self-hosted only, and FIRST (before checkout): the job-level DEVELOPER_DIR names the
-      # hosted-only Xcode_26.3.app, and a missing Xcode breaks the /usr/bin/git shim that
+      # hosted-only Xcode_27.2.app, and a missing Xcode breaks the /usr/bin/git shim that
       # checkout uses.
       # The Studio has no sudo for `xcode-select -s`, so Xcode is selected with DEVELOPER_DIR
       # (written to GITHUB_ENV, which overrides any job-level value). It defaults to
@@ -109,7 +97,7 @@ jobs:
             exit 1
           fi
           echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEV" xcodebuild -version
+          DEVELOPER_DIR="$DEV" xcodebuild -version | grep -E '^Xcode 27([.]|$)'
           # Xcode 26+ ships the Metal compiler as a separate component. The Studio's Xcode 27
           # had none ("cannot execute tool 'metal' due to missing Metal Toolchain"), and every
           # app build compiles shaders. Installed system-wide, so this is a no-op once present.
