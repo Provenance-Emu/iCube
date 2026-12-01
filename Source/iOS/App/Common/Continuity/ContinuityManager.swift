@@ -49,6 +49,11 @@ final class ContinuityManager: ObservableObject {
   @Published private(set) var activeSession: ContinuityV2Session?
   /// Paired devices, refreshed whenever trust changes.
   @Published private(set) var trustedPeers: [TrustedPeer] = []
+  @Published private(set) var handoffTrustedPeers: [TrustedPeer] = []
+  var pairedDevices: [TrustedPeer] {
+    let existing = Set(trustedPeers.map(\.id))
+    return trustedPeers + handoffTrustedPeers.filter { !existing.contains($0.id) }
+  }
   private(set) var hasLoadedTrustedPeers = false
   lazy var libraryMirror = NearbyLibraryMirrorService(manager: self)
   /// The last thing that went wrong on the serving side, for the handoff
@@ -91,6 +96,7 @@ final class ContinuityManager: ObservableObject {
   // MARK: - Owned components
 
   private(set) var identity: ContinuityPeerIdentity
+  let handoffTrustStore: FileTrustStore
   let trustStore: FileTrustStore
   let grantStore: FileLibraryGrantStore
 
@@ -136,6 +142,7 @@ final class ContinuityManager: ObservableObject {
 
   private init() {
     let storeDirectory = ContinuityPaths.userRoot.appendingPathComponent("Continuity", isDirectory: true)
+    self.handoffTrustStore = FileTrustStore(fileURL: storeDirectory.appendingPathComponent("handoff-peers.json"))
     self.trustStore = FileTrustStore(fileURL: storeDirectory.appendingPathComponent("trusted-peers.json"))
     self.grantStore = FileLibraryGrantStore(fileURL: storeDirectory.appendingPathComponent("library-grants.json"))
     self.identity = ContinuityIdentityStore.loadOrCreate(displayName: Self.deviceName())
@@ -280,15 +287,19 @@ final class ContinuityManager: ObservableObject {
     guard UUID(uuidString: libraryID) != nil, libraryID != identity.id,
           peer.pid == ContinuityV2AuthPeer.peerID(for: peer.publicKey),
           peer.publicKey != identity.publicKeyData else { throw SaveTransferError.invalid }
-    if let prior = await trustStore.peer(withId: libraryID), prior.publicKey != peer.publicKey {
+    let libraryPeer = await trustStore.peer(withId: libraryID)
+    let handoffPeer = await handoffTrustStore.peer(withId: libraryID)
+    if [libraryPeer, handoffPeer].compactMap({ $0 }).contains(where: { $0.publicKey != peer.publicKey }) {
       throw SaveTransferError.invalid
     }
-    await trustStore.add(.init(id: libraryID, name: peer.name, publicKey: peer.publicKey))
+    await handoffTrustStore.add(.init(id: libraryID, name: peer.name, publicKey: peer.publicKey))
     await refreshTrustedPeers()
   }
 
   func savedStateConnection(for peerID: String) async throws -> (ContinuityV2PeerConnection, ContinuityV2AuthPeer) {
-    guard let paired = await trustStore.peer(withId: peerID),
+    let libraryPeer = await trustStore.peer(withId: peerID)
+    let handoffPeer = await handoffTrustStore.peer(withId: peerID)
+    guard let paired = libraryPeer ?? handoffPeer,
           let peer = securePeers.first(where: { $0.advertisement.app == .icube && $0.advertisement.publicKey == paired.publicKey }) else {
       throw SaveTransferError.unsupported
     }
@@ -318,13 +329,13 @@ final class ContinuityManager: ObservableObject {
   private func rememberHandoffPeer(_ peer: ContinuityV2AuthPeer, generation: UUID) async throws {
     guard !Task.isCancelled, handoffGeneration == generation,
           peer.pid == ContinuityV2AuthPeer.peerID(for: peer.publicKey) else { throw CancellationError() }
-    if let existing = await trustStore.peer(withId: peer.pid), existing.publicKey != peer.publicKey {
+    if let existing = await handoffTrustStore.peer(withId: peer.pid), existing.publicKey != peer.publicKey {
       throw URLError(.userAuthenticationRequired)
     }
     guard !Task.isCancelled, handoffGeneration == generation else { throw CancellationError() }
     ICubeHandoffGrants.remember(peer)
     if handoffPINPeerID == peer.pid, pendingPairing?.informational == true { pendingPairing?.respond(true) }
-    await trustStore.add(.init(id: peer.pid, name: peer.name, publicKey: peer.publicKey))
+    await handoffTrustStore.add(.init(id: peer.pid, name: peer.name, publicKey: peer.publicKey))
     await refreshTrustedPeers()
   }
 
@@ -689,6 +700,7 @@ final class ContinuityManager: ObservableObject {
 
   func refreshTrustedPeers() async {
     trustedPeers = await trustStore.allPeers()
+    handoffTrustedPeers = await handoffTrustStore.allPeers()
     hasLoadedTrustedPeers = true
     libraryMirror.environmentChanged()
   }
@@ -706,7 +718,7 @@ final class ContinuityManager: ObservableObject {
   /// Revokes a peer. Takes effect on that peer's very next request — the
   /// pairing server reads the store live rather than caching it.
   func revokeTrust(peerId: String) async {
-    let peers = await trustStore.allPeers()
+    let peers = await trustStore.allPeers() + handoffTrustStore.allPeers()
     let key = peers.first { $0.id == peerId }?.publicKey
     var ids: Set<String> = [peerId]
     if let key {
@@ -718,6 +730,7 @@ final class ContinuityManager: ObservableObject {
       await handoffHost?.access.authorization.revoke(peerID: id)
       await savedStateHost?.access.authorization.revoke(peerID: id)
       libraryMirror.setEnabled(false, for: id)
+      await handoffTrustStore.removePeer(withId: id)
       await trustStore.removePeer(withId: id)
       await grantStore.removeGrant(forPeerId: id)
       await libraryServer?.forgetPeer(id)
@@ -728,9 +741,12 @@ final class ContinuityManager: ObservableObject {
   }
 
   func revokeAllTrust() async {
-    for peer in await trustStore.allPeers() { ICubeHandoffGrants.forget(peer.id) }
     await handoffHost?.access.reset()
     await savedStateHost?.access.reset()
+    for peer in await trustStore.allPeers() + handoffTrustStore.allPeers() {
+      ICubeHandoffGrants.forget(ContinuityV2AuthPeer.peerID(for: peer.publicKey))
+    }
+    await handoffTrustStore.removeAll()
     libraryMirror.disableAll()
     await trustStore.removeAll()
     await grantStore.removeAll()

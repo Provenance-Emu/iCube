@@ -56,7 +56,7 @@ struct ContinuityBrowseView: View {
             glyph: ContinuityPeerRow.glyph(for: $0.advertisement?.deviceType)
           )
         },
-        trusted: manager.trustedPeers.map { ($0.id, $0.name) },
+        trusted: manager.pairedDevices.map { ($0.id, $0.name) },
         sharesLibrary: manager.sharesLibrary,
         showsDone: showsDoneRow,
         peerDetail: { id in
@@ -65,7 +65,7 @@ struct ContinuityBrowseView: View {
           return AnyView(ContinuityPeerDetailView(peer: peer))
         },
         trustedDetail: { id in
-          guard let peer = manager.trustedPeers.first(where: { $0.id == id }) else { return AnyView(EmptyView()) }
+          guard let peer = manager.pairedDevices.first(where: { $0.id == id }) else { return AnyView(EmptyView()) }
           return AnyView(ContinuityTrustedPeerDetailView(peer: peer))
         },
         sharing: AnyView(ContinuityLibrarySharingView()),
@@ -140,9 +140,9 @@ struct ContinuityBrowseView: View {
         }
       }
 
-      if !manager.trustedPeers.isEmpty {
+      if !manager.pairedDevices.isEmpty {
         Section(header: Text(L("Paired Devices"))) {
-          ForEach(manager.trustedPeers) { peer in
+          ForEach(manager.pairedDevices) { peer in
             NavigationLink(destination: ContinuityTrustedPeerDetailView(peer: peer)) {
               Text(peer.name)
             }

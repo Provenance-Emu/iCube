@@ -155,6 +155,11 @@ final class ICubeHandoffReceiver: ObservableObject {
     try FileManager.default.createDirectory(at: final.deletingLastPathComponent(), withIntermediateDirectories: true)
     try await connection.download(file, key: key, token: token, staging: partial)
     try Task.checkCancellation()
+    let verified = try ContinuityFileDigestCache.shared.digest(at: partial)
+    guard UInt64(exactly: verified.fingerprint.size) == file.sizeBytes, verified.sha256 == file.sha256 else {
+      try? FileManager.default.removeItem(at: partial)
+      throw URLError(.cannotDecodeContentData)
+    }
     if FileManager.default.fileExists(atPath: final.path) {
       guard try final.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
         throw CocoaError(.fileWriteFileExists)

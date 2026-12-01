@@ -45,8 +45,9 @@ actor NearbySaveServer {
   }
 
   private func allowed(peerID: String, gameKey: String) async -> Bool {
-    guard await manager.sharesLibrary,
-          await manager.trustStore.peer(withId: peerID) != nil,
+    let libraryPeer = await manager.trustStore.peer(withId: peerID)
+    let handoffPeer = await manager.handoffTrustStore.peer(withId: peerID)
+    guard await manager.sharesLibrary, libraryPeer != nil || handoffPeer != nil,
           await manager.grantStore.grant(forPeerId: peerID) != .denied,
           !(await ICubeLibraryProvider().isExcludedFromSharing(key: gameKey)) else { return false }
     return true
@@ -62,7 +63,9 @@ actor NearbySaveServer {
   }
 
   private func trustedSigner(for id: String) async -> TrustedPeer? {
-    let peers = await manager.trustStore.allPeers()
+    let libraryPeers = await manager.trustStore.allPeers()
+    let handoffPeers = await manager.handoffTrustStore.allPeers()
+    let peers = libraryPeers + handoffPeers
     // Prefer the legacy record, which also carries library grant decisions.
     return peers.first { $0.id != id && ContinuityV2AuthPeer.peerID(for: $0.publicKey) == id }
       ?? peers.first { $0.id == id }
