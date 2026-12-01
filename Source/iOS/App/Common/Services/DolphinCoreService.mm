@@ -69,7 +69,13 @@ dispatch_group_t StartFinalWrites()
         auto& system = Core::System::GetInstance();
         if (std::chrono::steady_clock::now() >= deadline)
           return;
-        // Stop handles paused and starting cores and is a no-op if already stopped or stopping.
+        // CPU initialization can reset an early stop request to stepping.
+        while (Core::GetState(system) == Core::State::Starting)
+        {
+          if (std::chrono::steady_clock::now() >= deadline)
+            return;
+          std::this_thread::sleep_for(kTerminateStopPoll);
+        }
         Core::Stop(system);
         // EmuThread restores the game's config layers before publishing Uninitialized.
         while (Core::GetState(system) != Core::State::Uninitialized)
