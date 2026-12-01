@@ -200,6 +200,10 @@ final class ModPackageClassifierTests: XCTestCase {
     try Data((prefix + "日").utf8).write(to: file)
     XCTAssertEqual(classify().instructions, prefix + "…")
 
+    let ascii = String(repeating: "0B", count: 8191) + "e"
+    try Data((ascii + "日").utf8).write(to: file)
+    XCTAssertEqual(classify().instructions, ascii + "…")
+
     let kana = String(repeating: "あ", count: 8191)
     for order in [String.Encoding.utf16BigEndian, .utf16LittleEndian] {
       try XCTUnwrap((kana + "日あ").data(using: order)).write(to: file)
@@ -218,6 +222,14 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(ModPackageClassifier.instructionPreview(at: nested), "Nested instructions")
     try FileManager.default.removeItem(at: root.appendingPathComponent("README-0.txt"))
     XCTAssertEqual(classify().instructions, "Nested instructions")
+  }
+
+  func testPreviewKeepsOtherReadableGuides() throws {
+    try write("README.txt", "Main guide")
+    try write("nested/Install.txt", "Alternate guide")
+    let result = classify()
+    XCTAssertEqual(result.instructions, "Main guide")
+    XCTAssertEqual(result.additionalInstructionFiles.map(\.lastPathComponent), ["Install.txt"])
   }
 
   func testDescriptiveInstallationGuideFilenames() throws {

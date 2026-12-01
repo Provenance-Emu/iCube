@@ -398,8 +398,10 @@ enum ModPackageClassifier {
           stem.hasPrefix("readme") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
     // Bound automatic reads. The reader can open the remaining candidates individually.
-    for item in candidates.prefix(8) {
-      if let text = instructionPreview(at: item.url) { return (text, []) }
+    for (index, item) in candidates.prefix(8).enumerated() {
+      if let text = instructionPreview(at: item.url) {
+        return (text, candidates.dropFirst(index + 1).map(\.url))
+      }
     }
     return (nil, candidates.dropFirst(8).map(\.url))
   }
@@ -408,14 +410,14 @@ enum ModPackageClassifier {
     let limit = 16 * 1024
     guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
     defer { try? handle.close() }
-    guard let data = try? handle.read(upToCount: limit + 1),
-          let decoded = decodeInstructions(data.prefix(limit), truncated: data.count > limit) else { return nil }
+    guard let data = try? handle.read(upToCount: limit + 3),
+          let decoded = decodeInstructions(data.prefix(limit), lookahead: data.dropFirst(limit)) else { return nil }
     let preview = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !preview.isEmpty else { return nil }
     return data.count > limit ? preview + "…" : preview
   }
 
-  private static func decodeInstructions(_ data: Data, truncated: Bool) -> String? {
+  private static func decodeInstructions(_ data: Data, lookahead: Data) -> String? {
     let encoding: String.Encoding
     let payload: Data
     if data.starts(with: [0xFF, 0xFE]) {
@@ -451,11 +453,12 @@ enum ModPackageClassifier {
       payload = data
     }
     if encoding == .utf8 {
-      let utf8 = utf8Preview(payload, truncated: truncated)
+      let utf8 = utf8Preview(payload, lookahead: lookahead)
+      if let utf8, utf8.utf8.count < payload.count, !utf8.utf8.contains(0) { return utf8 }
       if let text = plausibleUTF16(payload, utf8: utf8) { return text }
       if let utf8 { return utf8.utf8.contains(0) ? nil : utf8 }
     } else {
-      for length in truncated ? [0, 2] : [0] {
+      for length in lookahead.isEmpty ? [0] : [0, 2] {
         if let text = String(data: payload.dropLast(length), encoding: encoding) {
           return text.utf8.contains(0) ? nil : text
         }
@@ -468,9 +471,9 @@ enum ModPackageClassifier {
     return text
   }
 
-  private static func utf8Preview(_ data: Data, truncated: Bool) -> String? {
+  private static func utf8Preview(_ data: Data, lookahead: Data) -> String? {
     if let text = String(data: data, encoding: .utf8) { return text }
-    guard truncated, let lead = data.suffix(3).lastIndex(where: { $0 & 0xC0 != 0x80 }) else { return nil }
+    guard !lookahead.isEmpty, let lead = data.suffix(3).lastIndex(where: { $0 & 0xC0 != 0x80 }) else { return nil }
     let byte = data[lead]
     let width: Int
     switch byte {
@@ -481,14 +484,9 @@ enum ModPackageClassifier {
     }
     let tail = data[lead...]
     guard tail.count < width else { return nil }
-    // Validate the partial scalar by completing it with legal continuation bytes.
-    // E0 and F0 require a higher second byte to avoid an overlong encoding.
-    var completed = Data(tail)
-    if completed.count == 1 {
-      completed.append(byte == 0xE0 ? 0xA0 : byte == 0xF0 ? 0x90 : 0x80)
-    }
-    completed.append(contentsOf: repeatElement(UInt8(0x80), count: width - completed.count))
-    guard String(data: completed, encoding: .utf8) != nil else { return nil }
+    // Only trim a split character if the actual bytes after the cap finish it.
+    let missing = width - tail.count
+    guard lookahead.count >= missing, String(data: tail + lookahead.prefix(missing), encoding: .utf8) != nil else { return nil }
     return String(data: data[..<lead], encoding: .utf8)
   }
 
@@ -505,11 +503,7 @@ enum ModPackageClassifier {
       let kana = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) }.count
       // Plain ASCII pairs often form Han characters. Only override printable
       // UTF-8 for an uninterrupted kana run (e.g. BOM-less あいうえお).
-      // A final Han character may itself end in a UTF-8 lead byte. Retain
-      // the kana interpretation when only that last code unit breaks the run.
-      let kanaBeforeSplit = utf8.map { $0.utf8.count < data.count } == true &&
-        kana >= 3 && kana + 1 == scalars.count && scalars.last.map { (0x4E00 ... 0x9FFF).contains($0.value) } == true
-      if printableUTF8, kana != scalars.count, !kanaBeforeSplit { continue }
+      if printableUTF8, kana != scalars.count { continue }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
           CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
       else { continue }
