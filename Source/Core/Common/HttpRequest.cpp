@@ -401,9 +401,10 @@ HttpRequest::Response HttpRequest::Impl::Fetch(const std::string& url, Method me
     if (cf_url_str)
     {
       CFURLRef cf_url = CFURLCreateWithString(kCFAllocatorDefault, cf_url_str, nullptr);
+      CFRelease(cf_url_str);
       if (cf_url)
       {
-        CFStringRef cf_method = CFStringCreateWithCString(kCFAllocatorDefault, type, kCFStringEncodingUTF8);
+        CFStringRef cf_method = method == Method::POST ? CFSTR("POST") : CFSTR("GET");
         CFHTTPMessageRef req = CFHTTPMessageCreateRequest(kCFAllocatorDefault, cf_method, cf_url, kCFHTTPVersion1_1);
         if (req)
         {
@@ -448,9 +449,7 @@ HttpRequest::Response HttpRequest::Impl::Fetch(const std::string& url, Method me
               CFReadStreamClose(stream);
               CFRelease(stream);
               CFRelease(req);
-              CFRelease(cf_method);
               CFRelease(cf_url);
-              CFRelease(cf_url_str);
 
               fprintf(stderr, "[HTTP] CFNetwork fallback %s %s -> %ld with %zu bytes\n", type, url.c_str(), code, alt_buffer.size());
 
@@ -466,9 +465,8 @@ HttpRequest::Response HttpRequest::Impl::Fetch(const std::string& url, Method me
           }
           CFRelease(req);
         }
-        CFRelease(cf_method);
+        CFRelease(cf_url);
       }
-      CFRelease(cf_url);
     }
 #endif
     return {};
