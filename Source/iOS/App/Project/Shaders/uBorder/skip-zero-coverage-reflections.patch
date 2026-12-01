@@ -1,0 +1,33 @@
+--- a/bezel/uborder/shaders/content_bezel_shaders/include/uborder_bezel_reflections_main.inc
++++ b/bezel/uborder/shaders/content_bezel_shaders/include/uborder_bezel_reflections_main.inc
+@@ -81,3 +81,2 @@
+-    // Inner Bezel Reflection Coords
+-    vec2 uvR = ReflectionCoords(uvIB, bz_ref_dist);
+-
++    // The reflection is weighted by this coverage in both lighting modes.
++    // Skip its sample loop where it cannot contribute to the output.
+@@ -85,11 +84,13 @@
+-
+-    for(int i = 0; i < clamp(bz_blur_iter, 5.0, 32.0); i++) // clamp needed to fix D3D compatibility
+-        Blur += texture(ReflexSrc, uvR + (vec2(rand(uvR+float(i)),rand(uvR+float(i)+0.00625))-0.5)*R_BLUR_SIZE).rgb;
+-
+-    Blur /= bz_blur_iter;
+-
+-    // Blur in cheap linear gamma (2.0)
+-    Blur = sqrt(Blur);
+-
+-    Blur *= ((1.0 - fsmoothstep(0.8, 1.0, abs(uvFC.x))*fsmoothstep(0.8, 1.0, abs(uvFC.y))) * bz_ref_str );
+-
++    if (bezel_inner_area > 0.0 && bz_ref_str != 0.0)
++    {
++        vec2 uvR = ReflectionCoords(uvIB, bz_ref_dist);
++        for(int i = 0; i < clamp(bz_blur_iter, 5.0, 32.0); i++) // clamp needed to fix D3D compatibility
++        {
++            vec2 offset = (vec2(rand(uvR+float(i)),rand(uvR+float(i)+0.00625))-0.5)*R_BLUR_SIZE;
++            Blur += textureLod(ReflexSrc, uvR + offset, 0.0).rgb;
++        }
++
++        // Blur in cheap linear gamma (2.0).
++        Blur = sqrt(Blur / bz_blur_iter);
++        Blur *= ((1.0 - fsmoothstep(0.8, 1.0, abs(uvFC.x))*fsmoothstep(0.8, 1.0, abs(uvFC.y))) * bz_ref_str );
++    }

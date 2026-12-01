@@ -16,14 +16,27 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     let shape: TVBezelPictureShape
     let lightsRoom: Bool
     let flatGlass: Bool
+    var screenEffect: ICubeBezels.ScreenEffect = .automatic
     /// The picture covers the whole tube ("Stretch to Window"); otherwise it is fitted to its own shape.
     var stretchesPicture = false
+
+    struct Variant: Hashable, Sendable {
+      let bezelID: String
+      let screenEffect: ICubeBezels.ScreenEffect
+      let lightsRoom: Bool
+      let flatGlass: Bool
+    }
+
+    var variant: Variant {
+      .init(bezelID: bezel.id, screenEffect: screenEffect, lightsRoom: lightsRoom, flatGlass: flatGlass)
+    }
 
     /// Whether the scene loaded for `self` can stay on screen while `next`'s loads: the same TV in the same
     /// place, drawn another way (a tube of another shape, the room light). The picture changing shape then
     /// swaps one TV for the next, with no frame of the bare picture in between.
     func keepsScene(until next: Request) -> Bool {
-      bezel.id == next.bezel.id && canvas == next.canvas && viewport == next.viewport && surfaceAspect == next.surfaceAspect
+      bezel.id == next.bezel.id && canvas == next.canvas && viewport == next.viewport
+        && surfaceAspect == next.surfaceAspect && screenEffect == next.screenEffect
     }
   }
 
@@ -67,14 +80,16 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     return FileManager.default.fileExists(atPath: url.path) ? url : nil
   }
 
+  static let plainRoomLightID = TVBezelShader.presetID(libraryPath: "bezel/uborder/preset_tools/icube-uborder-room-light")
   static let supportsRoomLight = MTLCreateSystemDefaultDevice() != nil && presetURL(TVBezelShader.ambientID) != nil
+  static let supportsPlainRoomLight = MTLCreateSystemDefaultDevice() != nil && presetURL(plainRoomLightID) != nil
 
   var isRequested: Bool { lock.withLock { request != nil && !dropped && !requestFailed } }
   var isReady: Bool { lock.withLock { loaded != nil } }
   var pictureInViewport: CGRect? { lock.withLock { picture } }
 
   @MainActor
-  func update(_ next: Request?, didLoad: @escaping @MainActor @Sendable () -> Void) -> Bool {
+  func update(_ next: Request?, redrawImmediately: Bool = true, didLoad: @escaping @MainActor @Sendable () -> Void) -> Bool {
     let token = lock.withLock { () -> Int? in
       guard request != next, !dropped else { return nil }
       generation += 1
@@ -90,7 +105,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       return generation
     }
     guard let token else { return false }
-    TVEmulationBridge.redrawPausedFrame()
+    if redrawImmediately { TVEmulationBridge.redrawPausedFrame() }
     guard let next else { return true }
     Self.loadQueue.async { [weak self] in
       guard let self, self.lock.withLock({ self.generation == token && !self.dropped }) else { return }
@@ -105,7 +120,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
         }
         guard accepted else { return }
         if loaded == nil {
-          self.didFail?(next.bezel.id)
+          self.didFail?(next.variant)
         } else {
           didLoad()
         }
@@ -115,14 +130,32 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     return true
   }
 
-  static func load(_ request: Request, findPreset: (String) -> URL? = { presetURL($0) })
-    -> (scene: TVBezelScene, chain: FilterChain, plain: FilterChain)? {
+  static func makeScene(_ request: Request, hasPreset: (String) -> Bool) -> TVBezelScene? {
     let key = TVBezelScene.key(bezel: request.bezel, lightsRoom: request.lightsRoom, flatGlass: request.flatGlass,
                                scenePixelWidth: request.pixelWidth, canvas: request.canvas, shape: request.shape)
+      + "|" + request.screenEffect.rawValue
+    let ambientID = request.screenEffect == .automatic ? TVBezelShader.ambientID : plainRoomLightID
+    if let presetID = request.bezel.presetID, request.screenEffect.usesStandaloneArtworkFallback {
+      guard var values = ICubeBezels.standaloneArtworkValues[presetID], hasPreset(TVBezelShader.bezelOnlyID),
+            let original = TVBezelScene.make(bezel: request.bezel, lightsRoom: false, flatGlass: true,
+                                             scenePixelWidth: request.pixelWidth, key: key, hasPreset: { $0 == presetID }) else { return nil }
+      values[TVBezelShader.glassCurvatureName] = 0
+      return TVBezelScene(key: key, tubeRect: original.tubeRect, presetID: TVBezelShader.bezelOnlyID,
+                          values: values, borderPNG: nil, canvas: original.canvas)
+    }
     guard let scene = TVBezelScene.make(bezel: request.bezel, lightsRoom: request.lightsRoom, flatGlass: request.flatGlass,
                                         scenePixelWidth: request.pixelWidth, key: key, canvas: request.canvas,
-                                        shape: request.shape, hasPreset: { findPreset($0) != nil }),
-      let url = findPreset(scene.presetID), let device = MTLCreateSystemDefaultDevice() else { return nil }
+                                        shape: request.shape, hasPreset: { id in
+                                          hasPreset(request.bezel.presetID == nil && id == TVBezelShader.ambientID ? ambientID : id)
+                                        }) else { return nil }
+    guard request.bezel.presetID == nil, scene.presetID == TVBezelShader.ambientID, ambientID != scene.presetID else { return scene }
+    return TVBezelScene(key: key, tubeRect: scene.tubeRect, presetID: ambientID, values: scene.values,
+                        borderPNG: scene.borderPNG, canvas: scene.canvas)
+  }
+
+  static func load(_ request: Request, findPreset: (String) -> URL? = { presetURL($0) }) -> Loaded? {
+    guard let scene = makeScene(request, hasPreset: { findPreset($0) != nil }),
+          let url = findPreset(scene.presetID), let device = MTLCreateSystemDefaultDevice() else { return nil }
     do {
       let container = try ZipCompiledShaderContainer.Decoder(url: url)
       defer { container.removeExtractedFiles() }
@@ -235,19 +268,19 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     requestFailed = true
     encodeFailures = 0
     let token = generation
-    let bezelID = request.bezel.id
+    let variant = request.variant
     NSLog("[Bezels] Could not encode the TV scene for %d frames; falling back", Self.encodeFailureLimit)
     DispatchQueue.main.async { [weak self] in
       guard let self, self.lock.withLock({ self.generation == token && self.requestFailed }) else { return }
-      self.didFail?(bezelID)
+      self.didFail?(variant)
       TVEmulationBridge.redrawPausedFrame()
     }
   }
 
   @MainActor var didDrop: (() -> Void)?
-  /// The scene of the TV with this id could not be loaded or drawn. The GPU is not at fault (that is `didDrop`),
+  /// This TV rendering variant could not be loaded or drawn. The GPU is not at fault (that is `didDrop`),
   /// so only this TV's scene is given up: the session shows it as an image instead.
-  @MainActor var didFail: ((String) -> Void)?
+  @MainActor var didFail: ((Request.Variant) -> Void)?
 
   @MainActor
   private func dropAfterGPUFailure(_ action: TVFrameFailure.Action) {

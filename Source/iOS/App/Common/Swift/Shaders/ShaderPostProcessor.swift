@@ -27,13 +27,46 @@ import MetalKit
   private var pictureTexture: MTLTexture?
   private weak var bezelRenderer: GameplayBezelRenderer?
 
+  private var bezelPictureShader: ICubeBezels.PictureShader = .host
+  /// The last built-in look attempted by the video thread on this device, including failed loads.
+  private var loadedBezelPictureShader: ICubeBezels.PictureShader?
+  private var bezelPictureFilter: FilterChain?
+
   @MainActor
-  func useBezelRenderer(_ renderer: GameplayBezelRenderer) {
-    stateLock.withLock { bezelRenderer = renderer }
+  func useBezelRenderer(_ renderer: GameplayBezelRenderer, pictureShader: ICubeBezels.PictureShader) -> Bool {
+    stateLock.withLock {
+      guard bezelRenderer !== renderer || bezelPictureShader != pictureShader else { return false }
+      bezelRenderer = renderer
+      bezelPictureShader = pictureShader
+      loadedBezelPictureShader = nil
+      bezelPictureFilter = nil
+      return true
+    }
+  }
+
+  @MainActor
+  func removeBezelRenderer(_ renderer: GameplayBezelRenderer) {
+    let changed = stateLock.withLock {
+      guard bezelRenderer === renderer else { return false }
+      bezelRenderer = nil
+      bezelPictureShader = .host
+      loadedBezelPictureShader = nil
+      bezelPictureFilter = nil
+      return true
+    }
+    if changed { TVEmulationBridge.redrawPausedFrame() }
   }
 
   @objc var wantsPostProcessing: Bool {
-    UserDefaults.standard.bool(forKey: "shader_enabled") || stateLock.withLock { bezelRenderer?.isReady ?? false }
+    stateLock.withLock {
+      guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
+      if bezelRenderer.isReady { return true }
+      switch bezelPictureShader {
+      case .host: return UserDefaults.standard.bool(forKey: "shader_enabled")
+      case .off: return false
+      case .builtIn: return loadedBezelPictureShader != bezelPictureShader || bezelPictureFilter != nil
+      }
+    }
   }
 
   @objc var bezelPictureInViewport: CGRect {
@@ -55,9 +88,9 @@ import MetalKit
   /// Records a failure where the user can see it: logged once, announced once in a snackbar, and kept
   /// in `lastError` for the pickers. Every caller would otherwise fall back to the unfiltered frame
   /// silently, which is how a missing default.metallib went unnoticed for weeks.
-  private func report(_ message: String) {
+  private func report(_ message: String, storesAsHostError: Bool = true) {
     DispatchQueue.main.async {
-      self.lastError = message
+      if storesAsHostError { self.lastError = message }
       guard self.reportedErrors.insert(message).inserted else { return }
       NSLog("[Shaders] %@", message)
       NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil,
@@ -111,6 +144,8 @@ import MetalKit
       }
       library = nil
       cachedPresetPath = nil
+      loadedBezelPictureShader = nil
+      bezelPictureFilter = nil
       #if DEBUG
       debugChecker = nil
       #endif
@@ -306,32 +341,59 @@ import MetalKit
   }
   #endif
 
-  @objc func renderSource(_ source: MTLTexture, commandBuffer cb: MTLCommandBuffer, drawable: CAMetalDrawable) {
-    guard let device else { return }
-    let bezel = stateLock.withLock { bezelRenderer }
-    let bezelRequested = bezel?.isRequested == true
-    stateLock.withLock {
-      configureLocked(device)
+  /// Loads the bezel author's look into its own chain so the app shader and its parameters stay independent.
+  /// Call on the video thread with stateLock held.
+  private func pictureFilter(for shader: ICubeBezels.PictureShader, device: MTLDevice) -> FilterChain? {
+    switch shader {
+    case .host:
       if needsReload {
-        // Clear cached state so ensurePresetLoaded() will load fresh
         library = nil
         cachedPresetPath = nil
         filter?.hasShader = false
         needsReload = false
       }
       ensurePresetLoaded()
-    }
-    guard let filter else {
-      // No filter: blit copy
-      if let blit = cb.makeBlitCommandEncoder() {
-        // print("[Shaders] Swift: no FilterChain; blit copy")
-        blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: .init(x: 0, y: 0, z: 0), sourceSize: .init(width: source.width, height: source.height, depth: 1), to: drawable.texture, destinationSlice: 0, destinationLevel: 0, destinationOrigin: .init(x: 0, y: 0, z: 0))
-        blit.endEncoding()
+      return filter?.hasShader == true ? filter : nil
+    case .off:
+      return nil
+    case let .builtIn(url, values):
+      guard loadedBezelPictureShader != shader else { return bezelPictureFilter }
+      loadedBezelPictureShader = shader
+      do {
+        let container = try ZipCompiledShaderContainer.Decoder(url: url)
+        defer { container.removeExtractedFiles() }
+        let chain = try FilterChain(device: device)
+        try chain.setCompiledShader(container)
+        for (name, value) in values {
+          chain.setValue(CGFloat(value), forParameterName: name)
+        }
+        bezelPictureFilter = chain
+      } catch {
+        bezelPictureFilter = nil
+        report(String(format: L("Could not load the bezel’s screen shader: %@"),
+                      url.deletingPathExtension().lastPathComponent), storesAsHostError: false)
       }
-      return
+      return bezelPictureFilter
     }
-    // print("[Shaders] Swift: FilterChain ready: hasShader=\(filter.hasShader)")
+  }
 
+  private func copyFrame(_ source: MTLTexture, to target: MTLTexture, commandBuffer: MTLCommandBuffer) {
+    guard let blit = commandBuffer.makeBlitCommandEncoder() else { return }
+    blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+              sourceSize: MTLSize(width: source.width, height: source.height, depth: 1),
+              to: target, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
+    blit.endEncoding()
+  }
+
+  @objc func renderSource(_ source: MTLTexture, commandBuffer cb: MTLCommandBuffer, drawable: CAMetalDrawable) {
+    let (bezel, activeFilter, device) = stateLock.withLock { () -> (GameplayBezelRenderer?, FilterChain?, MTLDevice?) in
+      guard let device else { return (nil, nil, nil) }
+      let bezel = bezelRenderer
+      let shader = bezel == nil ? .host : bezelPictureShader
+      return (bezel, pictureFilter(for: shader, device: device), device)
+    }
+    guard let device else { return }
+    let bezelRequested = bezel?.isRequested == true
     let dst = drawable.texture
     let srcSize = CGSize(width: source.width, height: source.height)
     let dstSize = CGSize(width: dst.width, height: dst.height)
@@ -339,7 +401,7 @@ import MetalKit
 
     #if DEBUG
     // Debug checkerboard: bypass compiled shader and draw a known pattern
-    if UserDefaults.standard.bool(forKey: "shader_debug_checker") {
+    if let filter = activeFilter ?? filter, UserDefaults.standard.bool(forKey: "shader_debug_checker") {
       if debugChecker == nil { debugChecker = makeCheckerTexture() }
       guard let tex = debugChecker else { return }
       let rpd = MTLRenderPassDescriptor()
@@ -360,8 +422,10 @@ import MetalKit
         // print("[Shaders] Swift: checker with shader applied")
       } else {
         // Show checker alone
+        let hadShader = filter.hasShader
         filter.hasShader = false
         filter.render(sourceTexture: tex, commandBuffer: cb, renderPassDescriptor: rpd, flipVertically: false)
+        filter.hasShader = hadShader
         // print("[Shaders] Swift: debug checker drawn")
       }
       return
@@ -370,21 +434,17 @@ import MetalKit
 
     if bezelRequested, let bezel, bezel.isReady {
       let picture = ShaderPictureGeometry.pictureRect(reported: TVEmulationBridge.currentPictureRectInFrame(), textureSize: srcSize)
-      let crop = filter.hasShader ? picture.flatMap { pictureSource(from: source, rect: $0, device: device, commandBuffer: cb) } : nil
+      let crop = activeFilter == nil ? nil : picture.flatMap { pictureSource(from: source, rect: $0, device: device, commandBuffer: cb) }
       let game = crop ?? source
-      let rect = (filter.hasShader ? nil : picture) ?? CGRect(x: 0, y: 0, width: game.width, height: game.height)
+      let rect = (activeFilter == nil ? picture : nil) ?? CGRect(x: 0, y: 0, width: game.width, height: game.height)
       let flip = UserDefaults.standard.bool(forKey: "shader_flip_vertical")
-      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: filter.hasShader ? filter : nil, commandBuffer: cb, flip: flip) {
+      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb, flip: flip) {
         return
       }
     }
 
-    guard filter.hasShader, !bezelRequested else {
-      if let blit = cb.makeBlitCommandEncoder() {
-        // print("[Shaders] Swift: no active shader; blit copy")
-        blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: .init(x: 0, y: 0, z: 0), sourceSize: .init(width: source.width, height: source.height, depth: 1), to: dst, destinationSlice: 0, destinationLevel: 0, destinationOrigin: .init(x: 0, y: 0, z: 0))
-        blit.endEncoding()
-      }
+    guard let filter = activeFilter, !bezelRequested else {
+      copyFrame(source, to: dst, commandBuffer: cb)
       return
     }
 

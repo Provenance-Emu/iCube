@@ -6180,3 +6180,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "%@ buttons" = "%@ buttons";
 "Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed." = "Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed.";
 "Reset to Virtual Console defaults" = "Reset to Virtual Console defaults";
+
+"Bezel Screen Shader" = "Bezel Screen Shader";
+"Built-In Shader" = "Built-In Shader";
+"Host Shader" = "Host Shader";
+"Could not load the bezel’s screen shader: %@" = "Could not load the bezel’s screen shader: %@";
