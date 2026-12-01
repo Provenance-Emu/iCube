@@ -54,6 +54,7 @@ final class ContinuityManager: ObservableObject {
     let existing = Set(trustedPeers.map(\.id))
     return trustedPeers + handoffTrustedPeers.filter { !existing.contains($0.id) }
   }
+
   private(set) var hasLoadedTrustedPeers = false
   lazy var libraryMirror = NearbyLibraryMirrorService(manager: self)
   /// The last thing that went wrong on the serving side, for the handoff
@@ -109,6 +110,7 @@ final class ContinuityManager: ObservableObject {
   private func ownsSecureHost(_ generation: UUID) -> Bool {
     generation == handoffGeneration || generation == savedStateGeneration
   }
+
   private var securePeers: [ContinuityV2Bonjour.Peer] = []
   private var handoffHost: ICubeHandoffHost?
   private var handoffGeneration = UUID()

@@ -31,7 +31,7 @@ final class ICubeHandoffHost: Sendable {
     self.access = access
     let library = ICubeV2Library()
     let catalogue = ContinuityV2CatalogueRoutes(provider: library, authorization: access.authorization,
-                                               sharingEnabled: allowsLANBrowse, allowsAnonymousBrowse: allowsLANBrowse)
+                                                sharingEnabled: allowsLANBrowse, allowsAnonymousBrowse: allowsLANBrowse)
     let transfers = ContinuityV2TransferRoutes(provider: library, authorization: access.authorization,
                                                sharingEnabled: { false }, sessions: sessions, sessionSharingEnabled: { true })
     let approvals = ICubePendingApprovals()
