@@ -99,6 +99,7 @@ final class ContinuityManager: ObservableObject {
   private var securePeers: [ContinuityV2Bonjour.Peer] = []
   private var handoffHost: ICubeHandoffHost?
   private var handoffGeneration = UUID()
+  private var handoffPINPeerID: String?
   private var accountObserver: NSObjectProtocol?
   private var pairingServer: ContinuityPairingServer?
   private var libraryServer: ContinuityLibraryServer?
@@ -138,6 +139,14 @@ final class ContinuityManager: ObservableObject {
     self.trustStore = FileTrustStore(fileURL: storeDirectory.appendingPathComponent("trusted-peers.json"))
     self.grantStore = FileLibraryGrantStore(fileURL: storeDirectory.appendingPathComponent("library-grants.json"))
     self.identity = ContinuityIdentityStore.loadOrCreate(displayName: Self.deviceName())
+    EmulationState.shared.addTransitionHandler { [weak self] active in
+      guard let self, !active, self.activeSession != nil else { return }
+      let ended = self.handoffGeneration
+      Task { @MainActor in
+        guard self.handoffGeneration == ended else { return }
+        await self.endHandoff()
+      }
+    }
     accountObserver = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
       Task { @MainActor in
         guard let self else { return }
@@ -205,7 +214,8 @@ final class ContinuityManager: ObservableObject {
 
   func beginHandoff(game: TVGameItem) async {
     guard activeSession == nil else { return }
-    guard let session = ICubeLiveHandoff.session(for: game) else {
+    guard !ModdedBoot.isModdedPath(game.filePath), TVEmulationBridge.currentGameID() == game.gameID,
+          let session = ICubeLiveHandoff.session(for: game) else {
       lastError = L("This game cannot be offered to nearby devices.")
       return
     }
@@ -283,11 +293,18 @@ final class ContinuityManager: ObservableObject {
     throw SaveTransferError.unsupported
   }
 
-  private func showHandoffPIN(peer: ContinuityV2AuthPeer, pin: String, generation: UUID) {
-    guard handoffGeneration == generation else { return }
+  private func showHandoffPIN(peer: ContinuityV2AuthPeer, pin: String, generation: UUID) async {
+    let deadline = ContinuousClock.now + .seconds(60)
+    while pendingPairing != nil {
+      guard handoffGeneration == generation, ContinuousClock.now < deadline else { return }
+      do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+    }
+    guard !Task.isCancelled, handoffGeneration == generation else { return }
+    handoffPINPeerID = peer.pid
     let id = UUID()
     pendingPairing = .init(id: id, peerName: peer.name, code: pin, informational: true, respond: { [weak self] _ in
       guard self?.pendingPairing?.id == id else { return }
+      self?.handoffPINPeerID = nil
       self?.pendingPairing = nil
     })
   }
@@ -300,7 +317,7 @@ final class ContinuityManager: ObservableObject {
     }
     guard !Task.isCancelled, handoffGeneration == generation else { throw CancellationError() }
     ICubeHandoffGrants.remember(peer)
-    pendingPairing = nil
+    if handoffPINPeerID == peer.pid, pendingPairing?.informational == true { pendingPairing?.respond(true) }
     await trustStore.add(.init(id: peer.pid, name: peer.name, publicKey: peer.publicKey))
     await refreshTrustedPeers()
   }

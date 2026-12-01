@@ -51,7 +51,6 @@ final class ICubeHandoffReceiver: ObservableObject {
   private func launch(_ game: URL, state: URL?) {
     TVLibraryBridge.rescanLocalAndFetchMetadata {}
     SaveStateService.skipResumeOnce = state == nil
-    SaveStateService.skipResumeOnce = state == nil
     SaveStateService.pendingBootStatePath = state?.path
     phase = .finished
     TVEmulationBridge.launchGame(atPath: game.path)
@@ -120,7 +119,13 @@ final class ICubeHandoffReceiver: ObservableObject {
           }
           var state: URL?
           if let descriptor = files.first(where: { $0.kind == kind }) {
-            state = try await Self.fetch(descriptor, ext: "s99", connection: connection, key: session.key, token: grant.token)
+            do {
+              state = try await Self.fetch(descriptor, ext: "s99", connection: connection, key: session.key, token: grant.token)
+            } catch {
+              try Task.checkCancellation()
+              if descriptor.required { throw error }
+              // The verified game stays available through the game-only confirmation.
+            }
           }
           return (boot, state)
         }

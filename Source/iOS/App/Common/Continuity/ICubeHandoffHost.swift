@@ -192,7 +192,9 @@ actor ICubePendingApprovals {
   }
 
   private func expire(_ ticket: String) {
-    entries.removeValue(forKey: ticket)?.task.cancel()
+    guard let entry = entries.removeValue(forKey: ticket) else { return }
+    entry.task.cancel()
+    entry.expiry.cancel()
   }
 
   func stop() {
@@ -219,7 +221,7 @@ struct ICubeApprovalConnection: ContinuityV2AccessClient.Connection {
       start.headers["prefer"] = "respond-async"
     }
     let response = try await connection.sendAuthenticated(start, peer: peer)
-    guard response.status == 202 else { return response }
+    guard response.status == 202, start.header("Prefer") == "respond-async" else { return response }
     guard let ticket = String(data: response.body, encoding: .utf8), UUID(uuidString: ticket) != nil else {
       throw URLError(.badServerResponse)
     }
