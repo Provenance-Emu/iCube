@@ -118,11 +118,7 @@ jobs:
     name: Archive and upload (${{ matrix.platform }})
     needs: plan
     if: needs.plan.outputs.should_build == 'true'
-    # GitHub's xcode-27 image + Xcode 27.1. iOS 27 boxes apps built with an SDK before 27.1 on
-    # the iPhone Duo: pillarboxed on the inner screen, a blank strip on the outer one. The
-    # standard macos-26 image stops at Xcode 26.x, so it cannot ship a Duo-native build.
-    # (An availability guard cannot conjure a symbol the SDK does not ship, which is why the
-    # SDK is pinned at all: macos-15's iOS 18.5 SDK broke both legs on iOS 26 APIs.)
+    # iPhone Duo archives require the iOS 27.1 SDK or later.
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
     # ["self-hosted","studio"]) to run this job on the Mac Studio; leave it unset to use
     # GitHub-hosted xcode-27. Pull requests from forks ALWAYS run on the hosted runner -
@@ -169,7 +165,7 @@ jobs:
             exit 1
           fi
           echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEV" xcodebuild -version
+          DEVELOPER_DIR="$DEV" xcodebuild -version | grep -E '^Xcode 27([.]|$)'
           # Xcode 26+ ships the Metal compiler as a separate component. The Studio's Xcode 27
           # had none ("cannot execute tool 'metal' due to missing Metal Toolchain"), and every
           # app build compiles shaders. Installed system-wide, so this is a no-op once present.

@@ -44,10 +44,13 @@ enum SkinMount {
   /// The skin the player picked for this pad kind and orientation, or `.programmatic` when there is none, its files are
   /// gone, or it has no layout for this device and orientation. Read-only: it runs while the game screen draws, where
   /// publishing a library change would be a view-update violation (`forgetDeadSelections` clears dead picks).
-  static func overlayChoice(padKind: TouchOverlayPadKind, orientation: TouchOverlayOrientation, library: SkinLibrary,
+  static func overlayChoice(padKind: TouchOverlayPadKind, orientation: TouchOverlayOrientation, family: SkinFamily? = nil, library: SkinLibrary,
                             isPad: Bool = UIDevice.current.userInterfaceIdiom == .pad) -> OverlayChoice {
+    if let family, let skin = library.selectedSkin(for: padKind, orientation: orientation, family: family),
+       supports(skin, orientation: orientation, isPad: isPad) {
+      return .skin(skin)
+    }
     guard let skin = library.selectedSkin(for: padKind, orientation: orientation),
-          info(for: skin) != nil,
           supports(skin, orientation: orientation, isPad: isPad) else { return .programmatic }
     return .skin(skin)
   }
@@ -64,8 +67,12 @@ enum SkinMount {
   static func forgetDeadSelections(in library: SkinLibrary) {
     for padKind in TouchOverlayPadKind.allCases {
       for orientation in TouchOverlayOrientation.allCases {
-        guard let skin = library.selectedSkin(for: padKind, orientation: orientation), info(for: skin) == nil else { continue }
-        library.select(nil, for: padKind, orientation: orientation)
+        let families: [SkinFamily?] = [nil] + SkinFamily.allCases.map(Optional.some)
+        for family in families {
+          guard let skin = library.selectedSkin(for: padKind, orientation: orientation, family: family),
+                info(for: skin) == nil else { continue }
+          library.select(nil, for: padKind, orientation: orientation, family: family)
+        }
       }
     }
   }

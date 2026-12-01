@@ -457,7 +457,11 @@ let iCube = Target.target(
         // WidgetKit for `EcosystemSurfaceRefresher`'s `WidgetCenter.reloadTimelines(ofKind:)` call
         // after every snapshot write. iOS/Catalyst only — RecentGamesWidget doesn't exist on tvOS.
         .sdk(name: "WidgetKit", type: .framework, condition: .when([.ios, .catalyst])),
-    ] + (APP_EMBEDS_APPEX ? [.target(name: "LiveActivityExtension", condition: .when([.ios]))] : [])
+    ] + (APP_EMBEDS_APPEX ? [
+        .target(name: "LiveActivityExtension", condition: .when([.ios])),
+        // Embed the widget's binary frameworks in the containing app's Frameworks directory.
+        .package(product: "PVWidgets", type: .runtime, condition: .when([.ios])),
+    ] : [])
       + [.target(name: "iCubeTopShelf", condition: .when([.tvos]))]
       + [.target(name: "iCubeThumbnail", condition: .when([.ios, .catalyst]))]
       + [.target(name: "iCubeQuickLookPreview", condition: .when([.ios, .catalyst]))],
