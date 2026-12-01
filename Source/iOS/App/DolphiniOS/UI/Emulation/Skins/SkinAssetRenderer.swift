@@ -51,14 +51,22 @@ enum SkinAssetRenderer {
     let key = cacheKey(for: url, size: size, scale: scale)
     if let cached = cache.object(forKey: key) { return cached }
 
-    let image: UIImage?
-    if url.pathExtension.lowercased() == pdfExtension {
-      image = rasterizePDF(at: url, size: size, scale: scale)
-    } else {
-      image = decodeRaster(at: url, size: size, scale: scale)
-    }
+    let image = decode(at: url, size: size, scale: scale)
     if let image { cache.setObject(image, forKey: key, cost: cacheCost(of: image)) }
     return image
+  }
+
+  /// A background scan may finish after a reimport cleared the display cache.
+  static func imageForBackgroundScan(named name: String, in directory: URL, size: CGSize) -> UIImage? {
+    guard size.width > 0, size.height > 0, let url = resolvedURL(named: name, in: directory) else { return nil }
+    return decode(at: url, size: size, scale: 1)
+  }
+
+  private static func decode(at url: URL, size: CGSize, scale: CGFloat) -> UIImage? {
+    if url.pathExtension.lowercased() == pdfExtension {
+      return rasterizePDF(at: url, size: size, scale: scale)
+    }
+    return decodeRaster(at: url, size: size, scale: scale)
   }
 
   // MARK: - Path safety

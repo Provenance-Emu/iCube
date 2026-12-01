@@ -241,6 +241,14 @@ final class SkinMountTests: XCTestCase {
 
   // MARK: Caches
 
+  private func reimport(_ skin: InstalledSkin, update: (URL) throws -> Void = { _ in }) throws {
+    let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: staged) }
+    try FileManager.default.copyItem(at: skin.directory, to: staged)
+    try update(staged)
+    try library.importUnpackedSkin(from: staged)
+  }
+
   func testLibraryChangeDropsTheParsedInfoOfAReimportedSkin() throws {
     let pocket = try skin("pocket")
     let canvas = CGSize(width: 200, height: 400)
@@ -250,11 +258,12 @@ final class SkinMountTests: XCTestCase {
     try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: infoURL.path)
     SkinMount.clearInfoCache()
     XCTAssertNotNil(SkinMount.gamePictureFrame(for: pocket, canvas: canvas, isPad: false))
-    try Self.screenlessInfo.write(to: infoURL, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: infoURL.path)
-    XCTAssertNotNil(SkinMount.gamePictureFrame(for: pocket, canvas: canvas, isPad: false), "the stale parse is still served")
-
     library.select(try skin("bare"), for: .gameCube, orientation: .landscape)
+    try reimport(pocket) { staged in
+      let replacement = staged.appendingPathComponent(Self.infoFileName)
+      try Self.screenlessInfo.replacingOccurrences(of: "bare", with: "pocket").write(to: replacement, atomically: true, encoding: .utf8)
+      try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: replacement.path)
+    }
     XCTAssertNil(SkinMount.gamePictureFrame(for: pocket, canvas: canvas, isPad: false))
   }
 
@@ -267,6 +276,8 @@ final class SkinMountTests: XCTestCase {
     XCTAssertTrue(first === SkinAssetRenderer.image(named: "art.png", in: pocket.directory, size: size, scale: 1))
 
     library.select(try skin("bare"), for: .gameCube, orientation: .landscape)
+    XCTAssertTrue(first === SkinAssetRenderer.image(named: "art.png", in: pocket.directory, size: size, scale: 1))
+    try reimport(pocket)
     XCTAssertFalse(first === SkinAssetRenderer.image(named: "art.png", in: pocket.directory, size: size, scale: 1))
   }
 
@@ -281,7 +292,7 @@ final class SkinMountTests: XCTestCase {
 
     // A library change (e.g. the skin re-imported) drops the renderer's cache and bumps the
     // generation, so the knob reads its art again instead of keeping the old image.
-    library.select(try skin("bare"), for: .gameCube, orientation: .landscape)
+    try reimport(pocket)
     XCTAssertFalse(first === art.image(named: "knob.png", in: pocket.directory, size: size, scale: 1, generation: 1))
   }
 }

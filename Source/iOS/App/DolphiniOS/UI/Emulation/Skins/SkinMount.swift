@@ -124,7 +124,7 @@ enum SkinMount {
     // Some control-only skins supply a fully transparent bitmap as their background.
     // Inspect its alpha once, using the same bounded decoder as the overlay.
     let clear: Bool
-    if let image = SkinAssetRenderer.image(named: name, in: directory, size: size, scale: 1)?.cgImage,
+    if let image = SkinAssetRenderer.imageForBackgroundScan(named: name, in: directory, size: size)?.cgImage,
        let alpha = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue), let bytes = alpha.data {
       alpha.clear(CGRect(x: 0, y: 0, width: image.width, height: image.height))
