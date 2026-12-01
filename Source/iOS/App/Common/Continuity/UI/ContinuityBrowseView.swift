@@ -113,11 +113,12 @@ struct ContinuityBrowseView: View {
             }
           }
         }
-        if manager.handoffPeers.isEmpty && manager.browsePeers.isEmpty && manager.discoveredPeers.allSatisfy({ $0.advertisement?.sharesLibrary != true }) {
+        let libraries = manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }
+        if manager.handoffPeers.isEmpty && manager.browsePeers.isEmpty && libraries.isEmpty {
           Text(L("Looking for other devices running iCube on this network…"))
             .foregroundColor(.secondary)
         } else {
-          ForEach(manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }) { peer in
+          ForEach(libraries) { peer in
             NavigationLink(destination: ContinuityPeerDetailView(peer: peer)) {
               ContinuityPeerRow(peer: peer)
             }

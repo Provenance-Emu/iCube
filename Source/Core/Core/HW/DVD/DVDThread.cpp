@@ -57,6 +57,7 @@ void DVDThread::Stop()
   m_result_map.clear();
 
   m_disc.reset();
+  ++m_medium_generation;
 }
 
 void DVDThread::DoState(PointerWrap& p)
@@ -86,7 +87,10 @@ void DVDThread::DoState(PointerWrap& p)
     if (had_disc)
       PanicAlertFmtT("An inserted disc was expected but not found.");
     else
+    {
       m_disc.reset();
+      ++m_medium_generation;
+    }
   }
 
   // TODO: Savestates can be smaller if the buffers of results aren't saved,
