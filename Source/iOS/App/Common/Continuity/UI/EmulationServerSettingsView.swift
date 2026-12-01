@@ -238,7 +238,12 @@ struct EmulationServerConnectionFields: View {
       if connection != nil { ProgressView() }
       if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
     }
-    .onChange(of: address) { allowPairingHTTP = false }
+    .onChange(of: address) {
+      allowPairingHTTP = false
+      requiresCredential = false
+      token = ""
+      errorMessage = nil
+    }
     .sheet(item: $pairing) { server in
       if let client = try? DevicePairingClient(origin: server.origin, allowHTTP: allowPairingHTTP) {
         let name = String(format: L("iCube on %@"), ICubeDeviceName.current())
@@ -287,7 +292,7 @@ struct EmulationServerConnectionFields: View {
       if server.origin.scheme == "http" {
         Toggle(L("Allow pairing over local HTTP"), isOn: $allowPairingHTTP)
       }
-      Button(L("Request Access")) { pair() }
+      Button(L("Pair with PIN")) { pair() }
         .disabled(connection != nil)
     }
     if discoveredServer == nil || requiresCredential {
@@ -314,20 +319,28 @@ struct EmulationServerConnectionFields: View {
   private func connect() {
     guard connection == nil else { return }
     errorMessage = nil
+    let attemptedAddress = address
+    let entered = token.trimmingCharacters(in: .whitespacesAndNewlines)
+    let target = Result { try discoveredServer ?? EmulationServer(address: attemptedAddress) }
     connection = Task {
       defer { connection = nil }
       do {
-        let server = try discoveredServer ?? EmulationServer(address: address)
-        let entered = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let server = try target.get()
         let credential = entered.isEmpty ? KeychainService.getPassword(for: server.id) : entered
         if let credential, !EmulationServerLibrary.isValidToken(credential) {
           throw EmulationServerLibrary.ServerError.accessDenied
         }
         try await finish(server, token: credential)
       } catch EmulationServerLibrary.ServerError.accessDenied {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, address == attemptedAddress else { return }
         requiresCredential = true
-        errorMessage = L("This server requires sign-in.")
+        if entered.isEmpty,
+           let server = try? target.get(),
+           server.origin.scheme == "https" || allowPairingHTTP {
+          pairing = server
+        } else {
+          errorMessage = L("Pair with a PIN or enter a read token to browse this server.")
+        }
       } catch let error as URLError where error.code == .appTransportSecurityRequiresSecureConnection {
         if !Task.isCancelled {
           errorMessage = L("Use HTTPS, a local IP address, or a .local hostname for this server.")

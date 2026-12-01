@@ -543,7 +543,7 @@ struct ShaderQuickPickerView: View {
       }
       .padding(16)
     }
-    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    .clipShape(RoundedRectangle(cornerRadius: ICubeDesign.Radius.large.rawValue, style: .continuous))
     .padding(.horizontal, 16)
   }
   #endif
