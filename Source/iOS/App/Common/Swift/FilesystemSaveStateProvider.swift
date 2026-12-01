@@ -142,7 +142,7 @@ public final class FilesystemSaveStateProvider: SaveStateProviding {
   func matchesSlot(_ state: SaveStateInfo, gameID: String) -> Bool {
     guard state.gameID == gameID, let slot = state.slot, slot > 0,
           state.path.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path ==
-            root.standardizedFileURL.resolvingSymlinksInPath().path,
+          root.standardizedFileURL.resolvingSymlinksInPath().path,
           Self.isCommittedStateFileName(state.path.lastPathComponent) else { return false }
     let (fileGameID, fileSlot, _, _) = Self.association(
       for: state.path, metadata: SaveStateMetadataStore.read(forStateFile: state.path))
