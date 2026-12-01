@@ -195,6 +195,31 @@ final class SkinStoreInstallerTests: XCTestCase {
     XCTAssertEqual(record().load(), [SkinCatalogFixture.n64PackID: "com.joemattiello.icube.testcube-gamecube"])
   }
 
+  func testLibraryInstallStepInstallsNESSkinWithoutRetargeting() async throws {
+    let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "TestCube", withExtension: "deltaskin", subdirectory: "Skins"))
+    let packed = scratch.appendingPathComponent("NES", isDirectory: true)
+    try FileManager.default.copyItem(at: fixture, to: packed)
+    let infoURL = packed.appendingPathComponent("info.json")
+    let json = try String(contentsOf: infoURL, encoding: .utf8)
+      .replacingOccurrences(of: "public.aoshuang.game.ngc", with: "com.rileytestut.delta.game.nes")
+    try json.write(to: infoURL, atomically: true, encoding: .utf8)
+    let archive = scratch.appendingPathComponent("nes.deltaskin")
+    try Zip.zipFiles(paths: FileManager.default.contentsOfDirectory(at: packed, includingPropertiesForKeys: nil),
+                     zipFilePath: archive, password: nil, progress: nil)
+
+    let root = scratch.appendingPathComponent("Skins")
+    let library = SkinLibrary(rootURL: root)
+    let installer = makeInstaller(downloader: FakeDownloader(source: archive), record: record(),
+                                  installStep: SkinStoreInstaller.libraryInstallStep(library, policy: .iCube))
+    let nes = try entry(id: "test-nes", systems: ["nes"], url: "https://example.com/nes.deltaskin")
+    await installer.install(nes)
+
+    XCTAssertEqual(installer.state(for: nes), .installed)
+    let installed = try XCTUnwrap(SkinLibrary(rootURL: root).skins.first)
+    XCTAssertEqual(installed.id, "com.joemattiello.icube.testcube")
+    XCTAssertEqual(installed.gameType, .nes)
+  }
+
   /// A player who installed from the store before the move: `store.json` in the old format and the skin's folder in
   /// the library. The new installer must read the record as it is, show the entry installed, and keep it through a
   /// reconcile against the library's skins.

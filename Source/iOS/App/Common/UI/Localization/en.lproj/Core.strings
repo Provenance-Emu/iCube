@@ -6133,3 +6133,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Add the original game to your library to load this save state." = "Add the original game to your library to load this save state.";
 
 "Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";
+
+"Controls layout" = "Controls layout";
+"GameCube or Wii" = "GameCube or Wii";
+"Game type" = "Game type";
+"All games" = "All games";
+"Same as all games" = "Same as all games";
+"Virtual Console skins" = "Virtual Console skins";
+"No skins for this controller and orientation." = "No skins for this controller and orientation.";

@@ -81,13 +81,14 @@ final class SkinLibrary: ObservableObject {
   @Published private(set) var skins: [InstalledSkin] = []
 
   private let rootURL: URL
-  /// `"<padKind>.<orientation>"` (see `TouchOverlayLayoutStore.key`) to the chosen skin's identifier.
+  /// `"<padKind>.<orientation>"`, with a family suffix for a family pick, to the chosen skin's identifier.
   @Published private var selection: [String: String] = [:]
 
   init(rootURL: URL) {
     self.rootURL = rootURL
     skins = Self.scan(rootURL)
     selection = Self.loadSelection(from: rootURL.appendingPathComponent(Self.selectionFileName))
+    migrateLegacyFamilySelections()
   }
 
   /// Pure path arithmetic, so default arguments can call it off the main actor.
@@ -152,6 +153,7 @@ final class SkinLibrary: ObservableObject {
 
     let installed = InstalledSkin(id: info.identifier, name: info.name, gameType: info.gameType, directory: destination)
     skins = Self.scan(rootURL)
+    migrateLegacyFamilySelections()
     announceChange()
     return installed
   }
@@ -169,24 +171,51 @@ final class SkinLibrary: ObservableObject {
 
   // MARK: - Selection
 
-  func selectedSkin(for padKind: TouchOverlayPadKind, orientation: TouchOverlayOrientation) -> InstalledSkin? {
-    guard let id = selection[TouchOverlayLayoutStore.key(padKind, orientation)] else { return nil }
-    return skins.first { $0.id == id }
-  }
-
-  /// Whether any pad kind has a skin picked for `orientation`. A dictionary scan, cheap enough for a view body: it answers
-  /// "is a skin possibly in play" before anything costlier (such as asking which pad kind shows) is worth doing.
-  func hasSelection(orientation: TouchOverlayOrientation) -> Bool {
-    TouchOverlayPadKind.allCases.contains { selection[TouchOverlayLayoutStore.key($0, orientation)] != nil }
-  }
-
-  /// Picks `skin` for a pad kind and orientation, or clears the pick with `nil`. Announces only a real change.
-  /// A skin whose game type cannot serve the pad kind is ignored.
-  func select(_ skin: InstalledSkin?, for padKind: TouchOverlayPadKind, orientation: TouchOverlayOrientation) {
+  private func selectionKey(_ padKind: TouchOverlayPadKind, _ orientation: TouchOverlayOrientation, _ family: SkinFamily?) -> String {
     let key = TouchOverlayLayoutStore.key(padKind, orientation)
+    return family.map { key + "." + $0.rawValue } ?? key
+  }
+
+  /// Earlier versions let NES and SNES skins occupy the default slot. Move those picks into their
+  /// family slots without replacing a family pick already present in the saved file.
+  private func migrateLegacyFamilySelections() {
+    var migrated = selection
+    for padKind in TouchOverlayPadKind.allCases {
+      for orientation in TouchOverlayOrientation.allCases {
+        let defaultKey = selectionKey(padKind, orientation, nil)
+        guard let id = selection[defaultKey],
+              let skin = skins.first(where: { $0.id == id }),
+              let family = SkinFamily(gameType: skin.gameType) else { continue }
+        let familyKey = selectionKey(padKind, orientation, family)
+        if selectedSkin(for: padKind, orientation: orientation, family: family) == nil, skin.gameType.padKinds.contains(padKind) {
+          migrated[familyKey] = id
+        }
+        migrated[defaultKey] = nil
+      }
+    }
+    guard migrated != selection else { return }
+    selection = migrated
+    saveSelection()
+  }
+
+  func selectedSkin(for padKind: TouchOverlayPadKind, orientation: TouchOverlayOrientation, family: SkinFamily? = nil) -> InstalledSkin? {
+    guard let id = selection[selectionKey(padKind, orientation, family)] else { return nil }
+    return skins.first { $0.id == id && SkinFamily(gameType: $0.gameType) == family && $0.gameType.padKinds.contains(padKind) }
+  }
+
+  /// Skip resolving the active pad if neither its family nor the default could have a pick.
+  func hasSelection(orientation: TouchOverlayOrientation, family: SkinFamily? = nil) -> Bool {
+    TouchOverlayPadKind.allCases.contains {
+      selection[selectionKey($0, orientation, family)] != nil || selection[selectionKey($0, orientation, nil)] != nil
+    }
+  }
+
+  /// Picks or clears a skin for a pad kind, orientation and game family.
+  func select(_ skin: InstalledSkin?, for padKind: TouchOverlayPadKind, orientation: TouchOverlayOrientation, family: SkinFamily? = nil) {
+    let key = selectionKey(padKind, orientation, family)
     let picked: String?
     if let skin {
-      guard skin.gameType.padKinds.contains(padKind) else { return }
+      guard skin.gameType.padKinds.contains(padKind), SkinFamily(gameType: skin.gameType) == family else { return }
       picked = skin.id
     } else {
       picked = nil

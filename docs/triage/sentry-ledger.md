@@ -8,7 +8,7 @@ Whoever handles a triage report updates this file in the same change as the fix 
 not to fix). A row needs evidence: a commit, a symbolicated frame, or the build an event came from.
 A hypothesis that nobody has checked does not belong here.
 
-Last reviewed: 2026-11-29.
+Last reviewed: 2026-11-30.
 
 ## Reading a build
 
@@ -90,8 +90,10 @@ TestFlight "fixed in" is the commit's Unix time: any TestFlight build numbered a
 | Issues | Evidence so far | Report again when |
 |---|---|---|
 | [ICUBE-W0](https://provenance-emu.sentry.io/issues/7873243383/) | TestFlight crash build 1795890646, event `dc5c3042ac9a4a108acf4c8139302b45`: scene-create watchdog after 19.08 seconds. A UUID-matched dSYM resolves the app frames to `BackgroundGameDownloader.activate()` creating a background URLSession from `AppDelegate.application(_:didFinishLaunchingWithOptions:)`. | Verify app launch and download reconciliation on a build with off-main session creation. |
+| [ICUBE-X0](https://provenance-emu.sentry.io/issues/7875439381/) | Nov 30: 16 reports from one re-signed bundle on sideload 809 (`8b2c979597`). In event `756009156cf34b14ac53718dd225a87d`, dyld aborted loading LiveActivityExtension because `@rpath/PVWidgetsLayout.framework/PVWidgetsLayout` was missing. The [published IPA](https://github.com/Provenance-Emu/iCube/actions/runs/46397720819) links both PVWidgets frameworks from the extension and ships neither. | Check both frameworks in the first IPA with the iOS host runtime dependency, then launch its widget after re-signing. |
 | ICUBE-QD `MetricKit crash: SIGKILL / EXC_CRASH in unknown` | Four events whose frames did not parse. Three are iCube builds 546 and 1795200341, both older than the ICUBE-Q4 launch-watchdog fix and first seen the same day, so probably that kill; unproven without frames. The fourth has `crash.build` 3.8.11, a LiveContainer host. | An event whose `crash.build` is sideload 549 or later, or TestFlight 1795417420 or later. |
 | [ICUBE-W4](https://provenance-emu.sentry.io/issues/7873399542/) | Sideload 676 (`08ff46b`, re-signed, TXM) faulted in `ARM64CodeBlock::PoisonMemory` during vertex-loader construction. The TXM allocator can return null, and the loader previously attempted to write code after failed allocation. The stack does not establish why the target address was unmapped. | Check for recurrence on a build with the NEON fallback. |
+| [ICUBE-Q2](https://provenance-emu.sentry.io/issues/7858172096/) | Six events in the Nov 30 48-hour sweep. Latest crash build 1795777570 records a five-second process-exit watchdog (0x8BADF00D) with a core frame under UIKit. The synchronous termination path could exceed its budget in Core::Stop itself, before the old deadline started. The core offset remains unsymbolicated. | Check for recurrence in a build with the bounded termination wait. |
 | ICUBE-R9 hang, `PlayerScreenModelBuilder.buttonSections` | One event, iPad on iOS 17.2. The frame is a single `String(format:)`; `PlayerScreenView.body` rebuilds the whole menu model on every state change, which is the suspect, unproven. | A second user, or an event with a different top frame under the same `body`. |
 | ICUBE-R5 hang, `EmulationScreen.body` | One event, seconds after a cold launch of TestFlight 1794551144, a build that still had the ICUBE-Q4 launch block. Probably the same block seen by the hang detector. | An event from TestFlight 1795417420 or later. |
 | ICUBE-MC `ServiceManager.applicationWillTerminate` | Two events in three weeks, both TrollStore with legacy JIT, both while the app was being terminated: `objc_msgSend` jumped to a garbage address during a `respondsToSelector:` check. The user saw nothing. | An event from a build that is not TrollStore, or more than five users. |
