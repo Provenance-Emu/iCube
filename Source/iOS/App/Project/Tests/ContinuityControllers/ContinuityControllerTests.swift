@@ -116,18 +116,20 @@ private actor PeerTransport: ContinuityTransport {
     .init(sessionId: "s", token: token, game: nil, urlCandidates: [URL(string: "http://peer.local")!], sharesLibrary: true)
   }
 
-  func testLiveOfferExpiresWhenDolphinBootChanges() async {
+  func testLiveOfferExpiresWhenDolphinBootChanges() async throws {
     let host = ICubeLiveHandoff()
     let session = ContinuityV2Session(key: "GALE01", identity: .init(system: "com.provenance.gamecube", title: "Test", sizeBytes: 3))
     let game = UserFolderUtil.root.appendingPathComponent("Software/example.iso")
+    try Data([1, 2, 3]).write(to: game)
+    let digest = try ContinuityFileDigestCache.shared.digest(at: game)
     let boot = TVEmulationBridge.currentSessionIdentifier()
-    await host.begin(session, boot: boot, disc: game)
+    await host.begin(session, boot: boot, disc: game, digest: digest)
     let original = await host.currentSession()
     XCTAssertEqual(original?.description, session)
-    await host.begin(session, boot: boot, disc: game)
+    await host.begin(session, boot: boot, disc: game, digest: digest)
     let replacement = await host.currentSession()
     XCTAssertNotEqual(original?.id, replacement?.id)
-    await host.begin(session, boot: boot + 1, disc: game)
+    await host.begin(session, boot: boot + 1, disc: game, digest: digest)
     let stale = await host.currentSession()
     XCTAssertNil(stale)
     await host.end()

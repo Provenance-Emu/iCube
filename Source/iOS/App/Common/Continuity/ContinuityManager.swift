@@ -228,9 +228,15 @@ final class ContinuityManager: ObservableObject {
     await previous?.stop()
     guard generation == handoffGeneration else { return }
     lastError = nil
-    await liveHandoff.begin(session, boot: boot, disc: URL(fileURLWithPath: game.filePath))
-    guard generation == handoffGeneration else { return }
     do {
+      let disc = URL(fileURLWithPath: game.filePath)
+      let digest = try await Task.detached(priority: .utility) {
+        try ContinuityFileDigestCache.shared.digest(at: disc)
+      }.value
+      guard generation == handoffGeneration else { return }
+      guard boot == TVEmulationBridge.currentSessionIdentifier() else { throw CancellationError() }
+      await liveHandoff.begin(session, boot: boot, disc: disc, digest: digest)
+      guard generation == handoffGeneration else { return }
       let host = try makeSecureHost(generation: generation)
       handoffHost = host
       try await host.start(session: session, device: Self.deviceTypeCode())

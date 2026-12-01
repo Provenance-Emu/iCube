@@ -10,6 +10,7 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
     let session: ContinuityV2ActiveSession
     let boot: UInt64
     let disc: URL
+    let digest: ContinuityFileDigestCache.Digest
   }
 
   private var offer: Offer?
@@ -24,8 +25,8 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
     return .init(key: UUID().uuidString, identity: identity)
   }
 
-  func begin(_ session: ContinuityV2Session, boot: UInt64, disc: URL) {
-    offer = Offer(session: .init(description: session), boot: boot, disc: disc)
+  func begin(_ session: ContinuityV2Session, boot: UInt64, disc: URL, digest: ContinuityFileDigestCache.Digest) {
+    offer = Offer(session: .init(description: session), boot: boot, disc: disc, digest: digest)
   }
 
   func end() { offer = nil }
@@ -40,7 +41,8 @@ actor ICubeLiveHandoff: ContinuityV2SessionProviding {
   func mint(_ session: ContinuityV2ActiveSession, grant: ContinuityV2HostAuthorization.Grant) async throws -> ContinuityV2HostedTransfer? {
     guard let current = offer, current.session.id == session.id, await currentSession()?.id == session.id else { return nil }
     let identity = session.description.identity
-    let disc = try ContinuityFileDigestCache.shared.digest(at: current.disc)
+    let disc = current.digest
+    guard try ContinuityFileDigestCache.fingerprint(at: current.disc) == disc.fingerprint else { return nil }
     guard UInt64(exactly: disc.fingerprint.size) == identity.sizeBytes else { return nil }
     let name = current.disc.lastPathComponent
     var files = [ContinuityV2TransferManifest.File(path: name, kind: "game", sizeBytes: identity.sizeBytes, sha256: disc.sha256, required: true)]
