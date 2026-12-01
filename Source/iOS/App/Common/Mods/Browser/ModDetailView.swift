@@ -233,24 +233,24 @@ struct ModFileView: View {
               selectedInstructionText = classification.instructions
               showInstructions = true
             }
-              .sheet(isPresented: $showInstructions) {
-                NavigationStack {
-                  List {
-                    ForEach(classification.additionalInstructionFiles, id: \.self) { url in
-                      Button(url.pathComponents.suffix(2).joined(separator: "/")) {
-                        selectedInstructionText = ModPackageClassifier.instructionPreview(at: url) ?? L("Unavailable")
-                      }
+            .sheet(isPresented: $showInstructions) {
+              NavigationStack {
+                List {
+                  ForEach(classification.additionalInstructionFiles, id: \.self) { url in
+                    Button(url.pathComponents.suffix(2).joined(separator: "/")) {
+                      selectedInstructionText = ModPackageClassifier.instructionPreview(at: url) ?? L("Unavailable")
                     }
-                    if let selectedInstructionText { Text(verbatim: selectedInstructionText) }
                   }
-                    .navigationTitle(L("Installation Instructions"))
-                    .toolbar {
-                      ToolbarItem(placement: .confirmationAction) {
-                        Button(L("Done")) { showInstructions = false }
-                      }
-                    }
+                  if let selectedInstructionText { Text(verbatim: selectedInstructionText) }
+                }
+                .navigationTitle(L("Installation Instructions"))
+                .toolbar {
+                  ToolbarItem(placement: .confirmationAction) {
+                    Button(L("Done")) { showInstructions = false }
+                  }
                 }
               }
+            }
           }
         }
         if !model.codeNames.isEmpty {
