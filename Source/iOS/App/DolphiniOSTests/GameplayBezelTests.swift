@@ -30,25 +30,6 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertEqual(ICubeBezels.renderScale(displayScale: 2, builtInPad: false, scene: true, filterPath: preset), 2)
   }
 
-  func testFlatUnlitLCDWithAnArtworkFrameNeedsNoLiveScene() throws {
-    let plain: [String: Float] = [
-      "h_curvature": 0, "bz_ref_str": 0, "bz_shine": 0, "bz_ambient": 0,
-      "bz_inner_bezel_x": 0, "bz_inner_bezel_y": 0, "bz_middle_bezel_x": 0, "bz_middle_bezel_y": 0,
-      "bz_outer_bezel_x": 0, "bz_outer_bezel_y": 0
-    ]
-    let lcd = try makeBezel(frame: plain)
-    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: lcd, lightsRoom: false, flatGlass: false, effect: .automatic))
-    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: lcd, lightsRoom: true, flatGlass: false, effect: .automatic))
-    for parameter in ["bz_ref_str", "bz_shine", "bz_ambient", "h_curvature", "bz_middle_bezel_x"] {
-      let live = try makeBezel(frame: plain.merging([parameter: 0.1]) { _, value in value })
-      XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: live, lightsRoom: false, flatGlass: false, effect: .automatic), parameter)
-    }
-    var defaultsToReflective = plain
-    defaultsToReflective.removeValue(forKey: "bz_ref_str")
-    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: try makeBezel(frame: defaultsToReflective),
-                                            lightsRoom: false, flatGlass: true, effect: .none))
-  }
-
   func testStandaloneCRTUsesSharedCabinetCompositorInNoneAndHostModes() throws {
     let preset = TVBezel(presetID: TVBezelShader.ambientID, name: "uBorder Ambient")
     var request = GameplayBezelRenderer.Request(
@@ -57,7 +38,7 @@ final class GameplayBezelTests: XCTestCase {
     let legacy = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.ambientID })
     for effect in [ICubeBezels.ScreenEffect.none, .passthrough] {
       request.screenEffect = effect
-      XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: true, effect: effect))
+      XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: preset, effect: effect))
       let fallback = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.bezelOnlyID })
       XCTAssertEqual(fallback.presetID, TVBezelShader.bezelOnlyID)
       XCTAssertEqual(fallback.tubeRect, legacy.tubeRect)
@@ -70,7 +51,7 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertEqual(ICubeBezels.ScreenEffect.builtin.pictureShader(for: preset), .off)
 
     let unknown = TVBezel(presetID: TVBezelShader.presetID(libraryPath: "bezel/unknown"), name: "Unknown")
-    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: unknown, lightsRoom: false, flatGlass: true, effect: .none))
+    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: unknown, effect: .none))
   }
 
   func testScreenEffectChoosesExactlyOnePictureSource() throws {
@@ -91,7 +72,7 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertEqual(scene.presetID, TVBezelShader.bezelOnlyID)
     XCTAssertEqual(scene.values["bz_ref_str"], 0.22)
     XCTAssertNotNil(scene.borderPNG)
-    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: request.bezel, lightsRoom: false, flatGlass: false, effect: .automatic))
+    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: request.bezel, effect: .automatic))
 
     let url = try XCTUnwrap(GameplayBezelRenderer.presetURL(scene.presetID))
     let container = try ZipCompiledShaderContainer.Decoder(url: url)

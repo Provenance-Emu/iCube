@@ -5,6 +5,7 @@ Use the compiler shipped by JoeMatt/slang-shaders-metal at 882a040.
 """
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -20,7 +21,7 @@ ASSETS = HERE.parents[1] / "Assets/compiled_shaders/bezel/uborder/preset_tools"
 def compile_preset(compiler, preset, output, work):
     packed = work / output.name
     subprocess.run([compiler, "compile", "--disable-cache", preset, packed, "2.4"],
-                   cwd=compiler.parent, check=True)
+                   cwd=compiler.parent, env={**os.environ, "SWIFT_DETERMINISTIC_HASHING": "1"}, check=True)
     # The OpenEmu tool does not set stable ZIP timestamps.
     with zipfile.ZipFile(packed) as source, zipfile.ZipFile(output, "w") as dest:
         for name in sorted(source.namelist()):

@@ -542,7 +542,7 @@ struct EmulationScreen: View {
       let flatGlass = bezelScreenEffect.usesFlatGlass ?? bezelHasPictureFilter
       let lightsRoom = bezels.rendersRoomLight(for: bezelScreenEffect)
       if canvas.width > canvas.height, !bezels.sceneUnavailable.contains(bezel.id),
-         ICubeBezels.usesLiveScene(bezel: bezel, lightsRoom: lightsRoom, flatGlass: flatGlass, effect: bezelScreenEffect) {
+         ICubeBezels.usesLiveScene(bezel: bezel, effect: bezelScreenEffect) {
         let bounds = CGRect(x: -insets.leading, y: -insets.top, width: canvas.width, height: canvas.height)
         let sceneCanvas = bezel.presetID == nil ? TVBezelCanvas.size(display: canvas, seat: seat) : TVBezelArtwork.canvas
         let frame = ICubeBezels.aspectFit(aspect: sceneCanvas.width / sceneCanvas.height, in: CGRect(origin: .zero, size: canvas))

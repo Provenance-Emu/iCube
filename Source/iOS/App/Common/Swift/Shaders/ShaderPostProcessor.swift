@@ -88,9 +88,9 @@ import MetalKit
   /// Records a failure where the user can see it: logged once, announced once in a snackbar, and kept
   /// in `lastError` for the pickers. Every caller would otherwise fall back to the unfiltered frame
   /// silently, which is how a missing default.metallib went unnoticed for weeks.
-  private func report(_ message: String) {
+  private func report(_ message: String, storesAsHostError: Bool = true) {
     DispatchQueue.main.async {
-      self.lastError = message
+      if storesAsHostError { self.lastError = message }
       guard self.reportedErrors.insert(message).inserted else { return }
       NSLog("[Shaders] %@", message)
       NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil,
@@ -370,7 +370,8 @@ import MetalKit
         bezelPictureFilter = chain
       } catch {
         bezelPictureFilter = nil
-        NSLog("[Bezels] Could not load the built-in screen shader %@: %@", url.lastPathComponent, String(describing: error))
+        report(String(format: L("Could not load the bezel’s screen shader: %@"),
+                      url.deletingPathExtension().lastPathComponent), storesAsHostError: false)
       }
       return bezelPictureFilter
     }

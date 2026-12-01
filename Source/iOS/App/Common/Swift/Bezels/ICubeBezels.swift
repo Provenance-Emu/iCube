@@ -86,18 +86,11 @@ enum ICubeBezels {
     values[TVBezelShader.presetID(libraryPath: "bezel/uborder/" + item.key)] = item.value
   }
 
-  /// Plain artwork can skip the two live Metal stages when it supplies the whole cabinet and glass.
-  /// A missing parameter keeps the uBorder default, which may still draw that effect.
-  static func usesLiveScene(bezel: TVBezel, lightsRoom: Bool, flatGlass: Bool, effect: ScreenEffect) -> Bool {
+  static func usesLiveScene(bezel: TVBezel, effect: ScreenEffect) -> Bool {
     if let presetID = bezel.presetID {
       return !effect.usesStandaloneArtworkFallback || standaloneArtworkValues[presetID] != nil
     }
-    guard bezel.image == nil else { return false }
-    let frame = bezel.frame
-    guard !lightsRoom, flatGlass || frame[TVBezelShader.glassCurvatureName] == 0 else { return true }
-    return ["bz_ref_str", "bz_shine", "bz_ambient", "bz_inner_bezel_x", "bz_inner_bezel_y",
-            "bz_middle_bezel_x", "bz_middle_bezel_y", "bz_outer_bezel_x", "bz_outer_bezel_y"]
-      .contains { frame[$0] != 0 }
+    return bezel.image == nil
   }
 
   /// Viewport-sized Metal passes scale quadratically with display scale.

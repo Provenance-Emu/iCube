@@ -17,8 +17,8 @@ struct GameplayBezelStrip: View {
   let onClose: () -> Void
   /// "More…": the full list, in the strip's place.
   let onMore: () -> Void
-  /// How close the player sits to a built-in TV (`ICubeBezels.seat`), for the strip's Seat button.
   @AppStorage(ICubeBezels.screenEffectKey) private var screenEffect = ICubeBezels.ScreenEffect.automatic
+  /// How close the player sits to a built-in TV (`ICubeBezels.seat`), for the strip's Seat button.
   @AppStorage(ICubeBezels.seatKey) private var seatRaw = TVBezelSeat.back.rawValue
 
   private var seat: Binding<TVBezelSeat> {
