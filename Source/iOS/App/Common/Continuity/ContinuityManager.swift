@@ -51,8 +51,8 @@ final class ContinuityManager: ObservableObject {
   @Published private(set) var trustedPeers: [TrustedPeer] = []
   @Published private(set) var handoffTrustedPeers: [TrustedPeer] = []
   var pairedDevices: [TrustedPeer] {
-    let existing = Set(trustedPeers.map(\.id))
-    return trustedPeers + handoffTrustedPeers.filter { !existing.contains($0.id) }
+    var keys = Set<Data>()
+    return (trustedPeers + handoffTrustedPeers).filter { keys.insert($0.publicKey).inserted }
   }
 
   private(set) var hasLoadedTrustedPeers = false
@@ -168,10 +168,12 @@ final class ContinuityManager: ObservableObject {
     accountObserver = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
       Task { @MainActor in
         guard let self else { return }
+        let generation = self.handoffGeneration
         let host = self.savedStateHost
         self.savedStateHost = nil
         await self.saveServer?.forgetAllPeers()
         await host?.stop()
+        guard self.handoffGeneration == generation else { return }
         await self.endHandoff()
       }
     }
@@ -237,7 +239,7 @@ final class ContinuityManager: ObservableObject {
       lastError = L("This game cannot be offered to nearby devices.")
       return
     }
-    guard let medium = TVEmulationBridge.handoffMedium(gameID: game.gameID, platform: game.platform, discNumber: game.discNumber, revision: game.revision) else {
+    guard let medium = TVEmulationBridge.handoffMedium(gameID: game.gameID, filePath: game.filePath, discNumber: game.discNumber, revision: game.revision) else {
       lastError = L("This game cannot be offered to nearby devices.")
       return
     }

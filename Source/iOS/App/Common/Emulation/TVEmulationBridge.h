@@ -46,9 +46,9 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 + (uint64_t)currentSessionIdentifier;
 + (uint64_t)currentMediumGeneration;
 + (nullable NSNumber*)handoffMediumForGame:(NSString*)gameID
-                                  platform:(NSInteger)platform
+                                  filePath:(NSString*)filePath
                                 discNumber:(NSInteger)discNumber
-                                  revision:(NSInteger)revision NS_SWIFT_NAME(handoffMedium(gameID:platform:discNumber:revision:));
+                                  revision:(NSInteger)revision NS_SWIFT_NAME(handoffMedium(gameID:filePath:discNumber:revision:));
 + (uint32_t)saveStateFormatVersion;
 /// Run a synchronous slot removal while the current core session is guarded.
 + (BOOL)withCurrentSaveSessionGameID:(NSString*)gameID

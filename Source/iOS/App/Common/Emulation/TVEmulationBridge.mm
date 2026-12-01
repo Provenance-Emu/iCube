@@ -233,7 +233,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 }
 
 + (NSNumber*)handoffMediumForGame:(NSString*)gameID
-                         platform:(NSInteger)platform
+                         filePath:(NSString*)filePath
                        discNumber:(NSInteger)discNumber
                          revision:(NSInteger)revision
 {
@@ -244,9 +244,10 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   if (!Core::IsRunning(system) || ![[self currentGameID] isEqualToString:gameID])
     return nil;
   auto& dvd = system.GetDVDThread();
-  if (platform != static_cast<NSInteger>(DiscIO::Platform::WiiWAD) &&
-      (system.GetDVDInterface().HasPendingDiscChange(guard) || discNumber < 0 || discNumber > UINT8_MAX ||
-       revision < 0 || revision > UINT16_MAX || !dvd.MatchesDisc(gameID.UTF8String, discNumber, revision)))
+  const char* path = filePath.fileSystemRepresentation;
+  if (!path || system.GetDVDInterface().HasPendingDiscChange(guard) || discNumber < 0 ||
+      discNumber > UINT8_MAX || revision < 0 || revision > UINT16_MAX ||
+      !dvd.MatchesDisc(path, gameID.UTF8String, discNumber, revision))
     return nil;
   return @(dvd.GetMediumGeneration());
 }

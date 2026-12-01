@@ -325,10 +325,11 @@ BootParameters::IPL::IPL(DiscIO::Region region_, Disc&& disc_) : IPL(region_)
 // because DVDThread can do whatever it wants to the disc after that.
 static const DiscIO::VolumeDisc* SetDisc(DVD::DVDInterface& dvd_interface,
                                          std::unique_ptr<DiscIO::VolumeDisc> disc,
+                                         const std::string& path,
                                          std::vector<std::string> auto_disc_change_paths = {})
 {
   const DiscIO::VolumeDisc* pointer = disc.get();
-  dvd_interface.SetDisc(std::move(disc), auto_disc_change_paths);
+  dvd_interface.SetDisc(std::move(disc), auto_disc_change_paths, path);
   return pointer;
 }
 
@@ -511,7 +512,7 @@ static void SetDefaultDisc(DVD::DVDInterface& dvd_interface)
 {
   const std::string default_iso = Config::Get(Config::MAIN_DEFAULT_ISO);
   if (!default_iso.empty())
-    SetDisc(dvd_interface, DiscIO::CreateDiscForCore(default_iso));
+    SetDisc(dvd_interface, DiscIO::CreateDiscForCore(default_iso), default_iso);
 }
 
 static void CopyDefaultExceptionHandlers(Core::System& system)
@@ -555,7 +556,8 @@ bool CBoot::BootUp(Core::System& system, const Core::CPUThreadGuard& guard,
     {
       NOTICE_LOG_FMT(BOOT, "Booting from disc: {}", disc.path);
       const DiscIO::VolumeDisc* volume =
-          SetDisc(system.GetDVDInterface(), std::move(disc.volume), disc.auto_disc_change_paths);
+          SetDisc(system.GetDVDInterface(), std::move(disc.volume), disc.path,
+                  disc.auto_disc_change_paths);
       AchievementManager::GetInstance().LoadGame(volume);
 
       if (!volume)
@@ -687,7 +689,7 @@ bool CBoot::BootUp(Core::System& system, const Core::CPUThreadGuard& guard,
         NOTICE_LOG_FMT(BOOT, "Inserting disc: {}", ipl.disc->path);
 
         volume = SetDisc(system.GetDVDInterface(), DiscIO::CreateDiscForCore(ipl.disc->path),
-                         ipl.disc->auto_disc_change_paths);
+                         ipl.disc->path, ipl.disc->auto_disc_change_paths);
       }
 
       AchievementManager::GetInstance().LoadGame(volume);

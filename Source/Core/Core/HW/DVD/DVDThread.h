@@ -5,9 +5,10 @@
 
 #include <atomic>
 #include <map>
-#include <string_view>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -64,7 +65,7 @@ public:
   void Stop();
   void DoState(PointerWrap& p);
 
-  void SetDisc(std::unique_ptr<DiscIO::Volume> disc);
+  void SetDisc(std::unique_ptr<DiscIO::Volume> disc, std::string path);
   bool HasDisc() const;
 
   bool HasWiiHashes() const;
@@ -73,7 +74,7 @@ public:
   IOS::ES::TMDReader GetTMD(const DiscIO::Partition& partition);
   IOS::ES::TicketReader GetTicket(const DiscIO::Partition& partition);
   bool IsInsertedDiscRunning();
-  bool MatchesDisc(std::string_view game_id, u8 number, u16 revision);
+  bool MatchesDisc(std::string_view path, std::string_view game_id, u8 number, u16 revision);
   u64 GetMediumGeneration() const { return m_medium_generation.load(); }
   // This function returns true and calls SConfig::SetRunningGameMetadata(Volume&, Partition&)
   // if both of the following conditions are true:
@@ -136,6 +137,7 @@ private:
   std::map<u64, ReadResult> m_result_map;
 
   std::unique_ptr<DiscIO::Volume> m_disc;
+  std::string m_disc_path;
   std::atomic<u64> m_medium_generation{0};
 
   FileMonitor::FileLogger m_file_logger;

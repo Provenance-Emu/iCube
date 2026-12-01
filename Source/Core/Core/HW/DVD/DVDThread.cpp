@@ -104,10 +104,11 @@ void DVDThread::DoState(PointerWrap& p)
   // was made. Handling that properly may be more effort than it's worth.
 }
 
-void DVDThread::SetDisc(std::unique_ptr<DiscIO::Volume> disc)
+void DVDThread::SetDisc(std::unique_ptr<DiscIO::Volume> disc, std::string path)
 {
   WaitUntilIdle();
   m_disc = std::move(disc);
+  m_disc_path = m_disc ? std::move(path) : std::string{};
   ++m_medium_generation;
 }
 
@@ -146,9 +147,10 @@ IOS::ES::TicketReader DVDThread::GetTicket(const DiscIO::Partition& partition)
   return m_disc->GetTicket(partition);
 }
 
-bool DVDThread::MatchesDisc(std::string_view game_id, u8 number, u16 revision)
+bool DVDThread::MatchesDisc(std::string_view path, std::string_view game_id, u8 number,
+                            u16 revision)
 {
-  if (!m_disc)
+  if (!m_disc || path.empty() || m_disc_path != path)
     return false;
   WaitUntilIdle();
   return m_disc->GetGameID() == game_id && m_disc->GetDiscNumber() == number &&
