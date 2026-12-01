@@ -210,7 +210,7 @@ final class ModPackageClassifierTests: XCTestCase {
     XCTAssertEqual(classify().instructions, kana + "ャ…")
     try XCTUnwrap((kana + "日肀あいう").data(using: .utf16BigEndian)).write(to: file)
     XCTAssertEqual(classify().instructions, kana + "日…")
-    for ending in ["仂耀", "仂迃"] {
+    for ending in ["仂耀", "仂迃", "仂ꁁ本本"] {
       try XCTUnwrap((kana + ending).data(using: .utf16BigEndian)).write(to: file)
       XCTAssertEqual(classify().instructions, kana + "仂…")
     }
@@ -227,18 +227,20 @@ final class ModPackageClassifierTests: XCTestCase {
     try write("nested/README.txt", "Nested instructions")
     let result = classify()
     XCTAssertNil(result.instructions)
-    let nested = try XCTUnwrap(result.additionalInstructionFiles.first)
+    XCTAssertEqual(result.additionalInstructionFiles.count, 9)
+    let nested = try XCTUnwrap(result.additionalInstructionFiles.last)
     XCTAssertEqual(ModPackageClassifier.instructionPreview(at: nested), "Nested instructions")
     try FileManager.default.removeItem(at: root.appendingPathComponent("README-0.txt"))
     XCTAssertEqual(classify().instructions, "Nested instructions")
   }
 
   func testPreviewKeepsOtherReadableGuides() throws {
+    try write("README-empty.txt", " ")
     try write("README.txt", "Main guide")
     try write("nested/Install.txt", "Alternate guide")
     let result = classify()
     XCTAssertEqual(result.instructions, "Main guide")
-    XCTAssertEqual(result.additionalInstructionFiles.map(\.lastPathComponent), ["Install.txt"])
+    XCTAssertEqual(result.additionalInstructionFiles.map(\.lastPathComponent), ["README-empty.txt", "Install.txt"])
   }
 
   func testCappedMixedJapaneseInstructionsPreserveLastCompleteCharacter() throws {

@@ -398,12 +398,12 @@ enum ModPackageClassifier {
           stem.hasPrefix("readme") || stem.hasPrefix("read me "))
     }.sorted { ($0.components.count, $0.url.path) < ($1.components.count, $1.url.path) }
     // Bound automatic reads. The reader can open the remaining candidates individually.
-    for (index, item) in candidates.prefix(8).enumerated() {
+    for item in candidates.prefix(8) {
       if let text = instructionPreview(at: item.url) {
-        return (text, candidates.dropFirst(index + 1).map(\.url))
+        return (text, candidates.map(\.url).filter { $0 != item.url })
       }
     }
-    return (nil, candidates.dropFirst(8).map(\.url))
+    return (nil, candidates.map(\.url))
   }
 
   private static let encodingProbeSize = 32
@@ -516,11 +516,12 @@ enum ModPackageClassifier {
         let continuation = data.suffix(data.count - utf8.utf8.count) + lookahead.prefix(encodingProbeSize)
         if let text = utf8Preview(continuation, lookahead: lookahead.dropFirst(encodingProbeSize)),
            text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) }) {
-          // With two printable interpretations, prefer Japanese only if the sampled
-          // suffix resumes the same kana script. A split UTF-8 scalar alone is ambiguous.
+          // A split UTF-8 letter is evidence for UTF-8. A separator at the
+          // cutoff carries no script information to outweigh the kana prefix.
           let count = min(lookahead.count, encodingProbeSize) & ~1
           let suffix = String(data: lookahead.prefix(count), encoding: order)
-          guard suffix?.unicodeScalars.contains(where: { (0x3041 ... 0x30FF).contains($0.value) }) == true else { continue }
+          guard text.unicodeScalars.first.map(CharacterSet.whitespacesAndNewlines.contains) == true ||
+                suffix?.unicodeScalars.contains(where: { (0x3041 ... 0x30FF).contains($0.value) }) == true else { continue }
         }
       }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
