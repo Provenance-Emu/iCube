@@ -28,6 +28,7 @@ jobs:
         with:
           # A pull request opened with the default token does not start CI.
           token: ${{ secrets.SHARED_PACKAGES_TOKEN || github.token }}
+          ref: ${{ github.event.repository.default_branch }}
           submodules: false
           lfs: false
 
@@ -51,15 +52,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$branch"
           git --literal-pathspecs commit --only --pathspec-from-file="$RUNNER_TEMP/package-paths" --pathspec-file-nul -m "build(deps): $PACKAGES"
-          # Same content as the branch already has: leave it, so CI does not rerun every hour.
-          # The pull request is still opened or updated below: an earlier run may have pushed
-          # the branch and then failed, or the pull request may have been closed.
-          if git fetch --quiet --depth 1 origin "$branch" 2>/dev/null && git diff --quiet FETCH_HEAD HEAD; then
-            echo "The pull request branch is already up to date"
-          else
-            # The branch belongs to this workflow and is rebuilt from the default branch each run.
-            git push --force origin "$branch"
-          fi
+          python3 "$RUNNER_TEMP/bump-shared-packages.py" --sync-branch "$branch"
           {
             echo "Shared packages with a newer release than this app asks for."
             echo
@@ -70,4 +63,17 @@ jobs:
             gh pr edit "$branch" --title "[Agent] build(deps): update shared packages" --body-file "$RUNNER_TEMP/body.md"
           else
             gh pr create --head "$branch" --base "${{ github.event.repository.default_branch }}" --title "[Agent] build(deps): update shared packages" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+      - name: Close an obsolete package update
+        if: steps.bump.outputs.changed == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.SHARED_PACKAGES_TOKEN || github.token }}
+        run: |
+          pr=$(gh pr list --head deps/shared-packages --base "${{ github.event.repository.default_branch }}" --state open --json number --jq '.[0].number')
+          if [[ -n "$pr" ]]; then
+            git fetch --quiet --depth=1 origin refs/heads/deps/shared-packages
+            if [[ "$(git show -s --format=%ae FETCH_HEAD)" == "41898282+github-actions[bot]@users.noreply.github.com" ]]; then
+              gh pr close "$pr"
+            fi
           fi
