@@ -33,14 +33,15 @@ import MetalKit
   private var bezelPictureFilter: FilterChain?
 
   @MainActor
-  func useBezelRenderer(_ renderer: GameplayBezelRenderer, pictureShader: ICubeBezels.PictureShader) {
-    let changed = stateLock.withLock {
-      let changed = bezelRenderer !== renderer || bezelPictureShader != pictureShader
+  func useBezelRenderer(_ renderer: GameplayBezelRenderer, pictureShader: ICubeBezels.PictureShader) -> Bool {
+    stateLock.withLock {
+      guard bezelRenderer !== renderer || bezelPictureShader != pictureShader else { return false }
       bezelRenderer = renderer
       bezelPictureShader = pictureShader
-      return changed
+      loadedBezelPictureShader = nil
+      bezelPictureFilter = nil
+      return true
     }
-    if changed { TVEmulationBridge.redrawPausedFrame() }
   }
 
   @MainActor
@@ -49,6 +50,8 @@ import MetalKit
       guard bezelRenderer === renderer else { return false }
       bezelRenderer = nil
       bezelPictureShader = .host
+      loadedBezelPictureShader = nil
+      bezelPictureFilter = nil
       return true
     }
     if changed { TVEmulationBridge.redrawPausedFrame() }
@@ -418,8 +421,10 @@ import MetalKit
         // print("[Shaders] Swift: checker with shader applied")
       } else {
         // Show checker alone
+        let hadShader = filter.hasShader
         filter.hasShader = false
         filter.render(sourceTexture: tex, commandBuffer: cb, renderPassDescriptor: rpd, flipVertically: false)
+        filter.hasShader = hadShader
         // print("[Shaders] Swift: debug checker drawn")
       }
       return

@@ -516,6 +516,7 @@ struct EmulationScreen: View {
   private struct BezelStage {
     var scene: GameplayBezelRenderer.Request? = nil
     var pictureShader: ICubeBezels.PictureShader = .host
+    var renderRequest: GameplayBezelSession.RenderRequest { .init(scene: scene, pictureShader: pictureShader) }
     /// The TV and where its artwork goes; `nil` while the switcher previews the picture alone.
     var artwork: BezelArtwork?
     /// Where the game picture shows.
@@ -539,7 +540,7 @@ struct EmulationScreen: View {
       let seat = TVBezelSeat(rawValue: bezelSeat) ?? .back
       let pictureShader = bezelScreenEffect.pictureShader(for: bezel)
       let flatGlass = bezelScreenEffect.usesFlatGlass ?? bezelHasPictureFilter
-      let lightsRoom = bezelScreenEffect.allowsRoomLight && bezels.rendersRoomLight
+      let lightsRoom = bezels.rendersRoomLight(for: bezelScreenEffect)
       if canvas.width > canvas.height, !bezels.sceneUnavailable.contains(bezel.id),
          ICubeBezels.usesLiveScene(bezel: bezel, lightsRoom: lightsRoom, flatGlass: flatGlass, effect: bezelScreenEffect) {
         let bounds = CGRect(x: -insets.leading, y: -insets.top, width: canvas.width, height: canvas.height)
@@ -551,7 +552,7 @@ struct EmulationScreen: View {
         let scene = GameplayBezelRenderer.Request(
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
-          lightsRoom: lightsRoom, flatGlass: flatGlass, stretchesPicture: bezelStretchesPicture)
+          lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture)
         return BezelStage(scene: scene, pictureShader: pictureShader, artwork: nil, picture: bounds, surface: bounds)
       }
       if let layout = ICubeBezels.layout(bezel: bezel, container: canvas, pictureAspect: CGSize(width: pictureAspect, height: 1),
@@ -889,11 +890,9 @@ struct EmulationScreen: View {
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
       .onChange(of: proxy.size, initial: true) { _, size in bezels.screenState = bezelScreenState(canvas: size) }
-      .onChange(of: stage?.pictureShader, initial: true) { _, shader in bezels.showPictureShader(shader ?? .host) }
-      .onChange(of: stage?.scene, initial: true) { _, request in bezels.showScene(request) }
+      .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
       .onDisappear {
-        bezels.showScene(nil)
-        bezels.clearPictureShader()
+        bezels.clearPresentation()
       }
     }
     .ignoresSafeArea()
@@ -1204,14 +1203,12 @@ struct EmulationScreen: View {
           .position(x: picture.midX, y: picture.midY)
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
-      .onChange(of: stage?.pictureShader, initial: true) { _, shader in bezels.showPictureShader(shader ?? .host) }
-      .onChange(of: stage?.scene, initial: true) { _, request in bezels.showScene(request) }
+      .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
       .onChange(of: renderScale < displayScale, initial: true) { _, enabled in
         EmulationCoordinator.shared().usesBezelRenderScale = enabled
       }
       .onDisappear {
-        bezels.showScene(nil)
-        bezels.clearPictureShader()
+        bezels.clearPresentation()
         EmulationCoordinator.shared().usesBezelRenderScale = false
       }
     }

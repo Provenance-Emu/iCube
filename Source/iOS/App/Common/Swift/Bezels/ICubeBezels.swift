@@ -31,7 +31,7 @@ enum ICubeBezels {
   static let screenEffectKey = settingsKeyPrefix + "screen_effect"
 
   /// Keep the choice compatible with SkinKit's screen-effect API while iCube pins SkinKit 0.12/0.13.
-  enum ScreenEffect: String, CaseIterable {
+  enum ScreenEffect: String, CaseIterable, Sendable {
     case automatic
     case none
     case builtin
@@ -54,11 +54,7 @@ enum ICubeBezels {
       }
     }
 
-    /// The ambient compositor has a built-in CRT pass. Only the legacy mode uses it.
-    var allowsRoomLight: Bool { self == .automatic }
-
-    /// Standalone presets draw their own screen effect and have no separate cabinet artwork.
-    var allowsStandaloneScene: Bool { self == .automatic || self == .builtin }
+    var usesStandaloneArtworkFallback: Bool { self == .none || self == .passthrough }
 
     func pictureShader(for bezel: TVBezel, findPreset: (String) -> URL? = { GameplayBezelRenderer.presetURL($0) }) -> PictureShader {
       switch self {
@@ -77,10 +73,25 @@ enum ICubeBezels {
     case builtIn(URL, [String: Float])
   }
 
+  /// SkinKit's checked standalone presets share the bezel-only compositor's BORDER and LAYER2 textures.
+  /// Keep the per-preset frame values from SkinKit #203 until its successor release provides this fallback.
+  static let standaloneArtworkValues: [String: [String: Float]] = [
+    "uborder-bezel-reflections": ["bz_shine": 0.1, "bz_shine_size": 0.9],
+    "uborder-koko-ambi": ["bz_shine": 0.1, "bz_shine_size": 0.9],
+    "base_presets/uborder-bezel-reflections/crt/crt-geom": [:],
+    "base_presets/uborder-bezel-reflections/crt/phosphor-persistence": [:],
+    "base_presets/uborder-bezel-reflections/vector/uborder-bezel-reflections-vector": ["bz_shine_enable": 0, "bz_ambient_enable": 0],
+    "base_presets/uborder-koko-ambi/crt/crt-geom": [:],
+  ].reduce(into: [:]) { values, item in
+    values[TVBezelShader.presetID(libraryPath: "bezel/uborder/" + item.key)] = item.value
+  }
+
   /// Plain artwork can skip the two live Metal stages when it supplies the whole cabinet and glass.
   /// A missing parameter keeps the uBorder default, which may still draw that effect.
   static func usesLiveScene(bezel: TVBezel, lightsRoom: Bool, flatGlass: Bool, effect: ScreenEffect) -> Bool {
-    if bezel.presetID != nil { return effect.allowsStandaloneScene }
+    if let presetID = bezel.presetID {
+      return !effect.usesStandaloneArtworkFallback || standaloneArtworkValues[presetID] != nil
+    }
     guard bezel.image == nil else { return false }
     let frame = bezel.frame
     guard !lightsRoom, flatGlass || frame[TVBezelShader.glassCurvatureName] == 0 else { return true }

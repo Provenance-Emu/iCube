@@ -49,13 +49,28 @@ final class GameplayBezelTests: XCTestCase {
                                             lightsRoom: false, flatGlass: true, effect: .none))
   }
 
-  func testStandalonePresetCannotAddItsBakedTubeEffectInNoneOrHostMode() {
-    let preset = TVBezel(presetID: TVBezelShader.ambientID, name: "Baked CRT")
-    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: false, effect: .automatic))
-    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: false, effect: .builtin))
-    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: true, effect: .none))
-    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: true, effect: .passthrough))
+  func testStandaloneCRTUsesSharedCabinetCompositorInNoneAndHostModes() throws {
+    let preset = TVBezel(presetID: TVBezelShader.ambientID, name: "uBorder Ambient")
+    var request = GameplayBezelRenderer.Request(
+      bezel: preset, canvas: TVBezelArtwork.canvas, viewport: CGRect(x: 0, y: 0, width: 1, height: 1),
+      surfaceAspect: 16.0 / 9.0, pixelWidth: 640, shape: .standard, lightsRoom: false, flatGlass: true)
+    let legacy = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.ambientID })
+    for effect in [ICubeBezels.ScreenEffect.none, .passthrough] {
+      request.screenEffect = effect
+      XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: preset, lightsRoom: false, flatGlass: true, effect: effect))
+      let fallback = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.bezelOnlyID })
+      XCTAssertEqual(fallback.presetID, TVBezelShader.bezelOnlyID)
+      XCTAssertEqual(fallback.tubeRect, legacy.tubeRect)
+      XCTAssertEqual(fallback.values["bz_shine"], 0.1)
+      XCTAssertEqual(fallback.values[TVBezelShader.glassCurvatureName], 0)
+      XCTAssertNil(fallback.borderPNG, "Use the compositor's shared cabinet textures")
+    }
+    request.screenEffect = .builtin
+    XCTAssertEqual(GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.ambientID }?.presetID, TVBezelShader.ambientID)
     XCTAssertEqual(ICubeBezels.ScreenEffect.builtin.pictureShader(for: preset), .off)
+
+    let unknown = TVBezel(presetID: TVBezelShader.presetID(libraryPath: "bezel/unknown"), name: "Unknown")
+    XCTAssertFalse(ICubeBezels.usesLiveScene(bezel: unknown, lightsRoom: false, flatGlass: true, effect: .none))
   }
 
   func testScreenEffectChoosesExactlyOnePictureSource() throws {
@@ -69,11 +84,51 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertEqual(ICubeBezels.ScreenEffect.passthrough.pictureShader(for: bezel, findPreset: findLCD), .host)
   }
 
-  func testExplicitScreenEffectsDoNotSelectTheAmbientCRTPreset() {
-    XCTAssertTrue(ICubeBezels.ScreenEffect.automatic.allowsRoomLight)
-    for effect in [ICubeBezels.ScreenEffect.none, .builtin, .passthrough] {
-      XCTAssertFalse(effect.allowsRoomLight)
+  func testUnlitVGAMonitorUsesGuardedReflectionSamplingWithItsShippedFrame() throws {
+    let request = try vgaMonitorRequest(lightsRoom: false, effect: .automatic)
+    let scene = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { _ in true })
+    XCTAssertEqual(request.bezel.name, "VGA Monitor")
+    XCTAssertEqual(scene.presetID, TVBezelShader.bezelOnlyID)
+    XCTAssertEqual(scene.values["bz_ref_str"], 0.22)
+    XCTAssertNotNil(scene.borderPNG)
+    XCTAssertTrue(ICubeBezels.usesLiveScene(bezel: request.bezel, lightsRoom: false, flatGlass: false, effect: .automatic))
+
+    let url = try XCTUnwrap(GameplayBezelRenderer.presetURL(scene.presetID))
+    let container = try ZipCompiledShaderContainer.Decoder(url: url)
+    defer { container.removeExtractedFiles() }
+    let pass = try XCTUnwrap(container.shader.passes.first)
+    XCTAssertEqual(container.shader.passes.count, 1)
+    let guardExpression = try XCTUnwrap(pass.fragmentSource.range(of: "global.bz_ref_str != 0.0"))
+    let reflection = try XCTUnwrap(pass.fragmentSource.range(of: "level(0.0)"))
+    XCTAssertLessThan(guardExpression.upperBound, reflection.lowerBound)
+    XCTAssertTrue(pass.fragmentSource[guardExpression.upperBound ..< reflection.lowerBound].contains("if ("))
+    if MTLCreateSystemDefaultDevice() != nil {
+      XCTAssertNotNil(GameplayBezelRenderer.load(request))
     }
+  }
+
+  func testExplicitVGAMonitorModesKeepRoomLightingWithNoCRTShader() throws {
+    for effect in [ICubeBezels.ScreenEffect.none, .builtin, .passthrough] {
+      let request = try vgaMonitorRequest(lightsRoom: true, effect: effect)
+      let scene = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { _ in true })
+      XCTAssertEqual(scene.presetID, GameplayBezelRenderer.plainRoomLightID)
+      XCTAssertEqual(scene.values[TVBezelShader.glassCurvatureName], effect == .builtin ? 1 : 0)
+      XCTAssertEqual(scene.values["bz_ref_str"], 0.22)
+      let fallback = GameplayBezelRenderer.makeScene(request) { $0 == TVBezelShader.bezelOnlyID }
+      XCTAssertEqual(fallback?.presetID, TVBezelShader.bezelOnlyID)
+    }
+    let url = try XCTUnwrap(GameplayBezelRenderer.presetURL(GameplayBezelRenderer.plainRoomLightID))
+    let container = try ZipCompiledShaderContainer.Decoder(url: url)
+    defer { container.removeExtractedFiles() }
+    XCTAssertFalse(container.shader.parameters.contains { $0.name.hasPrefix("CN_") })
+    XCTAssertTrue(container.shader.passes.last?.textures.contains { $0.name == "ambi_temporal_pass" } == true)
+  }
+
+  private func vgaMonitorRequest(lightsRoom: Bool, effect: ICubeBezels.ScreenEffect) throws -> GameplayBezelRenderer.Request {
+    let bezel = try XCTUnwrap(TVBezelCatalog.bundled.first { $0.id == "vga-monitor" })
+    return .init(bezel: bezel, canvas: TVBezelArtwork.canvas, viewport: CGRect(x: 0, y: 0, width: 1, height: 1),
+                 surfaceAspect: 16.0 / 9.0, pixelWidth: 640, shape: .standard, lightsRoom: lightsRoom,
+                 flatGlass: effect.usesFlatGlass ?? false, screenEffect: effect)
   }
 
   private func makeBezel(frame: [String: Float]) throws -> TVBezel {

@@ -38,13 +38,13 @@ struct GameplayBezelStrip: View {
       Spacer(minLength: 0)
       #if os(tvOS)
       BezelSwitcherHost(session: session, commands: nil, showsControllerHints: false,
-                        supportsRoomLight: screenEffect.allowsRoomLight && session.supportsRoomLight, seat: seat, onClose: onClose,
+                        supportsRoomLight: session.supportsRoomLight(for: screenEffect), seat: seat, onClose: onClose,
                         onMore: onMore)
       #else
       BezelSwitcherHost(session: session,
                         commands: pad.commands.eraseToAnyPublisher(),
                         showsControllerHints: !ControllerManager.shared.controllers.isEmpty,
-                        supportsRoomLight: screenEffect.allowsRoomLight && session.supportsRoomLight,
+                        supportsRoomLight: session.supportsRoomLight(for: screenEffect),
                         seat: seat,
                         onClose: onClose,
                         onMore: onMore)
