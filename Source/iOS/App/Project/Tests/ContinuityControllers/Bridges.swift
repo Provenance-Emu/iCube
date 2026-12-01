@@ -6,6 +6,7 @@ import PVContinuity
 @MainActor enum TVLibraryBridge {
   static func currentGames() -> [TVGameItem] { [] }
   static var registered: [String] = []
+  static func rescanLocalAndFetchMetadata(_ completion: () -> Void) { completion() }
   static func updateLibrary(withRemotePaths paths: [String], fetchMetadata: Bool) { registered += paths }
 }
 

@@ -49,7 +49,7 @@ final class ICubeHandoffReceiver: ObservableObject {
   }
 
   private func launch(_ game: URL, state: URL?) {
-    TVLibraryBridge.updateLibrary(withRemotePaths: [game.path], fetchMetadata: true)
+    TVLibraryBridge.rescanLocalAndFetchMetadata {}
     SaveStateService.pendingBootStatePath = state?.path
     phase = .finished
     TVEmulationBridge.launchGame(atPath: game.path)
@@ -127,7 +127,8 @@ final class ICubeHandoffReceiver: ObservableObject {
 
   private nonisolated static func fetch(_ file: ContinuityV2TransferManifest.File, ext: String, connection: ContinuityV2PeerConnection,
                                         key: String, token: String) async throws -> URL {
-    let base = "Continuity/Received/" + file.sha256
+    let folder = file.kind == "game" ? "Software" : "Continuity/Received"
+    let base = folder + "/" + file.sha256
     let final = try ContinuityPaths.validatedURL(forRelativePath: base + "." + ext)
     if FileManager.default.fileExists(atPath: final.path) {
       guard try ContinuityFileDigestCache.shared.digest(at: final).sha256 == file.sha256 else { throw CocoaError(.fileReadCorruptFile) }
