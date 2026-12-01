@@ -35,6 +35,7 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
 
   private let identifier: String
   private let journal: BackgroundDownloadJournal
+  private let activationQueue = DispatchQueue(label: "iCube.game-downloads.activation", qos: .utility)
   private let lock = NSLock()
   private var session: URLSession?
   private var tasks: [String: URLSessionDownloadTask] = [:]
@@ -56,26 +57,31 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
 
   // MARK: - Session
 
-  /// Creates the session, which also collects whatever the system kept for it. Call at launch;
-  /// safe to call again.
+  /// Schedules session creation and reconciliation without blocking the caller on CFNetwork.
   func activate() {
-    let created: URLSession? = lock.withLock {
-      guard session == nil else { return nil }
-      let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
-      configuration.sessionSendsLaunchEvents = true
-      configuration.isDiscretionary = false
-      configuration.httpShouldSetCookies = false
-      configuration.httpCookieAcceptPolicy = .never
-      configuration.urlCredentialStorage = nil
-      configuration.urlCache = nil
-      let queue = OperationQueue()
-      queue.name = "iCube.game-downloads"
-      queue.maxConcurrentOperationCount = 1
-      let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
-      self.session = session
-      return session
+    activationQueue.async { [self] in
+      activateOnQueue()
     }
-    created?.getAllTasks { [self] all in
+  }
+
+  private func activateOnQueue() {
+    guard lock.withLock({ session == nil }) else { return }
+
+    let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
+    configuration.sessionSendsLaunchEvents = true
+    configuration.isDiscretionary = false
+    configuration.httpShouldSetCookies = false
+    configuration.httpCookieAcceptPolicy = .never
+    configuration.urlCredentialStorage = nil
+    configuration.urlCache = nil
+    let queue = OperationQueue()
+    queue.name = "iCube.game-downloads"
+    queue.maxConcurrentOperationCount = 1
+    // CFNetwork can block opening the background session. Delegate callbacks and
+    // UIKit's background-events handoff still need the state lock during that wait.
+    let created = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+    lock.withLock { session = created }
+    created.getAllTasks { [self] all in
       let unknown: [URLSessionTask] = lock.withLock {
         var unknown: [URLSessionTask] = []
         for task in all where task.state == .running || task.state == .suspended {
