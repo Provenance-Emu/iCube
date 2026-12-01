@@ -28,6 +28,14 @@ enum ICubeBezels {
   /// Where the stored seat lives. iCube's own key; the package stores nothing under this name.
   static let seatKey = settingsKeyPrefix + "seat"
 
+  /// Viewport-sized Metal passes scale quadratically with display scale.
+  static func renderScale(displayScale: CGFloat, builtInPad: Bool, scene: Bool, filterPath: String?) -> CGFloat {
+    guard builtInPad, displayScale > 1 else { return displayScale }
+    if scene { return 1 }
+    guard let filterPath, ShaderLook.looks(path: filterPath, category: "").contains(.bezel) else { return displayScale }
+    return 1
+  }
+
   /// Where the player sits in front of a built-in TV: how much of the room is drawn. Back until the player picks
   /// another seat, and for a stored value this build does not know.
   static func seat(in defaults: UserDefaults = .standard) -> TVBezelSeat {

@@ -415,6 +415,7 @@ struct EmulationScreen: View {
   /// The pad being edited: the one on screen when editing began.
   @State private var layoutEditPadKind: TouchOverlayPadKind = .gameCube
 
+  @ObservedObject private var shaderProcessor = DOLShaderPostProcessor.shared
   /// The picture is on an external display, where no TV is drawn around it.
   @State private var renderHostOnExternalDisplay = false
   private static let topRevealStripHeight: CGFloat = 80
@@ -489,6 +490,14 @@ struct EmulationScreen: View {
   }
   #endif
 
+  private var builtInPad: Bool {
+    #if os(iOS)
+    UIDevice.current.userInterfaceIdiom == .pad && !renderHostOnExternalDisplay
+    #else
+    false
+    #endif
+  }
+
   /// A TV's artwork and where it goes, with what `TVBezelArtworkView` needs to draw it as the layout placed it.
   private struct BezelArtwork {
     var bezel: TVBezel
@@ -531,9 +540,10 @@ struct EmulationScreen: View {
         let frame = ICubeBezels.aspectFit(aspect: sceneCanvas.width / sceneCanvas.height, in: CGRect(origin: .zero, size: canvas))
         let viewport = CGRect(x: frame.minX / canvas.width, y: frame.minY / canvas.height,
                               width: frame.width / canvas.width, height: frame.height / canvas.height)
+        let sceneScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad, scene: true, filterPath: nil)
         let scene = GameplayBezelRenderer.Request(
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
-          pixelWidth: frame.width * displayScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
+          pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
           lightsRoom: bezels.rendersRoomLight, flatGlass: bezelHasPictureFilter, stretchesPicture: bezelStretchesPicture)
         return BezelStage(scene: scene, artwork: nil, picture: bounds, surface: bounds)
       }
@@ -1162,6 +1172,8 @@ struct EmulationScreen: View {
       let stage = skinFrame == nil ? bezelStage(in: proxy, gameAR: stableAR ?? ICubeBezels.fallbackPictureAspect) : nil
       let picture = skinFrame ?? stage?.picture ?? plainIOSPicture(in: proxy, aspect: gameAR, portrait: isPortrait)
       let surface = stage?.surface ?? picture
+      let renderScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad, scene: stage?.scene != nil,
+                                                filterPath: bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil)
 
       ZStack {
         if stage != nil {
@@ -1180,7 +1192,13 @@ struct EmulationScreen: View {
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
       .onChange(of: stage?.scene, initial: true) { _, request in bezels.showScene(request) }
-      .onDisappear { bezels.showScene(nil) }
+      .onChange(of: renderScale < displayScale, initial: true) { _, enabled in
+        EmulationCoordinator.shared().usesBezelRenderScale = enabled
+      }
+      .onDisappear {
+        bezels.showScene(nil)
+        EmulationCoordinator.shared().usesBezelRenderScale = false
+      }
     }
     .onChange(of: UIDevice.current.orientation) {
       TVEmulationBridge.resizeSurfaceNow()

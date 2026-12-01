@@ -1,8 +1,9 @@
+import Combine
 import Foundation
 import Metal
 import MetalKit
 
-@objc(DOLShaderPostProcessor) final class DOLShaderPostProcessor: NSObject {
+@objc(DOLShaderPostProcessor) final class DOLShaderPostProcessor: NSObject, ObservableObject {
   @objc static let shared = DOLShaderPostProcessor()
   override private init() {
     super.init()
@@ -12,7 +13,15 @@ import MetalKit
   private var device: MTLDevice?
   private var filter: FilterChain?
   private var library: CompiledShaderContainer?
-  private var cachedPresetPath: String?
+  /// The preset the Metal chain actually loaded, exposed to the gameplay view on the main queue.
+  @MainActor @Published private(set) var activePresetPath: String?
+  private var cachedPresetPath: String? {
+    didSet {
+      guard cachedPresetPath != oldValue else { return }
+      let path = cachedPresetPath
+      DispatchQueue.main.async { self.activePresetPath = path }
+    }
+  }
   /// The game picture cut out of the core's frame, when the frame is larger than the picture. Video thread only.
   private var pictureTexture: MTLTexture?
   private weak var bezelRenderer: GameplayBezelRenderer?
