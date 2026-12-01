@@ -208,6 +208,8 @@ final class ModPackageClassifierTests: XCTestCase {
     // These next bytes also complete a valid split UTF-8 scalar.
     try XCTUnwrap((kana + "ャ芀").data(using: .utf16BigEndian)).write(to: file)
     XCTAssertEqual(classify().instructions, kana + "ャ…")
+    try XCTUnwrap((kana + "仂耀").data(using: .utf16BigEndian)).write(to: file)
+    XCTAssertEqual(classify().instructions, kana + "仂…")
     for order in [String.Encoding.utf16BigEndian, .utf16LittleEndian] {
       try XCTUnwrap((kana + "日あ").data(using: order)).write(to: file)
       XCTAssertEqual(classify().instructions, kana + "日…")

@@ -454,7 +454,7 @@ enum ModPackageClassifier {
     }
     if encoding == .utf8 {
       let utf8 = utf8Preview(payload, lookahead: lookahead)
-      if let text = plausibleUTF16(payload, utf8: utf8) { return text }
+      if let text = plausibleUTF16(payload, utf8: utf8, lookahead: lookahead) { return text }
       if let utf8 { return utf8.utf8.contains(0) ? nil : utf8 }
     } else {
       for length in lookahead.isEmpty ? [0] : [0, 2] {
@@ -489,7 +489,7 @@ enum ModPackageClassifier {
     return String(data: data[..<lead], encoding: .utf8)
   }
 
-  private static func plausibleUTF16(_ data: Data, utf8: String?) -> String? {
+  private static func plausibleUTF16(_ data: Data, utf8: String?, lookahead: Data) -> String? {
     guard data.count >= 6, data.count.isMultiple(of: 2) else { return nil }
     let printableUTF8 = utf8?.unicodeScalars.allSatisfy {
       !CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0)
@@ -502,7 +502,13 @@ enum ModPackageClassifier {
       let kana = scalars.filter { (0x3041 ... 0x30FF).contains($0.value) }.count
       // Plain ASCII pairs often form Han characters. Only override printable
       // UTF-8 for an uninterrupted kana run (e.g. BOM-less あいうえお).
-      if printableUTF8, kana != scalars.count { continue }
+      if printableUTF8, kana != scalars.count {
+        // A split UTF-8 scalar can also straddle two UTF-16 characters. A
+        // subsequent NUL contradicts the competing UTF-8 text interpretation.
+        guard kana >= 3, kana == scalars.count - 1, let last = scalars.last,
+              (0x4E00 ... 0x9FFF).contains(last.value),
+              utf8?.utf8.count != data.count, lookahead.contains(0) else { continue }
+      }
       guard scalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) ||
           CharacterSet.punctuationCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) })
       else { continue }
