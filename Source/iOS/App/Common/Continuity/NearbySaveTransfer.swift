@@ -175,7 +175,8 @@ struct NearbySaveClient {
     let payload = try JSONEncoder().encode(NearbySaveWire.Request(peerID: ContinuityV2AuthPeer.peerID(for: identity.publicKeyData), serverID: serverID,
                                                                   gameKey: gameKey, nonce: UUID().uuidString, issuedAt: Date()))
     let signed = NearbySaveWire.SignedRequest(payload: payload, signature: try identity.signingKey.signature(for: NearbySaveWire.signingData(payload)))
-    let response = try await connection.sendAuthenticated(.init(method: "POST", path: "/continuity/v2/icube/states", body: try JSONEncoder().encode(signed)), peer: peer)
+    let approval = ICubeApprovalConnection(connection: connection, peer: peer)
+    let response = try await approval.sendAuthenticated(.init(method: "POST", path: "/continuity/v2/icube/states", body: try JSONEncoder().encode(signed)), peer: peer)
     guard response.status == 200 else {
       if response.status == 404 { throw SaveTransferError.unsupported }
       throw SaveTransferError.declined

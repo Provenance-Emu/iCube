@@ -75,7 +75,7 @@ final class ICubeHandoffReceiver: ObservableObject {
     for origin in record.origins {
       try Task.checkCancellation()
       guard let connection = try? ContinuityV2PeerConnection(origin: origin, peer: remote) else { continue }
-      let client = ContinuityV2AccessClient(connection: connection, identity: identity, app: .icube, remote: record)
+      let client = ContinuityV2AccessClient(connection: ICubeApprovalConnection(connection: connection, peer: remote), identity: identity, app: .icube, remote: record)
       let grant: ContinuityV2HostAuthorization.Token
       do {
         grant = try await client.authorize(peer: remote, scopes: ICubeHandoffHost.scopes, saveFormats: [kind],
