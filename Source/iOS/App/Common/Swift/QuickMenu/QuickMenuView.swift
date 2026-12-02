@@ -9,7 +9,7 @@ enum QuickMenuHandoff: Equatable {
   /// Not the pause menu: the TV switcher strip, over the paused game.
   case bezels
   #if os(iOS)
-  case toolbar
+  case skins, toolbar
   #endif
 }
 
@@ -68,6 +68,7 @@ struct QuickMenuView: View {
     routed.openBezels = { openPauseMenu(.bezels) }
     var extras = QuickMenuExtras(aspect: QuickMenuHost.aspectBinding(), openMenu: { openPauseMenu(.menu) })
     #if os(iOS)
+    routed.openSkins = { openPauseMenu(.skins) }
     extras.openToolbar = { openPauseMenu(.toolbar) }
     #endif
     return QuickMenuModelBuilder.make(

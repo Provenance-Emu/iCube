@@ -342,6 +342,7 @@ struct EmulationScreen: View {
   @State private var showShaderParams = false
   @State private var showShaderOptions = false
   @State private var showFXSheet = false
+  @State private var showSkins = false
   @State private var showControllerSettings = false
   // AR stabilization
   @State var stableAR: CGFloat?
@@ -421,6 +422,10 @@ struct EmulationScreen: View {
   @State private var renderHostOnExternalDisplay = false
   private static let topRevealStripHeight: CGFloat = 80
 
+  private var hasGameplayBezel: Bool {
+    bezels.bezel != nil && !bezels.droppedForSession && !renderHostOnExternalDisplay && !isEditingLayout
+  }
+
   /// The on-screen controller, built in one place so the game picture is placed for the same pad the player sees.
   private var touchPadsContainer: TouchPadsContainer {
     let isWiiToShow: Bool = {
@@ -430,7 +435,9 @@ struct EmulationScreen: View {
       case .wii: return true
       }
     }()
-    return TouchPadsContainer(forceVisible: true, isWii: isWiiToShow, irMode: irModeRaw, activeSkinFamily: activeSkinFamily)
+    return TouchPadsContainer(forceVisible: true, isWii: isWiiToShow, irMode: irModeRaw,
+                              fittingBezel: hasGameplayBezel &&
+                                (bezels.bezelPreview != nil || !bezels.choiceIsAutomatic), activeSkinFamily: activeSkinFamily)
   }
 
   /// The skin's Menu, Quick Save and Quick Load items: the same things the top bar does.
@@ -450,6 +457,7 @@ struct EmulationScreen: View {
     // Runs on every body pass; with no skin picked anywhere, skip the pad-kind lookup (controller scan) entirely.
     guard isTouchControlsActive, SkinLibrary.shared.hasSelection(orientation: orientation, family: activeSkinFamily) else { return nil }
     guard let skin = touchPadsContainer.activeSkin(orientation: orientation) else { return nil }
+    if hasGameplayBezel, SkinMount.allowsBezel(skin, orientation: orientation) { return nil }
     return SkinMount.gamePictureFrame(for: skin, canvas: canvas)
   }
 
@@ -478,7 +486,7 @@ struct EmulationScreen: View {
     let orientation = TouchOverlayOrientation(isPortrait: canvas.height >= canvas.width)
     // As in `skinGameArea`: with no skin picked anywhere, skip the pad-kind lookup.
     let skinShown = isTouchControlsActive && SkinLibrary.shared.hasSelection(orientation: orientation, family: activeSkinFamily)
-      && touchPadsContainer.activeSkin(orientation: orientation) != nil
+      && touchPadsContainer.activeSkin(orientation: orientation).map { !hasGameplayBezel || !SkinMount.allowsBezel($0, orientation: orientation) } == true
     return ICubeBezels.ScreenState(
       canvas: canvas, touchControlsShown: isTouchControlsActive, skinShown: skinShown,
       controllerConnected: !controllerManager.controllers.isEmpty,
@@ -613,7 +621,7 @@ struct EmulationScreen: View {
   /// The game on screen, as the TV rules key it.
   private func refreshBezelGame() {
     let isWii = TVEmulationBridge.isRunning() ? TVEmulationBridge.isCurrentSystemWii() : isWiiSystem
-    bezels.setGame(key: ICubeBezels.gameKey(running: TVEmulationBridge.currentGameID(), library: game.gameID), isWii: isWii)
+    bezels.setGame(key: ICubeBezels.gameKey(running: TVEmulationBridge.currentGameID(), library: game.gameID), isWii: isWii, filePath: game.filePath, title: game.title)
   }
 
   /// The pause menu's Bezels item. The menu is a cover, which hides the game, so it closes and the strip shows
@@ -705,6 +713,10 @@ struct EmulationScreen: View {
         }),
         onOpenPauseMenu: { handoff in
           #if os(iOS)
+          if handoff == .skins {
+            openFromTopBar(.skins)
+            return
+          }
           if handoff == .toolbar {
             if toolbarPadToken == nil { toolbarPadToken = PauseArbiter.shared.claim("controller-toolbar") }
             topBar.show(now: Date())
@@ -776,6 +788,9 @@ struct EmulationScreen: View {
     }
     menu.startsInSaveBrowser = pauseStartsInSaveBrowser
     menu.startsInPerformance = pauseStartsInPerformance
+    #if os(iOS)
+    menu.skinPicker = { AnyView(gameSkinPicker) }
+    #endif
     menu.startsInShaders = pauseStartsInShaders
     menu.startsInExitConfirm = pauseStartsInExitConfirm
     menu.startsInControllers = pauseStartsInControllers
@@ -1451,6 +1466,18 @@ struct EmulationScreen: View {
         // Refresh the pads and game placement when a skin or the game's layout changes.
         touchPadsRefreshToken = UUID()
       }
+      .onReceive(NotificationCenter.default.publisher(for: SkinMount.backgroundDidResolve)) { note in
+        let orientation = TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width)
+        guard hasGameplayBezel, let id = note.object as? String,
+              touchPadsContainer.activeSkin(orientation: orientation)?.id == id else { return }
+        if touchPadsContainer.fittingBezel {
+          // Replace the temporary programmatic pad with the now-compatible skin.
+          touchPadsRefreshToken = UUID()
+        } else {
+          // An automatic bezel changes the picture placement while the same pad stays mounted.
+          bezels.objectWillChange.send()
+        }
+      }
       .onReceive(NotificationCenter.default.publisher(for: SkinActionNotification.name)) { note in
         if let action = SkinActionNotification.action(in: note) { handleSkinAction(action) }
       }
@@ -1583,6 +1610,7 @@ struct EmulationScreen: View {
                                   onDone: { showBezelLibrary = false })
           .claimsController()
       }
+      .sheet(isPresented: $showSkins, onDismiss: controllerSettingsDismissed) { gameSkinPicker }
       .sheet(isPresented: $showControllerSettings, onDismiss: controllerSettingsDismissed) {
         NavigationStack {
           ControllerHubView(system: .forRunningGame, onBack: { showControllerSettings = false })
@@ -2069,7 +2097,12 @@ struct EmulationScreen: View {
     var values = TopBarValues()
     values.quickSlot = (quickSaveMode == .slots || ModdedBoot.isCurrentBootModded) ? selectedSlot : nil
     values.controllerName = player1.map { $0.qualifier == nil ? L("Touch") : $0.name }
-    values.bezelName = bezels.bezel?.name
+    let state = bezelScreenState(canvas: bezelCanvas)
+    if !bezels.droppedForSession, ICubeBezels.showsTV(state, choiceIsAutomatic: bezels.choiceIsAutomatic) {
+      values.bezelName = bezels.bezel?.name
+    }
+    let orientation = TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width)
+    values.skinName = touchPadsContainer.activeSkin(orientation: orientation)?.name
     return values
   }
 
@@ -2086,7 +2119,7 @@ struct EmulationScreen: View {
 
   /// True while anything the bar opened (or the pause menu) is on screen; the bar must not hide under it.
   private var topBarChildPresented: Bool {
-    showPerfOverlay || showShaderSheet || showShaderParams || showShaderOptions || showFXSheet || showControllerSettings
+    showPerfOverlay || showShaderSheet || showShaderParams || showShaderOptions || showFXSheet || showControllerSettings || showSkins
       || showBezelLibrary
       || showQuickSavePicker || quickStateActionInFlight
       || showPauseMenu || showExitConfirm || quitSaveFailure != nil || quitRequestInFlight || showSkyImporter || showSkyClearPicker
@@ -2105,7 +2138,13 @@ struct EmulationScreen: View {
     case .shaders: showShaderSheet = true
     case .shaderParameters: showShaderParams = true
     case .shaderOptions: showShaderOptions = true
-    case .bezels: showBezelLibrary = true
+    case .bezels:
+      openBezelStrip()
+      bezelStripFromQuickMenu = true
+      showBezelStrip = true
+    case .skins:
+      controllerSettingsToken = PauseArbiter.shared.claim("skin-picker")
+      showSkins = true
     case .controllerSettings:
       controllerSettingsToken = PauseArbiter.shared.claim("controller-settings")
       showControllerSettings = true
@@ -2217,6 +2256,28 @@ struct EmulationScreen: View {
       controllerSettingsToken = nil
     }
     isPaused = TVEmulationBridge.isPaused()
+  }
+
+  private var gameSkinPicker: some View {
+    NavigationStack {
+      SkinPickerView(padKinds: ControllerSetupSystem.forRunningGame.skinPadKinds, initialKind: touchPadsContainer.programmaticPadKind(),
+                     initialOrientation: TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width), initialFamily: activeSkinFamily) { family, kind, orientation in
+        @MainActor func activeManualBezelGame() -> String? {
+          guard SkinMount.isActiveOrientation(orientation, canvas: bezelCanvas), family == nil || family == activeSkinFamily,
+                kind == touchPadsContainer.programmaticPadKind(), bezels.bezel != nil, !bezels.choiceIsAutomatic else { return nil }
+          return bezels.bezelGameID
+        }
+        guard let id = activeManualBezelGame(), let selectedBezelID = bezels.bezel?.id,
+              case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) else { return }
+        SkinMount.allowsBezel(skin, orientation: orientation) { clear in
+          guard !clear, activeManualBezelGame() == id, bezels.bezel?.id == selectedBezelID,
+                SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) == .skin(skin) else { return }
+          BezelChoice.apply(.set(ExternalDisplayBezelRules.noBezelID), toGame: id)
+        }
+      }
+      .toolbar { ToolbarItem(placement: .confirmationAction) { SkinPickerDoneButton() } }
+    }
+    .claimsController()
   }
 
   private func toggleOnScreenControls() {

@@ -11,7 +11,8 @@ enum TopBarDestination: Equatable {
   case controllerSettings, pauseMenu, skylanderImport, skylanderClear
   /// The on-screen controls' layout editor, over the game.
   case editLayout, saveStates
-  /// The TV list: which TV is drawn around the picture.
+  case skins
+  /// Opens the live TV bezel preview over the game.
   case bezels
 }
 
@@ -113,6 +114,7 @@ struct TopBarValues: Equatable {
   var shaderName: String?
   /// The TV around the picture; nil for none.
   var bezelName: String?
+  var skinName: String?
 
   static let aspectOptions: [(title: String, raw: Int)] = [(L("Auto"), 0), ("16:9", 1), ("4:3", 2), (L("Stretch"), 3)]
   /// The pause menu's own speed list, titles included, so the bar and the menu cannot drift.

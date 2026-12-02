@@ -129,12 +129,6 @@ private final class SkinInfoBox: ObservableObject {
   }
 }
 
-private extension SkinAsset {
-  /// A representation's background: the resizable PDF, else the largest raster the skin ships.
-  var backgroundName: String? {
-    [resizable, large, medium, small].lazy.compactMap { $0 }.first { !$0.isEmpty }
-  }
-}
 
 /// The skin's pictures (a translucent skin fades as a whole): background, then each item's art (sticks' bases included, their knobs are drawn by
 /// `SkinStickView`). Holds no touch state, so presses never redraw it.

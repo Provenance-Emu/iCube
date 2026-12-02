@@ -273,7 +273,7 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertTrue(ICubeBezels.offersSwitcher(state(controller: true)))
     XCTAssertTrue(ICubeBezels.offersSwitcher(state(canvas: GameplayBezelTests.portrait, controller: true)))
     XCTAssertTrue(ICubeBezels.offersSwitcher(state(canvas: GameplayBezelTests.portrait, touch: true)))
-    XCTAssertFalse(ICubeBezels.offersSwitcher(state(touch: true, skin: true)))
+    XCTAssertTrue(ICubeBezels.offersSwitcher(state(touch: true, skin: true)))
     XCTAssertFalse(ICubeBezels.offersSwitcher(state(controller: true, external: true)))
   }
 

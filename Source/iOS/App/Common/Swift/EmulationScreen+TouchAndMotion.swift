@@ -106,6 +106,7 @@ extension EmulationScreen {
     /// the live pad in place instead of tearing the overlay down (which dropped held buttons and
     /// re-ran every pad's lifecycle hooks).
     var irMode: Int = Int(DOLConfigBridge.mainTouchPadIRMode())
+    var fittingBezel = false
     var activeSkinFamily: SkinFamily? = nil
 
     /// Phase 2 of the programmatic touch overlay (docs/superpowers/specs/
@@ -187,10 +188,10 @@ extension EmulationScreen {
     private func overlayPlan(in view: UIView) -> OverlayPlan {
       let kind = programmaticPadKind()
       let choice: OverlayChoice
-      if let kind {
+      if kind != nil {
         // A fresh view has no size yet; the first layout reconciles again if this guess was wrong.
         let orientation = (view as? HostView)?.boundsOrientation ?? TouchOverlayOrientation(isPortrait: !UIDevice.current.orientation.isLandscape)
-        choice = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared)
+        choice = activeSkin(orientation: orientation).map(OverlayChoice.skin) ?? .programmatic
       } else {
         choice = .programmatic
       }
@@ -202,7 +203,7 @@ extension EmulationScreen {
     func activeSkin(orientation: TouchOverlayOrientation) -> InstalledSkin? {
       guard let kind = programmaticPadKind(),
             case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) else { return nil }
-      return skin
+      return fittingBezel && !SkinMount.allowsBezel(skin, orientation: orientation) ? nil : skin
     }
 
     /// Mirrors `makeWiiPadView()`'s selection exactly (slot -> classic/sideways), so the
