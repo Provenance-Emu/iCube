@@ -5,6 +5,15 @@ import Foundation
 /// The games Network Play offers: every game in the library that this device can run. Nothing here decides
 /// whether a game "supports" network play; a game carries at most a hint, and a hint never hides it.
 enum NetworkPlayLibrary {
+  /// Enable alongside a transport that can actually host or join a session.
+  static var isAvailable: Bool {
+    #if ICUBE_NETWORK_PLAY
+    true
+    #else
+    false
+    #endif
+  }
+
   enum Filter: String, CaseIterable { case all, recent, favorites }
 
   /// What is known about a game in network play. A label only: it never hides a game or blocks hosting.
