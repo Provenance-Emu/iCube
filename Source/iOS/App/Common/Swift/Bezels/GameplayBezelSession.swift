@@ -77,6 +77,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   @Published var screenState = ICubeBezels.ScreenState()
 
   private var lastLookup: (game: ExternalDisplayGameContext, style: BezelProjectStyle)?
+  private let fetchArtwork: (ExternalDisplayGameContext, BezelProjectStyle) async -> TVBezel?
   private var lookupTask: Task<Void, Never>?
   private var artworkContext: ExternalDisplayGameContext?
   private var gameKey: String?
@@ -85,7 +86,11 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   private var unreadable: Set<String> = []
   private var subscriptions: Set<AnyCancellable> = []
 
-  init(pressure: ThermalPressureMonitor? = nil) {
+  init(pressure: ThermalPressureMonitor? = nil,
+       fetchArtwork: @escaping (ExternalDisplayGameContext, BezelProjectStyle) async -> TVBezel? = {
+         await BezelProjectService.shared.artwork(for: $0, style: $1)
+       }) {
+    self.fetchArtwork = fetchArtwork
     (pressure ?? .shared).$reduceEffects.assign(to: &$reduceEffects)
     ICubeBezels.configure()
     NotificationCenter.default.publisher(for: .bezelSettingsDidChange)
@@ -132,9 +137,9 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
       // pin is removed or matching is re-enabled, including a previous miss for this ID.
       let started = artwork.begin(game: context.gameID, style: style)
       if started || artwork.bezelID(forGame: context.gameID) == nil {
-        lookupTask = Task { [weak self] in
+        lookupTask = Task { [weak self, fetchArtwork] in
           guard !Task.isCancelled,
-                let bezel = await BezelProjectService.shared.artwork(for: context, style: style),
+                let bezel = await fetchArtwork(context, style),
                 !Task.isCancelled, let self, self.artworkContext == context,
                 settings.showsGameArtwork, settings.bezelProjectStyle == style,
                 settings.pinnedBezel(forGame: context.gameID) == nil,
