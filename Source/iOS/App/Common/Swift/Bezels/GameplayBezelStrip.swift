@@ -100,6 +100,7 @@ final class BezelPadInput {
 /// import, and The Bezel Project for the running game's system.
 struct GameplayBezelLibrarySheet: View {
   let game: ExternalDisplayGameContext?
+  let onMatch: () -> Void
   let onDone: () -> Void
 
   @BezelSetting(\.chosenBezel) private var chosenBezel
@@ -139,7 +140,7 @@ struct GameplayBezelLibrarySheet: View {
   /// Back, Middle or Front: a closer seat shows less of the room and a larger picture.
   private var seatPicker: some View {
     VStack {
-      BezelArtworkPreference(gameID: game?.gameID, onMatch: onDone)
+      BezelArtworkPreference(gameID: game?.gameID, onMatch: onMatch)
       HStack(spacing: 12) {
         Text(L("Seat"))
         Picker(L("Seat"), selection: $seat) {
