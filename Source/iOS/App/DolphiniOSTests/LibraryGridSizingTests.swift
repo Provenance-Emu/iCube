@@ -45,6 +45,28 @@ import SwiftUI
 
 @MainActor
 final class LibraryGridCardRenderTests: XCTestCase {
+  func testLandscapeFilterBarFitsACompactBottomInset() {
+    struct Fixture: View {
+      @FocusState var focused: Bool
+      let expanded: Bool
+      var body: some View {
+        LibrarySearchFilterBar(selection: .constant(.all), searchText: .constant(""),
+                               isExpanded: .constant(expanded), searchFieldFocus: $focused,
+                               games: [0, 1].map { platform in
+                                 TVGameItem(demoTitle: "Game", gameID: "GTEST1", platform: platform,
+                                            maker: "Test", countryName: "USA", fileSize: 1, accentHue: 0.3)
+                               }, overrides: [:])
+      }
+    }
+    for expanded in [false, true] {
+      let host = UIHostingController(rootView: Fixture(expanded: expanded).environment(\.verticalSizeClass, .compact))
+      let size = host.sizeThatFits(in: CGSize(width: 568, height: 320))
+      XCTAssertLessThanOrEqual(size.width, 568)
+      XCTAssertGreaterThanOrEqual(size.height, 44)
+      XCTAssertLessThan(size.height, 80)
+    }
+  }
+
   func test_realCardArtworkFollowsGridSlotWidth() throws {
     let item = TVGameItem(demoTitle: "Grid Size", gameID: "GTEST1", platform: 0,
                           maker: "Test", countryName: "USA", fileSize: 1, accentHue: 0.3)

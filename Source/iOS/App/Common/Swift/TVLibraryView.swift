@@ -2513,14 +2513,14 @@ struct TVLibraryView: View {
         )
       }
 #if os(iOS) || targetEnvironment(macCatalyst)
+      if storeForBanner.isScanning {
+        RemoteScanProgressView()
+      }
       // Combined search + platform-filter bar. Shown whenever the library has
       // games — not gated on `showPlatformFilterBar` — because search moved
       // here from the old top nav-bar `.searchable` field and needs to stay
       // reachable even in a single-platform library. Another library to switch
       // to shows it too, so an empty device can still reach a server's games.
-      if storeForBanner.isScanning {
-        RemoteScanProgressView()
-      }
       if showsLibraryFilterBar {
         LibrarySearchFilterBar(
           selection: $platformFilter,
@@ -2537,6 +2537,7 @@ struct TVLibraryView: View {
       // tvOS platform pills are a sibling under the grid in `libraryView_tvOS`.
 #endif
     }
+    .animation(.easeInOut(duration: 0.25), value: storeForBanner.isScanning)
   }
 
 #if !os(tvOS)
