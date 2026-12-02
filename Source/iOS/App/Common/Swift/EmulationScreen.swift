@@ -2262,11 +2262,15 @@ struct EmulationScreen: View {
     NavigationStack {
       SkinPickerView(padKinds: ControllerSetupSystem.forRunningGame.skinPadKinds, initialKind: touchPadsContainer.programmaticPadKind(),
                      initialOrientation: TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width), initialFamily: activeSkinFamily) { family, kind, orientation in
-        guard family == nil || family == activeSkinFamily, let id = bezels.bezelGameID, kind == touchPadsContainer.programmaticPadKind(),
-              case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared),
-              bezels.bezel != nil, !bezels.choiceIsAutomatic else { return }
+        func activeManualBezelGame() -> String? {
+          guard SkinMount.isActiveOrientation(orientation, canvas: bezelCanvas), family == nil || family == activeSkinFamily,
+                kind == touchPadsContainer.programmaticPadKind(), bezels.bezel != nil, !bezels.choiceIsAutomatic else { return nil }
+          return bezels.bezelGameID
+        }
+        guard let id = activeManualBezelGame(),
+              case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) else { return }
         SkinMount.allowsBezel(skin, orientation: orientation) { clear in
-          guard !clear, id == bezels.bezelGameID, bezels.bezel != nil, !bezels.choiceIsAutomatic,
+          guard !clear, activeManualBezelGame() == id,
                 SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) == .skin(skin) else { return }
           BezelChoice.apply(.set(ExternalDisplayBezelRules.noBezelID), toGame: id)
         }

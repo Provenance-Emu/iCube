@@ -82,6 +82,11 @@ enum SkinMount {
     flag || choice.skinID != nil
   }
 
+  /// An orientation-specific skin edit may change a game-wide bezel only while that layout is on screen.
+  static func isActiveOrientation(_ orientation: TouchOverlayOrientation, canvas: CGSize) -> Bool {
+    canvas.width > 0 && canvas.height > 0 && TouchOverlayOrientation(isPortrait: canvas.height >= canvas.width) == orientation
+  }
+
   static let backgroundDidResolve = Notification.Name("DOLSkinBackgroundDidResolve")
 
   private struct BackgroundKey: Hashable {

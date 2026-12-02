@@ -119,6 +119,17 @@ final class SkinMountTests: XCTestCase {
     XCTAssertFalse(SkinMount.allowsBezel(controls, orientation: .landscape, isPad: false))
   }
 
+  func testEditingPortraitCanChangeTheGamesBezelOnlyWhilePortraitIsActive() {
+    var canvas = CGSize(width: 800, height: 400)
+    XCTAssertFalse(SkinMount.isActiveOrientation(.portrait, canvas: canvas))
+    canvas = CGSize(width: 400, height: 800)
+    XCTAssertTrue(SkinMount.isActiveOrientation(.portrait, canvas: canvas))
+    // Rotation while the background is being checked invalidates the pending edit.
+    canvas = CGSize(width: 800, height: 400)
+    XCTAssertFalse(SkinMount.isActiveOrientation(.portrait, canvas: canvas))
+    XCTAssertFalse(SkinMount.isActiveOrientation(.portrait, canvas: .zero))
+  }
+
   func testNoSelectionIsProgrammatic() {
     XCTAssertEqual(SkinMount.overlayChoice(padKind: .gameCube, orientation: .portrait, library: library, isPad: false), .programmatic)
   }
