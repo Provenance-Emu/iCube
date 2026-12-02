@@ -11,8 +11,8 @@ enum TopBarDestination: Equatable {
   case controllerSettings, pauseMenu, skylanderImport, skylanderClear
   /// The on-screen controls' layout editor, over the game.
   case editLayout, saveStates
-  /// The TV list: which TV is drawn around the picture.
   case skins
+  /// Opens the live TV bezel preview over the game.
   case bezels
 }
 

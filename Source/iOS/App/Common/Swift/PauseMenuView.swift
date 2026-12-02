@@ -33,9 +33,9 @@ internal struct PauseMenuView: View {
   var startsInPerformance = false
   /// Opens on the Controllers hub (tvOS: the no-controller notice's Controllers button).
   var startsInControllers = false
-  /// The quick menu's Shaders and Exit tiles: open on the shader picker, or on the exit confirmation.
   var skinPicker: (() -> AnyView)?
   @State private var showSkinPicker = false
+  /// The quick menu's Shaders and Exit tiles: open on the shader picker, or on the exit confirmation.
   var startsInShaders = false
   var startsInExitConfirm = false
   /// Shows the TV switcher over the paused game. Set by the emulation screen only where a TV could show now; the
