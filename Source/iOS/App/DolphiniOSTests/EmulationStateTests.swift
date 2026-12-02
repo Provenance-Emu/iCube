@@ -155,3 +155,64 @@ final class EmulationStateTests: XCTestCase {
     XCTAssertEqual(runs, 1)
   }
 }
+
+#if targetEnvironment(simulator)
+import UIKit
+
+/// Boot two self-contained GameCube executables through the app's shipped Dolphin bridge.
+@MainActor
+final class GameReplacementCoreTests: XCTestCase {
+  func testPausedQuitThenBootAnotherTitleAndQuitWithoutSaving() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let defaults = UserDefaults.standard
+    let resume = defaults.object(forKey: "resume_where_left_off")
+    defaults.set(false, forKey: "resume_where_left_off")
+    defer { defaults.set(resume, forKey: "resume_where_left_off") }
+
+    let display = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
+    let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
+    window.addSubview(display)
+    defer { display.removeFromSuperview() }
+
+    for (index, name) in ["ICubeFixtureA", "ICubeFixtureB"].enumerated() {
+      let file = folder.appendingPathComponent(name + ".dol")
+      try Self.loopingProgram.write(to: file)
+      TVEmulationBridge.registerMainDisplay(display)
+      let start = expectation(forNotification: Notification.Name("DOLEmulationDidStartNotification"), object: EmulationCoordinator.shared())
+      TVEmulationBridge.launchGame(atPath: file.path)
+      await fulfillment(of: [start], timeout: 30)
+      let expected = "ID-" + name
+      XCTAssertEqual(TVEmulationBridge.currentGameID(), expected)
+      guard TVEmulationBridge.isRunning() else { return XCTFail("Fixture did not boot") }
+      TVEmulationBridge.pause()
+      XCTAssertTrue(TVEmulationBridge.isPaused())
+      let session = TVEmulationBridge.currentSessionIdentifier()
+      let end = expectation(forNotification: EmulationState.didEndName, object: EmulationCoordinator.shared())
+      if index == 0 {
+        let accepted = await SaveStateService.stopForUserAsync(expectedGameID: expected, expectedSessionIdentifier: session)
+        XCTAssertTrue(accepted)
+      } else {
+        XCTAssertTrue(TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: session))
+      }
+      await fulfillment(of: [end], timeout: 20)
+      XCTAssertFalse(TVEmulationBridge.isRunning())
+    }
+  }
+
+  /// One text section containing the PowerPC instruction "branch to self".
+  private static var loopingProgram: Data {
+    var data = Data(repeating: 0, count: 0x104)
+    func word(_ offset: Int, _ value: UInt32) {
+      withUnsafeBytes(of: value.bigEndian) { data.replaceSubrange(offset ..< offset + 4, with: $0) }
+    }
+    word(0x00, 0x100)
+    word(0x48, 0x8000_4000)
+    word(0x90, 4)
+    word(0xE0, 0x8000_4000)
+    word(0x100, 0x4800_0000)
+    return data
+  }
+}
+#endif
