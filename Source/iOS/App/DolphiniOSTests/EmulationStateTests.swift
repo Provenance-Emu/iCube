@@ -215,6 +215,8 @@ final class GameReplacementCoreTests: XCTestCase {
 
     var savedResume: (url: URL, bytes: Data)?
     defer { if let savedResume { try? FileManager.default.removeItem(at: savedResume.url) } }
+    var admission: UInt64?
+    defer { if let admission { ICubeCloudSyncBootGate.finishCoreDrain(admission) } }
     for (index, name) in ["ICubeFixtureA", "ICubeFixtureB"].enumerated() {
       let file = folder.appendingPathComponent(name + ".dol")
       try Self.loopingProgram.write(to: file)
@@ -237,6 +239,9 @@ final class GameReplacementCoreTests: XCTestCase {
         savedResume = (url, try Data(contentsOf: url))
       } else {
         XCTAssertTrue(TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: session))
+        // B and then C request admission before the host dispatches A's accepted stop.
+        SyncLocalIOGate.shared.beginEmulation()
+        admission = SyncLocalIOGate.shared.beginEmulation()
       }
       await fulfillment(of: [end], timeout: 20)
       XCTAssertFalse(TVEmulationBridge.isRunning())
@@ -252,6 +257,7 @@ final class GameReplacementCoreTests: XCTestCase {
     }
     TVEmulationBridge.launchGame(atPath: folder.appendingPathComponent("ICubeFixtureA.dol").path)
     XCTAssertTrue(EmulationState.shared.isActive)
+    GameLaunchRequest.launch(gameID: "superseded-link")
     GameLaunchRequest.launch(gameID: nextID)
     await fulfillment(of: [endedDuringBoot, playLink], timeout: 25, enforceOrder: true)
     XCTAssertFalse(TVEmulationBridge.isRunning())

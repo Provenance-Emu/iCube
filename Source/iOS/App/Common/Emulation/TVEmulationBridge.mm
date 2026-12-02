@@ -109,9 +109,13 @@ static bool StateOperationAllowed(Core::System& system, const char* operation)
 // Core transitions fire synchronously, before a new boot can reuse the same game ID. App-level
 // DidStart notifications run later on main and cannot safely distinguish a pending same-title save.
 static std::atomic<uint64_t> s_stateSessionIdentifier{1};
+// A Starting notification can arrive after a stop was queued for this same boot.
+static std::atomic<uint64_t> s_coreTeardownGeneration{0};
 static uint64_t CurrentStateSessionIdentifier()
 {
   static const auto hook = Core::AddOnStateChangedCallback([](Core::State state) {
+    if (state == Core::State::Stopping || state == Core::State::Uninitialized)
+      s_coreTeardownGeneration.fetch_add(1);
     if (state == Core::State::Starting || state == Core::State::Stopping ||
         state == Core::State::Uninitialized)
       s_stateSessionIdentifier.fetch_add(1);
@@ -189,18 +193,19 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (void)stopWithoutSaving
 {
-  [self queueStopForBoot:[ICubeCloudSyncBootGate currentGeneration]];
+  (void)CurrentStateSessionIdentifier();  // Install the lifecycle hook before capturing the epoch.
+  [self queueStopForCoreGeneration:s_coreTeardownGeneration.load()];
 }
 
 + (BOOL)requestStopForSession:(uint64_t)session
 {
-  const uint64_t boot = [ICubeCloudSyncBootGate currentGeneration];
+  const uint64_t generation = s_coreTeardownGeneration.load();
   if (session != CurrentStateSessionIdentifier())
     return NO;
-  return [self queueStopForBoot:boot];
+  return [self queueStopForCoreGeneration:generation];
 }
 
-+ (BOOL)queueStopForBoot:(uint64_t)boot
++ (BOOL)queueStopForCoreGeneration:(uint64_t)generation
 {
   auto& system = Core::System::GetInstance();
   if (Core::GetState(system) == Core::State::Stopping)
@@ -210,10 +215,9 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   [BootWatchdog clear];
   // The released core can stop during Starting. Its generic WMUserStop handler only
   // admits raw Running (which includes paused). Dispatch the session-checked job directly.
-  // The boot generation is established before Core::Init. The state-session counter
-  // may still advance when this same boot announces Starting on the emulation thread.
-  Core::QueueHostJob([boot](Core::System& running_system) {
-    if ([ICubeCloudSyncBootGate isCurrentEmulation:boot])
+  // Another launch may already have requested admission while the outgoing core is live.
+  Core::QueueHostJob([generation](Core::System& running_system) {
+    if (generation == s_coreTeardownGeneration.load())
       Core::Stop(running_system);
   });
   return YES;

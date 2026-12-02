@@ -516,7 +516,13 @@ public enum SaveStateService {
     guard let id = note.userInfo?["bootID"] as? String else { return }
     let path = note.userInfo?["path"] as? String
     var choice = takeBootChoice()
-    if choice.path == nil, !choice.skip, let retry = failedChoice, retry.path == path { choice = retry.choice }
+    if choice.path == nil, !choice.skip, let path {
+      if let previous = startingChoice, previous.path == path {
+        choice = previous.choice
+      } else if let retry = failedChoice, retry.path == path {
+        choice = retry.choice
+      }
+    }
     failedChoice = nil
     startingChoice = (id, path, choice)
   }

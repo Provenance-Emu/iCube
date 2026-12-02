@@ -181,13 +181,14 @@ private final class EmuContainerViewController: UIViewController {
 
 private struct EmulationSurfaceController: UIViewControllerRepresentable {
   let gamePath: String
+  let sourcePath: String
   let gameID: String
   let showQuitMenu: () -> Void
   let dismissStaleScreen: () -> Void
   func makeUIViewController(context: Context) -> EmuContainerViewController {
     let vc = EmuContainerViewController()
-    vc.sourcePath = gamePath
-    vc.gamePath = resolveCachedPathIfAvailable(gamePath)
+    vc.sourcePath = sourcePath
+    vc.gamePath = gamePath
     vc.gameID = gameID
     vc.showQuitMenu = showQuitMenu
     vc.dismissStaleScreen = dismissStaleScreen
@@ -242,6 +243,13 @@ private struct EmulationProgrammaticHost: UIViewControllerRepresentable {
 
 struct EmulationScreen: View {
   let game: TVGameItem
+  @State private var launchPath: String
+
+  init(game: TVGameItem) {
+    self.game = game
+    _launchPath = State(initialValue: resolveCachedPathIfAvailable(game.filePath))
+  }
+
   @Environment(\.dismiss) private var dismiss
   @State private var endObserver: NSObjectProtocol?
   @State private var resumeObserver: NSObjectProtocol?
@@ -630,7 +638,7 @@ struct EmulationScreen: View {
 
   /// The game on screen, as the TV rules key it.
   private var ownsRunningGame: Bool {
-    EmulationState.shared.matchesLaunch(path: resolveCachedPathIfAvailable(game.filePath), sourcePath: game.filePath,
+    EmulationState.shared.matchesLaunch(path: launchPath, sourcePath: game.filePath,
                                         gameID: game.gameID, runningID: TVEmulationBridge.currentGameID())
   }
 
@@ -928,7 +936,7 @@ struct EmulationScreen: View {
       ZStack {
         Color.black
         if let art = stage?.artwork, art.placement == .behindPicture { bezelArtwork(art) }
-        EmulationSurfaceController(gamePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
+        EmulationSurfaceController(gamePath: launchPath, sourcePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
@@ -1242,7 +1250,7 @@ struct EmulationScreen: View {
         }
         if let art = stage?.artwork, art.placement == .behindPicture { bezelArtwork(art) }
         // Keep the same render host when previewing Off, showing a TV, or switching to a skin.
-        EmulationSurfaceController(gamePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
+        EmulationSurfaceController(gamePath: launchPath, sourcePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
