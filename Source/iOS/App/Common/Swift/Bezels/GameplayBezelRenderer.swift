@@ -131,26 +131,19 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   }
 
   static func makeScene(_ request: Request, hasPreset: (String) -> Bool) -> TVBezelScene? {
+    if let effect = request.screenEffect.sharedEffect {
+      let light = request.lightsRoom && request.bezel.presetID == nil ? plainRoomLightID : nil
+      let key = TVBezelScene.key(bezel: request.bezel, screenEffect: effect, roomLightPresetID: light,
+                                 scenePixelWidth: request.pixelWidth, canvas: request.canvas, shape: request.shape)
+      return TVBezelScene.make(bezel: request.bezel, screenEffect: effect, roomLightPresetID: light,
+                               scenePixelWidth: request.pixelWidth, key: key, canvas: request.canvas,
+                               shape: request.shape, hasPreset: hasPreset)
+    }
     let key = TVBezelScene.key(bezel: request.bezel, lightsRoom: request.lightsRoom, flatGlass: request.flatGlass,
                                scenePixelWidth: request.pixelWidth, canvas: request.canvas, shape: request.shape)
-      + "|" + request.screenEffect.rawValue
-    let ambientID = request.screenEffect == .automatic ? TVBezelShader.ambientID : plainRoomLightID
-    if let presetID = request.bezel.presetID, request.screenEffect.usesStandaloneArtworkFallback {
-      guard var values = ICubeBezels.standaloneArtworkValues[presetID], hasPreset(TVBezelShader.bezelOnlyID),
-            let original = TVBezelScene.make(bezel: request.bezel, lightsRoom: false, flatGlass: true,
-                                             scenePixelWidth: request.pixelWidth, key: key, hasPreset: { $0 == presetID }) else { return nil }
-      values[TVBezelShader.glassCurvatureName] = 0
-      return TVBezelScene(key: key, tubeRect: original.tubeRect, presetID: TVBezelShader.bezelOnlyID,
-                          values: values, borderPNG: nil, canvas: original.canvas)
-    }
-    guard let scene = TVBezelScene.make(bezel: request.bezel, lightsRoom: request.lightsRoom, flatGlass: request.flatGlass,
-                                        scenePixelWidth: request.pixelWidth, key: key, canvas: request.canvas,
-                                        shape: request.shape, hasPreset: { id in
-                                          hasPreset(request.bezel.presetID == nil && id == TVBezelShader.ambientID ? ambientID : id)
-                                        }) else { return nil }
-    guard request.bezel.presetID == nil, scene.presetID == TVBezelShader.ambientID, ambientID != scene.presetID else { return scene }
-    return TVBezelScene(key: key, tubeRect: scene.tubeRect, presetID: ambientID, values: scene.values,
-                        borderPNG: scene.borderPNG, canvas: scene.canvas)
+    return TVBezelScene.make(bezel: request.bezel, lightsRoom: request.lightsRoom, flatGlass: request.flatGlass,
+                             scenePixelWidth: request.pixelWidth, key: key, canvas: request.canvas,
+                             shape: request.shape, hasPreset: hasPreset)
   }
 
   static func load(_ request: Request, findPreset: (String) -> URL? = { presetURL($0) }) -> Loaded? {
