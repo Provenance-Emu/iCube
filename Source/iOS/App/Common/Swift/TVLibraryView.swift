@@ -742,7 +742,6 @@ struct TVLibraryView: View {
       .fullScreenCover(isPresented: $navigateToSettings) {
         SettingsRootView(onClose: { navigateToSettings = false })
       }
-      .toolbar { ToolbarItem(placement: .bottomBar) { RemoteScanProgressView() } }
       // Search moved into the combined bottom `LibrarySearchFilterBar` (see
       // `libraryBottomChrome`) so the platform pills and the search affordance
       // always share one row. The old `.searchable` field lived in the nav
@@ -2516,6 +2515,9 @@ struct TVLibraryView: View {
         )
       }
 #if os(iOS) || targetEnvironment(macCatalyst)
+      if storeForBanner.isScanning {
+        RemoteScanProgressView()
+      }
       // Combined search + platform-filter bar. Shown whenever the library has
       // games — not gated on `showPlatformFilterBar` — because search moved
       // here from the old top nav-bar `.searchable` field and needs to stay
@@ -2537,6 +2539,7 @@ struct TVLibraryView: View {
       // tvOS platform pills are a sibling under the grid in `libraryView_tvOS`.
 #endif
     }
+    .animation(.easeInOut(duration: 0.25), value: storeForBanner.isScanning)
   }
 
 #if !os(tvOS)
