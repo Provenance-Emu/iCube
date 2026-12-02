@@ -141,16 +141,16 @@ struct GameplayBezelLibrarySheet: View {
     VStack {
       BezelArtworkPreference()
       HStack(spacing: 12) {
-      Text(L("Seat"))
-      Picker(L("Seat"), selection: $seat) {
-        Text(L("Back")).tag(TVBezelSeat.back.rawValue)
-        Text(L("Middle")).tag(TVBezelSeat.middle.rawValue)
-        Text(L("Front")).tag(TVBezelSeat.front.rawValue)
+        Text(L("Seat"))
+        Picker(L("Seat"), selection: $seat) {
+          Text(L("Back")).tag(TVBezelSeat.back.rawValue)
+          Text(L("Middle")).tag(TVBezelSeat.middle.rawValue)
+          Text(L("Front")).tag(TVBezelSeat.front.rawValue)
+        }
+        #if os(iOS)
+        .pickerStyle(.segmented)
+        #endif
       }
-      #if os(iOS)
-      .pickerStyle(.segmented)
-      #endif
-    }
     }
     .padding(.horizontal)
     .padding(.vertical, 10)

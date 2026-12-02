@@ -129,7 +129,6 @@ private final class SkinInfoBox: ObservableObject {
   }
 }
 
-
 /// The skin's pictures (a translucent skin fades as a whole): background, then each item's art (sticks' bases included, their knobs are drawn by
 /// `SkinStickView`). Holds no touch state, so presses never redraw it.
 private struct SkinArtLayer: View {
