@@ -219,7 +219,9 @@ enum ICubeBezels {
 
   /// Whether the pause menu offers the Bezels item: a TV the player chose could show right now.
   static func offersSwitcher(_ state: ScreenState) -> Bool {
-    GameplayBezelPlacement.offersSwitcher(placementInputs(state, choiceIsAutomatic: false))
+    var available = state
+    available.skinShown = false
+    return GameplayBezelPlacement.offersSwitcher(placementInputs(available, choiceIsAutomatic: false))
   }
 
   // MARK: - The picture's shape

@@ -10,7 +10,7 @@ final class QuickMenuTests: XCTestCase {
 
   private var bezelOpens = 0
 
-  private func model(shaderOptions: [(String, AnyHashable)] = [], showsBezels: Bool = false) -> MenuModel {
+  private func model(shaderOptions: [(String, AnyHashable)] = [], showsBezels: Bool = false, showsSkins: Bool = false) -> MenuModel {
     let bindings = PauseMenuBindings(mute: .constant(false), fastForward: .constant(AnyHashable(-1)),
                                      quickSlot: .constant(AnyHashable(1)), shader: .constant(AnyHashable("")))
     let noop: () -> Void = {}
@@ -18,6 +18,7 @@ final class QuickMenuTests: XCTestCase {
                                    openCheats: noop, openControllers: noop, openShaders: { self.shaderOpens += 1 }, openContinuity: noop,
                                    openSettings: noop, openPerfOverlay: noop, requestReset: noop,
                                    requestExit: { self.exitRequests += 1 }, recenterPointer: noop)
+    if showsSkins { actions.openSkins = noop }
     actions.openBezels = { self.bezelOpens += 1 }
     let state = PauseMenuState(quickSlot: 1, isMuted: false, activeCheatCount: 0, shaderOptions: shaderOptions, showsRecenterPointer: false,
                                showsBezels: showsBezels)
@@ -37,8 +38,8 @@ final class QuickMenuTests: XCTestCase {
 
   func test_bezelsTile_isOfferedOnlyWhereATVCanShow_andStillFitsOneRow() {
     XCTAssertNil(model().item(id: "bezels"))
-    let display = model(showsBezels: true).sections[1].items
-    XCTAssertEqual(display.map(\.id), ["perf-hud", "scaling", "shaders", "bezels", "menu", "exit"])
+    let display = model(showsBezels: true, showsSkins: true).sections[1].items
+    XCTAssertEqual(display.map(\.id), ["perf-hud", "scaling", "shaders", "skins", "bezels", "menu", "exit"])
     XCTAssertLessThanOrEqual(display.count, QuickMenuModelBuilder.columns)
     guard case .action(let open) = model(showsBezels: true).item(id: "bezels")?.role else { return XCTFail("bezels is not an action") }
     bezelOpens = 0

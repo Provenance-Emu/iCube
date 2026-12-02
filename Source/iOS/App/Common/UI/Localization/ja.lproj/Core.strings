@@ -6111,6 +6111,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed." = "スキンの各ボタンに割り当てるコントローラのボタンを選びます。十字キー、メニュー、クイックセーブ、クイックロードは変更できません。";
 "Reset to Virtual Console defaults" = "バーチャルコンソールの初期設定に戻す";
 
+"Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game." = "ベゼルは標準または背景が透明なコントローラで使用できます。枠付きスキンを選ぶと、このゲームのベゼルは非表示になります。";
+
+"Game Artwork" = "ゲームアートワーク";
+
+"Auto-download matching game artwork" = "一致するゲームアートワークを自動ダウンロード";
+
+"Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens." = "ベゼルが固定されていないすべてのゲームに適用されます。ゲームを開くと The Bezel Project から一致するアートワークを探します。";
 "Bezel Screen Shader" = "ベゼル画面のシェーダー";
 "Built-In Shader" = "内蔵シェーダー";
 "Host Shader" = "アプリのシェーダー";

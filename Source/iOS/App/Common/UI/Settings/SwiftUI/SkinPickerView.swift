@@ -20,6 +20,11 @@ extension ControllerSetupSystem {
 
 /// Controllers hub -> On-Screen Controls -> Skins: choose the skin that replaces the on-screen controller
 /// for a pad kind and orientation, import new ones, and delete ones no longer wanted.
+struct SkinPickerDoneButton: View {
+  @Environment(\.dismiss) private var dismiss
+  var body: some View { Button(L("Done")) { dismiss() } }
+}
+
 struct SkinPickerView: View {
   private static let thumbnailHeight: CGFloat = 64
   private static let thumbnailCornerRadius: CGFloat = 8
@@ -42,11 +47,16 @@ struct SkinPickerView: View {
   /// Families shown open. The one holding the current pick opens on load.
   @State private var expandedFamilies: Set<String> = []
 
-  init(padKinds: [TouchOverlayPadKind], library: SkinLibrary = .shared) {
+  private let onPick: ((SkinFamily?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)?
+
+  init(padKinds: [TouchOverlayPadKind], library: SkinLibrary = .shared, initialKind: TouchOverlayPadKind? = nil, initialOrientation: TouchOverlayOrientation? = nil, initialFamily: SkinFamily? = nil,
+       onPick: ((SkinFamily?, TouchOverlayPadKind, TouchOverlayOrientation) -> Void)? = nil) {
+    self.onPick = onPick
+    _gameFamily = State(initialValue: initialFamily)
     self.padKinds = padKinds
     self.library = library
-    _padKind = State(initialValue: padKinds.first ?? .gameCube)
-    _orientation = State(initialValue: Self.currentOrientation())
+    _padKind = State(initialValue: initialKind ?? padKinds.first ?? .gameCube)
+    _orientation = State(initialValue: initialOrientation ?? Self.currentOrientation())
   }
 
   var body: some View {
@@ -82,7 +92,7 @@ struct SkinPickerView: View {
         }
       }
       Section {
-        row(title: gameFamily == nil ? L("Swift-drawn (default)") : L("Same as all games"), subtitle: nil, isSelected: selected == nil, onSelect: { library.select(nil, for: padKind, orientation: orientation, family: gameFamily) }, thumbnail: {
+        row(title: gameFamily == nil ? L("Swift-drawn (default)") : L("Same as all games"), subtitle: nil, isSelected: selected == nil, onSelect: { select(nil) }, thumbnail: {
           Image(systemName: "gamecontroller")
             .font(.title2)
             .frame(width: Self.thumbnailHeight, height: Self.thumbnailHeight)
@@ -109,6 +119,9 @@ struct SkinPickerView: View {
           }
         }
       } footer: {
+        if onPick != nil {
+          Text(L("Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game."))
+        }
         if skins.isEmpty {
           if gameFamily == nil {
             Text(L("No skins imported for this controller yet. Use Import… to add a .deltaskin or .manicskin file."))
@@ -124,7 +137,7 @@ struct SkinPickerView: View {
         }
       }
     }
-    .onChange(of: gameFamilies) { _, available in
+    .onChange(of: gameFamilies, initial: true) { _, available in
       if let gameFamily, !available.contains(gameFamily) {
         self.gameFamily = nil
       }
@@ -184,8 +197,13 @@ struct SkinPickerView: View {
     }
   }
 
+  private func select(_ skin: InstalledSkin?) {
+    library.select(skin, for: padKind, orientation: orientation, family: gameFamily)
+    onPick?(gameFamily, padKind, orientation)
+  }
+
   private func skinRow(_ skin: InstalledSkin, title: String, selected: InstalledSkin?) -> some View {
-    row(title: title, subtitle: hasLayout(skin) ? nil : L("No layout for this orientation"), isSelected: selected == skin, onSelect: { library.select(skin, for: padKind, orientation: orientation, family: gameFamily) }, thumbnail: {
+    row(title: title, subtitle: hasLayout(skin) ? nil : L("No layout for this orientation"), isSelected: selected == skin, onSelect: { select(skin) }, thumbnail: {
       SkinThumbnail(skin: skin, padKind: padKind, orientation: orientation,
                     canvas: orientation == .portrait ? Self.portraitCanvas : Self.landscapeCanvas,
                     height: Self.thumbnailHeight, cornerRadius: Self.thumbnailCornerRadius)

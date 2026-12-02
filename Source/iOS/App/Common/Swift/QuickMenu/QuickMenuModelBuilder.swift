@@ -18,14 +18,18 @@ struct QuickMenuExtras {
 enum QuickMenuModelBuilder {
   /// Ids taken from `PauseMenuModelBuilder.make`, in display order.
   static let playIDs = ["fast-forward", "mute", "quick-save", "quick-load", "screenshot", "record"]
-  static let displayIDs = ["perf-hud", scalingID, "shaders", "bezels"]
+  static let displayIDs = ["perf-hud", scalingID, "shaders", "skins", "bezels"]
   static let scalingID = "scaling"
   static let menuID = "menu"
   static let exitID = "exit"
   static let playSectionID = "quick-play"
   static let displaySectionID = "quick-display"
   /// Tiles per row: the longer row's count, so each section is one row.
+  #if os(iOS)
+  static let columns = 7
+  #else
   static let columns = 6
+  #endif
 
   static let scalingOptions: [(String, AnyHashable)] = TopBarValues.aspectOptions.map { ($0.title, AnyHashable($0.raw)) }
 

@@ -113,7 +113,10 @@ import MetalKit
 
   /// Public API for C++/ObjC callers to force a reload at runtime
   @objc func reloadShadersNow() {
-    stateLock.withLock { needsReload = true }
+    stateLock.withLock {
+      needsReload = true
+      loadedBezelPictureShader = nil
+    }
   }
 
   /// Apply a new preset path immediately and flag a reload (accepts bundle-relative or absolute)
