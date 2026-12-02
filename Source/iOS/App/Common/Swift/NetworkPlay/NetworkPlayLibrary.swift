@@ -7,11 +7,11 @@ import Foundation
 enum NetworkPlayLibrary {
   /// Enable alongside a transport that can actually host or join a session.
   static var isAvailable: Bool {
-#if ICUBE_NETWORK_PLAY
+    #if ICUBE_NETWORK_PLAY
     true
-#else
+    #else
     false
-#endif
+    #endif
   }
 
   enum Filter: String, CaseIterable { case all, recent, favorites }
