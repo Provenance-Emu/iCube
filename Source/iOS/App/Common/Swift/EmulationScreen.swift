@@ -2267,10 +2267,10 @@ struct EmulationScreen: View {
                 kind == touchPadsContainer.programmaticPadKind(), bezels.bezel != nil, !bezels.choiceIsAutomatic else { return nil }
           return bezels.bezelGameID
         }
-        guard let id = activeManualBezelGame(),
+        guard let id = activeManualBezelGame(), let selectedBezelID = bezels.bezel?.id,
               case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) else { return }
         SkinMount.allowsBezel(skin, orientation: orientation) { clear in
-          guard !clear, activeManualBezelGame() == id,
+          guard !clear, activeManualBezelGame() == id, bezels.bezel?.id == selectedBezelID,
                 SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) == .skin(skin) else { return }
           BezelChoice.apply(.set(ExternalDisplayBezelRules.noBezelID), toGame: id)
         }
