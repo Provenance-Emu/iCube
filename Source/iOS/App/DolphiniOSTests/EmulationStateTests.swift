@@ -44,6 +44,16 @@ final class EmulationStateTests: XCTestCase {
     XCTAssertTrue(state.matchesLaunch(path: "/games/B.iso", gameID: "B", runningID: "B"))
   }
 
+  func testSelectedReplacementWaitsForBothTeardownAndNavigationDismissal() {
+    let item = TVGameItem(demoTitle: "B", gameID: "GSAME1", platform: 0, maker: "", countryName: "", fileSize: 1, accentHue: 0)
+    var pending = PendingGameReplacement(item: item, waitsForStartup: false)
+    XCTAssertNil(pending.destination(outgoingScreenPresented: true))
+    XCTAssertNil(pending.destination(outgoingScreenPresented: false))
+    pending.sessionEnded = true
+    XCTAssertNil(pending.destination(outgoingScreenPresented: true))
+    XCTAssertTrue(pending.destination(outgoingScreenPresented: false) === item)
+  }
+
   func test_startsInactive() {
     XCTAssertFalse(state.isActive)
   }

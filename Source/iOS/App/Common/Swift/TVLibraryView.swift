@@ -584,9 +584,7 @@ struct TVLibraryView: View {
   /// after the hand-off was sent, so the first time it does, focus goes on into the column.
   @State private var tvNearbyFocusPending = false
 #endif
-  @State private var outgoingSessionEnded = false
-  @State private var stopReplacementWhenStarted = false
-  @State private var replacementAfterStop: TVGameItem?
+  @State private var replacementAfterStop: PendingGameReplacement?
   @State private var networkPlayRequest: NetworkPlayRequest?
 #if DEBUG
   @State private var didPresentNetworkPlayPreview = false
@@ -2816,10 +2814,9 @@ struct TVLibraryView: View {
         guard let item = model.pendingSelection else { return }
         model.pendingSelection = nil
         if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
-          outgoingSessionEnded = false
-          replacementAfterStop = item
-          stopReplacementWhenStarted = !TVEmulationBridge.canRequestStop()
-          if !stopReplacementWhenStarted { TVEmulationBridge.stop() }
+          let canStop = TVEmulationBridge.canRequestStop()
+          replacementAfterStop = PendingGameReplacement(item: item, waitsForStartup: !canStop)
+          if canStop { TVEmulationBridge.stop() }
         } else {
           model.currentGame = item
           navigateTo = item
@@ -2832,14 +2829,14 @@ struct TVLibraryView: View {
       Button(L("Cancel")) { cancelReplacement() }
     } message: { Text(L("Do you want to stop the current game and launch the new one?")) }
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"), object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
-        guard stopReplacementWhenStarted, replacementAfterStop != nil else { return }
-        stopReplacementWhenStarted = false
+        guard replacementAfterStop?.waitsForStartup == true else { return }
+        replacementAfterStop?.waitsForStartup = false
         TVEmulationBridge.stop()
       }
       .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
         guard replacementAfterStop != nil else { return }
-        outgoingSessionEnded = true
-        stopReplacementWhenStarted = false
+        replacementAfterStop?.sessionEnded = true
+        replacementAfterStop?.waitsForStartup = false
         presentReplacementIfReady()
       }
       .onChange(of: model.showReplaceAlert) { _, shown in
@@ -3426,8 +3423,7 @@ struct TVLibraryView: View {
   }
 
   private func presentReplacementIfReady() {
-    guard outgoingSessionEnded, navigateTo == nil, let item = replacementAfterStop else { return }
-    outgoingSessionEnded = false
+    guard let item = replacementAfterStop?.destination(outgoingScreenPresented: navigateTo != nil) else { return }
     replacementAfterStop = nil
     model.currentGame = item
     navigateTo = item

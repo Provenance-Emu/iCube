@@ -44,3 +44,15 @@ enum GameLaunchRequest {
     NotificationCenter.default.post(name: NSNotification.Name("DOLLaunchGameByGameID"), object: nil, userInfo: ["gameID": gameID])
   }
 }
+
+/// A replacement belongs to the exact selected file (two variants can share a game ID).
+/// The previous core and its navigation destination can finish in either order.
+struct PendingGameReplacement {
+  let item: TVGameItem
+  var waitsForStartup: Bool
+  var sessionEnded = false
+
+  func destination(outgoingScreenPresented: Bool) -> TVGameItem? {
+    sessionEnded && !outgoingScreenPresented ? item : nil
+  }
+}
