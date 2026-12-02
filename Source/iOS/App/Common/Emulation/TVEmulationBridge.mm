@@ -197,8 +197,26 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (void)stopWithoutSaving
 {
+  [self requestStopForSession:CurrentStateSessionIdentifier()];
+}
+
++ (BOOL)requestStopForSession:(uint64_t)session
+{
+  auto& system = Core::System::GetInstance();
+  if (session != CurrentStateSessionIdentifier())
+    return NO;
+  if (Core::GetState(system) == Core::State::Stopping)
+    return YES;
+  if (!Core::IsRunningOrStarting(system))
+    return NO;
   [BootWatchdog clear];
-  Host_Message(HostMessageID::WMUserStop);
+  // The released core can stop during Starting. Its generic WMUserStop handler only
+  // admits raw Running (which includes paused). Dispatch the session-checked job directly.
+  Core::QueueHostJob([session](Core::System& running_system) {
+    if (session == CurrentStateSessionIdentifier())
+      Core::Stop(running_system);
+  });
+  return YES;
 }
 
 + (BOOL)stopWithoutSavingForUserExpectedSessionIdentifier:(uint64_t)session
@@ -206,8 +224,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   const Core::CPUThreadGuard guard(Core::System::GetInstance());
   if (session != CurrentStateSessionIdentifier())
     return NO;
-  [self stopWithoutSaving];
-  return YES;
+  return [self requestStopForSession:session];
 }
 
 + (BOOL)stopForUserWithSavedStatePath:(NSString*)savedStatePath
@@ -318,8 +335,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     File::Delete(temporary.fileSystemRepresentation);
     return NO;
   }
-  [self stopWithoutSaving];
-  return YES;
+  return [self requestStopForSession:session];
 }
 
 // Generation of the newest pause/resume request. An async job runs only if it is still the newest,
@@ -477,10 +493,10 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
   [[EmulationCoordinator shared] runEmulationWithBootParameter:p];
 }
 
-// Match Host_Message(WMUserStop)'s admission check during startup.
+// Before Core::Init enters Starting the library defers replacement until DidStart.
 + (BOOL)canRequestStop
 {
-  return Core::IsRunning(Core::System::GetInstance());
+  return Core::IsRunningOrStarting(Core::System::GetInstance());
 }
 
 + (BOOL)isRunning
