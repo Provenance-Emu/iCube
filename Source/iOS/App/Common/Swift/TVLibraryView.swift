@@ -742,7 +742,6 @@ struct TVLibraryView: View {
       .fullScreenCover(isPresented: $navigateToSettings) {
         SettingsRootView(onClose: { navigateToSettings = false })
       }
-      .toolbar { ToolbarItem(placement: .bottomBar) { RemoteScanProgressView() } }
       // Search moved into the combined bottom `LibrarySearchFilterBar` (see
       // `libraryBottomChrome`) so the platform pills and the search affordance
       // always share one row. The old `.searchable` field lived in the nav
@@ -2519,6 +2518,9 @@ struct TVLibraryView: View {
       // here from the old top nav-bar `.searchable` field and needs to stay
       // reachable even in a single-platform library. Another library to switch
       // to shows it too, so an empty device can still reach a server's games.
+      if storeForBanner.isScanning {
+        RemoteScanProgressView()
+      }
       if showsLibraryFilterBar {
         LibrarySearchFilterBar(
           selection: $platformFilter,
