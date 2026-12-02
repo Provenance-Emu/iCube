@@ -926,6 +926,9 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                                    style:UIAlertActionStyleDefault
                                  handler:^(UIAlertAction* action) {
                                    finish();
+                                   [[NSNotificationCenter defaultCenter]
+                                       postNotificationName:DOLEmulationDidEndNotification
+                                                     object:nil];
                                    NSURL* url = [NSURL
                                        URLWithString:@"https://icube-emu.com/help/gamecube-bios"];
                                    [UIApplication.sharedApplication openURL:url
