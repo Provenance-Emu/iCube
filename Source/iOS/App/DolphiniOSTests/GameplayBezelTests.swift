@@ -355,6 +355,37 @@ final class GameplayBezelTests: XCTestCase {
                                         preview: preview, settings: settings).bezel)
   }
 
+  @MainActor
+  func testClearingPinRetriesAMissedGameArtworkMatch() async {
+    ICubeBezels.configure()
+    let settings = BezelEnvironment.current.settings
+    let original = settings.showsGameArtwork
+    let id = UUID().uuidString
+    defer {
+      settings.pinnedBezels[id] = nil
+      settings.showsGameArtwork = original
+    }
+    settings.showsGameArtwork = true
+    let first = expectation(description: "initial lookup")
+    let retry = expectation(description: "matching resumed")
+    var count = 0
+    let session = GameplayBezelSession { context, _ in
+      XCTAssertEqual(context.gameID, id)
+      count += 1
+      (count == 1 ? first : retry).fulfill()
+      return nil
+    }
+    session.setGame(key: id, isWii: true, filePath: "/games/title.rvz", title: "Title")
+    await fulfillment(of: [first], timeout: 2)
+    settings.pinnedBezels[id] = ExternalDisplayBezelRules.noBezelID
+    // Changing the preview synchronously resolves the current settings too.
+    session.bezelPreview = BezelPreview(choice: ExternalDisplayBezelRules.noBezelID, lightsRoom: false)
+    settings.pinnedBezels[id] = nil
+    session.bezelPreview = nil
+    await fulfillment(of: [retry], timeout: 2)
+    XCTAssertEqual(count, 2)
+  }
+
   // MARK: - Keys
 
   func test_systemIDs_areTheSharedIdentifiers() {

@@ -298,6 +298,7 @@ struct EmulationScreen: View {
   @State private var showBezelStrip = false
   /// The strip's "More…" list is up in its place.
   @State private var showBezelLibrary = false
+  @State private var appliedArtworkMatch = false
   /// Keeps the game paused from the pause menu closing for the strip until it is back (or the library closes).
   @State private var bezelStripToken: PauseArbiter.Token?
   /// The shape the game surface had when the strip opened. The core draws nothing while paused, so the surface
@@ -680,9 +681,18 @@ struct EmulationScreen: View {
     showBezelLibrary = true
   }
 
+  private func finishArtworkMatch() {
+    appliedArtworkMatch = true
+    bezels.bezelPreview = nil
+    showBezelLibrary = false
+  }
+
   private func bezelLibraryDismissed() {
+    let closeAfterMatch = appliedArtworkMatch
+    appliedArtworkMatch = false
     guard bezelStripToken != nil, !showPauseMenu else { return }
     showBezelStrip = true
+    if closeAfterMatch { closeBezelStrip() }
   }
 
   /// Something else took the screen (the pause menu from a controller, the game ending): the strip and its
@@ -997,7 +1007,7 @@ struct EmulationScreen: View {
     }
     .fullScreenCover(isPresented: $showBezelLibrary, onDismiss: bezelLibraryDismissed) {
       GameplayBezelLibrarySheet(game: bezels.gameContext(filePath: game.filePath, title: game.title),
-                                onDone: { showBezelLibrary = false })
+                                onMatch: finishArtworkMatch, onDone: { showBezelLibrary = false })
         .onExitCommand { showBezelLibrary = false }
     }
     .onChange(of: showNoControllerNotice) { postOverlayVisibility() }
@@ -1625,7 +1635,7 @@ struct EmulationScreen: View {
       }
       .sheet(isPresented: $showBezelLibrary, onDismiss: bezelLibraryDismissed) {
         GameplayBezelLibrarySheet(game: bezels.gameContext(filePath: game.filePath, title: game.title),
-                                  onDone: { showBezelLibrary = false })
+                                  onMatch: finishArtworkMatch, onDone: { showBezelLibrary = false })
           .claimsController()
       }
       .sheet(isPresented: $showSkins, onDismiss: controllerSettingsDismissed) { gameSkinPicker }

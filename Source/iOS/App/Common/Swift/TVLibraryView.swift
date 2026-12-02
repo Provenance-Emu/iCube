@@ -744,7 +744,6 @@ struct TVLibraryView: View {
       .fullScreenCover(isPresented: $navigateToSettings) {
         SettingsRootView(onClose: { navigateToSettings = false })
       }
-      .toolbar { ToolbarItem(placement: .bottomBar) { RemoteScanProgressView() } }
       // Search moved into the combined bottom `LibrarySearchFilterBar` (see
       // `libraryBottomChrome`) so the platform pills and the search affordance
       // always share one row. The old `.searchable` field lived in the nav
@@ -2247,10 +2246,12 @@ struct TVLibraryView: View {
     Section(L("View")) {
 #if !os(tvOS)
       // On Apple TV Network Play is its own rail row.
-      Button {
-        libraryMenuAction { networkPlayRequest = NetworkPlayRequest(game: nil) }
-      } label: {
-        Label(L("Network Play"), systemImage: "network")
+      if NetworkPlayLibrary.isAvailable {
+        Button {
+          libraryMenuAction { networkPlayRequest = NetworkPlayRequest(game: nil) }
+        } label: {
+          Label(L("Network Play"), systemImage: "network")
+        }
       }
 #endif
 
@@ -2516,6 +2517,9 @@ struct TVLibraryView: View {
         )
       }
 #if os(iOS) || targetEnvironment(macCatalyst)
+      if storeForBanner.isScanning {
+        RemoteScanProgressView()
+      }
       // Combined search + platform-filter bar. Shown whenever the library has
       // games — not gated on `showPlatformFilterBar` — because search moved
       // here from the old top nav-bar `.searchable` field and needs to stay
@@ -2537,6 +2541,7 @@ struct TVLibraryView: View {
       // tvOS platform pills are a sibling under the grid in `libraryView_tvOS`.
 #endif
     }
+    .animation(.easeInOut(duration: 0.25), value: storeForBanner.isScanning)
   }
 
 #if !os(tvOS)
@@ -3022,7 +3027,7 @@ struct TVLibraryView: View {
           .claimsController()
       }
       .onReceive(NotificationCenter.default.publisher(for: .iCubeShowNetworkPlay)) { note in
-        guard let item = note.object as? TVGameItem else { return }
+        guard NetworkPlayLibrary.isAvailable, let item = note.object as? TVGameItem else { return }
         networkPlayRequest = NetworkPlayRequest(game: item)
       }
       .task {

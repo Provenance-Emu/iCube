@@ -409,6 +409,7 @@ struct LibrarySearchFilterBar: View {
   private var collapsedBar: some View {
     if showsPillScroll {
       pillScroll
+        .fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: Self.rowMinHeight)
         .padding(.horizontal, 6)
         .padding(.vertical, 5)

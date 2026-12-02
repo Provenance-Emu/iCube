@@ -37,9 +37,9 @@ struct GameplayBezelStrip: View {
     VStack(spacing: 0) {
       Spacer(minLength: 0)
       Menu {
-        BezelArtworkPreference()
+        BezelArtworkPreference(gameID: session.bezelGameID, onMatch: onClose)
       } label: {
-        Label(L("Game Artwork"), systemImage: "photo")
+        Label(L("The Bezel Project"), systemImage: "photo")
       }
       .padding(.horizontal)
       .background(.regularMaterial, in: Capsule())
@@ -100,7 +100,22 @@ final class BezelPadInput {
 /// import, and The Bezel Project for the running game's system.
 struct GameplayBezelLibrarySheet: View {
   let game: ExternalDisplayGameContext?
+  let onMatch: () -> Void
   let onDone: () -> Void
+
+  var body: some View {
+    NavigationStack {
+      BezelLibrarySettings(game: game, onMatch: onMatch)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) { Button(L("Done"), action: onDone) }
+        }
+    }
+  }
+}
+
+struct BezelLibrarySettings: View {
+  var game: ExternalDisplayGameContext?
+  var onMatch: () -> Void = {}
 
   @BezelSetting(\.chosenBezel) private var chosenBezel
   @AppStorage(ICubeBezels.screenEffectKey) private var screenEffect = ICubeBezels.ScreenEffect.automatic
@@ -108,38 +123,33 @@ struct GameplayBezelLibrarySheet: View {
   @AppStorage(ICubeBezels.seatKey) private var seat = TVBezelSeat.back.rawValue
 
   var body: some View {
-    NavigationStack {
-      TVBezelPickerView(
-        // Over a running game the TV picked is the TV that shows: the game's own TV goes, as it does for Keep
-        // in the strip.
-        selection: Binding(get: { chosenBezel }, set: { choice in
-          BezelChoice.chooseForEveryGame(choice ?? ExternalDisplayBezelRules.automaticBezelID, playing: game?.gameID,
-                                         systemID: game?.systemID, systemSuitsTV: true)
-        }),
-        offersSystemAutomatic: true,
-        game: game)
-        .safeAreaInset(edge: .bottom) {
-          VStack {
-            Picker(L("Bezel Screen Shader"), selection: $screenEffect) {
-              ForEach(ICubeBezels.ScreenEffect.allCases, id: \.self) { effect in
-                Text(effect.title).tag(effect)
-              }
+    TVBezelPickerView(
+      // Over a running game the TV picked is the TV that shows: the game's own TV goes, as it does for Keep
+      // in the strip.
+      selection: Binding(get: { chosenBezel }, set: { choice in
+        BezelChoice.chooseForEveryGame(choice ?? ExternalDisplayBezelRules.automaticBezelID, playing: game?.gameID,
+                                       systemID: game?.systemID, systemSuitsTV: true)
+      }),
+      offersSystemAutomatic: true,
+      game: game)
+      .safeAreaInset(edge: .bottom) {
+        VStack {
+          Picker(L("Bezel Screen Shader"), selection: $screenEffect) {
+            ForEach(ICubeBezels.ScreenEffect.allCases, id: \.self) { effect in
+              Text(effect.title).tag(effect)
             }
-            .padding(.horizontal)
-            seatPicker
           }
-          .background(.regularMaterial)
+          .padding(.horizontal)
+          seatPicker
         }
-        .toolbar {
-          ToolbarItem(placement: .confirmationAction) { Button(L("Done"), action: onDone) }
-        }
-    }
+        .background(.regularMaterial)
+      }
   }
 
   /// Back, Middle or Front: a closer seat shows less of the room and a larger picture.
   private var seatPicker: some View {
     VStack {
-      BezelArtworkPreference()
+      BezelArtworkPreference(gameID: game?.gameID, onMatch: onMatch)
       HStack(spacing: 12) {
         Text(L("Seat"))
         Picker(L("Seat"), selection: $seat) {
@@ -158,10 +168,20 @@ struct GameplayBezelLibrarySheet: View {
 }
 
 private struct BezelArtworkPreference: View {
+  let gameID: String?
+  let onMatch: () -> Void
   @BezelSetting(\.showsGameArtwork) private var enabled
+  @BezelSetting(\.pinnedBezels) private var pins
 
   var body: some View {
     Toggle(L("Auto-download matching game artwork"), isOn: $enabled)
+    if let gameID, pins[gameID] != nil {
+      Button(L("Remove this game's bezel override and auto-match")) {
+        pins.removeValue(forKey: gameID)
+        enabled = true
+        onMatch()
+      }
+    }
     Text(L("Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens."))
       .icubeText(.detail)
   }
