@@ -584,6 +584,7 @@ struct TVLibraryView: View {
   /// after the hand-off was sent, so the first time it does, focus goes on into the column.
   @State private var tvNearbyFocusPending = false
 #endif
+  @State private var outgoingSessionEnded = false
   @State private var stopReplacementWhenStarted = false
   @State private var replacementAfterStop: TVGameItem?
   @State private var networkPlayRequest: NetworkPlayRequest?
@@ -647,6 +648,7 @@ struct TVLibraryView: View {
       }
       .onChange(of: navigateTo?.filePath) { previous, current in
         if let previous, previous != current { TemporaryServerGame.remove(containing: previous) }
+        if current == nil { presentReplacementIfReady() }
       }
       .navigationDestinationItemCompat(item: $navigateToSaveStates) { route in
         SaveStateFilmstripView(gameID: route.id)
@@ -2814,6 +2816,7 @@ struct TVLibraryView: View {
         guard let item = model.pendingSelection else { return }
         model.pendingSelection = nil
         if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
+          outgoingSessionEnded = false
           replacementAfterStop = item
           stopReplacementWhenStarted = !TVEmulationBridge.canRequestStop()
           if !stopReplacementWhenStarted { TVEmulationBridge.stop() }
@@ -2834,11 +2837,10 @@ struct TVLibraryView: View {
         TVEmulationBridge.stop()
       }
       .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
-        guard let item = replacementAfterStop else { return }
-        replacementAfterStop = nil
+        guard replacementAfterStop != nil else { return }
+        outgoingSessionEnded = true
         stopReplacementWhenStarted = false
-        model.currentGame = item
-        navigateTo = item
+        presentReplacementIfReady()
       }
       .onChange(of: model.showReplaceAlert) { _, shown in
         guard !shown else { return }
@@ -3421,6 +3423,14 @@ struct TVLibraryView: View {
     if let path = item?.filePath, path != navigateTo?.filePath {
       TemporaryServerGame.remove(containing: path)
     }
+  }
+
+  private func presentReplacementIfReady() {
+    guard outgoingSessionEnded, navigateTo == nil, let item = replacementAfterStop else { return }
+    outgoingSessionEnded = false
+    replacementAfterStop = nil
+    model.currentGame = item
+    navigateTo = item
   }
 
   private func launchGame(_ item: TVGameItem) {

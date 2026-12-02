@@ -202,6 +202,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (BOOL)requestStopForSession:(uint64_t)session
 {
+  const uint64_t boot = [ICubeCloudSyncBootGate currentGeneration];
   auto& system = Core::System::GetInstance();
   if (session != CurrentStateSessionIdentifier())
     return NO;
@@ -212,8 +213,10 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   [BootWatchdog clear];
   // The released core can stop during Starting. Its generic WMUserStop handler only
   // admits raw Running (which includes paused). Dispatch the session-checked job directly.
-  Core::QueueHostJob([session](Core::System& running_system) {
-    if (session == CurrentStateSessionIdentifier())
+  // The boot generation is established before Core::Init. The state-session counter
+  // may still advance when this same boot announces Starting on the emulation thread.
+  Core::QueueHostJob([boot](Core::System& running_system) {
+    if ([ICubeCloudSyncBootGate isCurrentEmulation:boot])
       Core::Stop(running_system);
   });
   return YES;
