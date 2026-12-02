@@ -197,15 +197,20 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (void)stopWithoutSaving
 {
-  [self requestStopForSession:CurrentStateSessionIdentifier()];
+  [self queueStopForBoot:[ICubeCloudSyncBootGate currentGeneration]];
 }
 
 + (BOOL)requestStopForSession:(uint64_t)session
 {
   const uint64_t boot = [ICubeCloudSyncBootGate currentGeneration];
-  auto& system = Core::System::GetInstance();
   if (session != CurrentStateSessionIdentifier())
     return NO;
+  return [self queueStopForBoot:boot];
+}
+
++ (BOOL)queueStopForBoot:(uint64_t)boot
+{
+  auto& system = Core::System::GetInstance();
   if (Core::GetState(system) == Core::State::Stopping)
     return YES;
   if (![self isRunning])

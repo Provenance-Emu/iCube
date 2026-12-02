@@ -672,6 +672,7 @@ final class DebugAPIRoutes {
       let state = DOLDebugBridge.coreState()
       DispatchQueue.main.async {
         TVEmulationBridge.stop()
+        NotificationCenter.default.post(name: Notification.Name("DOLCancelPendingJITPrompt"), object: nil)
       }
       return ["ok": true, "data": ["was": state, "requested": true] as [String: Any]]
     }

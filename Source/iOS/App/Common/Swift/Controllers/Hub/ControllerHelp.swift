@@ -26,7 +26,7 @@ enum ControllerHelp {
     if platform == .tvos {
       lines.append(ControllerHelpLine(id: "remote-pause", action: L("Pause with the Siri Remote"), how: L("Press Back / Menu")))
       lines.append(ControllerHelpLine(
-        id: "remote-exit", action: L("Exit to Library"),
+        id: "remote-exit", action: L("Show Quit Options"),
         how: String(format: L("Hold Back / Menu for %d s"), Int(DOLMenuLongPressDuration))))
     }
     return lines

@@ -38,7 +38,7 @@ FOUNDATION_EXPORT NSNotificationName const DOLEditTouchLayoutNotification;
 /// still use the literal string; this declares the same name for new code.
 FOUNDATION_EXPORT NSNotificationName const DOLMotionSettingsChangedNotification;
 
-/// How long Menu must be held to exit to the library. A release before this is a
+/// How long Menu must be held to open the quit options. A release before this is a
 /// short press and opens the pause menu instead. Exported so the GCController
 /// Menu handlers use the same threshold as the UIPress path.
 FOUNDATION_EXPORT const NSTimeInterval DOLMenuLongPressDuration;

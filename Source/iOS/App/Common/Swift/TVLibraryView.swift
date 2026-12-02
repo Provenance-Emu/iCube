@@ -3411,6 +3411,11 @@ struct TVLibraryView: View {
   }
 
   private func cancelReplacement() {
+    if let queued = replacementAfterStop?.item.filePath,
+       queued != model.pendingSelection?.filePath, queued != navigateTo?.filePath {
+      TemporaryServerGame.remove(containing: queued)
+    }
+    replacementAfterStop = nil
     cancelPendingGameLaunch(model.pendingSelection)
     model.pendingSelection = nil
   }

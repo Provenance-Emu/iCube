@@ -182,10 +182,10 @@ final class PauseGestureTracker {
 
   /// The dedicated pause-menu button (Siri Remote Menu, or `buttonOptions` on
   /// an extended gamepad) is dual-purpose during emulation: a short press
-  /// opens the pause menu, a hold of `DOLMenuLongPressDuration` exits to the
-  /// library. So the decision can only be made at RELEASE — requesting the
+  /// opens the pause menu, a hold of `DOLMenuLongPressDuration` opens the
+  /// quit options. So the decision can only be made at RELEASE — requesting the
   /// pause menu on press-down would flash the menu at t=0 on every hold and
-  /// then exit at t=2. `EmuEventVC` takes the same shape on the UIPress path,
+  /// then show quit options at t=2. `EmuEventVC` takes the same shape on the UIPress path,
   /// using the same constant.
   func menuButtonChanged(pressed: Bool, reason: String, overlayOwned: Bool = false, cancelled: Bool = false) {
     let remote = reason == Self.siriRemoteMenuReason || reason == Self.uipressMenuReason

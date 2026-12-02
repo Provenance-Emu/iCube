@@ -7,6 +7,7 @@ import UIKit
 private let log = ICubeLog.logger("Emulation")
 
 private final class EmuContainerViewController: UIViewController {
+  private var cancelBootObserver: NSObjectProtocol?
   private weak var emuVC: EmuEventVC?
   var gameID = ""
   var showQuitMenu: (() -> Void)?
@@ -134,6 +135,10 @@ private final class EmuContainerViewController: UIViewController {
       alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: { _ in
         NotificationCenter.default.post(name: Notification.Name("DOLEmulationDidEndNotification"), object: nil)
       }))
+      cancelBootObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLCancelPendingJITPrompt"), object: nil, queue: .main) { [weak self, weak alert] _ in
+        guard let self, self.isMounted, let alert, self.presentedViewController === alert else { return }
+        alert.dismiss(animated: false) { self.dismissStaleScreen?() }
+      }
       present(alert, animated: true, completion: nil)
     } else {
       launchCore()
@@ -162,6 +167,7 @@ private final class EmuContainerViewController: UIViewController {
 
   deinit {
     if holdsKeepAwake { KeepAwake.release(.emulation) }
+    if let cancelBootObserver { NotificationCenter.default.removeObserver(cancelBootObserver) }
     #if os(tvOS)
     if let t = pauseShownObserver { NotificationCenter.default.removeObserver(t) }
     if let t = pauseHiddenObserver { NotificationCenter.default.removeObserver(t) }

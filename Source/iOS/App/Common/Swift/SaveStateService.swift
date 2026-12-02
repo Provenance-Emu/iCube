@@ -435,10 +435,24 @@ public enum SaveStateService {
   /// same step is declined instead of repeated.
   @discardableResult
   public static func resumeOrBootIntoPendingState() -> Bool {
-    // Whatever this boot decides, background saves of the resume state may start once it is applied.
+    applyBootChoice(takeBootChoice())
+  }
+
+  private struct BootChoice {
+    let path: String?
+    let skip: Bool
+  }
+
+  private static func takeBootChoice() -> BootChoice {
+    let choice = BootChoice(path: pendingBootStatePath, skip: skipResumeOnce)
+    pendingBootStatePath = nil
+    skipResumeOnce = false
+    return choice
+  }
+
+  private static func applyBootChoice(_ choice: BootChoice) -> Bool {
     defer { TVEmulationBridge.markResumeSettledAfterRequestedLoads() }
-    pendingBootStatePath = droppingAutoState(pendingBootStatePath, bootIsModded: ModdedBoot.isCurrentBootModded)
-    let requestedPath = pendingBootStatePath
+    let requestedPath = droppingAutoState(choice.path, bootIsModded: ModdedBoot.isCurrentBootModded)
     let requestedExists = requestedPath.map { FileManager.default.fileExists(atPath: $0) } ?? false
     let autoURL = autoStateURL
     let autoExists = autoURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
@@ -447,7 +461,7 @@ public enum SaveStateService {
       watchdogArmed: BootWatchdog.previousBootNeverCompleted,
       pendingBootStatePath: requestedPath,
       pendingStateExists: requestedExists,
-      skipResumeOnce: skipResumeOnce,
+      skipResumeOnce: choice.skip,
       resumeEnabled: resumeEnabled,
       autoStatePath: autoURL?.path,
       autoStateExists: autoExists
@@ -459,8 +473,6 @@ public enum SaveStateService {
       // ever cleared it - the state (or the auto-state) that step was about to
       // load never let the app come back up. Don't try it again automatically.
       BootWatchdog.clear()
-      pendingBootStatePath = nil
-      skipResumeOnce = false
       NotificationCenter.default.post(
         name: NSNotification.Name("DOLShowSnackbar"), object: nil,
         userInfo: ["text": L("Skipped resuming — the last attempt didn't finish loading.")]
@@ -468,14 +480,12 @@ public enum SaveStateService {
       return false
 
     case .loadPending(let path):
-      pendingBootStatePath = nil
       BootWatchdog.armBeforeBoot()
       TVEmulationBridge.loadState(fromPath: path)
       BootWatchdog.clearAfterLivenessWindow()
       return true
 
     case .skipOnce:
-      skipResumeOnce = false
       return false
 
     case .loadAuto(let path):
@@ -487,7 +497,6 @@ public enum SaveStateService {
     case .none:
       // Matches the old behavior of clearing a requested-but-missing state
       // path unconditionally; a no-op when it was already nil.
-      pendingBootStatePath = nil
       return false
     }
   }
@@ -499,18 +508,28 @@ public enum SaveStateService {
   /// one listener ever resolves the resume/boot-into-state decision, instead of
   /// one per `EmulationScreen` appearance. See `resumeOrBootIntoPendingState()`
   /// for why a per-view observer is the wrong lifetime for this specific step.
+  private static var startingChoice: BootChoice?
+  private static let willStartObserverToken = NotificationCenter.default.addObserver(
+    forName: EmulationState.willStartName, object: nil, queue: .main
+  ) { _ in
+    startingChoice = takeBootChoice()
+  }
+
   private static let didStartObserverToken: NSObjectProtocol = {
     NotificationCenter.default.addObserver(
       forName: Notification.Name("DOLEmulationDidStartNotification"),
       object: nil, queue: .main
     ) { _ in
-      resumeOrBootIntoPendingState()
+      let choice = startingChoice ?? takeBootChoice()
+      startingChoice = nil
+      _ = applyBootChoice(choice)
     }
   }()
 
   /// Call once at app startup. Idempotent: repeat calls just re-touch the
   /// already-initialized `static let` and register nothing further.
   public static func installDidStartObserver() {
+    _ = willStartObserverToken
     _ = didStartObserverToken
   }
 }
