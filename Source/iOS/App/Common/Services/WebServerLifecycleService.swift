@@ -95,7 +95,12 @@ final class WebServerLifecycleService: NSObject, UIApplicationDelegate {
       center.addObserver(
         forName: Notification.Name("DOLEmulationDidEndNotification"),
         object: nil, queue: .main
-      ) { [weak self] _ in self?.apply(.emulationDidEnd) },
+      ) { [weak self] note in
+        MainActor.assumeIsolated {
+          guard EmulationState.shared.matchesBoot(note) else { return }
+          self?.apply(.emulationDidEnd)
+        }
+      },
       center.addObserver(
         forName: Notification.Name(PVWebServerFileUploadStartedNotificationName),
         object: nil, queue: .main

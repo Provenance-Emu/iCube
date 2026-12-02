@@ -2269,6 +2269,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   [DOLHomebrewSDCard prepareForProgramAtPath:bootParameter.path];
 
   __block BOOL supersededBoot = NO;
+  __block bool bootAccepted = false;
   DOLHostQueueRunSync(^{
     if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
     {
@@ -2477,7 +2478,8 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
         supersededBoot = YES;
         return;
       }
-      if (!BootManager::BootCore(system, std::move(local_boot), wsi))
+      bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
+      if (!bootAccepted)
       {
         PanicAlertFmt("Failed to init core!");
       }
@@ -2492,9 +2494,12 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 
   // Wait for state changes instead of polling
   dispatch_semaphore_t stateSemaphore = dispatch_semaphore_create(0);
+  auto ended = std::make_shared<std::atomic_bool>(false);
   // 2512: AddOnStateChangedCallback returns a Common::EventHook; dropping it unregisters.
   Common::EventHook callbackHandle =
-      Core::AddOnStateChangedCallback([stateSemaphore](Core::State state) {
+      Core::AddOnStateChangedCallback([stateSemaphore, ended](Core::State state) {
+        if (state == Core::State::Uninitialized)
+          ended->store(true);
         if (state == Core::State::Running || state == Core::State::Paused ||
             state == Core::State::Uninitialized)
           dispatch_semaphore_signal(stateSemaphore);
@@ -2538,7 +2543,9 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     _ICubeDumpPerfSettings("START");
   }
 
-  while (Core::IsRunning(Core::System::GetInstance()))
+  // A stop during Starting can skip Running entirely. Wait for the outgoing CPU and GPU
+  // to finish, even if another launch is already waiting for this notification.
+  while (bootAccepted && !ended->load() && !Core::IsUninitialized(Core::System::GetInstance()))
   {
     dispatch_semaphore_wait(stateSemaphore, DISPATCH_TIME_FOREVER);
   }
@@ -2572,9 +2579,11 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   }
 
   _mainDisplayView = nil;
+  NSMutableDictionary* endInfo = [bootInfo mutableCopy];
+  endInfo[@"bootAccepted"] = @(bootAccepted);
   [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
                                                       object:self
-                                                    userInfo:bootInfo];
+                                                    userInfo:endInfo];
 }
 
 - (void)clearMetalLayer

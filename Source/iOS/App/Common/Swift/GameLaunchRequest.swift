@@ -22,16 +22,15 @@ enum GameLaunchRequest {
     }
     let replacingStartup = !TVEmulationBridge.isRunning()
     pending = Task { @MainActor in
-      let deadline = Date().addingTimeInterval(stopTimeout)
-      var requestedStop = false
+      var stopDeadline: Date?
       while EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
         guard !Task.isCancelled else { return }
-        guard Date() < deadline else {
+        if let stopDeadline, Date() >= stopDeadline {
           NSLog("[Launch] session did not end within %.0fs", stopTimeout)
           return
         }
-        if !requestedStop, TVEmulationBridge.isRunning() {
-          requestedStop = true
+        if stopDeadline == nil, TVEmulationBridge.isRunning() {
+          stopDeadline = Date().addingTimeInterval(stopTimeout)
           if replacingStartup {
             TVEmulationBridge.stopWithoutSaving()
           } else {

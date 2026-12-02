@@ -532,7 +532,8 @@ public enum SaveStateService {
   ) { note in
     guard let id = note.userInfo?["bootID"] as? String, let starting = startingChoice,
           starting.id == id, let path = starting.path else { return }
-    failedChoice = (path, starting.choice)
+    // A successfully admitted boot stopped before DidStart was abandoned by the user.
+    failedChoice = (note.userInfo?["bootAccepted"] as? Bool == true) ? nil : (path, starting.choice)
     startingChoice = nil
   }
 
