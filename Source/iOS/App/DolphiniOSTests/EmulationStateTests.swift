@@ -38,6 +38,20 @@ final class EmulationStateTests: XCTestCase {
     XCTAssertFalse(state.matchesLaunch(path: "/mods/A.xml", gameID: "TITLE", runningID: "TITLE"))
   }
 
+  func testLateEndFromOutgoingBootKeepsReplacementActive() {
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "A", "path": "/A"])
+    var flushes = 0
+    let deferred = EmulationDeferral(state: state) { flushes += 1 }
+    deferred.request()
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "B", "path": "/B"])
+    center.post(name: EmulationState.didEndName, object: coordinator, userInfo: ["bootID": "A"])
+    XCTAssertTrue(state.isActive)
+    XCTAssertTrue(state.matchesLaunch(path: "/B", gameID: "B", runningID: "B"))
+    XCTAssertEqual(flushes, 0)
+    center.post(name: EmulationState.didEndName, object: coordinator, userInfo: ["bootID": "B"])
+    XCTAssertEqual(flushes, 1)
+  }
+
   func testFinishingARemoteDownloadKeepsTheOriginalStreamSession() {
     let stream = "https://example.invalid/games/A.rvz"
     center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["path": stream])
@@ -188,11 +202,19 @@ final class GameReplacementCoreTests: XCTestCase {
     defaults.set(false, forKey: "resume_where_left_off")
     defer { defaults.set(resume, forKey: "resume_where_left_off") }
 
+    // The simulator cannot compile Dolphin's framebuffer-fetch Metal pipelines.
+    // Exercise the real CPU, state files and boot coordinator with its headless renderer.
+    let backend = DOLConfigBridge.gfxBackend()
+    DOLConfigBridge.setGfxBackend("Null")
+    defer { DOLConfigBridge.setGfxBackend(backend) }
+
     let display = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
     let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
     window.addSubview(display)
     defer { display.removeFromSuperview() }
 
+    var savedResume: (url: URL, bytes: Data)?
+    defer { if let savedResume { try? FileManager.default.removeItem(at: savedResume.url) } }
     for (index, name) in ["ICubeFixtureA", "ICubeFixtureB"].enumerated() {
       let file = folder.appendingPathComponent(name + ".dol")
       try Self.loopingProgram.write(to: file)
@@ -208,8 +230,11 @@ final class GameReplacementCoreTests: XCTestCase {
       let session = TVEmulationBridge.currentSessionIdentifier()
       let end = expectation(forNotification: EmulationState.didEndName, object: EmulationCoordinator.shared())
       if index == 0 {
+        let url = try XCTUnwrap(SaveStateService.autoStateURL)
+        defaults.set(true, forKey: "resume_where_left_off")
         let accepted = await SaveStateService.stopForUserAsync(expectedGameID: expected, expectedSessionIdentifier: session)
         XCTAssertTrue(accepted)
+        savedResume = (url, try Data(contentsOf: url))
       } else {
         XCTAssertTrue(TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: session))
       }
@@ -230,6 +255,8 @@ final class GameReplacementCoreTests: XCTestCase {
     GameLaunchRequest.launch(gameID: nextID)
     await fulfillment(of: [endedDuringBoot, playLink], timeout: 25, enforceOrder: true)
     XCTAssertFalse(TVEmulationBridge.isRunning())
+    let original = try XCTUnwrap(savedResume)
+    XCTAssertEqual(try Data(contentsOf: original.url), original.bytes)
   }
 
   /// One text section containing the PowerPC instruction "branch to self".

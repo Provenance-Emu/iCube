@@ -2574,7 +2574,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   _mainDisplayView = nil;
   [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
                                                       object:self
-                                                    userInfo:nil];
+                                                    userInfo:bootInfo];
 }
 
 - (void)clearMetalLayer

@@ -2844,8 +2844,8 @@ struct TVLibraryView: View {
         // saving the initial frame here would replace the player's resume state.
         TVEmulationBridge.stopWithoutSaving()
       }
-      .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
-        guard replacementAfterStop != nil else { return }
+      .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { note in
+        guard EmulationState.shared.matchesBoot(note), replacementAfterStop != nil else { return }
         replacementAfterStop?.sessionEnded = true
         replacementAfterStop?.waitsForStartup = false
         presentReplacementIfReady()

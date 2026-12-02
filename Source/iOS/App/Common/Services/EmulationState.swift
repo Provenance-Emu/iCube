@@ -41,6 +41,12 @@ final class EmulationState {
 
   private(set) var isActive = false
   private var launchPath: String?
+  private var bootID: String?
+
+  func matchesBoot(_ notification: Notification) -> Bool {
+    guard let id = notification.userInfo?["bootID"] as? String else { return true }
+    return bootID == nil || bootID == id
+  }
 
   func matchesLaunch(path: String, sourcePath: String? = nil, gameID: String, runningID: String) -> Bool {
     if let launchPath { return launchPath == path || launchPath == sourcePath }
@@ -60,7 +66,9 @@ final class EmulationState {
     observers = [
       center.addObserver(forName: Self.willStartName, object: nil, queue: .main) { [weak self] note in
         let path = note.userInfo?["path"] as? String
+        let id = note.userInfo?["bootID"] as? String
         MainActor.assumeIsolated {
+          self?.bootID = id
           self?.launchPath = path
           self?.setActive(true)
         }
@@ -71,7 +79,10 @@ final class EmulationState {
         // asks to exit, while the core may still be stopping; flushing deferred work then would
         // run it during shutdown.
         guard note.object != nil else { return }
-        MainActor.assumeIsolated { self?.setActive(false) }
+        MainActor.assumeIsolated {
+          guard let self, self.matchesBoot(note) else { return }
+          self.setActive(false)
+        }
       }
     ]
   }

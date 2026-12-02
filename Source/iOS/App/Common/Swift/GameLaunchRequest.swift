@@ -20,6 +20,7 @@ enum GameLaunchRequest {
       post(gameID)
       return
     }
+    let replacingStartup = !TVEmulationBridge.isRunning()
     pending = Task { @MainActor in
       let deadline = Date().addingTimeInterval(stopTimeout)
       var requestedStop = false
@@ -31,7 +32,11 @@ enum GameLaunchRequest {
         }
         if !requestedStop, TVEmulationBridge.isRunning() {
           requestedStop = true
-          TVEmulationBridge.stop()
+          if replacingStartup {
+            TVEmulationBridge.stopWithoutSaving()
+          } else {
+            TVEmulationBridge.stop()
+          }
         }
         try? await Task.sleep(for: .seconds(pollInterval))
       }

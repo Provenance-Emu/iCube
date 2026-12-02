@@ -1049,7 +1049,8 @@ struct EmulationScreen: View {
       // configureControllerForCurrentPlatform (installs input + pause-gesture
       // handlers) and auto-assigns, so the previous redundant local observer here
       // (with an empty disconnect handler) has been removed.
-      endObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { _ in
+      endObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { note in
+        guard EmulationState.shared.matchesBoot(note) else { return }
         dismissBezelStrip()
         livePerformance.detach(owner: livePerformanceOwner)
         dismiss()
@@ -1777,7 +1778,8 @@ struct EmulationScreen: View {
     obsWiiOverlayLayoutChanged = NotificationCenter.default.addObserver(forName: Notification.Name("DOLWiiOverlayLayoutChangedNotification"), object: nil, queue: .main) { _ in
       touchPadsRefreshToken = UUID()
     }
-    endObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { _ in
+    endObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { note in
+      guard EmulationState.shared.matchesBoot(note) else { return }
       dismiss()
     }
     obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { _ in

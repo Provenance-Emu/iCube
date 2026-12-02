@@ -182,16 +182,8 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 {
   // Programmatic replacement/debug stops keep their stop-always behavior. User Quit uses the
   // result-bearing entrypoint below so a failed auto-save can be retried or explicitly discarded.
-  if ([[NSUserDefaults standardUserDefaults] boolForKey:kResumeWhereLeftOffDefaultsKey])
-  {
-    NSString* autoPath = [self autoStateFilePath];
-    if (autoPath.length > 0 &&
-        StateOperationAllowed(Core::System::GetInstance(), "auto-state save"))
-    {
-      if (![self saveStateToPath:autoPath wait:YES])
-        NSLog(@"[SaveState] Auto-state save failed during programmatic stop");
-    }
-  }
+  // Capture only after the boot's requested resume load has settled.
+  [self saveResumeStateKeepingGameRunning];
   [self stopWithoutSaving];
 }
 
