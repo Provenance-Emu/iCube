@@ -90,10 +90,16 @@ enum SkinMount {
   @discardableResult
   static func allowsBezel(_ skin: InstalledSkin, orientation: TouchOverlayOrientation, isPad: Bool = UIDevice.current.userInterfaceIdiom == .pad, onResolved: ((Bool) -> Void)? = nil) -> Bool {
     guard let info = info(for: skin),
-          let layout = SkinOverlayInput.representation(info: info, isPad: isPad, orientation: orientation) else { onResolved?(false); return false }
-    guard let name = layout.background?.backgroundName else { onResolved?(true); return true }
+          let layout = SkinOverlayInput.representation(info: info, isPad: isPad, orientation: orientation) else { onResolved?(false)
+      return false
+    }
+    guard let name = layout.background?.backgroundName else { onResolved?(true)
+      return true
+    }
     let key = skin.directory.appendingPathComponent(name)
-    if let cached = clearBackgrounds[key] { onResolved?(cached); return cached }
+    if let cached = clearBackgrounds[key] { onResolved?(cached)
+      return cached
+    }
     let generation = cacheGeneration
     let task: Task<Bool, Never>
     if let pending = pendingBackgrounds[key] {

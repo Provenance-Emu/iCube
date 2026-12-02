@@ -63,7 +63,6 @@ extension SkinAsset {
   }
 }
 
-
 struct SkinScreen: Equatable {
   let outputFrame: CGRect
   let inputFrame: CGRect?
