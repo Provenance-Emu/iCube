@@ -77,7 +77,8 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   @Published var screenState = ICubeBezels.ScreenState()
 
   private var lastLookup: (game: ExternalDisplayGameContext, style: BezelProjectStyle)?
-  private let fetchArtwork: (ExternalDisplayGameContext, BezelProjectStyle) async -> TVBezel?
+  typealias ArtworkLookup = @MainActor (ExternalDisplayGameContext, BezelProjectStyle) async -> TVBezel?
+  private let fetchArtwork: ArtworkLookup
   private var lookupTask: Task<Void, Never>?
   private var artworkContext: ExternalDisplayGameContext?
   private var gameKey: String?
@@ -87,10 +88,10 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   private var subscriptions: Set<AnyCancellable> = []
 
   init(pressure: ThermalPressureMonitor? = nil,
-       fetchArtwork: @escaping (ExternalDisplayGameContext, BezelProjectStyle) async -> TVBezel? = {
-         await BezelProjectService.shared.artwork(for: $0, style: $1)
-       }) {
-    self.fetchArtwork = fetchArtwork
+       fetchArtwork: ArtworkLookup? = nil) {
+    self.fetchArtwork = fetchArtwork ?? { context, style in
+      await BezelProjectService.shared.artwork(for: context, style: style)
+    }
     (pressure ?? .shared).$reduceEffects.assign(to: &$reduceEffects)
     ICubeBezels.configure()
     NotificationCenter.default.publisher(for: .bezelSettingsDidChange)
