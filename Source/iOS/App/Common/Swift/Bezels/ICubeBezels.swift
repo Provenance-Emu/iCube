@@ -30,7 +30,7 @@ enum ICubeBezels {
 
   static let screenEffectKey = settingsKeyPrefix + "screen_effect"
 
-  /// Keep the choice compatible with SkinKit's screen-effect API while iCube pins SkinKit 0.12/0.13.
+  /// Automatic preserves the legacy filter choice. Explicit modes use the shared screen-input rules.
   enum ScreenEffect: String, CaseIterable, Sendable {
     case automatic
     case none
@@ -54,14 +54,17 @@ enum ICubeBezels {
       }
     }
 
+    var sharedEffect: TVBezelScreenEffect? { TVBezelScreenEffect(rawValue: rawValue) }
+
     var usesStandaloneArtworkFallback: Bool { self == .none || self == .passthrough }
 
     func pictureShader(for bezel: TVBezel, findPreset: (String) -> URL? = { GameplayBezelRenderer.presetURL($0) }) -> PictureShader {
-      switch self {
-      case .automatic, .passthrough: return .host
-      case .none: return .off
-      case .builtin:
-        guard let look = bezel.look, let url = findPreset(look.shader) else { return .off }
+      guard let sharedEffect else { return .host }
+      switch bezel.screenInput(for: sharedEffect) {
+      case .legacy, .hostFiltered: return .host
+      case .unfiltered: return .off
+      case .builtin(let look):
+        guard let url = findPreset(look.shader) else { return .off }
         return .builtIn(url, look.values)
       }
     }
@@ -81,22 +84,9 @@ enum ICubeBezels {
     }
   }
 
-  /// SkinKit's checked standalone presets share the bezel-only compositor's BORDER and LAYER2 textures.
-  /// Keep the per-preset frame values from SkinKit #203 until its successor release provides this fallback.
-  static let standaloneArtworkValues: [String: [String: Float]] = [
-    "uborder-bezel-reflections": ["bz_shine": 0.1, "bz_shine_size": 0.9],
-    "uborder-koko-ambi": ["bz_shine": 0.1, "bz_shine_size": 0.9],
-    "base_presets/uborder-bezel-reflections/crt/crt-geom": [:],
-    "base_presets/uborder-bezel-reflections/crt/phosphor-persistence": [:],
-    "base_presets/uborder-bezel-reflections/vector/uborder-bezel-reflections-vector": ["bz_shine_enable": 0, "bz_ambient_enable": 0],
-    "base_presets/uborder-koko-ambi/crt/crt-geom": [:],
-  ].reduce(into: [:]) { values, item in
-    values[TVBezelShader.presetID(libraryPath: "bezel/uborder/" + item.key)] = item.value
-  }
-
   static func usesLiveScene(bezel: TVBezel, effect: ScreenEffect) -> Bool {
     if let presetID = bezel.presetID {
-      return !effect.usesStandaloneArtworkFallback || standaloneArtworkValues[presetID] != nil
+      return !effect.usesStandaloneArtworkFallback || TVBezelCatalog.shaderPresets.contains { $0.presetID == presetID }
     }
     return bezel.image == nil
   }
