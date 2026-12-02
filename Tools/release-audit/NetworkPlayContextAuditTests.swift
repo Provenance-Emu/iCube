@@ -31,7 +31,7 @@ final class NetworkPlayContextAuditTests: XCTestCase {
     capture(app, name: "network-play-ipad-landscape-settings")
   }
 
-  func testGameContextOpensThatGamesDetails() throws {
+  func testUnsupportedNetworkPlayIsHiddenInGameContext() throws {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "com.joemattiello.iCube-debug")
     app.launchArguments = ["-onboarding_seen_v1", "YES", "-SCREENSHOT_MODE", "1", "-ICubeAppearance", "dark"]
@@ -39,18 +39,8 @@ final class NetworkPlayContextAuditTests: XCTestCase {
     let game = app.staticTexts["Cube Quest"].firstMatch
     XCTAssertTrue(game.waitForExistence(timeout: 10))
     game.press(forDuration: 1.2)
-    let action = app.buttons["Network Play"].firstMatch
-    XCTAssertTrue(action.waitForExistence(timeout: 5))
-    action.tap()
-    XCTAssertTrue(app.staticTexts["Host unavailable"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.staticTexts["Cube Quest"].exists)
-    XCTAssertFalse(app.buttons["Host"].exists)
-    let capture = XCTAttachment(screenshot: app.screenshot())
-    capture.name = "network-play-game-details"
-    capture.lifetime = .keepAlways
-    add(capture)
-    app.buttons["networkPlay.back"].tap()
-    XCTAssertTrue(app.staticTexts["No games in your library yet"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Properties"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Network Play"].exists)
   }
 
   private func capture(_ app: XCUIApplication, name: String) {
