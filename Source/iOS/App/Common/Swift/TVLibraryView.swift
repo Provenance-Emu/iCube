@@ -2245,10 +2245,12 @@ struct TVLibraryView: View {
     Section(L("View")) {
 #if !os(tvOS)
       // On Apple TV Network Play is its own rail row.
-      Button {
-        libraryMenuAction { networkPlayRequest = NetworkPlayRequest(game: nil) }
-      } label: {
-        Label(L("Network Play"), systemImage: "network")
+      if NetworkPlayLibrary.isAvailable {
+        Button {
+          libraryMenuAction { networkPlayRequest = NetworkPlayRequest(game: nil) }
+        } label: {
+          Label(L("Network Play"), systemImage: "network")
+        }
       }
 #endif
 
@@ -3000,7 +3002,7 @@ struct TVLibraryView: View {
           .claimsController()
       }
       .onReceive(NotificationCenter.default.publisher(for: .iCubeShowNetworkPlay)) { note in
-        guard let item = note.object as? TVGameItem else { return }
+        guard NetworkPlayLibrary.isAvailable, let item = note.object as? TVGameItem else { return }
         networkPlayRequest = NetworkPlayRequest(game: item)
       }
       .task {

@@ -111,7 +111,9 @@ struct TVLibraryRail: View {
         }
       }
       Spacer(minLength: ICubeDesign.Spacing.l.rawValue)
-      libraryRow(icon: .symbol("network"), title: L("Network Play"), item: .networkPlay, selected: false, action: onNetworkPlay)
+      if NetworkPlayLibrary.isAvailable {
+        libraryRow(icon: .symbol("network"), title: L("Network Play"), item: .networkPlay, selected: false, action: onNetworkPlay)
+      }
       libraryRow(
         icon: .symbol(isSelecting ? "checkmark.circle.fill" : "checkmark.circle"),
         title: isSelecting ? L("Done") : L("Select"),
