@@ -2545,9 +2545,6 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   }
   PerformanceMetrics::SetAdaptiveClockActive(false);
   [DOLModdedBoot endBoot];
-  [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
-                                                      object:self
-                                                    userInfo:nil];
 
   if ([DOLHomebrewSDCard hasCard])
   {
@@ -2558,6 +2555,9 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   }
 
   _mainDisplayView = nil;
+  [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
+                                                      object:self
+                                                    userInfo:nil];
 }
 
 - (void)clearMetalLayer

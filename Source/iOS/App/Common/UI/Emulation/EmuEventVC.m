@@ -212,10 +212,10 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
   {
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"input_debug"])
     {
-      DOLDebugLog(@"[INPUT] Menu long-press began – posting DOLEmulationRequestExitToLibrary");
+      DOLDebugLog(@"[INPUT] Menu long-press began – posting DOLShowQuitMenu");
     }
     dispatch_async(dispatch_get_main_queue(), ^{
-      [[NSNotificationCenter defaultCenter] postNotificationName:@"DOLEmulationRequestExitToLibrary"
+      [[NSNotificationCenter defaultCenter] postNotificationName:@"DOLShowQuitMenu"
                                                           object:nil];
     });
   }
@@ -282,7 +282,7 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
                                            boolForKey:@"input_debug"])
                                    {
                                      DOLDebugLog(@"[INPUT] Menu long-press timer fired – posting "
-                                                 @"DOLEmulationRequestExitToLibrary");
+                                                 @"DOLShowQuitMenu");
                                    }
                                    dispatch_async(dispatch_get_main_queue(), ^{
                                      // Clearing the handle is what tells pressesEnded this was a
@@ -294,7 +294,7 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
                                        strongSelf->_menuLongPressTimer = nil;
                                      }
                                      [[NSNotificationCenter defaultCenter]
-                                         postNotificationName:@"DOLEmulationRequestExitToLibrary"
+                                         postNotificationName:@"DOLShowQuitMenu"
                                                        object:nil];
                                    });
                                  }];

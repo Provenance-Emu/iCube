@@ -27,6 +27,23 @@ final class EmulationStateTests: XCTestCase {
     wait(for: [drained], timeout: 2)
   }
 
+  func testReplacementKeepsSelectedVariantUntilRealSessionEnd() {
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["path": "/mods/A.xml"])
+    XCTAssertTrue(state.matchesLaunch(path: "/mods/A.xml", gameID: "TITLE", runningID: "TITLE"))
+    center.post(name: EmulationState.didEndName, object: nil)
+    XCTAssertFalse(state.matchesLaunch(path: "/games/B.iso", gameID: "TITLE", runningID: "TITLE"))
+    center.post(name: EmulationState.didEndName, object: coordinator)
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["path": "/games/B.iso"])
+    XCTAssertTrue(state.matchesLaunch(path: "/games/B.iso", gameID: "TITLE", runningID: "TITLE"))
+    XCTAssertFalse(state.matchesLaunch(path: "/mods/A.xml", gameID: "TITLE", runningID: "TITLE"))
+  }
+
+  func testPathlessLaunchRequiresKnownMatchingCoreID() {
+    XCTAssertFalse(state.matchesLaunch(path: "/games/B.iso", gameID: "B", runningID: "A"))
+    XCTAssertFalse(state.matchesLaunch(path: "/games/B.iso", gameID: "<unknown>", runningID: "<unknown>"))
+    XCTAssertTrue(state.matchesLaunch(path: "/games/B.iso", gameID: "B", runningID: "B"))
+  }
+
   func test_startsInactive() {
     XCTAssertFalse(state.isActive)
   }

@@ -584,6 +584,7 @@ struct TVLibraryView: View {
   /// after the hand-off was sent, so the first time it does, focus goes on into the column.
   @State private var tvNearbyFocusPending = false
 #endif
+  @State private var replacementAfterStop: TVGameItem?
   @State private var networkPlayRequest: NetworkPlayRequest?
 #if DEBUG
   @State private var didPresentNetworkPlayPreview = false
@@ -2811,8 +2812,10 @@ struct TVLibraryView: View {
       Button(L("Replace Game"), role: .destructive) {
         guard let item = model.pendingSelection else { return }
         model.pendingSelection = nil
-        TVEmulationBridge.stop()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
+          replacementAfterStop = item
+          TVEmulationBridge.stop()
+        } else {
           model.currentGame = item
           navigateTo = item
         }
@@ -2823,6 +2826,12 @@ struct TVLibraryView: View {
       }
       Button(L("Cancel")) { cancelReplacement() }
     } message: { Text(L("Do you want to stop the current game and launch the new one?")) }
+      .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
+        guard let item = replacementAfterStop else { return }
+        replacementAfterStop = nil
+        model.currentGame = item
+        navigateTo = item
+      }
       .onChange(of: model.showReplaceAlert) { _, shown in
         guard !shown else { return }
         afterDialogButtons {
@@ -3461,7 +3470,7 @@ struct TVLibraryView: View {
   /// Actually launch the game (called after low storage warning is dismissed)
   private func proceedWithGameLaunch(_ item: TVGameItem) {
     GameProfiles.shared.applyProfileIfAvailable(for: item)
-    if TVEmulationBridge.isRunning() {
+    if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
       model.pendingSelection = item
       model.showReplaceAlert = true
     } else {
