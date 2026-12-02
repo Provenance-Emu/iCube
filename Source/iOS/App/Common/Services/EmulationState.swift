@@ -42,8 +42,8 @@ final class EmulationState {
   private(set) var isActive = false
   private var launchPath: String?
 
-  func matchesLaunch(path: String, gameID: String, runningID: String) -> Bool {
-    if let launchPath { return launchPath == path }
+  func matchesLaunch(path: String, sourcePath: String? = nil, gameID: String, runningID: String) -> Bool {
+    if let launchPath { return launchPath == path || launchPath == sourcePath }
     return !gameID.isEmpty && gameID != "<unknown>" && runningID == gameID
   }
 

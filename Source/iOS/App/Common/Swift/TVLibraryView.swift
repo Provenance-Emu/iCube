@@ -2814,6 +2814,10 @@ struct TVLibraryView: View {
         guard let item = model.pendingSelection else { return }
         model.pendingSelection = nil
         if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
+          if let superseded = replacementAfterStop?.item.filePath,
+             superseded != item.filePath, superseded != navigateTo?.filePath {
+            TemporaryServerGame.remove(containing: superseded)
+          }
           let canStop = TVEmulationBridge.isRunning()
           replacementAfterStop = PendingGameReplacement(item: item, waitsForStartup: !canStop)
           if canStop { TVEmulationBridge.stop() }
@@ -2831,7 +2835,9 @@ struct TVLibraryView: View {
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"), object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
         guard replacementAfterStop?.waitsForStartup == true else { return }
         replacementAfterStop?.waitsForStartup = false
-        TVEmulationBridge.stop()
+        // This boot has not played. Its DidStart resume may still be queued;
+        // saving the initial frame here would replace the player's resume state.
+        TVEmulationBridge.stopWithoutSaving()
       }
       .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
         guard replacementAfterStop != nil else { return }

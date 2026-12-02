@@ -13,6 +13,7 @@ private final class EmuContainerViewController: UIViewController {
   var dismissStaleScreen: (() -> Void)?
   var isMounted = true
   var gamePath: String = ""
+  var sourcePath: String = ""
   private var holdsKeepAwake = false
   #if os(tvOS)
   private var pauseShownObserver: NSObjectProtocol?
@@ -38,7 +39,7 @@ private final class EmuContainerViewController: UIViewController {
     let vc = EmuEventVC()
     vc.showQuitMenu = { [weak self] in
       guard let self, self.isMounted, self.viewIfLoaded?.window != nil,
-            EmulationState.shared.matchesLaunch(path: self.gamePath, gameID: self.gameID,
+            EmulationState.shared.matchesLaunch(path: self.gamePath, sourcePath: self.sourcePath, gameID: self.gameID,
                                                 runningID: TVEmulationBridge.currentGameID()) else { return }
       self.showQuitMenu?()
     }
@@ -66,7 +67,7 @@ private final class EmuContainerViewController: UIViewController {
         guard let self, self.isMounted else { return }
         let running = TVEmulationBridge.isRunning()
         if running || EmulationState.shared.isActive {
-          guard EmulationState.shared.matchesLaunch(path: self.gamePath, gameID: self.gameID,
+          guard EmulationState.shared.matchesLaunch(path: self.gamePath, sourcePath: self.sourcePath, gameID: self.gameID,
                                                     runningID: TVEmulationBridge.currentGameID()) else {
             self.dismissStaleScreen?()
             return
@@ -175,6 +176,7 @@ private struct EmulationSurfaceController: UIViewControllerRepresentable {
   let dismissStaleScreen: () -> Void
   func makeUIViewController(context: Context) -> EmuContainerViewController {
     let vc = EmuContainerViewController()
+    vc.sourcePath = gamePath
     vc.gamePath = resolveCachedPathIfAvailable(gamePath)
     vc.gameID = gameID
     vc.showQuitMenu = showQuitMenu

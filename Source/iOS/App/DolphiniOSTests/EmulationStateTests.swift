@@ -38,6 +38,13 @@ final class EmulationStateTests: XCTestCase {
     XCTAssertFalse(state.matchesLaunch(path: "/mods/A.xml", gameID: "TITLE", runningID: "TITLE"))
   }
 
+  func testFinishingARemoteDownloadKeepsTheOriginalStreamSession() {
+    let stream = "https://example.invalid/games/A.rvz"
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["path": stream])
+    XCTAssertTrue(state.matchesLaunch(path: "/cache/A.rvz", sourcePath: stream, gameID: "A", runningID: "A"))
+    XCTAssertFalse(state.matchesLaunch(path: "/cache/B.rvz", sourcePath: stream + ".mod", gameID: "A", runningID: "A"))
+  }
+
   func testPathlessLaunchRequiresKnownMatchingCoreID() {
     XCTAssertFalse(state.matchesLaunch(path: "/games/B.iso", gameID: "B", runningID: "A"))
     XCTAssertFalse(state.matchesLaunch(path: "/games/B.iso", gameID: "<unknown>", runningID: "<unknown>"))
