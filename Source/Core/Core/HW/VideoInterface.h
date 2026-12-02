@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <memory>
 
 #include "Common/CommonTypes.h"
@@ -385,6 +386,11 @@ public:
   // Bounded Auto VISkip helpers/state. UpdateVISkipDecisionAtFieldBoundary() is evaluated
   // once per field boundary; IsVISkipAllowedForCurrentField() is queried by CoreTiming.
   bool IsInterlacedVideoMode() const;
+  // Native active lines per interlaced field, or zero when no such field is configured.
+  u32 GetInterlacedXFBFieldHeight() const
+  {
+    return m_interlaced_xfb_field_height.load(std::memory_order_relaxed);
+  }
   bool IsRealXFBOrEFBActive() const;
   void UpdateVISkipDecisionAtFieldBoundary();
   bool IsVISkipAllowedForCurrentField() const { return m_viskip_skip_current_field; }
@@ -409,6 +415,7 @@ public:
   void FakeVIUpdate(u32 xfb_address, u32 fb_width, u32 fb_stride, u32 fb_height);
 
 private:
+  void UpdateInterlacedXFBFieldHeight();
   u32 GetHalfLinesPerEvenField() const;
   u32 GetHalfLinesPerOddField() const;
   u32 GetTicksPerEvenField() const;
@@ -479,5 +486,6 @@ private:
 
   Config::ConfigChangedCallbackID m_config_changed_callback_id;
   Core::System& m_system;
+  std::atomic<u32> m_interlaced_xfb_field_height{0};
 };
 }  // namespace VideoInterface

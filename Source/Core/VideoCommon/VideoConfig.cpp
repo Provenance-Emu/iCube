@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <tuple>
 
 #include "Common/CPUDetect.h"
 #include "Common/CommonTypes.h"
@@ -312,6 +313,15 @@ void CheckForConfigChanges()
   const AspectMode old_aspect_mode = g_ActiveConfig.aspect_mode;
   const AspectMode old_suggested_aspect_mode = g_ActiveConfig.suggested_aspect_mode;
   const bool old_widescreen_hack = g_ActiveConfig.bWidescreenHack;
+#ifdef IPHONEOS
+  const auto picture_geometry = [] {
+    return std::tuple{g_ActiveConfig.bCropToAspectRatio,  g_ActiveConfig.bCropCustom,
+                      g_ActiveConfig.iCropCustomTop,      g_ActiveConfig.iCropCustomBottom,
+                      g_ActiveConfig.iCropCustomLeft,     g_ActiveConfig.iCropCustomRight,
+                      g_ActiveConfig.custom_aspect_width, g_ActiveConfig.custom_aspect_height};
+  };
+  const auto old_picture_geometry = picture_geometry();
+#endif
   const auto old_post_processing_shader = g_ActiveConfig.sPostProcessingShader;
   const auto old_hdr = g_ActiveConfig.bHDR;
 
@@ -364,6 +374,10 @@ void CheckForConfigChanges()
     changed_bits |= CONFIG_CHANGE_BIT_ASPECT_RATIO;
   if (old_widescreen_hack != g_ActiveConfig.bWidescreenHack)
     changed_bits |= CONFIG_CHANGE_BIT_ASPECT_RATIO;
+#ifdef IPHONEOS
+  if (old_picture_geometry != picture_geometry())
+    changed_bits |= CONFIG_CHANGE_BIT_ASPECT_RATIO;
+#endif
   if (old_post_processing_shader != g_ActiveConfig.sPostProcessingShader)
     changed_bits |= CONFIG_CHANGE_BIT_POST_PROCESSING_SHADER;
   if (old_hdr != g_ActiveConfig.bHDR)

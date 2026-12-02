@@ -1365,7 +1365,7 @@ enum PauseMenuModelBuilder {
     return result
   }
 
-  /// Dolphin's EFB scale 0 chooses Fit Window once.
+  /// Dolphin's EFB scale 0 lets Fit Window follow the visible game picture.
   static func upscalingOptions(including current: Int) -> [(String, AnyHashable)] {
     options(upscalingOptions, including: current) { $0 == 0 ? L("Fit Window") : "\($0)x" }
   }

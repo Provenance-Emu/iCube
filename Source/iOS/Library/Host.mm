@@ -9,6 +9,7 @@
 #include "Core/Core.h"
 #include "Core/Host.h"
 #include "Core/System.h"
+#include "VideoCommon/Present.h"
 
 #include "HostNotifications.h"
 #include "HostQueue.h"
@@ -48,6 +49,10 @@ void Host_Message(HostMessageID message)
     {
       Core::QueueHostJob(&Core::Stop);
     }
+  }
+  else if (message == HostMessageID::WMUserRefreshGamePicture)
+  {
+    VideoCommon::Presenter::RequestICubePictureRefresh();
   }
 }
 

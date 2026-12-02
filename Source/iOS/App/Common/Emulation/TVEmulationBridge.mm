@@ -850,7 +850,13 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
     return;
   DOLHostQueueRunAsync(^{
     auto& system = Core::System::GetInstance();
-    if (Core::GetState(system) != Core::State::Paused)
+    const auto state = Core::GetState(system);
+    if (state == Core::State::Running)
+    {
+      // Older pinned cores accept the existing Host_Message symbol and ignore the new message.
+      Host_Message(HostMessageID::WMUserRefreshGamePicture);
+    }
+    if (state != Core::State::Paused)
       return;
     Core::RunOnCPUThread(system, [] {
       AsyncRequests::GetInstance()->PushEvent([] {

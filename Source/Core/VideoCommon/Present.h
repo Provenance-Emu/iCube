@@ -35,9 +35,10 @@ public:
   Presenter();
   virtual ~Presenter();
 
-  void ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height, u64 ticks,
-              TimePoint presentation_time);
-  void ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height);
+  void ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height, u32 native_frame_height,
+              u64 ticks, TimePoint presentation_time);
+  void ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
+                     bool restoring_state = false);
 
   void SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time);
 
@@ -53,6 +54,9 @@ public:
   int GetBackbufferHeight() const { return m_backbuffer_height; }
   float GetBackbufferScale() const { return m_backbuffer_scale; }
   u32 AutoIntegralScale() const;
+  // The Metal backend reports the actual drawable and the successfully composited aperture.
+  void SetICubeDrawablePicture(u32 drawable_height, u32 bezel_picture_height);
+  static void RequestICubePictureRefresh();
   AbstractTextureFormat GetBackbufferFormat() const { return m_backbuffer_format; }
   void SetSuggestedWindowSize(int width, int height);
   void SetBackbuffer(int backbuffer_width, int backbuffer_height);
@@ -121,6 +125,10 @@ private:
   const AbstractTexture* UpscaleXFBForPresent();
 
   void OnBackBufferSizeChanged();
+  bool IsICubeAutoResolution() const;
+  MathUtil::Rectangle<int> GetICubeNativePicture() const;
+  void UpdateICubeAutoResolution(const MathUtil::Rectangle<int>& target);
+  MathUtil::Rectangle<int> GetCustomCrop(const MathUtil::Rectangle<int>& rect, int scale) const;
 
   // Scales a raw XFB resolution to the target (display) aspect ratio,
   // also accounting for crop and other minor adjustments
@@ -199,6 +207,12 @@ private:
   TimePoint m_next_swap_estimated_time{Clock::now()};
 
   std::atomic_bool m_immediate_swap_happened_this_field{};
+
+  u32 m_icube_drawable_height = 0;
+  u32 m_icube_bezel_picture_height = 0;
+  u32 m_icube_native_xfb_height = 0;
+  u32 m_icube_auto_scale = 1;
+  bool m_icube_retry_picture_measurement = false;
 };
 
 }  // namespace VideoCommon
