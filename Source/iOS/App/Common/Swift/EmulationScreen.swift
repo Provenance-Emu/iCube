@@ -9,6 +9,7 @@ private let log = ICubeLog.logger("Emulation")
 private final class EmuContainerViewController: UIViewController {
   private weak var emuVC: EmuEventVC?
   var gameID = ""
+  var showQuitMenu: (() -> Void)?
   var dismissStaleScreen: (() -> Void)?
   var isMounted = true
   var gamePath: String = ""
@@ -35,6 +36,12 @@ private final class EmuContainerViewController: UIViewController {
     holdsKeepAwake = true
 
     let vc = EmuEventVC()
+    vc.showQuitMenu = { [weak self] in
+      guard let self, self.isMounted, self.viewIfLoaded?.window != nil,
+            EmulationState.shared.matchesLaunch(path: self.gamePath, gameID: self.gameID,
+                                                runningID: TVEmulationBridge.currentGameID()) else { return }
+      self.showQuitMenu?()
+    }
     // On Mac Catalyst EmuEventVC is a plain UIViewController: GCEventViewController, which owns
     // this property, is unavailable there.
     #if !targetEnvironment(macCatalyst)
@@ -164,11 +171,13 @@ private final class EmuContainerViewController: UIViewController {
 private struct EmulationSurfaceController: UIViewControllerRepresentable {
   let gamePath: String
   let gameID: String
+  let showQuitMenu: () -> Void
   let dismissStaleScreen: () -> Void
   func makeUIViewController(context: Context) -> EmuContainerViewController {
     let vc = EmuContainerViewController()
     vc.gamePath = resolveCachedPathIfAvailable(gamePath)
     vc.gameID = gameID
+    vc.showQuitMenu = showQuitMenu
     vc.dismissStaleScreen = dismissStaleScreen
     return vc
   }
@@ -787,6 +796,12 @@ struct EmulationScreen: View {
     return menu
   }
 
+  private func showControllerQuitMenu() {
+    pauseStartsInExitConfirm = true
+    PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
+    showPauseMenu = true
+  }
+
   var body: some View {
     Group {
       #if os(tvOS)
@@ -794,11 +809,6 @@ struct EmulationScreen: View {
       #else
       iosScreen
       #endif
-    }
-    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLShowQuitMenu"))) { _ in
-      pauseStartsInExitConfirm = true
-      PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
-      showPauseMenu = true
     }
     .onReceive(performanceControls.$state) { syncPerformanceMirrors($0) }
     .onChange(of: showPerfOverlay) { _, visible in
@@ -891,7 +901,7 @@ struct EmulationScreen: View {
       ZStack {
         Color.black
         if let art = stage?.artwork, art.placement == .behindPicture { bezelArtwork(art) }
-        EmulationSurfaceController(gamePath: game.filePath, gameID: game.gameID, dismissStaleScreen: { dismiss() })
+        EmulationSurfaceController(gamePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
@@ -1203,7 +1213,7 @@ struct EmulationScreen: View {
         }
         if let art = stage?.artwork, art.placement == .behindPicture { bezelArtwork(art) }
         // Keep the same render host when previewing Off, showing a TV, or switching to a skin.
-        EmulationSurfaceController(gamePath: game.filePath, gameID: game.gameID, dismissStaleScreen: { dismiss() })
+        EmulationSurfaceController(gamePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()

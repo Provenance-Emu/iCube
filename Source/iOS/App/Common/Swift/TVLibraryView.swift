@@ -584,6 +584,7 @@ struct TVLibraryView: View {
   /// after the hand-off was sent, so the first time it does, focus goes on into the column.
   @State private var tvNearbyFocusPending = false
 #endif
+  @State private var stopReplacementWhenStarted = false
   @State private var replacementAfterStop: TVGameItem?
   @State private var networkPlayRequest: NetworkPlayRequest?
 #if DEBUG
@@ -2814,7 +2815,8 @@ struct TVLibraryView: View {
         model.pendingSelection = nil
         if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
           replacementAfterStop = item
-          TVEmulationBridge.stop()
+          stopReplacementWhenStarted = !TVEmulationBridge.canRequestStop()
+          if !stopReplacementWhenStarted { TVEmulationBridge.stop() }
         } else {
           model.currentGame = item
           navigateTo = item
@@ -2826,9 +2828,15 @@ struct TVLibraryView: View {
       }
       Button(L("Cancel")) { cancelReplacement() }
     } message: { Text(L("Do you want to stop the current game and launch the new one?")) }
+      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"), object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
+        guard stopReplacementWhenStarted, replacementAfterStop != nil else { return }
+        stopReplacementWhenStarted = false
+        TVEmulationBridge.stop()
+      }
       .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
         guard let item = replacementAfterStop else { return }
         replacementAfterStop = nil
+        stopReplacementWhenStarted = false
         model.currentGame = item
         navigateTo = item
       }

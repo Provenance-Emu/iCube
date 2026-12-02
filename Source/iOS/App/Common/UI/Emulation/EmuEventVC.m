@@ -215,8 +215,8 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
       DOLDebugLog(@"[INPUT] Menu long-press began – posting DOLShowQuitMenu");
     }
     dispatch_async(dispatch_get_main_queue(), ^{
-      [[NSNotificationCenter defaultCenter] postNotificationName:@"DOLShowQuitMenu"
-                                                          object:nil];
+      if (self.showQuitMenu)
+        self.showQuitMenu();
     });
   }
 }
@@ -293,9 +293,8 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
                                      {
                                        strongSelf->_menuLongPressTimer = nil;
                                      }
-                                     [[NSNotificationCenter defaultCenter]
-                                         postNotificationName:@"DOLShowQuitMenu"
-                                                       object:nil];
+                                     if (strongSelf.showQuitMenu)
+                                       strongSelf.showQuitMenu();
                                    });
                                  }];
   }

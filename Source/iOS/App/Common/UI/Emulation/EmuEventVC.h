@@ -50,6 +50,7 @@ FOUNDATION_EXPORT const NSTimeInterval DOLMenuLongPressDuration;
 
 @interface EmuEventVC : GCEventViewController
 #endif
+@property(nonatomic, copy, nullable) void (^showQuitMenu)(void);
 + (BOOL)isPauseOverlayVisible;
 + (BOOL)gameplayTouchIsActive;
 + (BOOL)menuPressIsActive;

@@ -63,6 +63,7 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 + (BOOL)stopWithoutSavingForUserExpectedSessionIdentifier:(uint64_t)session
     NS_SWIFT_NAME(stopWithoutSavingForUser(expectedSessionIdentifier:));
 + (BOOL)isRunning;
++ (BOOL)canRequestStop;
 + (void)pause;
 + (void)resume;
 /// Non-blocking pause/resume for the app-inactive transition (PauseArbiter only): the SetState runs

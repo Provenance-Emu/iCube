@@ -477,6 +477,12 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
   [[EmulationCoordinator shared] runEmulationWithBootParameter:p];
 }
 
+// Match Host_Message(WMUserStop)'s admission check during startup.
++ (BOOL)canRequestStop
+{
+  return Core::IsRunning(Core::System::GetInstance());
+}
+
 + (BOOL)isRunning
 {
   Core::State s = Core::GetState(Core::System::GetInstance());
