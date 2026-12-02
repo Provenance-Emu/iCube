@@ -51,11 +51,15 @@ final class PlayStatsRecorderService: NSObject, UIApplicationDelegate {
       center.addObserver(
         forName: Notification.Name("DOLEmulationDidEndNotification"),
         object: nil, queue: .main
-      ) { [weak self] _ in self?.sessionEnded() }
+      ) { [weak self] note in
+        guard EmulationState.shared.matchesBoot(note) else { return }
+        self?.sessionEnded()
+      }
     ]
   }
 
   private func sessionStarted(_ note: Notification) {
+    sessionEnded()
     guard let path = note.userInfo?["path"] as? String,
           let item = TVLibraryBridge.currentGames().first(where: { $0.filePath == path }) else { return }
     let id = item.gameID

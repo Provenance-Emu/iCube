@@ -123,7 +123,7 @@ final class DebugBenchmarkManager {
   /// The `DOLLaunchGameByGameID` notification is observed only by `TVLibraryView` while it is
   /// mounted, and a post made before an observer registers is dropped — NotificationCenter does
   /// not queue for latecomers. The library view re-mounts asynchronously after
-  /// `DOLEmulationRequestExitToLibrary`, so a single post can race it. Repost on an interval
+  /// the coordinator finishes teardown, so a single post can race it. Repost on an interval
   /// until the boot has visibly started (state leaves "uninitialized") instead of posting once.
   private static let bootPostTimeout: TimeInterval = 15
   private static let bootPostInterval: TimeInterval = 0.5
@@ -288,11 +288,10 @@ final class DebugBenchmarkManager {
   /// Stops the running core and boots `gameID` fresh, so a boot-time config value is actually
   /// read by the next `BootManager::BootCore` / `CachedInterpreter::Init`. Reuses the exact same
   /// primitives `POST /api/debug/stop` and `POST /api/debug/boot` call (TVEmulationBridge.stop +
-  /// the exit-to-library notification, then the DOLLaunchGameByGameID notification + the
+  /// the coordinator’s end event, then the DOLLaunchGameByGameID notification + the
   /// noJIT-skip flag), not a loopback HTTP request.
   private func rebootTitle(gameID: String) async -> Bool {
     TVEmulationBridge.stop()
-    NotificationCenter.default.post(name: Notification.Name("DOLEmulationRequestExitToLibrary"), object: nil)
 
     guard await Self.waitForCoreState(["uninitialized", "unknown"], timeout: Self.stopTimeout) else {
       NSLog("[Bench] rebootTitle: stop did not reach 'uninitialized' within \(Self.stopTimeout)s "
@@ -308,6 +307,10 @@ final class DebugBenchmarkManager {
       guard Date() < postDeadline else {
         NSLog("[Bench] rebootTitle: no boot observer picked up gameID=\(gameID) within \(Self.bootPostTimeout)s")
         return false
+      }
+      if EmulationState.shared.isActive {
+        try? await Task.sleep(for: .seconds(Self.bootPostInterval))
+        continue
       }
       // Same as POST /api/debug/boot's noJIT default: never let a reboot the harness triggers
       // block on an unattended "Waiting for JIT" dialog. Consumed once per actual boot, so it

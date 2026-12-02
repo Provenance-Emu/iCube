@@ -6,28 +6,15 @@ import UIKit
 
 private let log = ICubeLog.logger("Emulation")
 
-private struct EmulationSurfaceView: UIViewRepresentable {
-  let gamePath: String
-  func makeUIView(context: Context) -> UIView {
-    let host = UIView()
-    host.backgroundColor = .black
-    TVEmulationBridge.registerMainDisplay(host)
-    log.debug("[INPUT] tvOS Emulation: launching game after display registration")
-    if TVEmulationBridge.isRunning() {
-      log.debug("[INPUT] Core already running; skipping launch")
-    } else {
-      TVEmulationBridge.launchGame(atPath: gamePath)
-    }
-    return host
-  }
-
-  func updateUIView(_ uiView: UIView, context: Context) {}
-}
-
 private final class EmuContainerViewController: UIViewController {
+  private var cancelBootObserver: NSObjectProtocol?
   private weak var emuVC: EmuEventVC?
-  private var exitObserver: NSObjectProtocol?
+  var gameID = ""
+  var showQuitMenu: (() -> Void)?
+  var dismissStaleScreen: (() -> Void)?
+  var isMounted = true
   var gamePath: String = ""
+  var sourcePath: String = ""
   private var holdsKeepAwake = false
   #if os(tvOS)
   private var pauseShownObserver: NSObjectProtocol?
@@ -51,6 +38,16 @@ private final class EmuContainerViewController: UIViewController {
     holdsKeepAwake = true
 
     let vc = EmuEventVC()
+    vc.showQuitMenu = { [weak self] in
+      guard let self, self.isMounted, self.viewIfLoaded?.window != nil else { return }
+      if !EmulationState.shared.isActive, !TVEmulationBridge.isRunning() {
+        self.dismissStaleScreen?()
+        return
+      }
+      guard EmulationState.shared.matchesLaunch(path: self.gamePath, sourcePath: self.sourcePath, gameID: self.gameID,
+                                                runningID: TVEmulationBridge.currentGameID()) else { return }
+      self.showQuitMenu?()
+    }
     // On Mac Catalyst EmuEventVC is a plain UIViewController: GCEventViewController, which owns
     // this property, is unavailable there.
     #if !targetEnvironment(macCatalyst)
@@ -71,12 +68,18 @@ private final class EmuContainerViewController: UIViewController {
     vc.view.addSubview(displayContainer)
 
     func launchCore() {
-      DispatchQueue.main.async {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.isMounted else { return }
+        let running = TVEmulationBridge.isRunning()
+        if running || EmulationState.shared.isActive {
+          guard EmulationState.shared.matchesLaunch(path: self.gamePath, sourcePath: self.sourcePath, gameID: self.gameID,
+                                                    runningID: TVEmulationBridge.currentGameID()) else {
+            self.dismissStaleScreen?()
+            return
+          }
+        }
         TVEmulationBridge.registerMainDisplay(displayContainer)
-        if TVEmulationBridge.isRunning() {
-          log.debug("[INPUT] tvOS Container: core running, skipping relaunch; display registered")
-        } else {
-          log.debug("[INPUT] tvOS Container: launching game after registerMainDisplayView")
+        if !running, !EmulationState.shared.isActive {
           TVEmulationBridge.launchGame(atPath: self.gamePath)
         }
       }
@@ -136,14 +139,15 @@ private final class EmuContainerViewController: UIViewController {
       alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: { _ in
         NotificationCenter.default.post(name: Notification.Name("DOLEmulationDidEndNotification"), object: nil)
       }))
+      cancelBootObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLCancelPendingJITPrompt"), object: nil, queue: .main) { [weak self, weak alert] _ in
+        guard let self, self.isMounted, let alert, self.presentedViewController === alert else { return }
+        alert.dismiss(animated: false) { self.dismissStaleScreen?() }
+      }
       present(alert, animated: true, completion: nil)
     } else {
       launchCore()
     }
 
-    exitObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationRequestExitToLibrary"), object: nil, queue: .main) { [weak self] _ in
-      self?.handleExit()
-    }
     #if os(tvOS)
     // Toggle GC controller interception based on pause overlay visibility
     pauseShownObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLPauseOverlayShown"), object: nil, queue: .main) { [weak self] _ in
@@ -165,15 +169,9 @@ private final class EmuContainerViewController: UIViewController {
     #endif
   }
 
-  private func handleExit() {
-    NotificationCenter.default.post(name: Notification.Name("DOLEmulationDidEndNotification"), object: nil)
-  }
-
   deinit {
     if holdsKeepAwake { KeepAwake.release(.emulation) }
-    if let token = exitObserver {
-      NotificationCenter.default.removeObserver(token)
-    }
+    if let cancelBootObserver { NotificationCenter.default.removeObserver(cancelBootObserver) }
     #if os(tvOS)
     if let t = pauseShownObserver { NotificationCenter.default.removeObserver(t) }
     if let t = pauseHiddenObserver { NotificationCenter.default.removeObserver(t) }
@@ -183,10 +181,22 @@ private final class EmuContainerViewController: UIViewController {
 
 private struct EmulationSurfaceController: UIViewControllerRepresentable {
   let gamePath: String
+  let sourcePath: String
+  let gameID: String
+  let showQuitMenu: () -> Void
+  let dismissStaleScreen: () -> Void
   func makeUIViewController(context: Context) -> EmuContainerViewController {
     let vc = EmuContainerViewController()
-    vc.gamePath = resolveCachedPathIfAvailable(gamePath)
+    vc.sourcePath = sourcePath
+    vc.gamePath = gamePath
+    vc.gameID = gameID
+    vc.showQuitMenu = showQuitMenu
+    vc.dismissStaleScreen = dismissStaleScreen
     return vc
+  }
+
+  static func dismantleUIViewController(_ controller: EmuContainerViewController, coordinator: ()) {
+    controller.isMounted = false
   }
 
   func updateUIViewController(_ uiViewController: EmuContainerViewController, context: Context) {}
@@ -233,6 +243,13 @@ private struct EmulationProgrammaticHost: UIViewControllerRepresentable {
 
 struct EmulationScreen: View {
   let game: TVGameItem
+  @State private var launchPath: String
+
+  init(game: TVGameItem) {
+    self.game = game
+    _launchPath = State(initialValue: resolveCachedPathIfAvailable(game.filePath))
+  }
+
   @Environment(\.dismiss) private var dismiss
   @State private var endObserver: NSObjectProtocol?
   @State private var resumeObserver: NSObjectProtocol?
@@ -620,6 +637,11 @@ struct EmulationScreen: View {
   private var bezelSwitcherIsUp: Bool { bezelStripToken != nil }
 
   /// The game on screen, as the TV rules key it.
+  private var ownsRunningGame: Bool {
+    EmulationState.shared.matchesLaunch(path: launchPath, sourcePath: game.filePath,
+                                        gameID: game.gameID, runningID: TVEmulationBridge.currentGameID())
+  }
+
   private func refreshBezelGame() {
     let isWii = TVEmulationBridge.isRunning() ? TVEmulationBridge.isCurrentSystemWii() : isWiiSystem
     bezels.setGame(key: ICubeBezels.gameKey(running: TVEmulationBridge.currentGameID(), library: game.gameID), isWii: isWii, filePath: game.filePath, title: game.title)
@@ -809,6 +831,12 @@ struct EmulationScreen: View {
     return menu
   }
 
+  private func showControllerQuitMenu() {
+    pauseStartsInExitConfirm = true
+    PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
+    showPauseMenu = true
+  }
+
   var body: some View {
     Group {
       #if os(tvOS)
@@ -908,7 +936,7 @@ struct EmulationScreen: View {
       ZStack {
         Color.black
         if let art = stage?.artwork, art.placement == .behindPicture { bezelArtwork(art) }
-        EmulationSurfaceController(gamePath: game.filePath)
+        EmulationSurfaceController(gamePath: launchPath, sourcePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
@@ -1029,7 +1057,8 @@ struct EmulationScreen: View {
       // configureControllerForCurrentPlatform (installs input + pause-gesture
       // handlers) and auto-assigns, so the previous redundant local observer here
       // (with an empty disconnect handler) has been removed.
-      endObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { _ in
+      endObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { note in
+        guard EmulationState.shared.matchesBoot(note) else { return }
         dismissBezelStrip()
         livePerformance.detach(owner: livePerformanceOwner)
         dismiss()
@@ -1047,6 +1076,7 @@ struct EmulationScreen: View {
       // transient overlap of those doesn't matter the same way.
       if resumeObserver == nil {
         resumeObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidStartNotification"), object: nil, queue: .main) { _ in
+          guard ownsRunningGame else { return }
           ControllerManager.shared.registerGCOverride(forController: 0)
           ControllerManager.shared.refreshInputHandlers()
           GameProfiles.shared.applyRuntimeOverrides(for: game)
@@ -1220,7 +1250,7 @@ struct EmulationScreen: View {
         }
         if let art = stage?.artwork, art.placement == .behindPicture { bezelArtwork(art) }
         // Keep the same render host when previewing Off, showing a TV, or switching to a skin.
-        EmulationSurfaceController(gamePath: game.filePath)
+        EmulationSurfaceController(gamePath: launchPath, sourcePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
@@ -1257,6 +1287,7 @@ struct EmulationScreen: View {
       resumeObserver = NotificationCenter.default.addObserver(
         forName: Notification.Name("DOLEmulationDidStartNotification"),
         object: nil, queue: .main) { _ in
+          guard ownsRunningGame else { return }
           GameProfiles.shared.applyRuntimeOverrides(for: game)
           // The core now knows the game's own ID and system.
           refreshBezelGame()
@@ -1755,7 +1786,8 @@ struct EmulationScreen: View {
     obsWiiOverlayLayoutChanged = NotificationCenter.default.addObserver(forName: Notification.Name("DOLWiiOverlayLayoutChangedNotification"), object: nil, queue: .main) { _ in
       touchPadsRefreshToken = UUID()
     }
-    endObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { _ in
+    endObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { note in
+      guard EmulationState.shared.matchesBoot(note) else { return }
       dismiss()
     }
     obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { _ in
@@ -2255,7 +2287,6 @@ struct EmulationScreen: View {
     #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
     GameActivityManager.end()
     #endif
-    NotificationCenter.default.post(name: Notification.Name("DOLEmulationRequestExitToLibrary"), object: nil)
   }
 
   /// The settings sheet claimed a pause on open; release that claim (the game resumes only if nothing else

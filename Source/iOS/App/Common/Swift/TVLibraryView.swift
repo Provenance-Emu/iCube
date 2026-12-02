@@ -584,6 +584,7 @@ struct TVLibraryView: View {
   /// after the hand-off was sent, so the first time it does, focus goes on into the column.
   @State private var tvNearbyFocusPending = false
 #endif
+  @State private var replacementAfterStop: PendingGameReplacement?
   @State private var networkPlayRequest: NetworkPlayRequest?
 #if DEBUG
   @State private var didPresentNetworkPlayPreview = false
@@ -645,6 +646,7 @@ struct TVLibraryView: View {
       }
       .onChange(of: navigateTo?.filePath) { previous, current in
         if let previous, previous != current { TemporaryServerGame.remove(containing: previous) }
+        if current == nil { presentReplacementIfReady() }
       }
       .navigationDestinationItemCompat(item: $navigateToSaveStates) { route in
         SaveStateFilmstripView(gameID: route.id)
@@ -2816,8 +2818,15 @@ struct TVLibraryView: View {
       Button(L("Replace Game"), role: .destructive) {
         guard let item = model.pendingSelection else { return }
         model.pendingSelection = nil
-        TVEmulationBridge.stop()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
+          if let superseded = replacementAfterStop?.item.filePath,
+             superseded != item.filePath, superseded != navigateTo?.filePath {
+            TemporaryServerGame.remove(containing: superseded)
+          }
+          let canStop = TVEmulationBridge.isRunning()
+          replacementAfterStop = PendingGameReplacement(item: item, waitsForStartup: !canStop)
+          if canStop { TVEmulationBridge.stop() }
+        } else {
           model.currentGame = item
           navigateTo = item
         }
@@ -2828,6 +2837,19 @@ struct TVLibraryView: View {
       }
       Button(L("Cancel")) { cancelReplacement() }
     } message: { Text(L("Do you want to stop the current game and launch the new one?")) }
+      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"), object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
+        guard replacementAfterStop?.waitsForStartup == true else { return }
+        replacementAfterStop?.waitsForStartup = false
+        // This boot has not played. Its DidStart resume may still be queued;
+        // saving the initial frame here would replace the player's resume state.
+        TVEmulationBridge.stopWithoutSaving()
+      }
+      .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { note in
+        guard EmulationState.shared.matchesBoot(note), replacementAfterStop != nil else { return }
+        replacementAfterStop?.sessionEnded = true
+        replacementAfterStop?.waitsForStartup = false
+        presentReplacementIfReady()
+      }
       .onChange(of: model.showReplaceAlert) { _, shown in
         guard !shown else { return }
         afterDialogButtons {
@@ -3394,6 +3416,11 @@ struct TVLibraryView: View {
   }
 
   private func cancelReplacement() {
+    if let queued = replacementAfterStop?.item.filePath,
+       queued != model.pendingSelection?.filePath, queued != navigateTo?.filePath {
+      TemporaryServerGame.remove(containing: queued)
+    }
+    replacementAfterStop = nil
     cancelPendingGameLaunch(model.pendingSelection)
     model.pendingSelection = nil
   }
@@ -3409,6 +3436,13 @@ struct TVLibraryView: View {
     if let path = item?.filePath, path != navigateTo?.filePath {
       TemporaryServerGame.remove(containing: path)
     }
+  }
+
+  private func presentReplacementIfReady() {
+    guard let item = replacementAfterStop?.destination(outgoingScreenPresented: navigateTo != nil) else { return }
+    replacementAfterStop = nil
+    model.currentGame = item
+    navigateTo = item
   }
 
   private func launchGame(_ item: TVGameItem) {
@@ -3466,7 +3500,7 @@ struct TVLibraryView: View {
   /// Actually launch the game (called after low storage warning is dismissed)
   private func proceedWithGameLaunch(_ item: TVGameItem) {
     GameProfiles.shared.applyProfileIfAvailable(for: item)
-    if TVEmulationBridge.isRunning() {
+    if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
       model.pendingSelection = item
       model.showReplaceAlert = true
     } else {

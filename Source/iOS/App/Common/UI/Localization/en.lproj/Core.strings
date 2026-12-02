@@ -6193,6 +6193,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Host Shader" = "Host Shader";
 "Could not load the bezel’s screen shader: %@" = "Could not load the bezel’s screen shader: %@";
 
+"Show Quit Options" = "Show Quit Options";
+
 "The Bezel Project" = "The Bezel Project";
 
 "Remove this game's bezel override and auto-match" = "Remove this game's bezel override and auto-match";

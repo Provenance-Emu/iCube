@@ -856,14 +856,18 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     }
   }
 
-  NSDictionary* willStartInfo = bootParameter.path ? @{@"path" : bootParameter.path} : nil;
+  NSMutableDictionary* willStartInfo = [@{@"bootID" : NSUUID.UUID.UUIDString} mutableCopy];
+  if (bootParameter.path)
+    willStartInfo[@"path"] = bootParameter.path;
   [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationWillStartNotification
                                                       object:self
                                                     userInfo:willStartInfo];
 
   const uint64_t syncGeneration = [ICubeCloudSyncBootGate currentGeneration];
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    [self emulationLoopWithBootParameter:bootParameter syncGeneration:syncGeneration];
+    [self emulationLoopWithBootParameter:bootParameter
+                          syncGeneration:syncGeneration
+                                bootInfo:willStartInfo];
   });
 }
 
@@ -922,6 +926,9 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                                    style:UIAlertActionStyleDefault
                                  handler:^(UIAlertAction* action) {
                                    finish();
+                                   [[NSNotificationCenter defaultCenter]
+                                       postNotificationName:DOLEmulationDidEndNotification
+                                                     object:nil];
                                    NSURL* url = [NSURL
                                        URLWithString:@"https://icube-emu.com/help/gamecube-bios"];
                                    [UIApplication.sharedApplication openURL:url
@@ -929,11 +936,15 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                                                           completionHandler:nil];
                                  }]];
 
-    [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(UIAlertAction* action) {
-                                              finish();
-                                            }]];
+    [alert
+        addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
+                                           style:UIAlertActionStyleCancel
+                                         handler:^(UIAlertAction* action) {
+                                           finish();
+                                           [[NSNotificationCenter defaultCenter]
+                                               postNotificationName:DOLEmulationDidEndNotification
+                                                             object:nil];
+                                         }]];
 
     [window makeKeyAndVisible];
     [window.rootViewController presentViewController:alert animated:YES completion:nil];
@@ -2147,8 +2158,8 @@ static bool IsWiiBoot(const BootParameters& boot)
 //
 // MUST be called from the emulation background queue only: never from the main queue (teardown of
 // the renderer can need it) and never from inside DOLHostQueueRunSync (the host queue may be needed
-// to finish the teardown). UI DidEnd remains early, before the next launch's WillStart can
-// arrive. The separate sync-drain scope guard waits after that UI event without delaying it.
+// to finish the teardown). DidEnd follows render-host and SD cleanup. The separate sync-drain
+// guard also waits for Uninitialized before allowing library writes.
 static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 {
   Core::System& system = Core::System::GetInstance();
@@ -2177,8 +2188,9 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 
 - (void)emulationLoopWithBootParameter:(EmulationBootParameter*)bootParameter
                         syncGeneration:(uint64_t)syncGeneration
+                              bootInfo:(NSDictionary*)bootInfo
 {
-  // UI DidEnd remains early. Every worker exit, including pre-Starting failures, separately
+  // Every worker exit, including pre-Starting failures, separately
   // waits for actual card/NAND/config teardown before admitting sync file mutations again.
   Common::ScopeGuard syncDrain([syncGeneration] {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -2213,7 +2225,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     // Same end-of-run cleanup as a normal exit so the UI leaves the emulation screen.
     [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
                                                         object:self
-                                                      userInfo:nil];
+                                                      userInfo:bootInfo];
     _mainDisplayView = nil;
     return;
   }
@@ -2240,7 +2252,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                       @"in the library or clear it in General settings.") UTF8String]);
     [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
                                                         object:self
-                                                      userInfo:nil];
+                                                      userInfo:bootInfo];
     _mainDisplayView = nil;
     return;
   }
@@ -2257,6 +2269,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   [DOLHomebrewSDCard prepareForProgramAtPath:bootParameter.path];
 
   __block BOOL supersededBoot = NO;
+  __block bool bootAccepted = false;
   DOLHostQueueRunSync(^{
     if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
     {
@@ -2465,7 +2478,8 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
         supersededBoot = YES;
         return;
       }
-      if (!BootManager::BootCore(system, std::move(local_boot), wsi))
+      bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
+      if (!bootAccepted)
       {
         PanicAlertFmt("Failed to init core!");
       }
@@ -2480,9 +2494,12 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 
   // Wait for state changes instead of polling
   dispatch_semaphore_t stateSemaphore = dispatch_semaphore_create(0);
+  auto ended = std::make_shared<std::atomic_bool>(false);
   // 2512: AddOnStateChangedCallback returns a Common::EventHook; dropping it unregisters.
   Common::EventHook callbackHandle =
-      Core::AddOnStateChangedCallback([stateSemaphore](Core::State state) {
+      Core::AddOnStateChangedCallback([stateSemaphore, ended](Core::State state) {
+        if (state == Core::State::Uninitialized)
+          ended->store(true);
         if (state == Core::State::Running || state == Core::State::Paused ||
             state == Core::State::Uninitialized)
           dispatch_semaphore_signal(stateSemaphore);
@@ -2494,34 +2511,41 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                             dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)));
   }
 
-  // A volume edit after PostInitSoundStream's initial gain read was deferred
-  // while Starting. Replay the latest Config once ready; the helper looks up
-  // the live stream on the host queue and safely ignores shutdown/null streams.
-  ICubeUpdateAudioVolumeAsync();
+  // IsRunning reads the raw state, which remains Running while CPU stepping reports Paused.
+  if (Core::IsRunning(Core::System::GetInstance()) &&
+      [ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
+  {
+    // A volume edit after PostInitSoundStream's initial gain read was deferred
+    // while Starting. Replay the latest Config once ready; the helper looks up
+    // the live stream on the host queue and safely ignores shutdown/null streams.
+    ICubeUpdateAudioVolumeAsync();
 
-  [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidStartNotification
-                                                      object:self
-                                                    userInfo:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidStartNotification
+                                                        object:self
+                                                      userInfo:bootInfo];
 
-  // Perf test-bench: start the loopback HTTP/JSON server once emulation is live
-  // (System::GetPerfMetrics() meaningful). DebugServerManager self-gates — it always starts
-  // in DEBUG, and in Release only when the user has flipped the "Perf Test Bench
-  // (HTTP)" toggle (UserDefaults "ICubeBenchServerEnabled", default OFF). It is
-  // @MainActor and idempotent (guards !isRunning). We are on the emulation
-  // background queue here, so hop to main.
-  // App Store safety: default-off + loopback-only (NativeWebServer binds 127.0.0.1)
-  // + user-visible toggle = a benign, opt-in developer feature, never reachable
-  // off-device without an explicit USB iproxy forward.
-  dispatch_async(dispatch_get_main_queue(), ^{
-    [[DebugServerManager sharedManager] start];
-  });
+    // Perf test-bench: start the loopback HTTP/JSON server once emulation is live
+    // (System::GetPerfMetrics() meaningful). DebugServerManager self-gates — it always starts
+    // in DEBUG, and in Release only when the user has flipped the "Perf Test Bench
+    // (HTTP)" toggle (UserDefaults "ICubeBenchServerEnabled", default OFF). It is
+    // @MainActor and idempotent (guards !isRunning). We are on the emulation
+    // background queue here, so hop to main.
+    // App Store safety: default-off + loopback-only (NativeWebServer binds 127.0.0.1)
+    // + user-visible toggle = a benign, opt-in developer feature, never reachable
+    // off-device without an explicit USB iproxy forward.
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [[DebugServerManager sharedManager] start];
+    });
 
-  [self startAdaptiveClockIfEnabled];
-  [self startInputPump];
+    [self startAdaptiveClockIfEnabled];
+    [self startInputPump];
 
-  _ICubeDumpPerfSettings("START");
+    _ICubeDumpPerfSettings("START");
+  }
 
-  while (Core::IsRunning(Core::System::GetInstance()))
+  // A stop during Starting can skip Running entirely. Wait for the outgoing CPU and GPU
+  // to finish, even if another launch is already waiting for this notification.
+  while (bootAccepted && !ended->load() && !Core::IsUninitialized(Core::System::GetInstance()))
   {
     dispatch_semaphore_wait(stateSemaphore, DISPATCH_TIME_FOREVER);
   }
@@ -2545,9 +2569,6 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   }
   PerformanceMetrics::SetAdaptiveClockActive(false);
   [DOLModdedBoot endBoot];
-  [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
-                                                      object:self
-                                                    userInfo:nil];
 
   if ([DOLHomebrewSDCard hasCard])
   {
@@ -2558,6 +2579,11 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   }
 
   _mainDisplayView = nil;
+  NSMutableDictionary* endInfo = [bootInfo mutableCopy];
+  endInfo[@"bootAccepted"] = @(bootAccepted);
+  [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
+                                                      object:self
+                                                    userInfo:endInfo];
 }
 
 - (void)clearMetalLayer

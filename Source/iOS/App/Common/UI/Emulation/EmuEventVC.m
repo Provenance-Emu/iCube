@@ -212,11 +212,11 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
   {
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"input_debug"])
     {
-      DOLDebugLog(@"[INPUT] Menu long-press began – posting DOLEmulationRequestExitToLibrary");
+      DOLDebugLog(@"[INPUT] Menu long-press began – opening quit options");
     }
     dispatch_async(dispatch_get_main_queue(), ^{
-      [[NSNotificationCenter defaultCenter] postNotificationName:@"DOLEmulationRequestExitToLibrary"
-                                                          object:nil];
+      if (self.showQuitMenu)
+        self.showQuitMenu();
     });
   }
 }
@@ -281,8 +281,8 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
                                    if ([[NSUserDefaults standardUserDefaults]
                                            boolForKey:@"input_debug"])
                                    {
-                                     DOLDebugLog(@"[INPUT] Menu long-press timer fired – posting "
-                                                 @"DOLEmulationRequestExitToLibrary");
+                                     DOLDebugLog(@"[INPUT] Menu long-press timer fired – opening "
+                                                 @"quit options");
                                    }
                                    dispatch_async(dispatch_get_main_queue(), ^{
                                      // Clearing the handle is what tells pressesEnded this was a
@@ -293,9 +293,8 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
                                      {
                                        strongSelf->_menuLongPressTimer = nil;
                                      }
-                                     [[NSNotificationCenter defaultCenter]
-                                         postNotificationName:@"DOLEmulationRequestExitToLibrary"
-                                                       object:nil];
+                                     if (strongSelf.showQuitMenu)
+                                       strongSelf.showQuitMenu();
                                    });
                                  }];
   }

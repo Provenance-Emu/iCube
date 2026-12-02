@@ -1173,8 +1173,7 @@ internal struct PauseMenuView: View {
       }
       quitRequestInFlight = false
       switch outcome {
-      case .stopped:
-        NotificationCenter.default.post(name: Notification.Name("DOLEmulationRequestExitToLibrary"), object: nil)
+      case .stopped: break // The coordinator dismisses the screen after teardown.
       case .failed(let failure):
         if session == TVEmulationBridge.currentSessionIdentifier() { quitSaveFailure = failure }
       }
@@ -1182,9 +1181,7 @@ internal struct PauseMenuView: View {
   }
 
   private func quitWithoutSaving() {
-    if TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier) {
-      NotificationCenter.default.post(name: Notification.Name("DOLEmulationRequestExitToLibrary"), object: nil)
-    }
+    _ = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier)
   }
 
   /// Confirm overlay shown for `showExitDialog` -- Cancel first, matching the

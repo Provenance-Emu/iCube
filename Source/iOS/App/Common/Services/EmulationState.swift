@@ -40,6 +40,18 @@ final class EmulationState {
   static let didEndName = Notification.Name("DOLEmulationDidEndNotification")
 
   private(set) var isActive = false
+  private var launchPath: String?
+  private var bootID: String?
+
+  func matchesBoot(_ notification: Notification) -> Bool {
+    guard let id = notification.userInfo?["bootID"] as? String else { return true }
+    return bootID == nil || bootID == id
+  }
+
+  func matchesLaunch(path: String, sourcePath: String? = nil, gameID: String, runningID: String) -> Bool {
+    if let launchPath { return launchPath == path || launchPath == sourcePath }
+    return !gameID.isEmpty && gameID != "<unknown>" && runningID == gameID
+  }
 
   @ObservationIgnored private var handlers: [UUID: @MainActor (Bool) -> Void] = [:]
   @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -52,8 +64,14 @@ final class EmulationState {
     self.center = center
     self.publishesProcessWideFlag = publishesProcessWideFlag
     observers = [
-      center.addObserver(forName: Self.willStartName, object: nil, queue: .main) { [weak self] _ in
-        MainActor.assumeIsolated { self?.setActive(true) }
+      center.addObserver(forName: Self.willStartName, object: nil, queue: .main) { [weak self] note in
+        let path = note.userInfo?["path"] as? String
+        let id = note.userInfo?["bootID"] as? String
+        MainActor.assumeIsolated {
+          self?.bootID = id
+          self?.launchPath = path
+          self?.setActive(true)
+        }
       },
       center.addObserver(forName: Self.didEndName, object: nil, queue: .main) { [weak self] note in
         // Only the coordinator's own post (object: the coordinator, after the core has torn down)
@@ -61,7 +79,10 @@ final class EmulationState {
         // asks to exit, while the core may still be stopping; flushing deferred work then would
         // run it during shutdown.
         guard note.object != nil else { return }
-        MainActor.assumeIsolated { self?.setActive(false) }
+        MainActor.assumeIsolated {
+          guard let self, self.matchesBoot(note) else { return }
+          self.setActive(false)
+        }
       }
     ]
   }
@@ -75,6 +96,7 @@ final class EmulationState {
   /// only the coordinator's post, which carries an object, reaches here.
   func setActive(_ active: Bool) {
     guard active != isActive else { return }
+    if !active { launchPath = nil }
     isActive = active
     if publishesProcessWideFlag { Self.processWideActive.withLock { $0 = active } }
     for handler in Array(handlers.values) { handler(active) }

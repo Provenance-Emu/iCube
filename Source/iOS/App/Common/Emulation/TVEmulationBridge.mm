@@ -109,9 +109,13 @@ static bool StateOperationAllowed(Core::System& system, const char* operation)
 // Core transitions fire synchronously, before a new boot can reuse the same game ID. App-level
 // DidStart notifications run later on main and cannot safely distinguish a pending same-title save.
 static std::atomic<uint64_t> s_stateSessionIdentifier{1};
+// A Starting notification can arrive after a stop was queued for this same boot.
+static std::atomic<uint64_t> s_coreTeardownGeneration{0};
 static uint64_t CurrentStateSessionIdentifier()
 {
   static const auto hook = Core::AddOnStateChangedCallback([](Core::State state) {
+    if (state == Core::State::Stopping || state == Core::State::Uninitialized)
+      s_coreTeardownGeneration.fetch_add(1);
     if (state == Core::State::Starting || state == Core::State::Stopping ||
         state == Core::State::Uninitialized)
       s_stateSessionIdentifier.fetch_add(1);
@@ -182,23 +186,41 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 {
   // Programmatic replacement/debug stops keep their stop-always behavior. User Quit uses the
   // result-bearing entrypoint below so a failed auto-save can be retried or explicitly discarded.
-  if ([[NSUserDefaults standardUserDefaults] boolForKey:kResumeWhereLeftOffDefaultsKey])
-  {
-    NSString* autoPath = [self autoStateFilePath];
-    if (autoPath.length > 0 &&
-        StateOperationAllowed(Core::System::GetInstance(), "auto-state save"))
-    {
-      if (![self saveStateToPath:autoPath wait:YES])
-        NSLog(@"[SaveState] Auto-state save failed during programmatic stop");
-    }
-  }
+  // Capture only after the boot's requested resume load has settled.
+  [self saveResumeStateKeepingGameRunning];
   [self stopWithoutSaving];
 }
 
 + (void)stopWithoutSaving
 {
+  (void)CurrentStateSessionIdentifier();  // Install the lifecycle hook before capturing the epoch.
+  [self queueStopForCoreGeneration:s_coreTeardownGeneration.load()];
+}
+
++ (BOOL)requestStopForSession:(uint64_t)session
+{
+  const uint64_t generation = s_coreTeardownGeneration.load();
+  if (session != CurrentStateSessionIdentifier())
+    return NO;
+  return [self queueStopForCoreGeneration:generation];
+}
+
++ (BOOL)queueStopForCoreGeneration:(uint64_t)generation
+{
+  auto& system = Core::System::GetInstance();
+  if (Core::GetState(system) == Core::State::Stopping)
+    return YES;
+  if (![self isRunning])
+    return NO;
   [BootWatchdog clear];
-  Host_Message(HostMessageID::WMUserStop);
+  // The released core can stop during Starting. Its generic WMUserStop handler only
+  // admits raw Running (which includes paused). Dispatch the session-checked job directly.
+  // Another launch may already have requested admission while the outgoing core is live.
+  Core::QueueHostJob([generation](Core::System& running_system) {
+    if (generation == s_coreTeardownGeneration.load())
+      Core::Stop(running_system);
+  });
+  return YES;
 }
 
 + (BOOL)stopWithoutSavingForUserExpectedSessionIdentifier:(uint64_t)session
@@ -206,8 +228,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   const Core::CPUThreadGuard guard(Core::System::GetInstance());
   if (session != CurrentStateSessionIdentifier())
     return NO;
-  [self stopWithoutSaving];
-  return YES;
+  return [self requestStopForSession:session];
 }
 
 + (BOOL)stopForUserWithSavedStatePath:(NSString*)savedStatePath
@@ -318,8 +339,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     File::Delete(temporary.fileSystemRepresentation);
     return NO;
   }
-  [self stopWithoutSaving];
-  return YES;
+  return [self requestStopForSession:session];
 }
 
 // Generation of the newest pause/resume request. An async job runs only if it is still the newest,

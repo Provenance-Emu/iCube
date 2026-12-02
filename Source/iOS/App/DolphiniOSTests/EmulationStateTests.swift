@@ -27,6 +27,54 @@ final class EmulationStateTests: XCTestCase {
     wait(for: [drained], timeout: 2)
   }
 
+  func testReplacementKeepsSelectedVariantUntilRealSessionEnd() {
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["path": "/mods/A.xml"])
+    XCTAssertTrue(state.matchesLaunch(path: "/mods/A.xml", gameID: "TITLE", runningID: "TITLE"))
+    center.post(name: EmulationState.didEndName, object: nil)
+    XCTAssertFalse(state.matchesLaunch(path: "/games/B.iso", gameID: "TITLE", runningID: "TITLE"))
+    center.post(name: EmulationState.didEndName, object: coordinator)
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["path": "/games/B.iso"])
+    XCTAssertTrue(state.matchesLaunch(path: "/games/B.iso", gameID: "TITLE", runningID: "TITLE"))
+    XCTAssertFalse(state.matchesLaunch(path: "/mods/A.xml", gameID: "TITLE", runningID: "TITLE"))
+  }
+
+  func testLateEndFromOutgoingBootKeepsReplacementActive() {
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "A", "path": "/A"])
+    var flushes = 0
+    let deferred = EmulationDeferral(state: state) { flushes += 1 }
+    deferred.request()
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "B", "path": "/B"])
+    center.post(name: EmulationState.didEndName, object: coordinator, userInfo: ["bootID": "A"])
+    XCTAssertTrue(state.isActive)
+    XCTAssertTrue(state.matchesLaunch(path: "/B", gameID: "B", runningID: "B"))
+    XCTAssertEqual(flushes, 0)
+    center.post(name: EmulationState.didEndName, object: coordinator, userInfo: ["bootID": "B"])
+    XCTAssertEqual(flushes, 1)
+  }
+
+  func testFinishingARemoteDownloadKeepsTheOriginalStreamSession() {
+    let stream = "https://example.invalid/games/A.rvz"
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["path": stream])
+    XCTAssertTrue(state.matchesLaunch(path: "/cache/A.rvz", sourcePath: stream, gameID: "A", runningID: "A"))
+    XCTAssertFalse(state.matchesLaunch(path: "/cache/B.rvz", sourcePath: stream + ".mod", gameID: "A", runningID: "A"))
+  }
+
+  func testPathlessLaunchRequiresKnownMatchingCoreID() {
+    XCTAssertFalse(state.matchesLaunch(path: "/games/B.iso", gameID: "B", runningID: "A"))
+    XCTAssertFalse(state.matchesLaunch(path: "/games/B.iso", gameID: "<unknown>", runningID: "<unknown>"))
+    XCTAssertTrue(state.matchesLaunch(path: "/games/B.iso", gameID: "B", runningID: "B"))
+  }
+
+  func testSelectedReplacementWaitsForBothTeardownAndNavigationDismissal() {
+    let item = TVGameItem(demoTitle: "B", gameID: "GSAME1", platform: 0, maker: "", countryName: "", fileSize: 1, accentHue: 0)
+    var pending = PendingGameReplacement(item: item, waitsForStartup: false)
+    XCTAssertNil(pending.destination(outgoingScreenPresented: true))
+    XCTAssertNil(pending.destination(outgoingScreenPresented: false))
+    pending.sessionEnded = true
+    XCTAssertNil(pending.destination(outgoingScreenPresented: true))
+    XCTAssertTrue(pending.destination(outgoingScreenPresented: false) === item)
+  }
+
   func test_startsInactive() {
     XCTAssertFalse(state.isActive)
   }
@@ -138,3 +186,97 @@ final class EmulationStateTests: XCTestCase {
     XCTAssertEqual(runs, 1)
   }
 }
+
+#if targetEnvironment(simulator)
+import UIKit
+
+/// Boot two self-contained GameCube executables through the app's shipped Dolphin bridge.
+@MainActor
+final class GameReplacementCoreTests: XCTestCase {
+  func testPausedQuitThenBootAnotherTitleAndQuitWithoutSaving() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let defaults = UserDefaults.standard
+    let resume = defaults.object(forKey: "resume_where_left_off")
+    defaults.set(false, forKey: "resume_where_left_off")
+    defer { defaults.set(resume, forKey: "resume_where_left_off") }
+
+    // The simulator cannot compile Dolphin's framebuffer-fetch Metal pipelines.
+    // Exercise the real CPU, state files and boot coordinator with its headless renderer.
+    let backend = DOLConfigBridge.gfxBackend()
+    DOLConfigBridge.setGfxBackend("Null")
+    defer { DOLConfigBridge.setGfxBackend(backend) }
+
+    let display = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
+    let window = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow)
+    window.addSubview(display)
+    defer { display.removeFromSuperview() }
+
+    var savedResume: (url: URL, bytes: Data)?
+    defer { if let savedResume { try? FileManager.default.removeItem(at: savedResume.url) } }
+    var admission: UInt64?
+    defer { if let admission { ICubeCloudSyncBootGate.finishCoreDrain(admission) } }
+    for (index, name) in ["ICubeFixtureA", "ICubeFixtureB"].enumerated() {
+      let file = folder.appendingPathComponent(name + ".dol")
+      try Self.loopingProgram.write(to: file)
+      TVEmulationBridge.registerMainDisplay(display)
+      let start = expectation(forNotification: Notification.Name("DOLEmulationDidStartNotification"), object: EmulationCoordinator.shared())
+      TVEmulationBridge.launchGame(atPath: file.path)
+      await fulfillment(of: [start], timeout: 30)
+      let expected = "ID-" + name
+      XCTAssertEqual(TVEmulationBridge.currentGameID(), expected)
+      guard TVEmulationBridge.isRunning() else { return XCTFail("Fixture did not boot") }
+      TVEmulationBridge.pause()
+      XCTAssertTrue(TVEmulationBridge.isPaused())
+      let session = TVEmulationBridge.currentSessionIdentifier()
+      let end = expectation(forNotification: EmulationState.didEndName, object: EmulationCoordinator.shared())
+      if index == 0 {
+        let url = try XCTUnwrap(SaveStateService.autoStateURL)
+        defaults.set(true, forKey: "resume_where_left_off")
+        let accepted = await SaveStateService.stopForUserAsync(expectedGameID: expected, expectedSessionIdentifier: session)
+        XCTAssertTrue(accepted)
+        savedResume = (url, try Data(contentsOf: url))
+      } else {
+        XCTAssertTrue(TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: session))
+        // B and then C request admission before the host dispatches A's accepted stop.
+        SyncLocalIOGate.shared.beginEmulation()
+        admission = SyncLocalIOGate.shared.beginEmulation()
+      }
+      await fulfillment(of: [end], timeout: 20)
+      XCTAssertFalse(TVEmulationBridge.isRunning())
+    }
+
+    // launchGame posts WillStart synchronously but queues Core::Init on a worker.
+    // A play link arriving now must stop that startup before the library receives it.
+    TVEmulationBridge.registerMainDisplay(display)
+    let endedDuringBoot = expectation(forNotification: EmulationState.didEndName, object: EmulationCoordinator.shared())
+    let nextID = UUID().uuidString
+    let playLink = expectation(forNotification: Notification.Name("DOLLaunchGameByGameID"), object: nil) {
+      $0.userInfo?["gameID"] as? String == nextID
+    }
+    TVEmulationBridge.launchGame(atPath: folder.appendingPathComponent("ICubeFixtureA.dol").path)
+    XCTAssertTrue(EmulationState.shared.isActive)
+    GameLaunchRequest.launch(gameID: "superseded-link")
+    GameLaunchRequest.launch(gameID: nextID)
+    await fulfillment(of: [endedDuringBoot, playLink], timeout: 25, enforceOrder: true)
+    XCTAssertFalse(TVEmulationBridge.isRunning())
+    let original = try XCTUnwrap(savedResume)
+    XCTAssertEqual(try Data(contentsOf: original.url), original.bytes)
+  }
+
+  /// One text section containing the PowerPC instruction "branch to self".
+  private static var loopingProgram: Data {
+    var data = Data(repeating: 0, count: 0x104)
+    func word(_ offset: Int, _ value: UInt32) {
+      withUnsafeBytes(of: value.bigEndian) { data.replaceSubrange(offset ..< offset + 4, with: $0) }
+    }
+    word(0x00, 0x100)
+    word(0x48, 0x8000_4000)
+    word(0x90, 4)
+    word(0xE0, 0x8000_4000)
+    word(0x100, 0x4800_0000)
+    return data
+  }
+}
+#endif
