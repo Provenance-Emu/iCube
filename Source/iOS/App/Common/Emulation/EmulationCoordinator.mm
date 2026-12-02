@@ -2528,11 +2528,11 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     [self startInputPump];
 
     _ICubeDumpPerfSettings("START");
+  }
 
-    while (Core::IsRunning(Core::System::GetInstance()))
-    {
-      dispatch_semaphore_wait(stateSemaphore, DISPATCH_TIME_FOREVER);
-    }
+  while (Core::IsRunning(Core::System::GetInstance()))
+  {
+    dispatch_semaphore_wait(stateSemaphore, DISPATCH_TIME_FOREVER);
   }
 
   _ICubeDumpPerfSettings("EXIT");
