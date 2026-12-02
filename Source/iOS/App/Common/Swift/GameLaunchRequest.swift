@@ -11,32 +11,33 @@ enum GameLaunchRequest {
   private static let stopTimeout: TimeInterval = 10
   private static let remountDelay: TimeInterval = 0.5
 
+  private static var pending: Task<Void, Never>?
+
   static func launch(gameID: String) {
     guard !gameID.isEmpty else { return }
-    if TVEmulationBridge.isRunning() {
-      TVEmulationBridge.stop()
-      NotificationCenter.default.post(name: Notification.Name("DOLEmulationRequestExitToLibrary"), object: nil)
-      waitForStop(deadline: Date().addingTimeInterval(stopTimeout)) { post(gameID) }
-    } else {
+    pending?.cancel()
+    guard EmulationState.shared.isActive || TVEmulationBridge.isRunning() else {
       post(gameID)
+      return
     }
-  }
-
-  private static func waitForStop(deadline: Date, then completion: @escaping () -> Void) {
-    if !TVEmulationBridge.isRunning() {
-      Task { @MainActor in
-        try? await Task.sleep(for: .seconds(remountDelay))
-        completion()
+    pending = Task { @MainActor in
+      let deadline = Date().addingTimeInterval(stopTimeout)
+      var requestedStop = false
+      while EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
+        guard !Task.isCancelled else { return }
+        guard Date() < deadline else {
+          NSLog("[Launch] session did not end within %.0fs", stopTimeout)
+          return
+        }
+        if !requestedStop, TVEmulationBridge.isRunning() {
+          requestedStop = true
+          TVEmulationBridge.stop()
+        }
+        try? await Task.sleep(for: .seconds(pollInterval))
       }
-      return
-    }
-    guard Date() < deadline else {
-      NSLog("[Launch] core did not stop within %.0fs; giving up on %@", stopTimeout, "play link")
-      return
-    }
-    Task { @MainActor in
-      try? await Task.sleep(for: .seconds(pollInterval))
-      waitForStop(deadline: deadline, then: completion)
+      try? await Task.sleep(for: .seconds(remountDelay))
+      guard !Task.isCancelled else { return }
+      post(gameID)
     }
   }
 

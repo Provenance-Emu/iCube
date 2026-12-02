@@ -2814,7 +2814,7 @@ struct TVLibraryView: View {
         guard let item = model.pendingSelection else { return }
         model.pendingSelection = nil
         if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
-          let canStop = TVEmulationBridge.canRequestStop()
+          let canStop = TVEmulationBridge.isRunning()
           replacementAfterStop = PendingGameReplacement(item: item, waitsForStartup: !canStop)
           if canStop { TVEmulationBridge.stop() }
         } else {

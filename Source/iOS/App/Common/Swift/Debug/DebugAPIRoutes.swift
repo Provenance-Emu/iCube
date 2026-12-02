@@ -665,14 +665,13 @@ final class DebugAPIRoutes {
     }
 
     // POST /api/debug/stop — quit the running game and return to the library (the pause menu's
-    // "Quit" path: TVEmulationBridge.stop + DOLEmulationRequestExitToLibrary). The server itself
+    // coordinator dismisses the game after teardown). The server itself
     // stays up, so /api/debug/boot can follow. Poll GET /api/health until core_state leaves
     // running/stopping.
     server.addCustomHandler(forMethod: "POST", path: "/api/debug/stop") { _, _, _, _ in
       let state = DOLDebugBridge.coreState()
       DispatchQueue.main.async {
         TVEmulationBridge.stop()
-        NotificationCenter.default.post(name: Notification.Name("DOLEmulationRequestExitToLibrary"), object: nil)
       }
       return ["ok": true, "data": ["was": state, "requested": true] as [String: Any]]
     }

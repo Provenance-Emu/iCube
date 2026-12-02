@@ -208,7 +208,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     return NO;
   if (Core::GetState(system) == Core::State::Stopping)
     return YES;
-  if (!Core::IsRunningOrStarting(system))
+  if (![self isRunning])
     return NO;
   [BootWatchdog clear];
   // The released core can stop during Starting. Its generic WMUserStop handler only
@@ -494,12 +494,6 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
   p.isNKit = [lower hasSuffix:@".nkit.iso"] || [lower hasSuffix:@".nkit.gcz"] ||
              [lower hasSuffix:@".nkit"];  // best-effort
   [[EmulationCoordinator shared] runEmulationWithBootParameter:p];
-}
-
-// Before Core::Init enters Starting the library defers replacement until DidStart.
-+ (BOOL)canRequestStop
-{
-  return Core::IsRunningOrStarting(Core::System::GetInstance());
 }
 
 + (BOOL)isRunning
