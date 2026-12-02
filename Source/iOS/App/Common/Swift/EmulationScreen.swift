@@ -2262,7 +2262,7 @@ struct EmulationScreen: View {
     NavigationStack {
       SkinPickerView(padKinds: ControllerSetupSystem.forRunningGame.skinPadKinds, initialKind: touchPadsContainer.programmaticPadKind(),
                      initialOrientation: TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width), initialFamily: activeSkinFamily) { family, kind, orientation in
-        func activeManualBezelGame() -> String? {
+        @MainActor func activeManualBezelGame() -> String? {
           guard SkinMount.isActiveOrientation(orientation, canvas: bezelCanvas), family == nil || family == activeSkinFamily,
                 kind == touchPadsContainer.programmaticPadKind(), bezels.bezel != nil, !bezels.choiceIsAutomatic else { return nil }
           return bezels.bezelGameID
