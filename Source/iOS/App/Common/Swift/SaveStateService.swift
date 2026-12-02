@@ -508,21 +508,22 @@ public enum SaveStateService {
   /// one listener ever resolves the resume/boot-into-state decision, instead of
   /// one per `EmulationScreen` appearance. See `resumeOrBootIntoPendingState()`
   /// for why a per-view observer is the wrong lifetime for this specific step.
-  private static var startingChoice: BootChoice?
+  private static var startingChoice: (id: String, choice: BootChoice)?
   private static let willStartObserverToken = NotificationCenter.default.addObserver(
     forName: EmulationState.willStartName, object: nil, queue: .main
-  ) { _ in
-    startingChoice = takeBootChoice()
+  ) { note in
+    guard let id = note.userInfo?["bootID"] as? String else { return }
+    startingChoice = (id, takeBootChoice())
   }
 
   private static let didStartObserverToken: NSObjectProtocol = {
     NotificationCenter.default.addObserver(
       forName: Notification.Name("DOLEmulationDidStartNotification"),
       object: nil, queue: .main
-    ) { _ in
-      let choice = startingChoice ?? takeBootChoice()
+    ) { note in
+      guard let id = note.userInfo?["bootID"] as? String, let starting = startingChoice, starting.id == id else { return }
       startingChoice = nil
-      _ = applyBootChoice(choice)
+      _ = applyBootChoice(starting.choice)
     }
   }()
 

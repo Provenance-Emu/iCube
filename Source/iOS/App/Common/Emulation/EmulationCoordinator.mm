@@ -856,14 +856,18 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     }
   }
 
-  NSDictionary* willStartInfo = bootParameter.path ? @{@"path" : bootParameter.path} : nil;
+  NSMutableDictionary* willStartInfo = [@{@"bootID" : NSUUID.UUID.UUIDString} mutableCopy];
+  if (bootParameter.path)
+    willStartInfo[@"path"] = bootParameter.path;
   [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationWillStartNotification
                                                       object:self
                                                     userInfo:willStartInfo];
 
   const uint64_t syncGeneration = [ICubeCloudSyncBootGate currentGeneration];
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    [self emulationLoopWithBootParameter:bootParameter syncGeneration:syncGeneration];
+    [self emulationLoopWithBootParameter:bootParameter
+                          syncGeneration:syncGeneration
+                                bootInfo:willStartInfo];
   });
 }
 
@@ -2177,8 +2181,9 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 
 - (void)emulationLoopWithBootParameter:(EmulationBootParameter*)bootParameter
                         syncGeneration:(uint64_t)syncGeneration
+                              bootInfo:(NSDictionary*)bootInfo
 {
-  // UI DidEnd remains early. Every worker exit, including pre-Starting failures, separately
+  // Every worker exit, including pre-Starting failures, separately
   // waits for actual card/NAND/config teardown before admitting sync file mutations again.
   Common::ScopeGuard syncDrain([syncGeneration] {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -2494,36 +2499,40 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                             dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)));
   }
 
-  // A volume edit after PostInitSoundStream's initial gain read was deferred
-  // while Starting. Replay the latest Config once ready; the helper looks up
-  // the live stream on the host queue and safely ignores shutdown/null streams.
-  ICubeUpdateAudioVolumeAsync();
-
-  [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidStartNotification
-                                                      object:self
-                                                    userInfo:nil];
-
-  // Perf test-bench: start the loopback HTTP/JSON server once emulation is live
-  // (System::GetPerfMetrics() meaningful). DebugServerManager self-gates — it always starts
-  // in DEBUG, and in Release only when the user has flipped the "Perf Test Bench
-  // (HTTP)" toggle (UserDefaults "ICubeBenchServerEnabled", default OFF). It is
-  // @MainActor and idempotent (guards !isRunning). We are on the emulation
-  // background queue here, so hop to main.
-  // App Store safety: default-off + loopback-only (NativeWebServer binds 127.0.0.1)
-  // + user-visible toggle = a benign, opt-in developer feature, never reachable
-  // off-device without an explicit USB iproxy forward.
-  dispatch_async(dispatch_get_main_queue(), ^{
-    [[DebugServerManager sharedManager] start];
-  });
-
-  [self startAdaptiveClockIfEnabled];
-  [self startInputPump];
-
-  _ICubeDumpPerfSettings("START");
-
-  while (Core::IsRunning(Core::System::GetInstance()))
+  if (Core::IsRunning(Core::System::GetInstance()) &&
+      [ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
   {
-    dispatch_semaphore_wait(stateSemaphore, DISPATCH_TIME_FOREVER);
+    // A volume edit after PostInitSoundStream's initial gain read was deferred
+    // while Starting. Replay the latest Config once ready; the helper looks up
+    // the live stream on the host queue and safely ignores shutdown/null streams.
+    ICubeUpdateAudioVolumeAsync();
+
+    [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidStartNotification
+                                                        object:self
+                                                      userInfo:bootInfo];
+
+    // Perf test-bench: start the loopback HTTP/JSON server once emulation is live
+    // (System::GetPerfMetrics() meaningful). DebugServerManager self-gates — it always starts
+    // in DEBUG, and in Release only when the user has flipped the "Perf Test Bench
+    // (HTTP)" toggle (UserDefaults "ICubeBenchServerEnabled", default OFF). It is
+    // @MainActor and idempotent (guards !isRunning). We are on the emulation
+    // background queue here, so hop to main.
+    // App Store safety: default-off + loopback-only (NativeWebServer binds 127.0.0.1)
+    // + user-visible toggle = a benign, opt-in developer feature, never reachable
+    // off-device without an explicit USB iproxy forward.
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [[DebugServerManager sharedManager] start];
+    });
+
+    [self startAdaptiveClockIfEnabled];
+    [self startInputPump];
+
+    _ICubeDumpPerfSettings("START");
+
+    while (Core::IsRunning(Core::System::GetInstance()))
+    {
+      dispatch_semaphore_wait(stateSemaphore, DISPATCH_TIME_FOREVER);
+    }
   }
 
   _ICubeDumpPerfSettings("EXIT");

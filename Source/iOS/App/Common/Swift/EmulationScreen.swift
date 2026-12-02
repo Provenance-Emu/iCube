@@ -624,6 +624,11 @@ struct EmulationScreen: View {
   private var bezelSwitcherIsUp: Bool { bezelStripToken != nil }
 
   /// The game on screen, as the TV rules key it.
+  private var ownsRunningGame: Bool {
+    EmulationState.shared.matchesLaunch(path: resolveCachedPathIfAvailable(game.filePath), sourcePath: game.filePath,
+                                        gameID: game.gameID, runningID: TVEmulationBridge.currentGameID())
+  }
+
   private func refreshBezelGame() {
     let isWii = TVEmulationBridge.isRunning() ? TVEmulationBridge.isCurrentSystemWii() : isWiiSystem
     bezels.setGame(key: ICubeBezels.gameKey(running: TVEmulationBridge.currentGameID(), library: game.gameID), isWii: isWii, filePath: game.filePath, title: game.title)
@@ -1048,6 +1053,7 @@ struct EmulationScreen: View {
       // transient overlap of those doesn't matter the same way.
       if resumeObserver == nil {
         resumeObserver = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidStartNotification"), object: nil, queue: .main) { _ in
+          guard ownsRunningGame else { return }
           ControllerManager.shared.registerGCOverride(forController: 0)
           ControllerManager.shared.refreshInputHandlers()
           GameProfiles.shared.applyRuntimeOverrides(for: game)
@@ -1258,6 +1264,7 @@ struct EmulationScreen: View {
       resumeObserver = NotificationCenter.default.addObserver(
         forName: Notification.Name("DOLEmulationDidStartNotification"),
         object: nil, queue: .main) { _ in
+          guard ownsRunningGame else { return }
           GameProfiles.shared.applyRuntimeOverrides(for: game)
           // The core now knows the game's own ID and system.
           refreshBezelGame()
