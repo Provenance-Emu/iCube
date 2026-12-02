@@ -6122,3 +6122,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Built-In Shader" = "内蔵シェーダー";
 "Host Shader" = "アプリのシェーダー";
 "Could not load the bezel’s screen shader: %@" = "ベゼルの画面シェーダーを読み込めませんでした：%@";
+
+"The Bezel Project" = "The Bezel Project";
+
+"Remove this game's bezel override and auto-match" = "このゲームのベゼル指定を解除して自動検索";

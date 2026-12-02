@@ -37,9 +37,9 @@ struct GameplayBezelStrip: View {
     VStack(spacing: 0) {
       Spacer(minLength: 0)
       Menu {
-        BezelArtworkPreference()
+        BezelArtworkPreference(gameID: session.bezelGameID, onMatch: onClose)
       } label: {
-        Label(L("Game Artwork"), systemImage: "photo")
+        Label(L("The Bezel Project"), systemImage: "photo")
       }
       .padding(.horizontal)
       .background(.regularMaterial, in: Capsule())
@@ -139,7 +139,7 @@ struct GameplayBezelLibrarySheet: View {
   /// Back, Middle or Front: a closer seat shows less of the room and a larger picture.
   private var seatPicker: some View {
     VStack {
-      BezelArtworkPreference()
+      BezelArtworkPreference(gameID: game?.gameID, onMatch: onDone)
       HStack(spacing: 12) {
         Text(L("Seat"))
         Picker(L("Seat"), selection: $seat) {
@@ -158,10 +158,20 @@ struct GameplayBezelLibrarySheet: View {
 }
 
 private struct BezelArtworkPreference: View {
+  let gameID: String?
+  let onMatch: () -> Void
   @BezelSetting(\.showsGameArtwork) private var enabled
+  @BezelSetting(\.pinnedBezels) private var pins
 
   var body: some View {
     Toggle(L("Auto-download matching game artwork"), isOn: $enabled)
+    if let gameID, pins[gameID] != nil {
+      Button(L("Remove this game's bezel override and auto-match")) {
+        pins.removeValue(forKey: gameID)
+        enabled = true
+        onMatch()
+      }
+    }
     Text(L("Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens."))
       .icubeText(.detail)
   }
