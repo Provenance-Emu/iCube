@@ -440,16 +440,19 @@ jobs:
           set -euo pipefail
           test -s products/Non-Jailbroken.ipa
           if git show-ref --verify --quiet "refs/tags/$TAG"; then
-            newest=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '
-              [.assets[].name | select(test("^Non-Jailbroken-[0-9]+\\.ipa$"))
-               | capture("-(?<n>[0-9]+)\\.ipa$").n | tonumber] | max // 0')
+            release="$RUNNER_TEMP/previous-alpha.json"
+            if ! gh api "repos/$REPO/releases/tags/$TAG" > "$release"; then
+              # The ref is created before the release. A retry may legitimately find just the ref.
+              jq -e '.status == "404"' "$release" >/dev/null
+            fi
+            newest=$(jq '[.assets[]?.name | select(test("^Non-Jailbroken-[0-9]+\\.ipa$"))
+               | capture("-(?<n>[0-9]+)\\.ipa$").n | tonumber] | max // 0' "$release")
             if (( GITHUB_RUN_NUMBER < newest )) || ! git merge-base --is-ancestor "$TAG" "$GITHUB_SHA"; then
               echo "::error::A newer alpha is already published. Use a new build of the current develop head."
               exit 1
             fi
             asset="Non-Jailbroken-${GITHUB_RUN_NUMBER}.ipa"
-            existing=$(gh release view "$TAG" --repo "$REPO" --json assets --jq \
-              ".assets[] | select(.name == \"$asset\") | .name")
+            existing=$(jq -r --arg asset "$asset" '.assets[]? | select(.name == $asset and .state == "uploaded") | .name' "$release")
             if [[ -n "$existing" ]]; then
               gh release download "$TAG" --repo "$REPO" --pattern "$asset" --output "$RUNNER_TEMP/previous.ipa"
               cmp -s products/Non-Jailbroken.ipa "$RUNNER_TEMP/previous.ipa" || {
@@ -503,9 +506,12 @@ jobs:
           set -euo pipefail
           asset="Non-Jailbroken-${GITHUB_RUN_NUMBER}.ipa"
           test -s products/Non-Jailbroken.ipa
-          existing=$(gh release view "$TAG" --repo "$REPO" --json assets --jq \
-            ".assets[] | select(.name == \"$asset\" and .state == \"uploaded\") | .name")
-          if [[ -z "$existing" ]]; then
+          state=$(gh release view "$TAG" --repo "$REPO" --json assets --jq \
+            ".assets[] | select(.name == \"$asset\") | .state")
+          if [[ "$state" != uploaded ]]; then
+            if [[ "$state" == starter ]]; then
+              gh release delete-asset "$TAG" "$asset" --repo "$REPO" --yes
+            fi
             cp products/Non-Jailbroken.ipa "$RUNNER_TEMP/$asset"
             gh release upload "$TAG" --repo "$REPO" "$RUNNER_TEMP/$asset"
           fi

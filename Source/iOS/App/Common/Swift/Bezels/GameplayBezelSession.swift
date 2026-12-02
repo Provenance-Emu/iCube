@@ -117,6 +117,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   }
 
   private func resolve() {
+    if !BezelEnvironment.current.settings.showsGameArtwork { lastLookup = nil }
     if bezelPreview == nil, let context = artworkContext, BezelEnvironment.current.settings.showsGameArtwork,
        BezelEnvironment.current.settings.pinnedBezel(forGame: context.gameID) == nil,
        lastLookup?.game != context || lastLookup?.style != BezelEnvironment.current.settings.bezelProjectStyle {

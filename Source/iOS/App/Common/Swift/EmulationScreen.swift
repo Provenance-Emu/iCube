@@ -422,6 +422,10 @@ struct EmulationScreen: View {
   @State private var renderHostOnExternalDisplay = false
   private static let topRevealStripHeight: CGFloat = 80
 
+  private var hasGameplayBezel: Bool {
+    bezels.bezel != nil && !bezels.droppedForSession && !renderHostOnExternalDisplay && !isEditingLayout
+  }
+
   /// The on-screen controller, built in one place so the game picture is placed for the same pad the player sees.
   private var touchPadsContainer: TouchPadsContainer {
     let isWiiToShow: Bool = {
@@ -432,7 +436,7 @@ struct EmulationScreen: View {
       }
     }()
     return TouchPadsContainer(forceVisible: true, isWii: isWiiToShow, irMode: irModeRaw,
-                              fittingBezel: !renderHostOnExternalDisplay && !isEditingLayout && !bezels.droppedForSession && bezels.bezel != nil &&
+                              fittingBezel: hasGameplayBezel &&
                                 (bezels.bezelPreview != nil || !bezels.choiceIsAutomatic), activeSkinFamily: activeSkinFamily)
   }
 
@@ -453,7 +457,7 @@ struct EmulationScreen: View {
     // Runs on every body pass; with no skin picked anywhere, skip the pad-kind lookup (controller scan) entirely.
     guard isTouchControlsActive, SkinLibrary.shared.hasSelection(orientation: orientation, family: activeSkinFamily) else { return nil }
     guard let skin = touchPadsContainer.activeSkin(orientation: orientation) else { return nil }
-    if SkinMount.allowsBezel(skin, orientation: orientation), bezels.bezel != nil, !bezels.droppedForSession, !renderHostOnExternalDisplay, !isEditingLayout { return nil }
+    if hasGameplayBezel, SkinMount.allowsBezel(skin, orientation: orientation) { return nil }
     return SkinMount.gamePictureFrame(for: skin, canvas: canvas)
   }
 
@@ -482,7 +486,7 @@ struct EmulationScreen: View {
     let orientation = TouchOverlayOrientation(isPortrait: canvas.height >= canvas.width)
     // As in `skinGameArea`: with no skin picked anywhere, skip the pad-kind lookup.
     let skinShown = isTouchControlsActive && SkinLibrary.shared.hasSelection(orientation: orientation, family: activeSkinFamily)
-      && touchPadsContainer.activeSkin(orientation: orientation).map { !SkinMount.allowsBezel($0, orientation: orientation) } == true
+      && touchPadsContainer.activeSkin(orientation: orientation).map { !hasGameplayBezel || !SkinMount.allowsBezel($0, orientation: orientation) } == true
     return ICubeBezels.ScreenState(
       canvas: canvas, touchControlsShown: isTouchControlsActive, skinShown: skinShown,
       controllerConnected: !controllerManager.controllers.isEmpty,
@@ -1462,6 +1466,18 @@ struct EmulationScreen: View {
         // Refresh the pads and game placement when a skin or the game's layout changes.
         touchPadsRefreshToken = UUID()
       }
+      .onReceive(NotificationCenter.default.publisher(for: SkinMount.backgroundDidResolve)) { note in
+        let orientation = TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width)
+        guard hasGameplayBezel, let id = note.object as? String,
+              touchPadsContainer.activeSkin(orientation: orientation)?.id == id else { return }
+        if touchPadsContainer.fittingBezel {
+          // Replace the temporary programmatic pad with the now-compatible skin.
+          touchPadsRefreshToken = UUID()
+        } else {
+          // An automatic bezel changes the picture placement while the same pad stays mounted.
+          bezels.objectWillChange.send()
+        }
+      }
       .onReceive(NotificationCenter.default.publisher(for: SkinActionNotification.name)) { note in
         if let action = SkinActionNotification.action(in: note) { handleSkinAction(action) }
       }
@@ -2248,9 +2264,9 @@ struct EmulationScreen: View {
                      initialOrientation: TouchOverlayOrientation(isPortrait: bezelCanvas.height >= bezelCanvas.width), initialFamily: activeSkinFamily) { family, kind, orientation in
         guard family == nil || family == activeSkinFamily, let id = bezels.bezelGameID, kind == touchPadsContainer.programmaticPadKind(),
               case .skin(let skin) = SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared),
-              bezels.bezel != nil else { return }
+              bezels.bezel != nil, !bezels.choiceIsAutomatic else { return }
         SkinMount.allowsBezel(skin, orientation: orientation) { clear in
-          guard !clear, id == bezels.bezelGameID,
+          guard !clear, id == bezels.bezelGameID, bezels.bezel != nil, !bezels.choiceIsAutomatic,
                 SkinMount.overlayChoice(padKind: kind, orientation: orientation, family: activeSkinFamily, library: .shared) == .skin(skin) else { return }
           BezelChoice.apply(.set(ExternalDisplayBezelRules.noBezelID), toGame: id)
         }

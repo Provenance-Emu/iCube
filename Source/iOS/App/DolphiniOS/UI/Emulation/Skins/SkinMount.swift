@@ -82,9 +82,17 @@ enum SkinMount {
     flag || choice.skinID != nil
   }
 
-  private static var clearBackgrounds: [URL: Bool] = [:]
+  static let backgroundDidResolve = Notification.Name("DOLSkinBackgroundDidResolve")
 
-  private static var pendingBackgrounds: [URL: Task<Bool, Never>] = [:]
+  private struct BackgroundKey: Hashable {
+    let url: URL
+    let width: CGFloat
+    let height: CGFloat
+  }
+
+  private static var clearBackgrounds: [BackgroundKey: Bool] = [:]
+
+  private static var pendingBackgrounds: [BackgroundKey: Task<Bool, Never>] = [:]
   private static var cacheGeneration = UUID()
 
   @discardableResult
@@ -96,7 +104,7 @@ enum SkinMount {
     guard let name = layout.background?.backgroundName else { onResolved?(true)
       return true
     }
-    let key = skin.directory.appendingPathComponent(name)
+    let key = BackgroundKey(url: skin.directory.appendingPathComponent(name), width: layout.mappingSize.width, height: layout.mappingSize.height)
     if let cached = clearBackgrounds[key] { onResolved?(cached)
       return cached
     }
@@ -114,7 +122,7 @@ enum SkinMount {
         guard generation == cacheGeneration else { return }
         clearBackgrounds[key] = clear
         pendingBackgrounds[key] = nil
-        if clear { NotificationCenter.default.post(name: SkinLibrary.didChangeNotification, object: nil) }
+        if clear { NotificationCenter.default.post(name: backgroundDidResolve, object: skin.id) }
       }
     }
     if let onResolved {
