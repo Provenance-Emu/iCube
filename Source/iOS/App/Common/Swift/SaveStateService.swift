@@ -508,12 +508,26 @@ public enum SaveStateService {
   /// one listener ever resolves the resume/boot-into-state decision, instead of
   /// one per `EmulationScreen` appearance. See `resumeOrBootIntoPendingState()`
   /// for why a per-view observer is the wrong lifetime for this specific step.
-  private static var startingChoice: (id: String, choice: BootChoice)?
+  private static var startingChoice: (id: String, path: String?, choice: BootChoice)?
+  private static var failedChoice: (path: String, choice: BootChoice)?
   private static let willStartObserverToken = NotificationCenter.default.addObserver(
     forName: EmulationState.willStartName, object: nil, queue: .main
   ) { note in
     guard let id = note.userInfo?["bootID"] as? String else { return }
-    startingChoice = (id, takeBootChoice())
+    let path = note.userInfo?["path"] as? String
+    var choice = takeBootChoice()
+    if choice.path == nil, !choice.skip, let retry = failedChoice, retry.path == path { choice = retry.choice }
+    failedChoice = nil
+    startingChoice = (id, path, choice)
+  }
+
+  private static let failedBootObserverToken = NotificationCenter.default.addObserver(
+    forName: EmulationState.didEndName, object: nil, queue: .main
+  ) { note in
+    guard let id = note.userInfo?["bootID"] as? String, let starting = startingChoice,
+          starting.id == id, let path = starting.path else { return }
+    failedChoice = (path, starting.choice)
+    startingChoice = nil
   }
 
   private static let didStartObserverToken: NSObjectProtocol = {
@@ -531,6 +545,7 @@ public enum SaveStateService {
   /// already-initialized `static let` and register nothing further.
   public static func installDidStartObserver() {
     _ = willStartObserverToken
+    _ = failedBootObserverToken
     _ = didStartObserverToken
   }
 }

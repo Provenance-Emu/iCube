@@ -933,11 +933,15 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                                                           completionHandler:nil];
                                  }]];
 
-    [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
-                                              style:UIAlertActionStyleCancel
-                                            handler:^(UIAlertAction* action) {
-                                              finish();
-                                            }]];
+    [alert
+        addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
+                                           style:UIAlertActionStyleCancel
+                                         handler:^(UIAlertAction* action) {
+                                           finish();
+                                           [[NSNotificationCenter defaultCenter]
+                                               postNotificationName:DOLEmulationDidEndNotification
+                                                             object:nil];
+                                         }]];
 
     [window makeKeyAndVisible];
     [window.rootViewController presentViewController:alert animated:YES completion:nil];
@@ -2218,7 +2222,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     // Same end-of-run cleanup as a normal exit so the UI leaves the emulation screen.
     [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
                                                         object:self
-                                                      userInfo:nil];
+                                                      userInfo:bootInfo];
     _mainDisplayView = nil;
     return;
   }
@@ -2245,7 +2249,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                       @"in the library or clear it in General settings.") UTF8String]);
     [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
                                                         object:self
-                                                      userInfo:nil];
+                                                      userInfo:bootInfo];
     _mainDisplayView = nil;
     return;
   }
@@ -2499,6 +2503,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                             dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)));
   }
 
+  // IsRunning reads the raw state, which remains Running while CPU stepping reports Paused.
   if (Core::IsRunning(Core::System::GetInstance()) &&
       [ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
   {

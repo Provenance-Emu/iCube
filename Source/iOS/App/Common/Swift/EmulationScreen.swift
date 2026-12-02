@@ -39,8 +39,12 @@ private final class EmuContainerViewController: UIViewController {
 
     let vc = EmuEventVC()
     vc.showQuitMenu = { [weak self] in
-      guard let self, self.isMounted, self.viewIfLoaded?.window != nil,
-            EmulationState.shared.matchesLaunch(path: self.gamePath, sourcePath: self.sourcePath, gameID: self.gameID,
+      guard let self, self.isMounted, self.viewIfLoaded?.window != nil else { return }
+      if !EmulationState.shared.isActive, !TVEmulationBridge.isRunning() {
+        self.dismissStaleScreen?()
+        return
+      }
+      guard EmulationState.shared.matchesLaunch(path: self.gamePath, sourcePath: self.sourcePath, gameID: self.gameID,
                                                 runningID: TVEmulationBridge.currentGameID()) else { return }
       self.showQuitMenu?()
     }

@@ -212,7 +212,7 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
   {
     if ([[NSUserDefaults standardUserDefaults] boolForKey:@"input_debug"])
     {
-      DOLDebugLog(@"[INPUT] Menu long-press began – posting DOLShowQuitMenu");
+      DOLDebugLog(@"[INPUT] Menu long-press began – opening quit options");
     }
     dispatch_async(dispatch_get_main_queue(), ^{
       if (self.showQuitMenu)
@@ -281,8 +281,8 @@ const NSTimeInterval DOLMenuLongPressDuration = 2.0;
                                    if ([[NSUserDefaults standardUserDefaults]
                                            boolForKey:@"input_debug"])
                                    {
-                                     DOLDebugLog(@"[INPUT] Menu long-press timer fired – posting "
-                                                 @"DOLShowQuitMenu");
+                                     DOLDebugLog(@"[INPUT] Menu long-press timer fired – opening "
+                                                 @"quit options");
                                    }
                                    dispatch_async(dispatch_get_main_queue(), ^{
                                      // Clearing the handle is what tells pressesEnded this was a
