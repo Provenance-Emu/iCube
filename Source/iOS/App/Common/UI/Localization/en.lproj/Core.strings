@@ -6196,3 +6196,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "The Bezel Project" = "The Bezel Project";
 
 "Remove this game's bezel override and auto-match" = "Remove this game's bezel override and auto-match";
+
+"TV bezels and automatic game artwork from The Bezel Project." = "TV bezels and automatic game artwork from The Bezel Project.";

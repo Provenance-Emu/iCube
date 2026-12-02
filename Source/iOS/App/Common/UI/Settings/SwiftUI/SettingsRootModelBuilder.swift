@@ -122,6 +122,7 @@ enum SettingsRootModelBuilder {
                           hostsMenuScreen: true,
                           makeModel: { GraphicsAdvancedModelBuilder.make(state: GraphicsAdvancedState(), apply: { _ in }) }) { GraphicsAdvancedView() },
         SettingsLeafEntry(id: "shaders", title: L("Shaders"), icon: "paintbrush", description: L("Post-processing presets and their parameters.")) { ShaderSettingsView() },
+        SettingsLeafEntry(id: "bezels", title: L("Bezels"), icon: "tv", description: L("TV bezels and automatic game artwork from The Bezel Project.")) { BezelLibrarySettings() },
       ]),
       SettingsRootSection(id: "audio", header: L("Audio"), entries: [
         SettingsLeafEntry(id: "audio", title: L("Audio"), icon: "speaker.wave.3", description: L("Volume, DSP engine, stretching and effects."),

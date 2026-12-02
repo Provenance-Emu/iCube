@@ -103,38 +103,47 @@ struct GameplayBezelLibrarySheet: View {
   let onMatch: () -> Void
   let onDone: () -> Void
 
+  var body: some View {
+    NavigationStack {
+      BezelLibrarySettings(game: game, onMatch: onMatch)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) { Button(L("Done"), action: onDone) }
+        }
+    }
+  }
+}
+
+struct BezelLibrarySettings: View {
+  var game: ExternalDisplayGameContext?
+  var onMatch: () -> Void = {}
+
   @BezelSetting(\.chosenBezel) private var chosenBezel
   @AppStorage(ICubeBezels.screenEffectKey) private var screenEffect = ICubeBezels.ScreenEffect.automatic
   /// How close the player sits to a built-in TV (`ICubeBezels.seat`).
   @AppStorage(ICubeBezels.seatKey) private var seat = TVBezelSeat.back.rawValue
 
   var body: some View {
-    NavigationStack {
-      TVBezelPickerView(
-        // Over a running game the TV picked is the TV that shows: the game's own TV goes, as it does for Keep
-        // in the strip.
-        selection: Binding(get: { chosenBezel }, set: { choice in
-          BezelChoice.chooseForEveryGame(choice ?? ExternalDisplayBezelRules.automaticBezelID, playing: game?.gameID,
-                                         systemID: game?.systemID, systemSuitsTV: true)
-        }),
-        offersSystemAutomatic: true,
-        game: game)
-        .safeAreaInset(edge: .bottom) {
-          VStack {
-            Picker(L("Bezel Screen Shader"), selection: $screenEffect) {
-              ForEach(ICubeBezels.ScreenEffect.allCases, id: \.self) { effect in
-                Text(effect.title).tag(effect)
-              }
+    TVBezelPickerView(
+      // Over a running game the TV picked is the TV that shows: the game's own TV goes, as it does for Keep
+      // in the strip.
+      selection: Binding(get: { chosenBezel }, set: { choice in
+        BezelChoice.chooseForEveryGame(choice ?? ExternalDisplayBezelRules.automaticBezelID, playing: game?.gameID,
+                                       systemID: game?.systemID, systemSuitsTV: true)
+      }),
+      offersSystemAutomatic: true,
+      game: game)
+      .safeAreaInset(edge: .bottom) {
+        VStack {
+          Picker(L("Bezel Screen Shader"), selection: $screenEffect) {
+            ForEach(ICubeBezels.ScreenEffect.allCases, id: \.self) { effect in
+              Text(effect.title).tag(effect)
             }
-            .padding(.horizontal)
-            seatPicker
           }
-          .background(.regularMaterial)
+          .padding(.horizontal)
+          seatPicker
         }
-        .toolbar {
-          ToolbarItem(placement: .confirmationAction) { Button(L("Done"), action: onDone) }
-        }
-    }
+        .background(.regularMaterial)
+      }
   }
 
   /// Back, Middle or Front: a closer seat shows less of the room and a larger picture.
