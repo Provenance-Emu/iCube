@@ -77,6 +77,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   @Published var screenState = ICubeBezels.ScreenState()
 
   private var lastLookup: (game: ExternalDisplayGameContext, style: BezelProjectStyle)?
+  private var lookupTask: Task<Void, Never>?
   private var artworkContext: ExternalDisplayGameContext?
   private var gameKey: String?
   private var isWii = false
@@ -117,14 +118,29 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
   }
 
   private func resolve() {
-    if !BezelEnvironment.current.settings.showsGameArtwork { lastLookup = nil }
-    if bezelPreview == nil, let context = artworkContext, BezelEnvironment.current.settings.showsGameArtwork,
-       BezelEnvironment.current.settings.pinnedBezel(forGame: context.gameID) == nil,
-       lastLookup?.game != context || lastLookup?.style != BezelEnvironment.current.settings.bezelProjectStyle {
-      lastLookup = (context, BezelEnvironment.current.settings.bezelProjectStyle)
-      Task { [weak self] in
-        guard await BezelChoice.fetchGameArtwork(for: context), self?.artworkContext == context else { return }
-        self?.resolve()
+    let settings = BezelEnvironment.current.settings
+    let style = settings.bezelProjectStyle
+    if !settings.showsGameArtwork || settings.pinnedBezel(forGame: gameKey) != nil || artworkContext == nil {
+      lookupTask?.cancel()
+      lastLookup = nil
+    } else if bezelPreview == nil, let context = artworkContext,
+              lastLookup?.game != context || lastLookup?.style != style {
+      lookupTask?.cancel()
+      lastLookup = (context, style)
+      let artwork = ExternalDisplayGameArtwork.shared
+      // SkinKit also remembers unsuccessful attempts. Our session owns retries after a
+      // pin is removed or matching is re-enabled, including a previous miss for this ID.
+      let started = artwork.begin(game: context.gameID, style: style)
+      if started || artwork.bezelID(forGame: context.gameID) == nil {
+        lookupTask = Task { [weak self] in
+          guard !Task.isCancelled,
+                let bezel = await BezelProjectService.shared.artwork(for: context, style: style),
+                !Task.isCancelled, let self, self.artworkContext == context,
+                settings.showsGameArtwork, settings.bezelProjectStyle == style,
+                settings.pinnedBezel(forGame: context.gameID) == nil,
+                artwork.finish(game: context.gameID, style: style, bezelID: bezel.id) else { return }
+          self.resolve()
+        }
       }
     }
     wantsRoomLight = BezelChoice.lightsRoom(preview: bezelPreview)
