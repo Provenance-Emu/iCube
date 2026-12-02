@@ -216,6 +216,20 @@ final class GameReplacementCoreTests: XCTestCase {
       await fulfillment(of: [end], timeout: 20)
       XCTAssertFalse(TVEmulationBridge.isRunning())
     }
+
+    // launchGame posts WillStart synchronously but queues Core::Init on a worker.
+    // A play link arriving now must stop that startup before the library receives it.
+    TVEmulationBridge.registerMainDisplay(display)
+    let endedDuringBoot = expectation(forNotification: EmulationState.didEndName, object: EmulationCoordinator.shared())
+    let nextID = UUID().uuidString
+    let playLink = expectation(forNotification: Notification.Name("DOLLaunchGameByGameID"), object: nil) {
+      $0.userInfo?["gameID"] as? String == nextID
+    }
+    TVEmulationBridge.launchGame(atPath: folder.appendingPathComponent("ICubeFixtureA.dol").path)
+    XCTAssertTrue(EmulationState.shared.isActive)
+    GameLaunchRequest.launch(gameID: nextID)
+    await fulfillment(of: [endedDuringBoot, playLink], timeout: 25, enforceOrder: true)
+    XCTAssertFalse(TVEmulationBridge.isRunning())
   }
 
   /// One text section containing the PowerPC instruction "branch to self".

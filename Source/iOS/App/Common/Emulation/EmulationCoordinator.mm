@@ -2151,8 +2151,8 @@ static bool IsWiiBoot(const BootParameters& boot)
 //
 // MUST be called from the emulation background queue only: never from the main queue (teardown of
 // the renderer can need it) and never from inside DOLHostQueueRunSync (the host queue may be needed
-// to finish the teardown). UI DidEnd remains early, before the next launch's WillStart can
-// arrive. The separate sync-drain scope guard waits after that UI event without delaying it.
+// to finish the teardown). DidEnd follows render-host and SD cleanup. The separate sync-drain
+// guard also waits for Uninitialized before allowing library writes.
 static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 {
   Core::System& system = Core::System::GetInstance();
