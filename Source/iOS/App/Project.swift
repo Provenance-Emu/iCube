@@ -402,6 +402,7 @@ let iCube = Target.target(
         // Synthesized extended gamepad for pads the system exposes without one.
         .package(product: "GamepadKit"),
         .package(product: "PVSlangRuntime"),
+        .package(product: "PVLogging"),
         // Streaming IPS/BPS/UPS/PPF/xdelta3 patcher behind the disc patching flow.
         .package(product: "PVPatchEngine"),
         // WS-5 CloudKit sync. PVCloudSync depends on PVSyncRules (the shared
@@ -413,6 +414,7 @@ let iCube = Target.target(
         .package(product: "PVSignedCloudEntitlements"),
         .package(product: "PVLibraryMetadata"),
         .package(product: "PVLibrarySnapshot"),
+        .package(product: "PVHashing"),
         // SystemIdentifier for GameCube and Wii, and the metadata/artwork lookup keyed on it
         // (libretrodb by game ID). See databases.lock.json and the "Fetch Lookup Databases" phase.
         .package(product: "PVSystems"),
@@ -574,6 +576,7 @@ let liveActivity = Target.target(
         .sdk(name: "AppIntents", type: .framework),
         // The game list widget reads the App Group snapshot directly (ICubeWidgetDataSource).
         .package(product: "PVLibrarySnapshot"),
+        .package(product: "PVHashing"),
         // Draws the game list widget (grid, list, single game) and its edit-screen options.
         .package(product: "PVWidgets"),
     ],
@@ -635,11 +638,13 @@ let iCubeTests = Target.target(
         // `.target(name: "iCube")` alone doesn't make a package the app links importable here —
         // AppIntentsTests needs `LibrarySnapshot`/`LibrarySnapshotGame` fixtures directly.
         .package(product: "PVLibrarySnapshot"),
+        .package(product: "PVHashing"),
         // RemoteLibrarySourceTests reads `LibraryGame` values and drives the shared cover cache.
         .package(product: "PVRemoteLibrary"),
         .package(product: "PVHelp"),
         .package(product: "GamepadKit"),
         .package(product: "PVSlangRuntime"),
+        .package(product: "PVLogging"),
         // Cloud safety tests exercise the coordinator with real scanner/index types.
         .package(product: "PVCloudSync"),
         .package(product: "PVSignedCloudEntitlements"),
@@ -690,7 +695,7 @@ let iCubeTests = Target.target(
 //
 // Tuist 4.x rejects a tvOS-only extension dependency on a multiplatform app, so the
 // Top Shelf target is declared for iOS+tvOS and only EMBEDDED on tvOS via `.when`.
-// All three extensions link PVLibrarySnapshot and system frameworks only. They must
+// The extensions use PVLibrarySnapshot and PVHashing for snapshot metadata. They must
 // never inherit the app's bridging header or the Dolphin core.
 let extensionEntitlements: Path = "Project/Entitlements/Extension.entitlements"
 
@@ -715,7 +720,7 @@ func extensionTarget(
         sources: .init(globs: sources.globs + [.glob("Shared/Snapshot/**/*.swift")]),
         resources: resources,
         entitlements: .file(path: extensionEntitlements),
-        dependencies: [.package(product: "PVLibrarySnapshot")] + frameworks.map { .sdk(name: $0, type: .framework) },
+        dependencies: [.package(product: "PVLibrarySnapshot"), .package(product: "PVHashing")] + frameworks.map { .sdk(name: $0, type: .framework) },
         settings: .settings(
             base: [
                 "SKIP_INSTALL": "YES",
