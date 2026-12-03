@@ -361,6 +361,27 @@ jobs:
               sys.exit(1)
           PY
 
+      - name: Export Metal output samples
+        if: steps.run_tests.outcome == 'success'
+        run: |
+          set -euo pipefail
+          for test in testPlainMultipassAndResize testCabinetComposite; do
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/iCubeTests.xcresult" \
+              --test-id "MetalOutputBaselineTests/$test()" \
+              --output-path "$RUNNER_TEMP/metal-output/$test"
+          done
+          test "$(find "$RUNNER_TEMP/metal-output" -name '*.bgra' | wc -l | tr -d ' ')" = 4
+
+      - name: Upload rendered Metal samples
+        if: steps.run_tests.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: icube-metal-output
+          path: ${{ runner.temp }}/metal-output
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Upload xcresult + raw log on failure
         if: failure()
         uses: actions/upload-artifact@v4
