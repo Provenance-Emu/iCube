@@ -114,8 +114,8 @@ jobs:
       - name: Resolve verified private renderer candidate on Studio
         run: |
           set -euo pipefail
-          source=/Users/Shared/icube-graphics-ddbaf104
-          checksum=c57ab6cf84adc5476fb630fb4b5cb3b98357810792cd10048db3fca9667546a2
+          source=/Users/Shared/icube-graphics-95829671
+          checksum=3afdbcc2cf6de5908f1bc1e46a0c1885de49b3187ed17125f1064f60d9208786
           echo "$checksum  $source/PVSlangRuntime.xcframework.zip" | shasum -a 256 -c -
           destination="$GITHUB_WORKSPACE/Source/iOS/PVSlangRuntime"
           mkdir -p "$destination"
