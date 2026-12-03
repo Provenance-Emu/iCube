@@ -22,6 +22,8 @@ extension FilterChain {
     options.forceFirstBindingChecker = defaults.bool(forKey: "shader_debug_binding0_checker")
     options.forceAllCheckers = defaults.bool(forKey: "shader_debug_force_all_checker")
     options.logOnce = defaults.object(forKey: "shader_debug_log_once") as? Bool ?? true
+    #else
+    options.logOnce = false
     #endif
     diagnostics = options
   }

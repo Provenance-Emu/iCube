@@ -1,14 +1,12 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import PVSlangRuntime
 import Metal
+import PVSlangRuntime
 import XCTest
 @testable import iCube
 
-/// The screen-filter pipeline must be able to start from the shipped app bundle. When release builds
-/// moved to the Tuist project, nothing compiled Common/Swift/Shaders/*.metal, the app shipped without
-/// default.metallib, FilterChain's init threw and every filter silently drew the unfiltered frame.
+/// Exercises the shared Metal runtime with a shader preset from the shipping app bundle.
 final class ShaderPipelineTests: XCTestCase {
   func testFilterChainStarts() throws {
     let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())

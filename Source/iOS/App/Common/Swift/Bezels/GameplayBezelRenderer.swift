@@ -1,8 +1,8 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import PVSlangRuntime
 import MetalKit
+import PVSlangRuntime
 import SkinKitBezels
 import UIKit
 
