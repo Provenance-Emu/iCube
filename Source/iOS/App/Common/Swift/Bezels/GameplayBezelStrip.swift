@@ -36,6 +36,12 @@ struct GameplayBezelStrip: View {
   var body: some View {
     VStack(spacing: 0) {
       Spacer(minLength: 0)
+      if !session.supportsRoomLight(for: screenEffect) {
+        Text(L("Preview Room Light on a built-in TV in landscape."))
+          .icubeText(.detail)
+          .padding(.horizontal, 8)
+          .background(.regularMaterial, in: Capsule())
+      }
       Menu {
         BezelArtworkPreference(gameID: session.bezelGameID, onMatch: onClose)
       } label: {
@@ -45,13 +51,12 @@ struct GameplayBezelStrip: View {
       .background(.regularMaterial, in: Capsule())
       #if os(tvOS)
       BezelSwitcherHost(session: session, commands: nil, showsControllerHints: false,
-                        supportsRoomLight: session.supportsRoomLight(for: screenEffect), seat: seat, onClose: onClose,
+                        seat: seat, onClose: onClose,
                         onMore: onMore)
       #else
       BezelSwitcherHost(session: session,
                         commands: pad.commands.eraseToAnyPublisher(),
                         showsControllerHints: !ControllerManager.shared.controllers.isEmpty,
-                        supportsRoomLight: session.supportsRoomLight(for: screenEffect),
                         seat: seat,
                         onClose: onClose,
                         onMore: onMore)
@@ -79,7 +84,7 @@ final class BezelPadInput {
       guard let gamepad = controller.extendedGamepad else { return nil }
       return BezelStripPadNav.Input(
         left: gamepad.dpad.left.isPressed, right: gamepad.dpad.right.isPressed, stickX: gamepad.leftThumbstick.xAxis.value,
-        a: gamepad.buttonA.isPressed, b: gamepad.buttonB.isPressed, x: false, y: gamepad.buttonY.isPressed,
+        a: gamepad.buttonA.isPressed, b: gamepad.buttonB.isPressed, x: gamepad.buttonX.isPressed, y: gamepad.buttonY.isPressed,
         leftShoulder: gamepad.leftShoulder.isPressed, rightShoulder: gamepad.rightShoulder.isPressed)
     }
     guard !inputs.isEmpty else { return }
@@ -117,6 +122,7 @@ struct BezelLibrarySettings: View {
   var game: ExternalDisplayGameContext?
   var onMatch: () -> Void = {}
 
+  @BezelSetting(\.lightsRoom) private var roomLightPreference
   @BezelSetting(\.chosenBezel) private var chosenBezel
   @AppStorage(ICubeBezels.screenEffectKey) private var screenEffect = ICubeBezels.ScreenEffect.automatic
   /// How close the player sits to a built-in TV (`ICubeBezels.seat`).
@@ -149,6 +155,11 @@ struct BezelLibrarySettings: View {
   /// Back, Middle or Front: a closer seat shows less of the room and a larger picture.
   private var seatPicker: some View {
     VStack {
+      Toggle(L("Room Light"), isOn: Binding(
+        get: { roomLightPreference ?? TVBezelRoomLight.isOn },
+        set: { roomLightPreference = $0 }
+      ))
+      .accessibilityHint(L("Lights the room around a built-in TV with colors from the picture."))
       BezelArtworkPreference(gameID: game?.gameID, showsGlobalPreference: false, onMatch: onMatch)
       HStack(spacing: 12) {
         Text(L("Seat"))

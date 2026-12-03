@@ -6130,3 +6130,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Remove this game's bezel override and auto-match" = "このゲームのベゼル指定を解除して自動検索";
 
 "TV bezels and automatic game artwork from The Bezel Project." = "テレビベゼルと The Bezel Project のゲームアートワーク自動取得。";
+
+"Room Light" = "ルームライト";
+
+"Bezels & Room Light" = "ベゼルとルームライト";
+
+"Preview Room Light on a built-in TV in landscape." = "横向きで内蔵テレビを選ぶとルームライトをプレビューできます。";
+
+"Lights the room around a built-in TV with colors from the picture." = "画面の色で内蔵テレビの周りを照らします。";
+
+"Preview TV bezels, reflections and room lighting over the paused game." = "ゲームを一時停止したままテレビのベゼル、反射、ルームライトをプレビューします。";

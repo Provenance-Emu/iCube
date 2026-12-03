@@ -115,6 +115,47 @@ final class MetalOutputBaselineTests: XCTestCase {
     }
   }
 
+  func testRoomLightChangesPixelsOutsideTheGamePicture() async throws {
+    let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+    let queue = try XCTUnwrap(device.makeCommandQueue())
+    let game = try source(device)
+    let cabinet = try XCTUnwrap(TVBezelCatalog.bundled.first { $0.id == "studio-monitor" })
+    let target = try texture(device, width: 320, height: 180)
+    let renderer = GameplayBezelRenderer()
+
+    func draw(lightsRoom: Bool) async throws -> (Data, CGRect) {
+      let ready = expectation(description: "Studio Monitor lighting \(lightsRoom)")
+      let request = GameplayBezelRenderer.Request(bezel: cabinet, canvas: TVBezelArtwork.canvas,
+                                                  viewport: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                                  surfaceAspect: 16.0 / 9.0, pixelWidth: 640, shape: .standard,
+                                                  lightsRoom: lightsRoom, flatGlass: true)
+      XCTAssertTrue(renderer.update(request, redrawImmediately: false) { ready.fulfill() })
+      await fulfillment(of: [ready], timeout: 15)
+      let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+      XCTAssertTrue(renderer.render(game: game, sourceRect: CGRect(x: 0, y: 0, width: game.width, height: game.height),
+                                    target: target, pictureFilter: nil, commandBuffer: buffer, flip: false))
+      let picture = try XCTUnwrap(renderer.pictureInViewport(encodedOn: buffer))
+      buffer.commit()
+      buffer.waitUntilCompleted()
+      XCTAssertEqual(buffer.status, .completed)
+      return (pixels(target), picture)
+    }
+
+    let (unlit, picture) = try await draw(lightsRoom: false)
+    let (lit, litPicture) = try await draw(lightsRoom: true)
+    XCTAssertEqual(picture, litPicture)
+    var changed = 0
+    for y in 0 ..< target.height {
+      for x in 0 ..< target.width {
+        let center = CGPoint(x: (CGFloat(x) + 0.5) / CGFloat(target.width), y: (CGFloat(y) + 0.5) / CGFloat(target.height))
+        guard !picture.contains(center) else { continue }
+        let offset = (y * target.width + x) * 4
+        if unlit[offset ..< offset + 3] != lit[offset ..< offset + 3] { changed += 1 }
+      }
+    }
+    XCTAssertGreaterThan(changed, 0, "Room Light must change the cabinet outside the game picture")
+  }
+
   func testCabinetComposite() async throws {
     let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
     let queue = try XCTUnwrap(device.makeCommandQueue())
