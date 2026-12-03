@@ -84,6 +84,11 @@ final class SkinSemanticInputTests: XCTestCase {
         let panel = try XCTUnwrap(DefaultSkin2Pad.groups(in: arcade).first { $0.group == .gcArcadeService }, context)
         let bounds = CGRect(origin: .zero, size: size)
         let box = panel.placement.box(in: bounds)
+        if orientation == .portrait {
+          let safe = device.insets(orientation)
+          let pictureBottom = safe.top + (size.width - safe.left - safe.right) * 3 / 4
+          XCTAssertGreaterThanOrEqual(box.minY, pictureBottom, context)
+        }
         XCTAssertTrue(bounds.contains(box), "\(context): \(box)")
         // Clear of every other control group, the Microphone included.
         for other in DefaultSkin2Pad.groups(in: arcade) where other.group != .gcArcadeService {

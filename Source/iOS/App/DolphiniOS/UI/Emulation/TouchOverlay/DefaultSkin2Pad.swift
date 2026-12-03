@@ -163,6 +163,8 @@ enum DefaultSkin2Pad {
     let regionTop = environment.orientation == .portrait
       ? safe.top + usableWidth * 3 / 4 + 8 * unit : max(safe.top, 8) + 8
     let top = max(regionTop, bottom - 420 * unit)
+    let compactArcade = environment.orientation == .portrait && environment.flags.contains("triforce")
+      && regionTop > bottom - 420 * unit
     for index in document.root.children.indices {
       var node = document.root.children[index]
       switch node.id {
@@ -176,7 +178,15 @@ enum DefaultSkin2Pad {
                                               bottom: .pt((max(safe.bottom, 8) + 6) / unit), right: .pt(safe.right / unit))
       case "wiiIRPad":
         node.layout?.inset = Skin2EdgeLengths(uniform: .pt(24 / unit))
+      case "gcArcadeService" where compactArcade:
+        node.layout?.offset?.y = .pt((regionTop - bottom) / unit + 64)
       case "gcLeftShoulder", "gcRightShoulder":
+        if compactArcade {
+          // Leave the centre 184 pt for the arcade panel. Shoulder controls use fractional widths.
+          let guideWidth = environment.size.width - max(safe.left, 8) - max(safe.right, 8) - 16
+          let sideWidth = (guideWidth / unit - 184) / 2 - 2
+          node.layout?.size?.width = .pt(min(96, max(44, sideWidth)))
+        }
         let height = (node.id == "gcLeftShoulder" ? 44.0 : 96.0) * unit
         let band = (node.id == "gcLeftShoulder" ? 296.0 : 346.0) * unit
         let desiredTop = max(top, bottom - band)

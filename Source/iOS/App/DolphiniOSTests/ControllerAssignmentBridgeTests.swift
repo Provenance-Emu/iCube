@@ -71,6 +71,31 @@ final class ControllerAssignmentBridgeTests: XCTestCase {
 
   // MARK: GameCube
 
+  func testBootRepairFillsOnlyMissingArcadeBindingsOnAnExistingTouchscreen() {
+    let group = 8 // PadGroup::Triforce
+    func expressions() -> [String] {
+      TVControllerMappingBridge.padControlExpressions(forGroup: Self.port, group: group) as [String]
+    }
+    func set(_ index: Int, _ value: String) {
+      TVControllerMappingBridge.setPadControlExpressionForPort(
+        Self.port, group: group, index: index, expression: value)
+    }
+    let original = expressions()
+    defer {
+      for (index, value) in original.enumerated() { set(index, value == Self.unboundMarker ? "" : value) }
+    }
+    TVControllerMappingBridge.setDefaultDevice(Self.padQualifier, forGCPort: Self.port)
+    set(0, "")
+    set(1, "`Button 7`")
+    set(2, "")
+    TVControllerMappingBridge.repairSavedTouchscreenTriforceBindings()
+    XCTAssertEqual(expressions(), [Self.unboundMarker, "`Button 7`", Self.unboundMarker])
+
+    TVControllerMappingBridge.setDefaultDevice("iOS/3/Touchscreen", forGCPort: Self.port)
+    TVControllerMappingBridge.repairSavedTouchscreenTriforceBindings()
+    XCTAssertEqual(expressions(), ["`Button 23`", "`Button 7`", "`Button 25`"])
+  }
+
   func test_padTakingATouchscreenPort_getsThePadProfile() throws {
     service.assignTouchscreen(toPlayer: Self.port - 1, system: .gamecube)
     XCTAssertEqual(try gcButtonA(), "`Button 0`", "precondition: the port holds the Touchscreen mapping")

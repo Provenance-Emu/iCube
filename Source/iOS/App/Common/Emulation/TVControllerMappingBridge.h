@@ -137,6 +137,9 @@ NS_SWIFT_NAME(ProfileKeyInfo)
 + (void)assignTouchscreenToGCPort:(NSInteger)portOneBased
     NS_SWIFT_NAME(assignTouchscreen(toGCPort:));
 
+/// Fill missing arcade bindings on existing touchscreen slots after boot assignments settle.
++ (void)repairSavedTouchscreenTriforceBindings;
+
 /// Writes the live GameCube pad / Wii Remote mappings to GCPadNew.ini / WiimoteNew.ini.
 + (void)saveGCPadConfig;
 + (void)saveWiimoteConfig;

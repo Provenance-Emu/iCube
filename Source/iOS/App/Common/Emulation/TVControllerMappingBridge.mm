@@ -506,6 +506,22 @@ static bool RepairTouchscreenTriforce(int port, bool usedDefaults)
   return true;
 }
 
++ (void)repairSavedTouchscreenTriforceBindings
+{
+  auto* cfg = Pad::GetConfig();
+  if (!cfg)
+    return;
+  bool changed = false;
+  for (int port = 0; port < cfg->GetControllerCount(); ++port)
+  {
+    auto* pad = cfg->GetController(port);
+    if (pad && IsTouchscreenDevice(pad->GetDefaultDevice()))
+      changed |= RepairTouchscreenTriforce(port, false);
+  }
+  if (changed)
+    cfg->SaveConfig();
+}
+
 + (void)assignTouchscreenToGCPort:(NSInteger)portOneBased
 {
   if (portOneBased < 1 || portOneBased > 4)
