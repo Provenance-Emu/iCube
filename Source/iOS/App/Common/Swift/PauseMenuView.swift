@@ -1483,8 +1483,8 @@ enum PauseMenuModelBuilder {
     }
     if state.showsBezels, let shaders = game.firstIndex(where: { $0.id == "shaders" }) {
       game.insert(
-        MenuItem(id: "bezels", title: L("Bezels"), icon: "tv", tint: .orange, role: .action(actions.openBezels),
-                 description: L("Try a TV around the picture, over the paused game.")),
+        MenuItem(id: "bezels", title: L("Bezels & Room Light"), icon: "tv", tint: .orange, role: .action(actions.openBezels),
+                 description: L("Preview TV bezels, reflections and room lighting over the paused game.")),
         at: shaders + 1)
     }
     if let open = actions.openSkins, let index = game.firstIndex(where: { $0.id == "shaders" }) {
