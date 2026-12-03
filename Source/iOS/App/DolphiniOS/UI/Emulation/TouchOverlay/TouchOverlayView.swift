@@ -122,7 +122,7 @@ struct TouchOverlayView: View {
     }
     .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"))
       .receive(on: DispatchQueue.main)) { _ in
-      isTriforce = TVEmulationBridge.isCurrentSystemTriforce()
+        isTriforce = TVEmulationBridge.isCurrentSystemTriforce()
     }
   }
 
