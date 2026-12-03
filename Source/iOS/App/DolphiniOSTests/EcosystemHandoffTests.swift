@@ -474,10 +474,17 @@ final class EcosystemHandoffTests: XCTestCase {
       ofItemAtPath: deadStaging.path
     )
     try seed("Handoff/provenance/.LIVE.staging/files/a.iso", in: root)
+    // A legacy staging directory with its manifest identifies this app as the sender.
+    let owned = try stage([iso], id: "OWNED", now: old)
+    let ownedStaging = inbox("provenance").appendingPathComponent(".OWNED.staging")
+    try fm.createDirectory(at: ownedStaging, withIntermediateDirectories: true)
+    try EcosystemHandoffManifest.encoder().encode(owned).write(to: ownedStaging.appendingPathComponent("manifest.json"))
+    try fm.removeItem(at: inbox("provenance").appendingPathComponent("OWNED"))
+    try fm.setAttributes([.modificationDate: old], ofItemAtPath: ownedStaging.path)
 
     let removed = EcosystemHandoffStager.collectGarbage(root: root, now: now)
 
-    XCTAssertEqual(removed, 1)
+    XCTAssertEqual(removed, 2)
     XCTAssertEqual(names(in: inbox("provenance")), ["FRESH", ".DEAD.staging", ".LIVE.staging"])
     // Another app's hand-off is its sender's to remove, however old.
     XCTAssertEqual(names(in: inbox("dolphinios")), ["THEIRS"])
