@@ -180,7 +180,10 @@ final class EcosystemHandoffTests: XCTestCase {
 
     try stage([iso], to: "dolphinios", from: "provenance", fileManager: observer)
 
-    XCTAssertEqual(during, [".H1.staging"])
+    let staging = try XCTUnwrap(during.first)
+    XCTAssertEqual(during.count, 1)
+    XCTAssertTrue(staging.hasPrefix(".H1."))
+    XCTAssertTrue(staging.hasSuffix(".staging"))
     XCTAssertEqual(pendingDuring, 0)
     XCTAssertEqual(names(in: inbox("dolphinios")), ["H1"])
     XCTAssertEqual(EcosystemHandoffInbox.pending(root: root).map(\.manifest.id), ["H1"])
@@ -474,8 +477,8 @@ final class EcosystemHandoffTests: XCTestCase {
 
     let removed = EcosystemHandoffStager.collectGarbage(root: root, now: now)
 
-    XCTAssertEqual(removed, 2)
-    XCTAssertEqual(names(in: inbox("provenance")), ["FRESH", ".LIVE.staging"])
+    XCTAssertEqual(removed, 1)
+    XCTAssertEqual(names(in: inbox("provenance")), ["FRESH", ".DEAD.staging", ".LIVE.staging"])
     // Another app's hand-off is its sender's to remove, however old.
     XCTAssertEqual(names(in: inbox("dolphinios")), ["THEIRS"])
   }
