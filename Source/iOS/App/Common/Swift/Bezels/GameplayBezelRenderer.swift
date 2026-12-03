@@ -230,6 +230,9 @@ final class GameplayBezelRenderer: @unchecked Sendable {
         guard compositor.render(game, sourceRect: sourceRect, destination: gameRect, flipVertically: flip,
                                 commandBuffer: commandBuffer, renderPassDescriptor: Self.pass(tube)) else { return false }
       }
+      #if DEBUG
+      chain.applyICubeDiagnostics()
+      #endif
       chain.setOutputPixelFormat(target.pixelFormat)
       chain.drawableSize = size
       chain.outputRect = viewport

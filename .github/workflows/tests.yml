@@ -375,6 +375,9 @@ jobs:
             done
           for sample in plain-32x24 multipass-32x24 resized-80x48 vga-monitor-320x180; do
             test -s "$RUNNER_TEMP/metal-output/$sample.bgra"
+            if [[ "$RUNNER_NAME" == "studio-icube" ]]; then
+              cmp "$GITHUB_WORKSPACE/Source/iOS/App/DolphiniOSTests/Fixtures/MetalOutput/$sample.bgra" "$RUNNER_TEMP/metal-output/$sample.bgra"
+            fi
           done
 
       - name: Upload rendered Metal samples
