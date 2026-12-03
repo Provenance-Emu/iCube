@@ -41,10 +41,16 @@ with tempfile.TemporaryDirectory(prefix='icube-shader-textures-') as temp:
         checkout = args.runtime_checkout
         if checkout is None:
             manifest = (root / 'Source/iOS/App/Project.swift').read_text()
-            version = re.search(r'PVSlangRuntime\.git", requirement: \.exact\("([^"]+)"\)', manifest)[1]
+            release = re.search(r'PVSlangRuntime\.git", requirement: \.exact\("([^"]+)"\)\), // Verified source ([0-9a-f]{40})$', manifest, re.MULTILINE)
+            if not release:
+                raise SystemExit("Missing verified PVSlangRuntime version and source revision in Project.swift")
+            version, revision = release.groups()
             checkout = build / 'runtime'
             run(['git', 'clone', '--quiet', '--depth', '1', '--branch', version,
                  'https://github.com/Provenance-Emu/PVSlangRuntime.git', str(checkout)])
+            actual = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=checkout, text=True).strip()
+            if actual != revision:
+                raise SystemExit(f"PVSlangRuntime {version} resolves to {actual}, expected {revision}")
         shader = checkout / 'Sources/PVSlangRuntime'
         # Match SwiftPM's resource lookup in the standalone audit executable.
         (build / 'AuditBundle.swift').write_text('import Foundation\nextension Bundle { static var module: Bundle { .main } }\n')
