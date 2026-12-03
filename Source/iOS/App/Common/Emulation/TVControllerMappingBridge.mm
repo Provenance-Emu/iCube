@@ -5,6 +5,8 @@
 #import "DOLPhysicalProfileBridge.h"
 
 // Dolphin includes
+#include <algorithm>
+#include <iterator>
 #include <unordered_set>
 #include "Common/FileSearch.h"
 #include "Common/FileUtil.h"
@@ -468,6 +470,41 @@ static bool RepairTouchscreenMicrophone(int port)
   return true;
 }
 
+// The Triforce lines of the bundled Data/Sys/Profiles/GCPad/Touchscreen.ini (ButtonType.h
+// BUTTON_TRIFORCE_TEST, _SERVICE, _COIN), in the GCPad Triforce group's order: Test, Service, Coin.
+static constexpr const char* kTouchscreenTriforceExpressions[] = {"`Button 23`", "`Button 24`",
+                                                                  "`Button 25`"};
+
+// Binds each unbound Triforce switch to its on-screen button, so a skin's arcade service panel
+// works with a mapping saved before the touchscreen had them. A bound switch keeps the user's
+// binding. Does not save; returns whether it changed anything.
+static bool RepairTouchscreenTriforce(int port)
+{
+  auto* cfg = Pad::GetConfig();
+  auto* pad = cfg ? cfg->GetController(port) : nullptr;
+  auto* triforce = Pad::GetGroup(port, PadGroup::Triforce);
+  if (!pad || !triforce)
+    return false;
+  bool changed = false;
+  {
+    const auto lock = ControllerEmu::EmulatedController::GetStateLock();
+    const size_t count = std::min(triforce->controls.size(), std::size(kTouchscreenTriforceExpressions));
+    for (size_t i = 0; i < count; ++i)
+    {
+      const auto& ref = triforce->controls[i]->control_ref;
+      if (ref && !ref->GetExpression().empty())
+        continue;
+      triforce->SetControlExpression(static_cast<int>(i), kTouchscreenTriforceExpressions[i]);
+      changed = true;
+    }
+  }
+  if (!changed)
+    return false;
+  pad->UpdateReferences(g_controller_interface);
+  NSLog(@"[iCube][Input] GCPad%d: Triforce switches bound to the touchscreen", port + 1);
+  return true;
+}
+
 + (void)assignTouchscreenToGCPort:(NSInteger)portOneBased
 {
   if (portOneBased < 1 || portOneBased > 4)
@@ -536,6 +573,7 @@ static bool RepairTouchscreenMicrophone(int port)
   // A mapping kept from before the overlay had a Microphone button (or a user profile without
   // the line) leaves `Microphone/Button` empty; bind it so the on-screen button works.
   RepairTouchscreenMicrophone(port);
+  RepairTouchscreenTriforce(port);
   Pad::GetConfig()->SaveConfig();
 }
 

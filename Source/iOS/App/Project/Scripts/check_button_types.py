@@ -76,6 +76,9 @@ KNOWN_PAIRS = [
     ("TRIGGER_L", "gcTriggerL"),
     ("TRIGGER_R", "gcTriggerR"),
     ("BUTTON_MIC", "gcButtonMic"),
+    ("BUTTON_TRIFORCE_TEST", "gcTriforceTest"),
+    ("BUTTON_TRIFORCE_SERVICE", "gcTriforceService"),
+    ("BUTTON_TRIFORCE_COIN", "gcTriforceCoin"),
     # Wiimote
     ("WIIMOTE_BUTTON_A", "wiiButtonA"),
     ("WIIMOTE_BUTTON_B", "wiiButtonB"),

@@ -24,6 +24,9 @@ struct TouchOverlayView: View {
   @ObservedObject private var store: TouchOverlayLayoutStore
   @State private var previewFrames: [String: CGRect] = [:]
   @State private var editMode: TouchOverlayEditMode
+  /// A Triforce arcade title is running: the GameCube pad shows its Coin, Service and Test panel. Read
+  /// again when emulation starts, since the overlay can be drawn before the boot sets the system.
+  @State private var isTriforce = TVEmulationBridge.isCurrentSystemTriforce()
   /// Set only by the DEBUG layout gallery: the safe area of the device being simulated. Live
   /// overlays read the real one from the window.
   private let previewSafeArea: UIEdgeInsets?
@@ -62,8 +65,10 @@ struct TouchOverlayView: View {
       let geometry = TouchOverlayCanvas(hostSize: geo.size, hostInsets: UIEdgeInsets(geo.safeAreaInsets),
                                         previewSafeArea: previewSafeArea)
       if let source = try? DefaultSkin2Pad.document(for: padKind) {
-        let flags: Set<String> = DOLConfigBridge.mainSlotBMicrophone() ? ["microphone"] : []
-        let environment = DefaultSkin2Pad.environment(canvas: geometry.size, safeArea: geometry.safeArea, flags: flags, isPad: previewIsPad)
+        let flags = Self.padFlags(microphone: DOLConfigBridge.mainSlotBMicrophone(), triforce: isTriforce)
+        let environment = DefaultSkin2Pad.environment(canvas: geometry.size, safeArea: geometry.safeArea, flags: flags,
+                                                      isPad: previewIsPad,
+                                                      capabilities: SkinSemanticInput.capabilities(isTriforce: isTriforce))
         let opacity = TouchOverlayInput.resolvedOpacity(isEditing: editMode != .none,
                                                         configuredOpacity: DOLConfigBridge.mainTouchPadOpacity())
         let document = DefaultSkin2Pad.documentForCanvas(source, for: padKind, environment: environment)
@@ -112,6 +117,17 @@ struct TouchOverlayView: View {
         ContentUnavailableView("Controls unavailable", systemImage: "gamecontroller")
       }
     }
+    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"))) { _ in
+      isTriforce = TVEmulationBridge.isCurrentSystemTriforce()
+    }
+  }
+
+  /// The document flags the bundled pads read: `microphone` (Slot B Microphone) and `triforce`.
+  static func padFlags(microphone: Bool, triforce: Bool) -> Set<String> {
+    var flags: Set<String> = []
+    if microphone { flags.insert("microphone") }
+    if triforce { flags.insert("triforce") }
+    return flags
   }
 
   private static func isIRSurfaceLayout(_ layout: TouchOverlayGroupLayout) -> Bool {

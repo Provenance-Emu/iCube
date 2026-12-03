@@ -52,6 +52,9 @@ Touchscreen::Touchscreen(int controller_id, bool wiimote)
     AddInput(new Axis(m_controller_id, ButtonType::TRIGGER_L));
     AddInput(new Axis(m_controller_id, ButtonType::TRIGGER_R));
     AddInput(new Button(m_controller_id, ButtonType::BUTTON_MIC));
+    AddInput(new Button(m_controller_id, ButtonType::BUTTON_TRIFORCE_TEST));
+    AddInput(new Button(m_controller_id, ButtonType::BUTTON_TRIFORCE_SERVICE));
+    AddInput(new Button(m_controller_id, ButtonType::BUTTON_TRIFORCE_COIN));
   }
   else
   {

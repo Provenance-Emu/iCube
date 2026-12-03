@@ -29,6 +29,9 @@ enum TCButtonType: Int {
   case gcTriggerL = 20
   case gcTriggerR = 21
   case gcButtonMic = 22
+  case gcTriforceTest = 23
+  case gcTriforceService = 24
+  case gcTriforceCoin = 25
   // Wiimote
   case wiiButtonA = 100
   case wiiButtonB = 101
