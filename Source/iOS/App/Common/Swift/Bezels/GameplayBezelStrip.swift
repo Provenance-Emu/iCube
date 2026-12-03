@@ -38,7 +38,7 @@ struct GameplayBezelStrip: View {
       Spacer(minLength: 0)
       if !session.supportsRoomLight(for: screenEffect) {
         Text(L("Preview Room Light on a built-in TV in landscape."))
-          .font(.caption)
+          .icubeText(.detail)
           .padding(.horizontal, 8)
           .background(.regularMaterial, in: Capsule())
       }
