@@ -1,6 +1,7 @@
 import Foundation
 #if canImport(os)
 import os
+import PVLogging
 #endif
 
 /// Minimal WebDAV implementation that pings root and emits base URL as an item container.
@@ -49,7 +50,7 @@ final class WebDAVSource: RemoteLibrarySource, Identifiable {
     var itemsStream: AsyncStream<[RemoteLibraryItem]>
 
     #if canImport(os)
-    private static let logger = Logger(subsystem: "org.dolphin-emu.dolphinios", category: "WebDAV")
+    private static let logger = PVUnifiedLog.logger(subsystem: "org.dolphin-emu.dolphinios", category: "WebDAV")
     #endif
 
     // Cancellable loop task; do not finish streams on stop()

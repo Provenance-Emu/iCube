@@ -34,6 +34,7 @@
 // `ShaderPreviewGenerator`, which mutates the shared singleton's state under
 // the hood despite looking isolated). The hero card previews the CURRENTLY
 // SELECTED preset the same way, independent of the "Enabled" toggle.
+import PVSlangRuntime
 import SwiftUI
 import UIKit
 #if os(iOS)

@@ -6200,3 +6200,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Remove this game's bezel override and auto-match" = "Remove this game's bezel override and auto-match";
 
 "TV bezels and automatic game artwork from The Bezel Project." = "TV bezels and automatic game artwork from The Bezel Project.";
+
+"Room Light" = "Room Light";
+
+"Bezels & Room Light" = "Bezels & Room Light";
+
+"Preview Room Light on a built-in TV in landscape." = "Preview Room Light on a built-in TV in landscape.";
+
+"Lights the room around a built-in TV with colors from the picture." = "Lights the room around a built-in TV with colors from the picture.";
+
+"Preview TV bezels, reflections and room lighting over the paused game." = "Preview TV bezels, reflections and room lighting over the paused game.";

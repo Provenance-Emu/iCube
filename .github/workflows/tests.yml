@@ -361,6 +361,34 @@ jobs:
               sys.exit(1)
           PY
 
+      - name: Export Metal output samples
+        if: steps.run_tests.outcome == 'success'
+        run: |
+          set -euo pipefail
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/iCubeTests.xcresult" \
+            --test-id MetalOutputBaselineTests --output-path "$RUNNER_TEMP/metal-export"
+          mkdir -p "$RUNNER_TEMP/metal-output"
+          cd "$RUNNER_TEMP/metal-export"
+          jq -r '.[] | .attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' manifest.json |
+            while IFS=$'\t' read -r blob suggested; do
+              cp "$blob" "$RUNNER_TEMP/metal-output/${suggested%%_*}.bgra"
+            done
+          for sample in plain-32x24 multipass-32x24 resized-80x48 vga-monitor-320x180; do
+            test -s "$RUNNER_TEMP/metal-output/$sample.bgra"
+            if [[ "$RUNNER_NAME" == "studio-icube" ]]; then
+              cmp "$GITHUB_WORKSPACE/Source/iOS/App/DolphiniOSTests/Fixtures/MetalOutput/$sample.bgra" "$RUNNER_TEMP/metal-output/$sample.bgra"
+            fi
+          done
+
+      - name: Upload rendered Metal samples
+        if: steps.run_tests.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: icube-metal-output
+          path: ${{ runner.temp }}/metal-output
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Upload xcresult + raw log on failure
         if: failure()
         uses: actions/upload-artifact@v4

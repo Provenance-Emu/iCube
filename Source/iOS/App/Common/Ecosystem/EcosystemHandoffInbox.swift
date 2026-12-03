@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import PVLibrarySnapshot
 
 /// The receiving half of the shared drop box (see `EcosystemHandoff`): finds
 /// the hand-offs a sibling app left for this one and moves their files into the
@@ -9,10 +10,7 @@ import Foundation
 /// tells the library to rescan.
 enum EcosystemHandoffInbox {
   /// One complete hand-off waiting in this app's inbox.
-  struct Pending: Equatable, Sendable {
-    let directory: URL
-    let manifest: EcosystemHandoffManifest
-  }
+  typealias Pending = PVLibrarySnapshot.EcosystemHandoffInbox.Pending
 
   /// What `place` did with one hand-off.
   struct Placement: Equatable, Sendable {
@@ -49,23 +47,7 @@ enum EcosystemHandoffInbox {
     own: String = EcosystemSchemes.ownScheme,
     fileManager: FileManager = .default
   ) -> [Pending] {
-    let inbox = EcosystemHandoff.inbox(for: own, root: root)
-    guard let items = try? fileManager.contentsOfDirectory(
-      at: inbox, includingPropertiesForKeys: [.isDirectoryKey]
-    ) else { return [] }
-
-    var result: [Pending] = []
-    for item in items where !item.lastPathComponent.hasPrefix(".") {
-      guard let data = try? Data(contentsOf: item.appendingPathComponent(EcosystemHandoff.manifestName)),
-            let manifest = try? EcosystemHandoffManifest.decoder()
-              .decode(EcosystemHandoffManifest.self, from: data),
-            manifest.version >= 1, manifest.version <= EcosystemHandoff.protocolVersion,
-            manifest.kind == EcosystemHandoff.gameKind,
-            manifest.to.lowercased() == own.lowercased()
-      else { continue }
-      result.append(Pending(directory: item, manifest: manifest))
-    }
-    return result.sorted { $0.manifest.created < $1.manifest.created }
+    PVLibrarySnapshot.EcosystemHandoffInbox.pending(root: root, own: own, fileManager: fileManager)
   }
 
   /// Moves a hand-off's files into `libraryDirectory`, keeping their relative
@@ -145,12 +127,7 @@ enum EcosystemHandoffInbox {
   /// A manifest path may only name something below `files/`: relative, no
   /// empty, `.`, `..` or dot-prefixed components, no backslashes.
   static func isSafeRelativePath(_ path: String) -> Bool {
-    guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("\\"), !path.contains("\0") else {
-      return false
-    }
-    return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { component in
-      !component.isEmpty && component != "." && component != ".." && !component.hasPrefix(".")
-    }
+    PVLibrarySnapshot.EcosystemHandoffInbox.isSafeRelativePath(path)
   }
 
   private static func isRegularFile(_ url: URL) -> Bool {
