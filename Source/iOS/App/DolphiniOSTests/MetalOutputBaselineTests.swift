@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import PVSlangRuntime
 import CryptoKit
 import Metal
 import SkinKitBezels
@@ -70,13 +71,10 @@ final class MetalOutputBaselineTests: XCTestCase {
     let queue = try XCTUnwrap(device.makeCommandQueue())
     let game = try source(device)
     let rect = CGRect(x: 0, y: 0, width: game.width, height: game.height)
-    let plain = try FilterChain(device: device, plainPicturePipeline: true)
-    plain.drawableSize = rect.size
-    plain.outputRect = rect
-    plain.setOutputPixelFormat(.bgra8Unorm)
+    let plain = try MetalPictureCompositor(device: device, pixelFormat: .bgra8Unorm)
     let target = try texture(device, width: game.width, height: game.height)
     let buffer = try XCTUnwrap(queue.makeCommandBuffer())
-    XCTAssertTrue(plain.renderPlainPicture(game, rect: rect, flip: false, commandBuffer: buffer, descriptor: pass(target)))
+    XCTAssertTrue(plain.render(game, sourceRect: rect, destination: rect, commandBuffer: buffer, renderPassDescriptor: pass(target)))
     let plainPixels = try capture("plain", target: target, buffer: buffer)
     XCTAssertEqual(plainPixels, pixels(game))
 
@@ -93,7 +91,7 @@ final class MetalOutputBaselineTests: XCTestCase {
       let output = try texture(device, width: width, height: height)
       chain.drawableSize = CGSize(width: width, height: height)
       let command = try XCTUnwrap(queue.makeCommandBuffer())
-      XCTAssertTrue(chain.render(sourceTexture: game, commandBuffer: command, renderPassDescriptor: pass(output), requiresShader: true))
+      XCTAssertTrue(chain.render(sourceTexture: game, commandBuffer: command, renderPassDescriptor: pass(output), requireCompleteFrame: true))
       let bytes = try capture(name, target: output, buffer: command)
       if name == "multipass" { XCTAssertNotEqual(bytes, plainPixels) }
     }

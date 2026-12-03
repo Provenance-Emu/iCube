@@ -39,6 +39,7 @@
 // `onRealWorkCompleted` plumbing below and in `ShaderPreviewCache`, which keeps
 // the concurrency-limiting slot held until the abandoned work actually finishes,
 // not merely until the caller stops waiting for it.
+import PVSlangRuntime
 import CoreGraphics
 import Foundation
 @preconcurrency import Metal
@@ -185,7 +186,7 @@ enum ShaderPreviewRenderer {
       }
       defer { container.removeExtractedFiles() }
 
-      guard let filter = try? FilterChain(device: device) else { return nil }
+      guard let filter = try? FilterChain(iCubeDevice: device) else { return nil }
       do {
         try filter.setCompiledShader(container)
       } catch {

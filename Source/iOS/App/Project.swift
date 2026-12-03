@@ -325,11 +325,6 @@ let iCube = Target.target(
         // shim must build on both iOS and tvOS (its weak __llvm_profile_* refs no-op on a
         // non-instrumented shipping core, so this never changes normal-build behavior).
         .glob("Common/**/*.c"),
-        // The screen-filter Metal sources (Common/Swift/Shaders/*.metal) build the app's
-        // default.metallib, which FilterChain loads. The old hand-kept pbxproj compiled them; when
-        // release builds moved to this project (126aa2b8ff) nothing globbed *.metal, the library
-        // went missing and every screen filter silently stopped drawing.
-        .glob("Common/**/*.metal"),
         .glob(
             "Common/**/*.{m,mm}",
             excluding: ["Common/UI/Settings/**/*.{m,mm}"]
@@ -406,6 +401,7 @@ let iCube = Target.target(
         .package(product: "PVHelp"),
         // Synthesized extended gamepad for pads the system exposes without one.
         .package(product: "GamepadKit"),
+        .package(product: "PVSlangRuntime"),
         // Streaming IPS/BPS/UPS/PPF/xdelta3 patcher behind the disc patching flow.
         .package(product: "PVPatchEngine"),
         // WS-5 CloudKit sync. PVCloudSync depends on PVSyncRules (the shared
@@ -414,6 +410,7 @@ let iCube = Target.target(
         // entry too, keep ONE — a duplicate `.local(path:)` fails generation.
         .package(product: "PVSyncRules"),
         .package(product: "PVCloudSync"),
+        .package(product: "PVSignedCloudEntitlements"),
         .package(product: "PVLibraryMetadata"),
         .package(product: "PVLibrarySnapshot"),
         // SystemIdentifier for GameCube and Wii, and the metadata/artwork lookup keyed on it
@@ -641,8 +638,10 @@ let iCubeTests = Target.target(
         .package(product: "PVRemoteLibrary"),
         .package(product: "PVHelp"),
         .package(product: "GamepadKit"),
+        .package(product: "PVSlangRuntime"),
         // Cloud safety tests exercise the coordinator with real scanner/index types.
         .package(product: "PVCloudSync"),
+        .package(product: "PVSignedCloudEntitlements"),
         .package(product: "PVLibraryMetadata"),
         .package(product: "PVSyncRules"),
         // GameLookupTests builds `ROMMetadata` values and checks `SystemIdentifier` mappings.
@@ -911,8 +910,9 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVHelp.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; iCube's choices are in
         // Common/Swift/Controllers/PhysicalProfile/ICubePhysicalProfile.swift.
+        .remote(url: "https://github.com/Provenance-Emu/PVSlangRuntime.git", requirement: .exact("0.1.0")),
         .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.4.0")),
-        .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.0.4")),
+        .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.1.0")),
         // SystemIdentifier and per-system metadata, and game metadata + artwork lookup keyed on it.
         // Shared with Provenance and iFly; both resolve to prebuilt frameworks. PVLookup ships no
         // database bytes: see databases.lock.json and the "Fetch Lookup Databases" phase. Its
@@ -929,7 +929,7 @@ let project = Project(
         .local(path: "../RarArchive"),
         // PVSyncRules is declared once above and shared by PVContinuity (WS-4)
         // and PVCloudSync (WS-5); a duplicate .local(path:) fails tuist generate.
-        .remote(url: "https://github.com/Provenance-Emu/PVCloudSync.git", requirement: .upToNextMajor(from: "1.1.4")),
+        .remote(url: "https://github.com/Provenance-Emu/PVCloudSync.git", requirement: .upToNextMajor(from: "1.2.0")),
         // Streaming patch engine shared with iFly and Provenance. Change it in that repo, tag a
         // release, then bump the version here; there is no local copy to edit.
         .remote(url: "https://github.com/Provenance-Emu/PVPatchEngine.git", requirement: .exact("1.0.5")),
