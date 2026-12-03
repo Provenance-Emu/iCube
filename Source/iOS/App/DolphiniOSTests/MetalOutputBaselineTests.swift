@@ -54,6 +54,12 @@ final class MetalOutputBaselineTests: XCTestCase {
     add(attachment)
     let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     print("iCube Metal baseline \(attachment.name ?? name) \(digest)")
+    let referenceURL = try XCTUnwrap(Bundle(for: Self.self).url(
+      forResource: "\(name)-\(target.width)x\(target.height)", withExtension: "bgra", subdirectory: "MetalOutput"
+    ))
+    let expected = try Data(contentsOf: referenceURL)
+    // Both reference runs and migration CI use the same Studio GPU.
+    XCTAssertEqual(data, expected, "Rendered pixels changed for \(name), SHA-256 \(digest)")
     return data
   }
 

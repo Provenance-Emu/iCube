@@ -621,6 +621,7 @@ let iCubeTests = Target.target(
     // A folder reference (not a glob) keeps `Skins/<name>.deltaskin/` intact inside the test bundle.
     resources: [
         .folderReference(path: "DolphiniOSTests/Fixtures/Skins"),
+        .folderReference(path: "DolphiniOSTests/Fixtures/MetalOutput"),
         // Recorded GameBanana API responses for GameBananaDecodingTests.
         .folderReference(path: "DolphiniOSTests/Fixtures/GameBanana"),
         // Hand-written rows in the Dolphin Depot API's shape for HomebrewDecodingTests.
