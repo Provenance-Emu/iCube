@@ -111,6 +111,19 @@ jobs:
         with:
           submodules: 'recursive'
 
+      - name: Resolve verified private renderer candidate on Studio
+        run: |
+          set -euo pipefail
+          source=/Users/Shared/icube-graphics-ddbaf104
+          checksum=c57ab6cf84adc5476fb630fb4b5cb3b98357810792cd10048db3fca9667546a2
+          echo "$checksum  $source/PVSlangRuntime.xcframework.zip" | shasum -a 256 -c -
+          destination="$GITHUB_WORKSPACE/Source/iOS/PVSlangRuntime"
+          mkdir -p "$destination"
+          cp "$source/Package.swift" "$destination/"
+          ditto -x -k "$source/PVSlangRuntime.xcframework.zip" "$destination"
+          sed -i '' 's|.remote(url: "https://github.com/Provenance-Emu/PVSlangRuntime.git", requirement: .exact("1.0.0"))|.local(path: "../PVSlangRuntime")|' Source/iOS/App/Project.swift
+          grep -F '.local(path: "../PVSlangRuntime")' Source/iOS/App/Project.swift
+
       # --- Cheap fail-fast checks first; neither needs Xcode -----------------
 
       # Blocking: exits 0 today (the one drift it flags, wiiInfraredRecenter,
