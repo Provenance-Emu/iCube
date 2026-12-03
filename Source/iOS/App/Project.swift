@@ -926,7 +926,7 @@ let project = Project(
         // database bytes: see databases.lock.json and the "Fetch Lookup Databases" phase. Its
         // SQLite.swift and ZIPFoundation come from Provenance-Emu/PVDependencies, like SkinKit's.
         .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.4")),
-        .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .upToNextMajor(from: "1.1.1")),
+        .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .exact("1.2.1")),
         // Keep the transitive SQLite and ZIPFoundation binaries on the symbol-bearing release.
         .remote(url: "https://github.com/Provenance-Emu/PVDependencies.git", requirement: .exact("1.0.1")),
         // Home screen game list widgets, shared with Provenance and iFly. 0.x: a minor may break.
