@@ -30,6 +30,7 @@ struct TouchOverlayView: View {
   /// Set only by the DEBUG layout gallery: the safe area of the device being simulated. Live
   /// overlays read the real one from the window.
   private let previewSafeArea: UIEdgeInsets?
+  private let previewTriforce: Bool?
   /// What Done does in a host that exists only to edit (`TouchOverlayLayoutEditorView`): it closes
   /// that host. nil returns the overlay to play in place.
   private let onDone: (() -> Void)?
@@ -48,12 +49,13 @@ struct TouchOverlayView: View {
   /// - Parameter store: the gallery passes an empty in-memory store so it always shows defaults.
   init(padKind: TouchOverlayPadKind, deviceId: Int, irMode: Int, initialEditMode: TouchOverlayEditMode = .none,
        store: TouchOverlayLayoutStore = .shared, previewSafeArea: UIEdgeInsets? = nil,
-       onDone: (() -> Void)? = nil, toolbarAccessory: AnyView? = nil, previewIsPad: Bool? = nil) {
+       previewTriforce: Bool? = nil, onDone: (() -> Void)? = nil, toolbarAccessory: AnyView? = nil, previewIsPad: Bool? = nil) {
     self.padKind = padKind
     self.deviceId = deviceId
     self.irMode = irMode
     _editMode = State(initialValue: initialEditMode)
     _store = ObservedObject(wrappedValue: store)
+    self.previewTriforce = previewTriforce
     self.previewSafeArea = previewSafeArea
     self.onDone = onDone
     self.toolbarAccessory = toolbarAccessory
@@ -65,10 +67,11 @@ struct TouchOverlayView: View {
       let geometry = TouchOverlayCanvas(hostSize: geo.size, hostInsets: UIEdgeInsets(geo.safeAreaInsets),
                                         previewSafeArea: previewSafeArea)
       if let source = try? DefaultSkin2Pad.document(for: padKind) {
-        let flags = Self.padFlags(microphone: DOLConfigBridge.mainSlotBMicrophone(), triforce: isTriforce)
+        let triforce = previewTriforce ?? isTriforce
+        let flags = Self.padFlags(microphone: DOLConfigBridge.mainSlotBMicrophone(), triforce: triforce)
         let environment = DefaultSkin2Pad.environment(canvas: geometry.size, safeArea: geometry.safeArea, flags: flags,
                                                       isPad: previewIsPad,
-                                                      capabilities: SkinSemanticInput.capabilities(isTriforce: isTriforce))
+                                                      capabilities: SkinSemanticInput.capabilities(isTriforce: triforce))
         let opacity = TouchOverlayInput.resolvedOpacity(isEditing: editMode != .none,
                                                         configuredOpacity: DOLConfigBridge.mainTouchPadOpacity())
         let document = DefaultSkin2Pad.documentForCanvas(source, for: padKind, environment: environment)
@@ -117,7 +120,8 @@ struct TouchOverlayView: View {
         ContentUnavailableView("Controls unavailable", systemImage: "gamecontroller")
       }
     }
-    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"))) { _ in
+    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"))
+      .receive(on: DispatchQueue.main)) { _ in
       isTriforce = TVEmulationBridge.isCurrentSystemTriforce()
     }
   }

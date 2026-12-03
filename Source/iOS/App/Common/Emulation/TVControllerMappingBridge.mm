@@ -478,7 +478,7 @@ static constexpr const char* kTouchscreenTriforceExpressions[] = {"`Button 23`",
 // Binds each unbound Triforce switch to its on-screen button, so a skin's arcade service panel
 // works with a mapping saved before the touchscreen had them. A bound switch keeps the user's
 // binding. Does not save; returns whether it changed anything.
-static bool RepairTouchscreenTriforce(int port)
+static bool RepairTouchscreenTriforce(int port, bool usedDefaults)
 {
   auto* cfg = Pad::GetConfig();
   auto* pad = cfg ? cfg->GetController(port) : nullptr;
@@ -488,11 +488,12 @@ static bool RepairTouchscreenTriforce(int port)
   bool changed = false;
   {
     const auto lock = ControllerEmu::EmulatedController::GetStateLock();
-    const size_t count = std::min(triforce->controls.size(), std::size(kTouchscreenTriforceExpressions));
+    const size_t count =
+        std::min(triforce->controls.size(), std::size(kTouchscreenTriforceExpressions));
     for (size_t i = 0; i < count; ++i)
     {
       const auto& ref = triforce->controls[i]->control_ref;
-      if (ref && !ref->GetExpression().empty())
+      if (!usedDefaults && ref && !ref->GetExpression().empty())
         continue;
       triforce->SetControlExpression(static_cast<int>(i), kTouchscreenTriforceExpressions[i]);
       changed = true;
@@ -536,7 +537,7 @@ static bool RepairTouchscreenTriforce(int port)
   // changes device or has no mapping, so a touch mapping the user edited survives a re-bind (and
   // the boot pass, which offers Pad 1 to the Touchscreen at every launch).
   const bool rebinding = !(pad->GetDefaultDevice() == dq);
-  bool loaded_profile = false;
+  bool used_defaults = false;
   if (rebinding || !ControllerHasAnyBoundControl(pad))
   {
     const std::string sysDir = pad->GetConfig()->GetSysProfileDirectoryPath();
@@ -551,15 +552,16 @@ static bool RepairTouchscreenTriforce(int port)
     if (File::Exists(userProfile) && ini.Load(userProfile))
     {
       pad->LoadConfig(ini.GetOrCreateSection("Profile"));
-      loaded_profile = true;
     }
     else if (File::Exists(sysProfile) && ini.Load(sysProfile))
     {
       pad->LoadConfig(ini.GetOrCreateSection("Profile"));
-      loaded_profile = true;
     }
-    if (!loaded_profile)
+    else
+    {
       pad->LoadDefaults(g_controller_interface);
+      used_defaults = true;
+    }
   }
 
   {
@@ -573,7 +575,7 @@ static bool RepairTouchscreenTriforce(int port)
   // A mapping kept from before the overlay had a Microphone button (or a user profile without
   // the line) leaves `Microphone/Button` empty; bind it so the on-screen button works.
   RepairTouchscreenMicrophone(port);
-  RepairTouchscreenTriforce(port);
+  RepairTouchscreenTriforce(port, used_defaults);
   Pad::GetConfig()->SaveConfig();
 }
 

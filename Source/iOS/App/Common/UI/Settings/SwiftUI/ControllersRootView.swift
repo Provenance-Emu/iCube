@@ -49,7 +49,17 @@ struct TouchOverlayLayoutEditorView: View {
   /// Drawn over the running game, which then also decides the pad. Elsewhere a picker chooses it.
   private let overGame: Bool
   private let onDone: () -> Void
-  @State private var padKind: TouchOverlayPadKind
+  private enum LayoutChoice: Hashable {
+    case pad(TouchOverlayPadKind)
+    case triforce
+
+    var padKind: TouchOverlayPadKind {
+      if case let .pad(kind) = self { return kind }
+      return .gameCube
+    }
+  }
+
+  @State private var layoutChoice: LayoutChoice
 
   /// - Parameter mode: `.layout` moves and resizes every group; `.irArea` (Edit IR Area…) only
   ///   reshapes the Wii Remote's IR pad, so it comes with `padKind: .wiiRemote`, the only pad kind
@@ -59,7 +69,7 @@ struct TouchOverlayLayoutEditorView: View {
     self.mode = mode
     self.overGame = overGame
     self.onDone = onDone
-    _padKind = State(initialValue: padKind)
+    _layoutChoice = State(initialValue: .pad(padKind))
   }
 
   var body: some View {
@@ -67,10 +77,10 @@ struct TouchOverlayLayoutEditorView: View {
       // Over the game, a light scrim keeps the picture visible behind the controls being placed.
       Color.black.opacity(overGame ? 0.3 : 0.85)
         .ignoresSafeArea()
-      TouchOverlayView(padKind: padKind, deviceId: 0, irMode: TCWiiTouchIRMode.gyro.rawValue,
-                       initialEditMode: mode, onDone: onDone,
+      TouchOverlayView(padKind: layoutChoice.padKind, deviceId: 0, irMode: TCWiiTouchIRMode.gyro.rawValue,
+                       initialEditMode: mode, previewTriforce: overGame ? nil : layoutChoice == .triforce, onDone: onDone,
                        toolbarAccessory: overGame || mode != .layout ? nil : AnyView(padPicker))
-        .id(padKind)
+        .id(layoutChoice)
     }
     // The game hides the status bar; so does the editor, so both report the same top inset (it is
     // the status bar's height on a screen without a sensor housing) and lay defaults out alike.
@@ -78,11 +88,12 @@ struct TouchOverlayLayoutEditorView: View {
   }
 
   private var padPicker: some View {
-    Picker(L("Layout"), selection: $padKind) {
-      Text(L("GameCube")).tag(TouchOverlayPadKind.gameCube)
-      Text(L("Wii Remote")).tag(TouchOverlayPadKind.wiiRemote)
-      Text(L("Wii Remote (Sideways)")).tag(TouchOverlayPadKind.wiiRemoteSideways)
-      Text(L("Wii + Classic Controller")).tag(TouchOverlayPadKind.wiiClassic)
+    Picker(L("Layout"), selection: $layoutChoice) {
+      Text(L("GameCube")).tag(LayoutChoice.pad(.gameCube))
+      Text(L("Triforce")).tag(LayoutChoice.triforce)
+      Text(L("Wii Remote")).tag(LayoutChoice.pad(.wiiRemote))
+      Text(L("Wii Remote (Sideways)")).tag(LayoutChoice.pad(.wiiRemoteSideways))
+      Text(L("Wii + Classic Controller")).tag(LayoutChoice.pad(.wiiClassic))
     }
     .pickerStyle(.menu)
   }
