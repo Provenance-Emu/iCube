@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Metal
+import PVSlangRuntime
 import XCTest
 @testable import iCube
 

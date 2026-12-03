@@ -2,24 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import PVLibrarySnapshot
 
-/// `Apps/<scheme>.json` in the shared drop box: what one app tells its siblings
-/// about itself (see `EcosystemHandoff`). A sender reads the recipient's file
-/// to decide between a direct hand-off and the share sheet.
-struct EcosystemPresence: Codable, Equatable, Sendable {
-  var version: Int
-  var scheme: String
-  var bundleID: String
-  var appVersion: String
-  var build: String
-  /// Highest hand-off version this app receives. 0: it does not receive.
-  var handoff: Int
-  /// Hand-off kinds it receives.
-  var accepts: [String]
-  /// System ids it takes games for. Empty: any system.
-  var systems: [String]
-  var updated: Date
+typealias EcosystemPresence = PVLibrarySnapshot.EcosystemPresence
 
+extension EcosystemPresence {
   /// Can this app take a hand-off of `kind` for `system` from this build?
   /// A game with no system id (`system` nil) is not held back by the list.
   func accepts(kind: String, system: String?) -> Bool {

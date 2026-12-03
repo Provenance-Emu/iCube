@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import PVSlangRuntime
 #if canImport(Zip)
 import Zip
 #endif
@@ -18,6 +19,7 @@ public enum ZipCompiledShaderContainer {
 
     /// The specified path is not a valid archive.
     case invalidArchive
+    case invalidLUTName
 
     /// The specified path is missing shader.json.
     case missingCompiledShader
@@ -150,7 +152,7 @@ public enum ZipCompiledShaderContainer {
           }
         }
       }
-      throw CompiledShaderContainerError.invalidLUTName
+      throw Error.invalidLUTName
     }
   }
 }

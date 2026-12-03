@@ -25,6 +25,9 @@ for name in ("PVSyncRules", "PVWebServer", "PVContinuity", "PVRemoteLibrary", "P
     target = sources / name
     if not target.exists():
         target.symlink_to(args.checkouts.resolve() / name / "Sources" / name, target_is_directory=True)
+reader = sources / "PVSignedCloudEntitlements"
+if not reader.exists():
+    reader.symlink_to(args.checkouts.resolve() / "PVCloudSync/Sources/PVSignedCloudEntitlements", target_is_directory=True)
 host = sources / "Host"
 host.mkdir(exist_ok=True)
 for name in ("ContinuityLibraryBrowseController.swift", "ContinuityPaths.swift", "ICubeContinuityFileProvider.swift"):
@@ -83,7 +86,8 @@ let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v
     .target(name: "PVRemoteLibrary", dependencies: ["PVSystems"]),
     .target(name: "PVWebServer", resources: [.process("Resources")]),
     .target(name: "PVContinuity", dependencies: ["PVSyncRules", "PVWebServer"]),
-    .target(name: "Host", dependencies: ["PVContinuity", "PVSyncRules", "ContinuityKit", "PVRemoteLibrary", "PVSystems"]),
+    .target(name: "PVSignedCloudEntitlements"),
+    .target(name: "Host", dependencies: ["PVSignedCloudEntitlements", "PVContinuity", "PVSyncRules", "ContinuityKit", "PVRemoteLibrary", "PVSystems"]),
     .testTarget(name: "ControllerTests", dependencies: ["Host", "PVContinuity", "ContinuityKit"], path: "Tests")
 ''' + extra_targets + "])\n")
 print(f"Harness: {scratch}", flush=True)

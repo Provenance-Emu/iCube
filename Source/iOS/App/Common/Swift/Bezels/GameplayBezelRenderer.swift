@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import MetalKit
+import PVSlangRuntime
 import SkinKitBezels
 import UIKit
 
@@ -41,7 +42,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   }
 
   /// A scene ready to draw: SkinKit's description of it, its filter chain and a plain chain for the tube.
-  typealias Loaded = (scene: TVBezelScene, chain: FilterChain, plain: FilterChain)
+  typealias Loaded = (scene: TVBezelScene, chain: FilterChain, plain: MetalPictureCompositor)
 
   /// How many frames in a row may fail to encode before the scene is given up. A chain that is still preparing
   /// its next frame fails for a frame or two; a second of failures is not that.
@@ -152,7 +153,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     do {
       let container = try ZipCompiledShaderContainer.Decoder(url: url)
       defer { container.removeExtractedFiles() }
-      let chain = try FilterChain(device: device)
+      let chain = try FilterChain(iCubeDevice: device)
       var textures: [String: MTLTexture] = [:]
       if let png = scene.borderPNG {
         guard container.shader.luts.contains(where: { $0.name == TVBezelShader.borderTextureName }) else { return nil }
@@ -164,7 +165,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       for (name, value) in scene.values {
         chain.setValue(CGFloat(value), forParameterName: name)
       }
-      return (scene, chain, try FilterChain(device: device, plainPicturePipeline: true))
+      return (scene, chain, try MetalPictureCompositor(device: device, pixelFormat: .bgra8Unorm))
     } catch {
       NSLog("[Bezels] Could not load %@: %@", scene.presetID, String(describing: error))
       return nil
@@ -212,24 +213,32 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       let gameSize = sourceRect.size
       let bounds = CGRect(origin: .zero, size: tubeSize)
       let gameRect = ICubeBezels.gameRect(gameSize: gameSize, tube: tubeSize, stretches: request.stretchesPicture)
-      let first = pictureFilter ?? plain
-      first.setOutputPixelFormat(tube.pixelFormat)
-      first.drawableSize = tubeSize
-      first.outputRect = gameRect
       if let pictureFilter {
+        pictureFilter.setOutputPixelFormat(tube.pixelFormat)
+        pictureFilter.drawableSize = tubeSize
+        pictureFilter.outputRect = gameRect
         pictureFilter.setSourceRect(sourceRect, aspect: gameSize)
         guard pictureFilter.render(sourceTexture: game, commandBuffer: commandBuffer,
                                    renderPassDescriptor: Self.pass(tube), flipVertically: flip) else { return false }
       } else {
-        guard plain.renderPlainPicture(game, rect: sourceRect, flip: flip, commandBuffer: commandBuffer,
-                                       descriptor: Self.pass(tube)) else { return false }
+        var compositor = plain
+        if plain.pixelFormat != tube.pixelFormat {
+          guard let replacement = try? MetalPictureCompositor(device: target.device, pixelFormat: tube.pixelFormat) else { return false }
+          loaded = (scene, chain, replacement)
+          compositor = replacement
+        }
+        guard compositor.render(game, sourceRect: sourceRect, destination: gameRect, flipVertically: flip,
+                                commandBuffer: commandBuffer, renderPassDescriptor: Self.pass(tube)) else { return false }
       }
+      #if DEBUG
+      chain.applyICubeDiagnostics()
+      #endif
       chain.setOutputPixelFormat(target.pixelFormat)
       chain.drawableSize = size
       chain.outputRect = viewport
       chain.setSourceRect(bounds, aspect: tubeSize)
       guard chain.render(sourceTexture: tube, commandBuffer: commandBuffer, renderPassDescriptor: Self.pass(target),
-                         requiresShader: true) else { return false }
+                         requireCompleteFrame: true) else { return false }
 
       picture = Self.projectPicture(gameRect, tubeSize: tubeSize, aperture: tubeInDrawable, drawableSize: size)
       pictureCommandBuffer = commandBuffer

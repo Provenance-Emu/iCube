@@ -1,6 +1,12 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import CoreGraphics
+import Foundation
+@preconcurrency import Metal
+import MetalKit
+import PVSlangRuntime
+
 // D16 follow-up: real per-preset preview thumbnails for `ShaderQuickPickerView`.
 //
 // `DOLShaderPostProcessor` is a singleton bound to the one live render pipeline —
@@ -39,10 +45,6 @@
 // `onRealWorkCompleted` plumbing below and in `ShaderPreviewCache`, which keeps
 // the concurrency-limiting slot held until the abandoned work actually finishes,
 // not merely until the caller stops waiting for it.
-import CoreGraphics
-import Foundation
-@preconcurrency import Metal
-import MetalKit
 
 enum ShaderPreviewRenderer {
   /// Every preview — hero or grid card — renders at this one fixed size, so the
@@ -185,7 +187,7 @@ enum ShaderPreviewRenderer {
       }
       defer { container.removeExtractedFiles() }
 
-      guard let filter = try? FilterChain(device: device) else { return nil }
+      guard let filter = try? FilterChain(iCubeDevice: device) else { return nil }
       do {
         try filter.setCompiledShader(container)
       } catch {

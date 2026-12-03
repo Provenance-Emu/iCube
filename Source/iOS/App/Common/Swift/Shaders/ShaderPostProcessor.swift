@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import Metal
 import MetalKit
+import PVSlangRuntime
 
 @objc(DOLShaderPostProcessor) final class DOLShaderPostProcessor: NSObject, ObservableObject {
   @objc static let shared = DOLShaderPostProcessor()
@@ -140,7 +141,7 @@ import MetalKit
     if self.device?.registryID != device.registryID {
       self.device = device
       do {
-        filter = try FilterChain(device: device)
+        filter = try FilterChain(iCubeDevice: device)
       } catch {
         filter = nil
         report(String(format: L("Screen filters are unavailable: %@"), "\(error)"))
@@ -365,7 +366,7 @@ import MetalKit
       do {
         let container = try ZipCompiledShaderContainer.Decoder(url: url)
         defer { container.removeExtractedFiles() }
-        let chain = try FilterChain(device: device)
+        let chain = try FilterChain(iCubeDevice: device)
         try chain.setCompiledShader(container)
         for (name, value) in values {
           chain.setValue(CGFloat(value), forParameterName: name)
@@ -403,6 +404,7 @@ import MetalKit
     // print("[Shaders] Swift: render begin hasShader=\(filter.hasShader) src=\(Int(srcSize.width))x\(Int(srcSize.height)) dst=\(Int(dstSize.width))x\(Int(dstSize.height)) fmt src=\(source.pixelFormat.rawValue) dst=\(dst.pixelFormat.rawValue)")
 
     #if DEBUG
+    activeFilter?.applyICubeDiagnostics()
     // Debug checkerboard: bypass compiled shader and draw a known pattern
     if let filter = activeFilter ?? filter, UserDefaults.standard.bool(forKey: "shader_debug_checker") {
       if debugChecker == nil { debugChecker = makeCheckerTexture() }
