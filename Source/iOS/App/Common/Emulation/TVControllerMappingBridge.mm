@@ -610,13 +610,12 @@ static bool MigrateTouchscreenTriforce(Common::IniFile& ini, int port, bool fres
   // A mapping kept from before the overlay had a Microphone button (or a user profile without
   // the line) leaves `Microphone/Button` empty; bind it so the on-screen button works.
   RepairTouchscreenMicrophone(port);
+  cfg->SaveConfig();
   const std::string path = File::GetUserPath(D_CONFIG_IDX) + "GCPadNew.ini";
   Common::IniFile saved;
   saved.Load(path);
   if (MigrateTouchscreenTriforce(saved, port, fresh_profile, used_defaults))
     saved.Save(path);
-  else
-    cfg->SaveConfig();
 }
 
 + (void)saveGCPadConfig
