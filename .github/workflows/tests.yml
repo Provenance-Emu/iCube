@@ -365,13 +365,17 @@ jobs:
         if: steps.run_tests.outcome == 'success'
         run: |
           set -euo pipefail
-          for test in testPlainMultipassAndResize testCabinetComposite; do
-            xcrun xcresulttool export attachments \
-              --path "$RUNNER_TEMP/iCubeTests.xcresult" \
-              --test-id "MetalOutputBaselineTests/$test()" \
-              --output-path "$RUNNER_TEMP/metal-output/$test"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/iCubeTests.xcresult" \
+            --test-id MetalOutputBaselineTests --output-path "$RUNNER_TEMP/metal-export"
+          mkdir -p "$RUNNER_TEMP/metal-output"
+          cd "$RUNNER_TEMP/metal-export"
+          jq -r '.[] | .attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' manifest.json |
+            while IFS=$'\t' read -r blob suggested; do
+              cp "$blob" "$RUNNER_TEMP/metal-output/${suggested%%_*}.bgra"
+            done
+          for sample in plain-32x24 multipass-32x24 resized-80x48 vga-monitor-320x180; do
+            test -s "$RUNNER_TEMP/metal-output/$sample.bgra"
           done
-          test "$(find "$RUNNER_TEMP/metal-output" -name '*.bgra' | wc -l | tr -d ' ')" = 4
 
       - name: Upload rendered Metal samples
         if: steps.run_tests.outcome == 'success'
