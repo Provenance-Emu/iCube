@@ -918,7 +918,7 @@ let project = Project(
         // Common/Swift/Controllers/PhysicalProfile/ICubePhysicalProfile.swift.
         .remote(url: "https://github.com/Provenance-Emu/PVSlangRuntime.git", requirement: .exact("1.0.0")), // Verified source f2d6a8f0e8f31e2ce88576d76bbd59592b667681
         .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.4.0")),
-        .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.1.0")),
+        .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.2.0")),
         // SystemIdentifier and per-system metadata, and game metadata + artwork lookup keyed on it.
         // Shared with Provenance and iFly; both resolve to prebuilt frameworks. PVLookup ships no
         // database bytes: see databases.lock.json and the "Fetch Lookup Databases" phase. Its
