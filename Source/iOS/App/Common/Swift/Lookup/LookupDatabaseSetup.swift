@@ -18,11 +18,6 @@ enum LookupDatabaseSetup {
   static let folderName = "LookupDatabases"
 
   static func configure(in bundle: Bundle = .main) {
-    // No folder in the bundle means the fetch phase did not run; lookups then find nothing.
-    guard let folder = bundle.url(forResource: folderName, withExtension: nil),
-          let databases = Bundle(url: folder) else { return }
-    LookupDatabases.configure(Dictionary(uniqueKeysWithValues: LookupDatabase.allCases.map {
-      ($0, LookupDatabaseSource.bundled(databases, resource: $0.defaultResourceName))
-    }))
+    LookupDatabases.configureBundledResources(in: bundle, folderName: folderName)
   }
 }
