@@ -263,6 +263,13 @@ def build(kind):
             [("gc.r", (0, 0, 96, 44), "trigger"), ("gc.z", (8, 52, 80, 44))], "trailing")
         one("gcStart", "gc.start", (70, 44), edge="center")
         one("gcMicrophone", "gc.mic", (70, 44), lift=52, edge="center", visible={"flag": "microphone"})
+        # Triforce arcade titles: Coin, Service and Test (SkinKit std.arcadeService). Shown only with the
+        # host's "triforce" flag; its buttons also need the input.arcade.* capabilities. Clear of the
+        # shoulders in portrait, above Start and the Microphone in landscape. Each button's hit frame
+        # stays at least 44 pt (service and test are 24% of 184 wide, 72% of 64 tall).
+        arcade = add("gcArcadeService", (184, 64), 0, 356, [], "center", landscape_lift=104,
+                     visible={"flag": "triforce"})
+        arcade["children"] = [{"use": "std.arcadeService", "id": "gc.arcade"}]
     elif kind == "wiiRemote":
         # The pointer must be first so physical controls take precedence above it.
         groups.append({"type": "group", "id": "wiiIRPad", "layout": {"inset": fixed(24)}, "children": [
@@ -320,7 +327,8 @@ def build(kind):
 
     return {"formatVersion": "2.0", "identifier": "com.icube.default." + kind,
             "name": "iCube " + kind, "author": "iCube", "gameTypes": ["ngc" if kind == "gameCube" else "wii"],
-            "requires": ["layout.anchors", "shapes.parametric", "shapes.path", "paint.gradients", "effects.shadow", "text", "tokens", "states", "controls.dpad", "controls.thumbstick", "controls.touchSurface"],
+            "requires": ["layout.anchors", "shapes.parametric", "shapes.path", "paint.gradients", "effects.shadow", "text", "tokens", "states", "controls.dpad", "controls.thumbstick", "controls.touchSurface"]
+            + (["parts", "parts.std@2.2", "inputs.semantic"] if kind == "gameCube" else []),
             "reference": {"shortSide": 390, "minScale": 1, "maxScale": 1 if kind == "wiiRemoteSideways" else 1.35},
             "bake": {"traits": ["iphone.standard", "iphone.edgeToEdge", "ipad.standard"]},
             "tokens": palette(kind), "root": {"type": "group", "id": "canvas", "children": guides + groups}}

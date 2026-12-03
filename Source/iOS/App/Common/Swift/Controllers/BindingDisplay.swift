@@ -52,7 +52,7 @@ enum BindingDisplay {
   /// Buttons, sticks and triggers the overlay draws.
   private static func onScreenControl(_ id: Int) -> String? {
     switch id {
-    // GameCube (BUTTON_A = 0 … BUTTON_MIC = 22).
+    // GameCube (BUTTON_A = 0 … BUTTON_TRIFORCE_COIN = 25).
     case 0: return "A"
     case 1: return "B"
     case 2: return L("Start")
@@ -65,6 +65,9 @@ enum BindingDisplay {
     case 20: return "L"
     case 21: return "R"
     case 22: return L("Microphone")
+    case 23: return L("Test")
+    case 24: return L("Service")
+    case 25: return L("Coin")
     // Wii Remote (WIIMOTE_BUTTON_A = 100 … WIIMOTE_RIGHT = 110).
     case 100: return "A"
     case 101: return "B"

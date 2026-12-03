@@ -27,13 +27,17 @@ enum DefaultSkin2Pad {
     return document
   }
 
-  static func environment(canvas: CGSize, safeArea: UIEdgeInsets, flags: Set<String>, isPad: Bool? = nil) -> Skin2Environment {
+  /// `capabilities` are the SkinKit `input.<name>` semantic inputs the running game takes
+  /// (`SkinSemanticInput.capabilities`); the resolver and the view must see the same set.
+  static func environment(canvas: CGSize, safeArea: UIEdgeInsets, flags: Set<String>, isPad: Bool? = nil,
+                          capabilities: Set<String> = []) -> Skin2Environment {
     let pad = isPad ?? (UIDevice.current.userInterfaceIdiom == .pad)
     return Skin2Environment(size: Skin2Size(width: canvas.width, height: canvas.height),
                             safeArea: Skin2Insets(top: safeArea.top, left: safeArea.left,
                                                   bottom: safeArea.bottom, right: safeArea.right),
                             device: pad ? .ipad : .iphone,
-                            displayType: pad || safeArea == .zero ? .standard : .edgeToEdge, flags: flags)
+                            displayType: pad || safeArea == .zero ? .standard : .edgeToEdge, flags: flags,
+                            capabilities: capabilities)
   }
 
   /// The bundled pads retain iCube's usable-width policy, including the Duo status column.
@@ -159,6 +163,8 @@ enum DefaultSkin2Pad {
     let regionTop = environment.orientation == .portrait
       ? safe.top + usableWidth * 3 / 4 + 8 * unit : max(safe.top, 8) + 8
     let top = max(regionTop, bottom - 420 * unit)
+    let compactArcade = environment.orientation == .portrait && environment.flags.contains("triforce")
+      && regionTop > bottom - 420 * unit
     for index in document.root.children.indices {
       var node = document.root.children[index]
       switch node.id {
@@ -172,7 +178,15 @@ enum DefaultSkin2Pad {
                                               bottom: .pt((max(safe.bottom, 8) + 6) / unit), right: .pt(safe.right / unit))
       case "wiiIRPad":
         node.layout?.inset = Skin2EdgeLengths(uniform: .pt(24 / unit))
+      case "gcArcadeService" where compactArcade:
+        node.layout?.offset?.y = .pt((regionTop - bottom) / unit + 64)
       case "gcLeftShoulder", "gcRightShoulder":
+        if compactArcade {
+          // Leave the centre 184 pt for the arcade panel. Shoulder controls use fractional widths.
+          let guideWidth = environment.size.width - max(safe.left, 8) - max(safe.right, 8) - 16
+          let sideWidth = (guideWidth / unit - 184) / 2 - 2
+          node.layout?.size?.width = .pt(min(96, max(44, sideWidth)))
+        }
         let height = (node.id == "gcLeftShoulder" ? 44.0 : 96.0) * unit
         let band = (node.id == "gcLeftShoulder" ? 296.0 : 346.0) * unit
         let desiredTop = max(top, bottom - band)
@@ -219,6 +233,7 @@ final class DefaultSkin2Input: ObservableObject, Skin2InputSink {
   let deviceId: Int
   private let writeButton: (Int, Bool) -> Void
   private let writeAxis: (Int, Float) -> Void
+  private let resetSystem: () -> Void
   private var bridge = Skin2InputBridge()
   private var triggers: [String: Int] = [:]
   private var hapticPresses: Set<String> = []
@@ -228,12 +243,13 @@ final class DefaultSkin2Input: ObservableObject, Skin2InputSink {
   @MainActor
   init(padKind: TouchOverlayPadKind, deviceId: Int,
        writeButton: ((Int, Bool) -> Void)? = nil, writeAxis: ((Int, Float) -> Void)? = nil,
-       playHaptic: (@MainActor (TouchHapticEvent) -> Void)? = nil) {
+       playHaptic: (@MainActor (TouchHapticEvent) -> Void)? = nil, resetSystem: (() -> Void)? = nil) {
     self.padKind = padKind
     self.deviceId = deviceId
     self.playHaptic = playHaptic ?? TouchOverlayHaptics.play
     self.writeButton = writeButton ?? { TCManagerInterface.setButtonStateFor($0, controller: deviceId, state: $1) }
     self.writeAxis = writeAxis ?? { TCManagerInterface.setAxisValueFor($0, controller: deviceId, value: $1) }
+    self.resetSystem = resetSystem ?? { TVEmulationBridge.resetSystem() }
   }
 
   @MainActor
@@ -274,6 +290,13 @@ final class DefaultSkin2Input: ObservableObject, Skin2InputSink {
   func release(_ input: String) { set(input, pressed: false) }
 
   private func set(_ input: String, pressed: Bool) {
+    if let semantic = SkinSemanticInput.action(for: input, padKind: padKind) {
+      switch semantic {
+      case .button(let id): writeButton(id, pressed)
+      case .reset: if pressed { resetSystem() }
+      }
+      return
+    }
     let directions = ["up", "down", "left", "right"]
     if let direction = directions.firstIndex(of: input.lowercased()),
        case .dpad(let base) = SkinInputMap.dpad(padKind: padKind) {
@@ -326,7 +349,7 @@ struct DefaultSkin2Canvas: View {
   var body: some View {
     Skin2SkinView(document: document, device: environment.device, displayType: environment.displayType, flags: environment.flags, edits: edits, playsHaptics: false,
                   onInput: { input.handle($0) }, onReleaseAll: { input.releaseAll() },
-                  safeAreaOverride: environment.safeArea)
+                  safeAreaOverride: environment.safeArea, capabilities: environment.capabilities)
       .id(inputEnabled)
       .allowsHitTesting(inputEnabled)
       .onChange(of: inputEnabled) { _, enabled in if !enabled { input.releaseAll() } }

@@ -61,6 +61,8 @@ enum TouchOverlayOrientation: String, CaseIterable, Codable, Sendable {
 enum TouchOverlayGroup: String, CaseIterable, Codable, Sendable {
   // GameCube
   case gcDpad, gcMainStick, gcCStick, gcFaceButtons, gcLeftShoulder, gcRightShoulder, gcStart, gcMicrophone
+  // GameCube, Triforce arcade titles only: the Coin, Service and Test panel (`std.arcadeService`).
+  case gcArcadeService
   // Wii Remote, upright
   case wiiDpad, wiiAB, wiiOneTwo, wiiMinusPlusHome, wiiIRPad
   // Wii Remote, sideways
@@ -145,6 +147,7 @@ enum TouchOverlayEditMode: Equatable, Sendable, CaseIterable {
 enum TouchOverlayButtonID {
   static let gcA = 0, gcB = 1, gcStart = 2, gcX = 3, gcY = 4, gcZ = 5
   static let gcDpadUp = 6, gcMainStick = 10, gcCStick = 15, gcTriggerL = 20, gcTriggerR = 21, gcMic = 22
+  static let gcTriforceTest = 23, gcTriforceService = 24, gcTriforceCoin = 25
   static let wiiA = 100, wiiB = 101, wiiMinus = 102, wiiPlus = 103, wiiHome = 104, wiiOne = 105, wiiTwo = 106
   static let wiiDpadUp = 107
   static let nunchukC = 200, nunchukZ = 201, nunchukStick = 202

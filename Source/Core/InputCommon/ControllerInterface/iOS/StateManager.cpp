@@ -47,6 +47,9 @@ StateManager::StateManager()
     state.PopulateAxis(ButtonType::TRIGGER_L);
     state.PopulateAxis(ButtonType::TRIGGER_R);
     state.PopulateButton(ButtonType::BUTTON_MIC);
+    state.PopulateButton(ButtonType::BUTTON_TRIFORCE_TEST);
+    state.PopulateButton(ButtonType::BUTTON_TRIFORCE_SERVICE);
+    state.PopulateButton(ButtonType::BUTTON_TRIFORCE_COIN);
 
     m_controllers.push_back(state);
   }

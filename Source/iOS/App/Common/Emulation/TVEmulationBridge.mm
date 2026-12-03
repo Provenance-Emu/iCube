@@ -988,6 +988,11 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
   return Core::System::GetInstance().IsWii();
 }
 
++ (BOOL)isCurrentSystemTriforce
+{
+  return Core::System::GetInstance().IsTriforce();
+}
+
 + (float)currentDrawAspectRatio
 {
   if (g_presenter)

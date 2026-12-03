@@ -527,6 +527,7 @@ final class ControllerManager: NSObject, ObservableObject {
   func prepareForBoot(isWii: Bool) {
     let state = ControllerStateStore.shared.snapshot(isWiiSystem: isWii)
     let clearedRemoteSlots = assignmentService.prepareForBoot(state, pinned: pinnedSlots)
+    TVControllerMappingBridge.repairSavedTouchscreenTriforceBindings()
     for slot in clearedRemoteSlots { unpin(slot.system, player: slot.playerZeroBased) }
     Self.refreshRemotePointer()
   }

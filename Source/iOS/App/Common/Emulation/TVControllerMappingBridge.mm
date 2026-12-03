@@ -5,6 +5,8 @@
 #import "DOLPhysicalProfileBridge.h"
 
 // Dolphin includes
+#include <algorithm>
+#include <iterator>
 #include <unordered_set>
 #include "Common/FileSearch.h"
 #include "Common/FileUtil.h"
@@ -468,6 +470,76 @@ static bool RepairTouchscreenMicrophone(int port)
   return true;
 }
 
+// The Triforce lines of the bundled Data/Sys/Profiles/GCPad/Touchscreen.ini (ButtonType.h
+// BUTTON_TRIFORCE_TEST, _SERVICE, _COIN), in the GCPad Triforce group's order: Test, Service, Coin.
+static constexpr const char* kTouchscreenTriforceExpressions[] = {"`Button 23`", "`Button 24`",
+                                                                  "`Button 25`"};
+
+// Binds each unbound Triforce switch to its on-screen button, so a skin's arcade service panel
+// works with a mapping saved before the touchscreen had them. A bound switch keeps the user's
+// binding. Does not save; returns whether it changed anything.
+static bool RepairTouchscreenTriforce(int port, bool usedDefaults)
+{
+  auto* cfg = Pad::GetConfig();
+  auto* pad = cfg ? cfg->GetController(port) : nullptr;
+  auto* triforce = Pad::GetGroup(port, PadGroup::Triforce);
+  if (!pad || !triforce)
+    return false;
+  bool changed = false;
+  {
+    const auto lock = ControllerEmu::EmulatedController::GetStateLock();
+    const size_t count =
+        std::min(triforce->controls.size(), std::size(kTouchscreenTriforceExpressions));
+    for (size_t i = 0; i < count; ++i)
+    {
+      const auto& ref = triforce->controls[i]->control_ref;
+      if (!usedDefaults && ref && !ref->GetExpression().empty())
+        continue;
+      triforce->SetControlExpression(static_cast<int>(i), kTouchscreenTriforceExpressions[i]);
+      changed = true;
+    }
+  }
+  if (!changed)
+    return false;
+  pad->UpdateReferences(g_controller_interface);
+  NSLog(@"[iCube][Input] GCPad%d: Triforce switches bound to the touchscreen", port + 1);
+  return true;
+}
+
+// Persist the migration alongside the mapping. An empty switch in a migrated mapping is a
+// user choice; replacing the configuration with an older file brings its migration state too.
+static constexpr const char* kArcadeMigrationKey = "iCube/TouchscreenArcadeV1";
+
+static bool MigrateTouchscreenTriforce(Common::IniFile& ini, int port, bool freshProfile,
+                                       bool usedDefaults)
+{
+  auto* pad = Pad::GetConfig()->GetController(port);
+  if (!pad || !IsTouchscreenDevice(pad->GetDefaultDevice()))
+    return false;
+  auto* section = ini.GetOrCreateSection(pad->GetName());
+  if (!freshProfile && section->Exists(kArcadeMigrationKey))
+    return false;
+  RepairTouchscreenTriforce(port, usedDefaults);
+  pad->SaveConfig(section);
+  section->Set(kArcadeMigrationKey, true);
+  return true;
+}
+
++ (void)repairSavedTouchscreenTriforceBindings
+{
+  auto* cfg = Pad::GetConfig();
+  if (!cfg)
+    return;
+  const std::string path = File::GetUserPath(D_CONFIG_IDX) + "GCPadNew.ini";
+  Common::IniFile ini;
+  ini.Load(path);
+  bool changed = false;
+  for (int port = 0; port < cfg->GetControllerCount(); ++port)
+    changed |= MigrateTouchscreenTriforce(ini, port, false, false);
+  if (changed)
+    ini.Save(path);
+}
+
 + (void)assignTouchscreenToGCPort:(NSInteger)portOneBased
 {
   if (portOneBased < 1 || portOneBased > 4)
@@ -499,8 +571,9 @@ static bool RepairTouchscreenMicrophone(int port)
   // changes device or has no mapping, so a touch mapping the user edited survives a re-bind (and
   // the boot pass, which offers Pad 1 to the Touchscreen at every launch).
   const bool rebinding = !(pad->GetDefaultDevice() == dq);
-  bool loaded_profile = false;
-  if (rebinding || !ControllerHasAnyBoundControl(pad))
+  bool used_defaults = false;
+  const bool fresh_profile = rebinding || !ControllerHasAnyBoundControl(pad);
+  if (fresh_profile)
   {
     const std::string sysDir = pad->GetConfig()->GetSysProfileDirectoryPath();
     const std::string userDir = pad->GetConfig()->GetUserProfileDirectoryPath();
@@ -514,15 +587,16 @@ static bool RepairTouchscreenMicrophone(int port)
     if (File::Exists(userProfile) && ini.Load(userProfile))
     {
       pad->LoadConfig(ini.GetOrCreateSection("Profile"));
-      loaded_profile = true;
     }
     else if (File::Exists(sysProfile) && ini.Load(sysProfile))
     {
       pad->LoadConfig(ini.GetOrCreateSection("Profile"));
-      loaded_profile = true;
     }
-    if (!loaded_profile)
+    else
+    {
       pad->LoadDefaults(g_controller_interface);
+      used_defaults = true;
+    }
   }
 
   {
@@ -536,7 +610,12 @@ static bool RepairTouchscreenMicrophone(int port)
   // A mapping kept from before the overlay had a Microphone button (or a user profile without
   // the line) leaves `Microphone/Button` empty; bind it so the on-screen button works.
   RepairTouchscreenMicrophone(port);
-  Pad::GetConfig()->SaveConfig();
+  cfg->SaveConfig();
+  const std::string path = File::GetUserPath(D_CONFIG_IDX) + "GCPadNew.ini";
+  Common::IniFile saved;
+  saved.Load(path);
+  if (MigrateTouchscreenTriforce(saved, port, fresh_profile, used_defaults))
+    saved.Save(path);
 }
 
 + (void)saveGCPadConfig

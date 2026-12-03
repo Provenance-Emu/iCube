@@ -51,6 +51,43 @@ enum SkinAction: Equatable {
   case quickLoad
 }
 
+/// What a SkinKit semantic input (`arcade.coin1`, `console.reset`) does in iCube. A format 2 control
+/// with one of these inputs is drawn only when the host offers `input.<name>` (see `capabilities`).
+enum SkinSemanticInput: Equatable {
+  /// A held switch on the GameCube pad: the Triforce Test, Service and Coin switches.
+  case button(id: Int)
+  /// The console's Reset button, on press only.
+  case reset
+
+  static let arcadeCoin = "arcade.coin1"
+  static let arcadeService = "arcade.service"
+  static let arcadeTest = "arcade.test"
+  static let consoleReset = "console.reset"
+
+  /// The semantic inputs the running game can take: a Triforce title has the arcade switches and no
+  /// console Reset; a GameCube or Wii title has Reset.
+  static func inputs(isTriforce: Bool) -> [String] {
+    isTriforce ? [arcadeCoin, arcadeService, arcadeTest] : [consoleReset]
+  }
+
+  /// `inputs(isTriforce:)` as SkinKit capabilities (`input.<name>`).
+  static func capabilities(isTriforce: Bool) -> Set<String> {
+    Set(inputs(isTriforce: isTriforce).map { "input." + $0 })
+  }
+
+  /// The action for a semantic input name; nil for any other name. The Triforce switches are GameCube
+  /// pad inputs, so they act only on the GameCube pad.
+  static func action(for name: String, padKind: TouchOverlayPadKind) -> SkinSemanticInput? {
+    switch name {
+    case consoleReset: return .reset
+    case arcadeCoin where padKind == .gameCube: return .button(id: TouchOverlayButtonID.gcTriforceCoin)
+    case arcadeService where padKind == .gameCube: return .button(id: TouchOverlayButtonID.gcTriforceService)
+    case arcadeTest where padKind == .gameCube: return .button(id: TouchOverlayButtonID.gcTriforceTest)
+    default: return nil
+    }
+  }
+}
+
 /// Pure mapping from skin input names to the touch overlay's control kinds. The raw
 /// `TCButtonType` ids come from `TouchOverlayButtonID`, so they match the xib pads and
 /// the Touchscreen.ini profiles.

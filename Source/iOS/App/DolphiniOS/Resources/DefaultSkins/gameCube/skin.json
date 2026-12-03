@@ -17,7 +17,10 @@
     "states",
     "controls.dpad",
     "controls.thumbstick",
-    "controls.touchSurface"
+    "controls.touchSurface",
+    "parts",
+    "parts.std@2.2",
+    "inputs.semantic"
   ],
   "reference": {
     "shortSide": 390,
@@ -3432,6 +3435,45 @@
         "visible": {
           "flag": "microphone"
         }
+      },
+      {
+        "type": "group",
+        "id": "gcArcadeService",
+        "layout": {
+          "size": {
+            "width": 184,
+            "height": 64
+          },
+          "anchor": {
+            "to": "#centerColumn",
+            "x": "center",
+            "y": "bottom"
+          },
+          "offset": {
+            "x": 0,
+            "y": -356
+          }
+        },
+        "children": [
+          {
+            "use": "std.arcadeService",
+            "id": "gc.arcade"
+          }
+        ],
+        "visible": {
+          "flag": "triforce"
+        },
+        "when": [
+          {
+            "orientation": "landscape",
+            "layout": {
+              "offset": {
+                "x": 0,
+                "y": -104
+              }
+            }
+          }
+        ]
       }
     ]
   }

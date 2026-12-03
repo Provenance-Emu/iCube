@@ -215,6 +215,8 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 
 // System Detection
 + (BOOL)isCurrentSystemWii;
+/// A Triforce arcade title is running (its Test, Service and Coin switches come from the GC pad).
++ (BOOL)isCurrentSystemTriforce;
 + (float)currentDrawAspectRatio;
 /// The game picture's rectangle inside the frame the core draws, in frame pixels (origin top left),
 /// or CGRectNull with no game running. The frame is the size of the render view, so on a view that
