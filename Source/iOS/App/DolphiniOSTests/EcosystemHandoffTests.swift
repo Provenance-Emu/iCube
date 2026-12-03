@@ -180,7 +180,10 @@ final class EcosystemHandoffTests: XCTestCase {
 
     try stage([iso], to: "dolphinios", from: "provenance", fileManager: observer)
 
-    XCTAssertEqual(during, [".H1.staging"])
+    let staging = try XCTUnwrap(during.first)
+    XCTAssertEqual(during.count, 1)
+    XCTAssertTrue(staging.hasPrefix(".H1."))
+    XCTAssertTrue(staging.hasSuffix(".staging"))
     XCTAssertEqual(pendingDuring, 0)
     XCTAssertEqual(names(in: inbox("dolphinios")), ["H1"])
     XCTAssertEqual(EcosystemHandoffInbox.pending(root: root).map(\.manifest.id), ["H1"])
@@ -471,11 +474,18 @@ final class EcosystemHandoffTests: XCTestCase {
       ofItemAtPath: deadStaging.path
     )
     try seed("Handoff/provenance/.LIVE.staging/files/a.iso", in: root)
+    // A legacy staging directory with its manifest identifies this app as the sender.
+    let owned = try stage([iso], id: "OWNED", now: old)
+    let ownedStaging = inbox("provenance").appendingPathComponent(".OWNED.staging")
+    try fm.createDirectory(at: ownedStaging, withIntermediateDirectories: true)
+    try EcosystemHandoffManifest.encoder().encode(owned).write(to: ownedStaging.appendingPathComponent("manifest.json"))
+    try fm.removeItem(at: inbox("provenance").appendingPathComponent("OWNED"))
+    try fm.setAttributes([.modificationDate: old], ofItemAtPath: ownedStaging.path)
 
     let removed = EcosystemHandoffStager.collectGarbage(root: root, now: now)
 
     XCTAssertEqual(removed, 2)
-    XCTAssertEqual(names(in: inbox("provenance")), ["FRESH", ".LIVE.staging"])
+    XCTAssertEqual(names(in: inbox("provenance")), ["FRESH", ".DEAD.staging", ".LIVE.staging"])
     // Another app's hand-off is its sender's to remove, however old.
     XCTAssertEqual(names(in: inbox("dolphinios")), ["THEIRS"])
   }
