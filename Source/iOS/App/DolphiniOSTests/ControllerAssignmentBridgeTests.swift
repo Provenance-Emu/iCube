@@ -71,7 +71,7 @@ final class ControllerAssignmentBridgeTests: XCTestCase {
 
   // MARK: GameCube
 
-  func testBootRepairFillsOnlyMissingArcadeBindingsOnAnExistingTouchscreen() {
+  func testBootRepairFillsOnlyMissingArcadeBindingsOnAnExistingTouchscreen() throws {
     let group = 8 // PadGroup::Triforce
     func expressions() -> [String] {
       TVControllerMappingBridge.padControlExpressions(forGroup: Self.port, group: group) as [String]
@@ -88,12 +88,22 @@ final class ControllerAssignmentBridgeTests: XCTestCase {
     set(0, "")
     set(1, "`Button 7`")
     set(2, "")
+    let config = try XCTUnwrap(DolphinPaths.userDirectoryURL()).appendingPathComponent("Config/GCPadNew.ini")
+    let saved = try Data(contentsOf: config)
+    defer { try? saved.write(to: config, options: .atomic) }
+    // Exercise a mapping written by a build before the arcade migration existed.
+    let legacy = String(decoding: saved, as: UTF8.self).components(separatedBy: .newlines)
+      .filter { !$0.hasPrefix("iCube/TouchscreenArcadeV1") }.joined(separator: "\n")
+    try legacy.write(to: config, atomically: true, encoding: .utf8)
     TVControllerMappingBridge.repairSavedTouchscreenTriforceBindings()
     XCTAssertEqual(expressions(), [Self.unboundMarker, "`Button 7`", Self.unboundMarker])
 
     TVControllerMappingBridge.setDefaultDevice("iOS/3/Touchscreen", forGCPort: Self.port)
     TVControllerMappingBridge.repairSavedTouchscreenTriforceBindings()
     XCTAssertEqual(expressions(), ["`Button 23`", "`Button 7`", "`Button 25`"])
+    set(2, "")
+    TVControllerMappingBridge.repairSavedTouchscreenTriforceBindings()
+    XCTAssertEqual(expressions(), ["`Button 23`", "`Button 7`", Self.unboundMarker])
   }
 
   func test_padTakingATouchscreenPort_getsThePadProfile() throws {
