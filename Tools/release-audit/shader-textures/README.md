@@ -2,9 +2,10 @@
 
 Run `python3 Tools/release-audit/shader-textures/run.py` from the repository root
 on a Mac with Xcode/Metal toolchain and a working Metal device. It compiles the
-production FilterChain and its shader support files, creates a real default
-Metal library, renders synthetic compiled shader presets, waits for completed
-command buffers under Metal validation, and checks the resulting pixels.
+PVSlangRuntime source from the exact tag in the app manifest, loads its Metal
+resources, renders synthetic compiled shader presets, waits for completed
+command buffers under Metal validation, and checks the resulting pixels. To audit a
+release candidate, pass `--runtime-checkout /path/to/PVSlangRuntime`.
 
 The texture allocation, clear-buffer allocation and clear-encoder creation calls
 are redirected in a temporary copy to fault-injection helpers. Successful allocations still reach the real
