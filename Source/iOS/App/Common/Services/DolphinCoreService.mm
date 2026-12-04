@@ -362,8 +362,10 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
 {
   // Kill-safe PGO flush point. A long-running emulator force-killed by iOS while backgrounded
   // never runs willTerminate/atexit, so background is the reliable place to persist counters.
-  // No-op on a non-instrumented (shipping) core.
-  ICubePGOFlush();
+  // ICubePGOAvailable() reads the symbol lookup cached at launch, so a non-instrumented (shipping)
+  // core pays nothing here on the main thread (ICUBE-CM).
+  if (ICubePGOAvailable())
+    ICubePGOFlush();
 
   __block UIBackgroundTaskIdentifier archiveTask = UIBackgroundTaskInvalid;
   void (^endArchiveTask)(void) = ^{
