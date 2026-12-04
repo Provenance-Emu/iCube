@@ -15,12 +15,32 @@
 #include "PGOFlush.h"
 
 #include <dlfcn.h>
+#include <pthread.h>
 
 // dlsym takes the C symbol name WITHOUT the leading underscore the assembler adds, i.e. the name
 // exactly as written in C source. The C function __llvm_profile_write_file becomes the Mach-O
 // symbol ___llvm_profile_write_file; dlsym("__llvm_profile_write_file") looks it up correctly.
 typedef int (*icube_llvm_write_file_fn)(void);
 typedef void (*icube_llvm_set_filename_fn)(const char*);
+
+// Resolve __llvm_profile_write_file once per process. dlsym(RTLD_DEFAULT, ...) for a symbol that
+// is absent (every shipping build) walks the export trie of every loaded image before returning
+// NULL, and ICubePGOFlush runs on the main thread at every background entry and at exit. MetricKit
+// CPU reports then landed on this lookup (ICUBE-CM). The loaded images, and so the answer, do not
+// change after launch, so cache it.
+static icube_llvm_write_file_fn s_write_file;
+static pthread_once_t s_write_file_once = PTHREAD_ONCE_INIT;
+
+static void ICubePGOResolveWriteFile(void)
+{
+  s_write_file = (icube_llvm_write_file_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_write_file");
+}
+
+static icube_llvm_write_file_fn ICubePGOWriteFileFn(void)
+{
+  pthread_once(&s_write_file_once, ICubePGOResolveWriteFile);
+  return s_write_file;
+}
 
 void ICubePGOSetPath(const char* path)
 {
@@ -34,8 +54,7 @@ void ICubePGOSetPath(const char* path)
 
 int ICubePGOFlush(void)
 {
-  icube_llvm_write_file_fn write_file =
-      (icube_llvm_write_file_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_write_file");
+  icube_llvm_write_file_fn write_file = ICubePGOWriteFileFn();
   if (!write_file)
     return -1;  // not an instrumented build
   return write_file();
@@ -43,5 +62,5 @@ int ICubePGOFlush(void)
 
 int ICubePGOAvailable(void)
 {
-  return dlsym(RTLD_DEFAULT, "__llvm_profile_write_file") != 0;
+  return ICubePGOWriteFileFn() != 0;
 }
