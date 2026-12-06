@@ -5,10 +5,12 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "Common/CommonTypes.h"
 #include "Common/Config/Config.h"
+#include "Common/Config/Layer.h"
 #include "Common/FatFsUtil.h"
 #include "Core/Config/MainSettings.h"
 #include "Core/HW/EXI/EXI_DeviceSD.h"
@@ -46,6 +48,22 @@ struct Host
     Send(crc);
   }
 };
+
+/// The adapter reads the image named for the run when it is created, as it is at boot. The app
+/// running the tests gets back whatever it had there.
+std::unique_ptr<ExpansionInterface::CEXISD> AdapterForImage(const std::string& image)
+{
+  const auto layer = Config::GetLayer(Config::LayerType::CurrentRun);
+  const auto& location = Config::MAIN_GC_SD_CARD_PATH.GetLocation();
+  const std::optional<std::string> saved = layer->Get<std::string>(location);
+  Config::SetCurrent(Config::MAIN_GC_SD_CARD_PATH, image);
+  auto card = std::make_unique<ExpansionInterface::CEXISD>(Core::System::GetInstance());
+  if (saved)
+    Config::SetCurrent(Config::MAIN_GC_SD_CARD_PATH, *saved);
+  else
+    Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_GC_SD_CARD_PATH);
+  return card;
+}
 
 bool NeverCancelled()
 {
@@ -116,10 +134,7 @@ bool NeverCancelled()
   NSData* firstBlock = [self blockOfImage:image atOffset:0];
   XCTAssertEqual(firstBlock.length, kBlockSize);
 
-  // The adapter reads the image named for the run when it is created, as it is at boot.
-  Config::SetCurrent(Config::MAIN_GC_SD_CARD_PATH, std::string(image.path.UTF8String));
-  auto card = std::make_unique<ExpansionInterface::CEXISD>(Core::System::GetInstance());
-  Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_GC_SD_CARD_PATH);
+  auto card = AdapterForImage(image.path.UTF8String);
   XCTAssertTrue(card->IsPresent());
   Host host{*card};
 
@@ -167,7 +182,7 @@ bool NeverCancelled()
 
 - (void)testAdapterWithNoImageIsAnEmptySlot
 {
-  auto card = std::make_unique<ExpansionInterface::CEXISD>(Core::System::GetInstance());
+  auto card = AdapterForImage("");
   XCTAssertFalse(card->IsPresent());
 }
 @end

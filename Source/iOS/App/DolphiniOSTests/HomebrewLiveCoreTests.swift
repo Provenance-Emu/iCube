@@ -37,6 +37,27 @@ enum TestDol {
   static var cutShort: Data { make(dataSize: sectionAlignment + 5, missing: sectionAlignment / 2) }
 }
 
+/// The header of a GameCube `.elf` with no segments or sections: enough for the loader to read.
+enum TestElf {
+  static let executable: UInt16 = 2
+  static let relocatable: UInt16 = 1
+  private static let headerSize = 52
+  private static let powerPC: UInt16 = 20
+
+  static func make(type: UInt16) -> Data {
+    var header = Data(count: headerSize)
+    // Magic, 32-bit, big-endian, version 1.
+    header.replaceSubrange(0 ..< 7, with: [0x7F, 0x45, 0x4C, 0x46, 1, 2, 1])
+    func put(_ value: UInt16, at offset: Int) {
+      Swift.withUnsafeBytes(of: value.bigEndian) { header.replaceSubrange(offset ..< offset + 2, with: $0) }
+    }
+    put(type, at: 16)
+    put(powerPC, at: 18)
+    put(UInt16(headerSize), at: 40)
+    return header
+  }
+}
+
 /// Only the emulator core's own check of the program is real; the library is left alone.
 private struct LoaderCheckingRegistrar: HomebrewLibraryRegistering {
   func canBoot(_ program: URL) async -> Bool { await LiveHomebrewLibraryRegistrar().canBoot(program) }
@@ -59,6 +80,7 @@ final class HomebrewLiveCoreTests: XCTestCase {
   private var models: [HomebrewInstallModel] = []
 
   private static let cardImageBytes = 64 * 1024 * 1024
+  private static let tooBigForAProgram: UInt64 = 128 * 1024 * 1024 + 1
 
   override func setUp() async throws {
     scratch = try HomebrewScratch()
@@ -158,10 +180,15 @@ final class HomebrewLiveCoreTests: XCTestCase {
     let unpadded = try scratch.file("unpadded.dol")
     try TestDol.unpadded.write(to: unpadded)
 
+    let elf = try scratch.file("program.elf")
+    try TestElf.make(type: TestElf.executable).write(to: elf)
+
     let paddedBoots = await registrar.canBoot(padded)
     let unpaddedBoots = await registrar.canBoot(unpadded)
+    let elfBoots = await registrar.canBoot(elf)
     XCTAssertTrue(paddedBoots)
     XCTAssertTrue(unpaddedBoots)
+    XCTAssertTrue(elfBoots)
   }
 
   func testCoreRefusesAFileThatIsOnlyNamedLikeAProgram() async throws {
@@ -172,6 +199,19 @@ final class HomebrewLiveCoreTests: XCTestCase {
     let wrongFormat = try scratch.file("dol-inside.elf")
     try TestDol.make().write(to: wrongFormat)
 
+    let relocatable = try scratch.file("relocatable.elf")
+    try TestElf.make(type: TestElf.relocatable).write(to: relocatable)
+    // Sparse: bigger than any console's memory without the bytes on disk.
+    let huge = try scratch.file("huge.dol")
+    try TestDol.make().write(to: huge)
+    let handle = try FileHandle(forWritingTo: huge)
+    try handle.truncate(atOffset: Self.tooBigForAProgram)
+    try handle.close()
+
+    let relocatableBoots = await registrar.canBoot(relocatable)
+    let hugeBoots = await registrar.canBoot(huge)
+    XCTAssertFalse(relocatableBoots)
+    XCTAssertFalse(hugeBoots)
     let cutBoots = await registrar.canBoot(cut)
     let textBoots = await registrar.canBoot(text)
     let wrongFormatBoots = await registrar.canBoot(wrongFormat)
