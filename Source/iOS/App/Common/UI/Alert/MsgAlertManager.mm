@@ -121,7 +121,7 @@ static void CoreBreadcrumb(const char* category, const char* message)
   NSString* foundationText = CToFoundationString(text);
 
   // Log to console as a backup
-  DOLDebugLog(@"MsgAlert - %@: %@ (question: %d)", foundationCaption, foundationText,
+  NSLog(@"MsgAlert - %@: %@ (question: %d)", foundationCaption, foundationText,
               question ? 1 : 0);
   [DOLSentryTelemetryBridge recordMsgAlertWithCaption:foundationCaption ?: @""
                                                  text:foundationText ?: @""

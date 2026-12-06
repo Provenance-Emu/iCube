@@ -1942,13 +1942,13 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     // Also emit the hot-block report to the log on BOTH platforms (Copy State on iOS only puts the
     // full dump on the clipboard; this guarantees the profiler output is grep-able in the device
     // log).
-    DOLDebugLog(@"[iCube CIR hotblocks]\n%s", cir.c_str());
+    NSLog(@"[iCube CIR hotblocks]\n%s", cir.c_str());
   }
 
   NSString* text = [NSString stringWithUTF8String:b.c_str()];
 #if TARGET_OS_TV
   // tvOS has no UIPasteboard; the perf-state dump still goes to the log/OSD.
-  DOLDebugLog(@"[iCube perf-state]\n%@", text);
+  NSLog(@"[iCube perf-state]\n%@", text);
 #else
   dispatch_async(dispatch_get_main_queue(), ^{
     [UIPasteboard generalPasteboard].string = text;
