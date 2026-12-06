@@ -300,9 +300,19 @@ void Metal::Util::PopulateBackendInfoFeatures(const VideoConfig& config, Backend
   backend_info->bSupportsFramebufferFetch = true;
 #endif
 
+  // Every multisampled EFB texture is an MTLTextureType2DMultisampleArray (Gfx::CreateTexture), and
+  // Metal aborts the process when a descriptor of that type reaches a GPU that cannot render to
+  // one ("MTLTextureType2DMultisampleArray is not supported on this device"). Apple's feature
+  // table gives layered rendering to multisample textures to Apple7 (A14) and later, so an older
+  // GPU offers no MSAA and VideoConfig::VerifyValidity puts a stored sample count back to 1.
+  // ICUBE-Z2: an iPhone XR (A12) aborted in CreateEFBFramebuffer after a settings change.
+  const bool supports_multisample_arrays =
+      [device supportsFamily:MTLGPUFamilyMac2] || [device supportsFamily:MTLGPUFamilyApple7];
   backend_info->AAModes.clear();
   for (u32 i = 1; i <= 64; i <<= 1)
   {
+    if (i > 1 && !supports_multisample_arrays)
+      break;
     if ([device supportsTextureSampleCount:i])
       backend_info->AAModes.push_back(i);
   }
