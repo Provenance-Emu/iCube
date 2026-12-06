@@ -6,7 +6,7 @@ import CoreMotion
 import Foundation
 import simd
 
-private let log = ICubeLog.logger("TCDeviceMotion")
+private let fileLog = ICubeLog.logger("TCDeviceMotion")
 
 @objc public class TCDeviceMotion: NSObject {
   @MainActor
@@ -501,7 +501,7 @@ private let log = ICubeLog.logger("TCDeviceMotion")
     imuMount = Self.imuMount(gravity: motion.gravity, orientation: orientation)
     awaitingMount = false
     if settingsCache.snapshot.inputDebug {
-      log.debug("[MOTION] gyro pointer / IMU baseline orientation=\(orientation.rawValue)")
+      fileLog.debug("[MOTION] gyro pointer / IMU baseline orientation=\(orientation.rawValue)")
     }
   }
 
@@ -562,7 +562,7 @@ private let log = ICubeLog.logger("TCDeviceMotion")
 
     gyroPointerSampleCount += 1
     if debug, gyroPointerSampleCount % Self.gyroPointerLogInterval == 0 {
-      log.debug("[MOTION] gyro pointer h=\(Double(horizontalValue), format: .fixed(precision: 3)) v=\(Double(verticalValue), format: .fixed(precision: 3)) (before clamp)")
+      fileLog.debug("[MOTION] gyro pointer h=\(Double(horizontalValue), format: .fixed(precision: 3)) v=\(Double(verticalValue), format: .fixed(precision: 3)) (before clamp)")
     }
 
     // Clamping to [-1, 1] happens inside irCursorWrites so it stays covered by the

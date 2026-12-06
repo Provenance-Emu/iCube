@@ -5,7 +5,7 @@
 import Combine
 import UIKit
 
-private let log = ICubeLog.logger("MacDesktopController")
+private let fileLog = ICubeLog.logger("MacDesktopController")
 
 /// Mac only. Owns the menu-bar item and decides what happens when the last window closes, so a
 /// desktop install can keep sharing its library on the local network with no window open.
@@ -77,7 +77,7 @@ final class MacDesktopController {
     let request = session.map { UISceneSessionActivationRequest(session: $0) }
       ?? UISceneSessionActivationRequest(role: .windowApplication)
     application.activateSceneSession(for: request) { error in
-      log.error("iCube: could not open the main window: \(error.localizedDescription)")
+      fileLog.error("iCube: could not open the main window: \(error.localizedDescription)")
     }
   }
 

@@ -22,7 +22,7 @@ struct AudioEffectsSheet: View {
 #if os(iOS)
 import AVFoundation
 
-private let log = ICubeLog.logger("AudioEffectEditors")
+private let fileLog = ICubeLog.logger("AudioEffectEditors")
 
 struct FXChainEditor: View {
   @State private var effects: [FXItem] = []
@@ -90,7 +90,7 @@ struct FXChainEditor: View {
 
   private func add(_ name: String) {
     if !AudioFXBridge.addEffect(withName: name) {
-      log.error("[FX] Add failed for \(String(describing: name)) (engineActive=\(Int32(AudioFXBridge.isEngineActive() ? 1 : 0)))")
+      fileLog.error("[FX] Add failed for \(String(describing: name)) (engineActive=\(Int32(AudioFXBridge.isEngineActive() ? 1 : 0)))")
     }
     refresh()
   }

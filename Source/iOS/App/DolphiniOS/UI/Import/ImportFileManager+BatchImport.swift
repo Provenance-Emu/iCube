@@ -5,7 +5,7 @@ import Darwin
 import Foundation
 import UIKit
 
-private let log = ICubeLog.logger("ImportFileManager")
+private let fileLog = ICubeLog.logger("ImportFileManager")
 
 /// Staged, verified writes into the library folder.
 ///
@@ -133,7 +133,7 @@ public final class ImportStaging: NSObject {
       try FileManager.default.removeItem(atPath: source)
     } catch {
       // The game is imported; a source we cannot delete is not a failed import.
-      log.error("[Import] copied but could not remove the source of a move: \(error.localizedDescription)")
+      fileLog.error("[Import] copied but could not remove the source of a move: \(error.localizedDescription)")
     }
     keepAlive.finish(item: itemIndex)
   }
@@ -238,7 +238,7 @@ public final class ImportStaging: NSObject {
       }
     }
     if removed > 0 {
-      log.debug("[Import] removed \(removed) interrupted import(s) from \(String(describing: folder))")
+      fileLog.debug("[Import] removed \(removed) interrupted import(s) from \(String(describing: folder))")
     }
     return removed
   }

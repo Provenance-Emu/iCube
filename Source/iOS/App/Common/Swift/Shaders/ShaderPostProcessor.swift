@@ -4,7 +4,7 @@ import Metal
 import MetalKit
 import PVSlangRuntime
 
-private let log = ICubeLog.logger("ShaderPostProcessor")
+private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
 @objc(DOLShaderPostProcessor) final class DOLShaderPostProcessor: NSObject, ObservableObject {
   @objc static let shared = DOLShaderPostProcessor()
@@ -95,7 +95,7 @@ private let log = ICubeLog.logger("ShaderPostProcessor")
     DispatchQueue.main.async {
       if storesAsHostError { self.lastError = message }
       guard self.reportedErrors.insert(message).inserted else { return }
-      log.debug("[Shaders] \(String(describing: message))")
+      fileLog.debug("[Shaders] \(String(describing: message))")
       NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil,
                                       userInfo: ["text": message])
     }

@@ -6,7 +6,7 @@
 import BackgroundTasks
 import Foundation
 
-private let log = ICubeLog.logger("ContinuedImportScheduler")
+private let fileLog = ICubeLog.logger("ContinuedImportScheduler")
 
 /// Adapts `BGContinuedProcessingTask` (iOS 26, iOS only: the header marks it unavailable on tvOS,
 /// macOS, Catalyst and visionOS) to the platform-neutral `ContinuedImportSession`.
@@ -58,7 +58,7 @@ final class ContinuedImportScheduler: ContinuedImportSessionHost {
         try BGTaskScheduler.shared.submit(request)
         session.submissionFinished(error: nil)
       } catch {
-        log.error("[Import] continued processing refused: \(error.localizedDescription)")
+        fileLog.error("[Import] continued processing refused: \(error.localizedDescription)")
         session.submissionFinished(error: error)
       }
     }

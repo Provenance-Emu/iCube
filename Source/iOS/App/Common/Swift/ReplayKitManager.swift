@@ -3,7 +3,7 @@ import Photos
 import ReplayKit
 import UIKit
 
-private let log = ICubeLog.logger("ReplayKitManager")
+private let fileLog = ICubeLog.logger("ReplayKitManager")
 
 /// Simple facade for ReplayKit rolling clips
 final class ReplayKitManager {
@@ -26,7 +26,7 @@ final class ReplayKitManager {
       DispatchQueue.main.async {
         self.isBuffering = (err == nil)
         if let e = err {
-          log.error("[ReplayKit] startClipBuffering error: \(e.localizedDescription)")
+          fileLog.error("[ReplayKit] startClipBuffering error: \(e.localizedDescription)")
         }
       }
     }
@@ -37,7 +37,7 @@ final class ReplayKitManager {
     guard isBuffering else { return }
     RPScreenRecorder.shared().stopClipBuffering { err in
       DispatchQueue.main.async { self.isBuffering = false }
-      if let e = err { log.error("[ReplayKit] stopClipBuffering error: \(e.localizedDescription)") }
+      if let e = err { fileLog.error("[ReplayKit] stopClipBuffering error: \(e.localizedDescription)") }
     }
   }
 
@@ -61,7 +61,7 @@ final class ReplayKitManager {
     RPScreenRecorder.shared().exportClip(to: url, duration: secs) { err in
       DispatchQueue.main.async {
         if let e = err {
-          log.error("[ReplayKit] exportClip error: \(e.localizedDescription)")
+          fileLog.error("[ReplayKit] exportClip error: \(e.localizedDescription)")
           NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": L("Failed to save replay")])
         } else {
           if saveToPhotos {
@@ -97,7 +97,7 @@ final class ReplayKitManager {
         request.addResource(with: .video, fileURL: fileURL, options: nil)
       }, completionHandler: { success, error in
         DispatchQueue.main.async {
-          if let e = error { log.error("[ReplayKit] Photos save error: \(e.localizedDescription)") }
+          if let e = error { fileLog.error("[ReplayKit] Photos save error: \(e.localizedDescription)") }
           completion(success)
         }
       })

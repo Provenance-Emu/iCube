@@ -9,7 +9,7 @@ import Photos
 #if canImport(UIKit)
 import UIKit
 
-private let log = ICubeLog.logger("RecordingManager")
+private let fileLog = ICubeLog.logger("RecordingManager")
 #endif
 
 /// The slice of `RPScreenRecorder` the manager uses, so tests can substitute a fake.
@@ -142,7 +142,7 @@ final class RecordingManager: ObservableObject {
   private func stopForLifecycle() {
     guard isRecording, !isTransitioning else { return }
     Task { @MainActor in
-      do { try await stop() } catch { log.error("[Recording] lifecycle stop failed: \(error.localizedDescription)") }
+      do { try await stop() } catch { fileLog.error("[Recording] lifecycle stop failed: \(error.localizedDescription)") }
     }
   }
 
@@ -194,7 +194,7 @@ final class RecordingManager: ObservableObject {
         PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
       }
     } catch {
-      log.error("[Recording] Photos save error: \(error.localizedDescription)")
+      fileLog.error("[Recording] Photos save error: \(error.localizedDescription)")
     }
     #endif
   }

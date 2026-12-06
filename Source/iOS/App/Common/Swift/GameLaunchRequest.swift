@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 
-private let log = ICubeLog.logger("GameLaunchRequest")
+private let fileLog = ICubeLog.logger("GameLaunchRequest")
 
 /// Boots a game by id from outside the library UI (Top Shelf, URL). If a game is
 /// running it is stopped first; the library remounts and its
@@ -28,7 +28,7 @@ enum GameLaunchRequest {
       while EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
         guard !Task.isCancelled else { return }
         if let stopDeadline, Date() >= stopDeadline {
-          log.error("[Launch] session did not end within \(Double(stopTimeout), format: .fixed(precision: 0))s")
+          fileLog.error("[Launch] session did not end within \(Double(stopTimeout), format: .fixed(precision: 0))s")
           return
         }
         if stopDeadline == nil, TVEmulationBridge.isRunning() {

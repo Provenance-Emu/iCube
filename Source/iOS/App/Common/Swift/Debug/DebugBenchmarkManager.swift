@@ -32,7 +32,7 @@ import Foundation
 #if canImport(UIKit)
 import UIKit
 
-private let log = ICubeLog.logger("DebugBenchmarkManager")
+private let fileLog = ICubeLog.logger("DebugBenchmarkManager")
 #endif
 
 // MARK: - Models
@@ -145,7 +145,7 @@ final class DebugBenchmarkManager {
     defer { isRunning = false }
 
     guard await Self.waitForCoreState(["running"], timeout: Self.bootRunningTimeout) else {
-      log.debug("[Bench] runBenchmark: core never reached 'running' (state=\(DOLDebugBridge.coreState()))")
+      fileLog.debug("[Bench] runBenchmark: core never reached 'running' (state=\(DOLDebugBridge.coreState()))")
       return nil
     }
     // DOLDebugBridge.loadStateSlot blocks (on the host thread) until State::Load actually
@@ -178,7 +178,7 @@ final class DebugBenchmarkManager {
     let summary = BenchSummary(from: FrameTimeStats.from(samples.frameTimes, fps: samples.fps, speed: samples.speed))
     let warning = Self.sampleValidityWarning(totalSamples: summary.totalSamples, seconds: seconds, finalCoreState: finalState)
     if let warning {
-      log.debug("[Bench] runBenchmark: \(warning)")
+      fileLog.debug("[Bench] runBenchmark: \(warning)")
     }
 
     let result = BenchResult(
@@ -307,7 +307,7 @@ final class DebugBenchmarkManager {
     let postDeadline = Date().addingTimeInterval(Self.bootPostTimeout)
     while ["uninitialized", "unknown"].contains(DOLDebugBridge.coreState()) {
       guard Date() < postDeadline else {
-        log.debug("[Bench] rebootTitle: no boot observer picked up gameID=\(gameID) within \(Self.bootPostTimeout)s")
+        fileLog.debug("[Bench] rebootTitle: no boot observer picked up gameID=\(gameID) within \(Self.bootPostTimeout)s")
         return false
       }
       if EmulationState.shared.isActive {

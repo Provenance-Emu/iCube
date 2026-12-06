@@ -4,7 +4,7 @@ import PVLibrarySnapshot
 // SPDX-License-Identifier: GPL-2.0-or-later
 import UIKit
 
-private let log = ICubeLog.logger("CoverMirror")
+private let fileLog = ICubeLog.logger("CoverMirror")
 
 struct CoverJob: @unchecked Sendable {
   let gameID: String
@@ -17,7 +17,7 @@ enum CoverMirror {
   static let maxEdge: CGFloat = 1280
   static let jpegQuality: CGFloat = 0.85
   private static let unavailableLogged: Void = {
-    log.debug("[Snapshot] App Group container unavailable; cover mirroring skipped")
+    fileLog.debug("[Snapshot] App Group container unavailable; cover mirroring skipped")
   }()
 
   /// Skips files that already exist. Safe to call from any queue.

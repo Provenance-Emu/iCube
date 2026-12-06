@@ -1,7 +1,7 @@
 import Foundation
 import GameController
 
-private let log = ICubeLog.logger("PauseGestureTracker")
+private let fileLog = ICubeLog.logger("PauseGestureTracker")
 
 /// A physical Menu press can have two routes. Its owner is captured at down,
 /// and any overlay-owned route owns the whole press through the last release.
@@ -163,7 +163,7 @@ final class PauseGestureTracker {
   /// Call whenever the current state of the four shoulder buttons changes.
   /// - Parameter allPressed: true if L1, R1, L2, R2 are all currently pressed.
   func updateShoulderState(allPressed: Bool) {
-    if TCManagerInterface.inputDebugEnabled { log.debug("updateShoulderState: \(String(describing: allPressed ? "Yes" : "No"))") }
+    if TCManagerInterface.inputDebugEnabled { fileLog.debug("updateShoulderState: \(String(describing: allPressed ? "Yes" : "No"))") }
     isAllShouldersHeld = allPressed
   }
 
@@ -254,7 +254,7 @@ final class PauseGestureTracker {
     lastPauseRequest = now
     DispatchQueue.main.async {
       if UserDefaults.standard.bool(forKey: "input_debug") {
-        log.debug("[INPUT] presenting quick menu (\(String(describing: reason)))")
+        fileLog.debug("[INPUT] presenting quick menu (\(String(describing: reason)))")
       }
       NotificationCenter.default.post(name: Self.showQuickMenuNotification, object: nil)
     }
@@ -276,14 +276,14 @@ final class PauseGestureTracker {
   func requestPauseMenu(reason: String = "") {
     guard TVEmulationBridge.isRunning() else {
       if UserDefaults.standard.bool(forKey: "input_debug") {
-        log.debug("[INPUT] pause request ignored (\(String(describing: reason))): emulation not running")
+        fileLog.debug("[INPUT] pause request ignored (\(String(describing: reason))): emulation not running")
       }
       return
     }
     let now = Date().timeIntervalSinceReferenceDate
     if now - lastControllerConnect < Self.connectGraceWindow {
       if UserDefaults.standard.bool(forKey: "input_debug") {
-        log.debug("[INPUT] pause request ignored (\(String(describing: reason))): controller connected \(Double(now - self.lastControllerConnect), format: .fixed(precision: 2))s ago")
+        fileLog.debug("[INPUT] pause request ignored (\(String(describing: reason))): controller connected \(Double(now - self.lastControllerConnect), format: .fixed(precision: 2))s ago")
       }
       return
     }
@@ -294,7 +294,7 @@ final class PauseGestureTracker {
     if reason == Self.uipressMenuReason,
        extendedGamepadMenuIsDown || now - lastExtendedGamepadMenuTransition < Self.pauseRequestCoalesceWindow {
       if UserDefaults.standard.bool(forKey: "input_debug") {
-        log.debug("[INPUT] pause request ignored (\(String(describing: reason))): correlates with an extended-gamepad Menu press (Start)")
+        fileLog.debug("[INPUT] pause request ignored (\(String(describing: reason))): correlates with an extended-gamepad Menu press (Start)")
       }
       return
     }
@@ -323,7 +323,7 @@ final class PauseGestureTracker {
     lastPauseRequest = now
     DispatchQueue.main.async {
       if UserDefaults.standard.bool(forKey: "input_debug") {
-        log.debug("[INPUT] presenting pause menu (\(String(describing: reason)))")
+        fileLog.debug("[INPUT] presenting pause menu (\(String(describing: reason)))")
       }
       #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
       GameActivityManager.update(isPaused: true, elapsedSeconds: 0)

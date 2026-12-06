@@ -4,7 +4,7 @@
 import GameController
 import GamepadKit
 
-private let log = ICubeLog.logger("ControllerExtensions")
+private let fileLog = ICubeLog.logger("ControllerExtensions")
 
 // Track per-controller state for touchpad-based Wii IR drag mode
 private final class TouchpadIRState {
@@ -202,7 +202,7 @@ func configureController(_ c: GCController) {
     mg.reportsAbsoluteDpadValues = true
     mg.allowsRotation = true
     if UserDefaults.standard.bool(forKey: "input_debug") {
-      log.debug("[INPUT] Configured microGamepad: absolute=\(mg.reportsAbsoluteDpadValues) rotation=\(mg.allowsRotation)")
+      fileLog.debug("[INPUT] Configured microGamepad: absolute=\(mg.reportsAbsoluteDpadValues) rotation=\(mg.allowsRotation)")
     }
     if #available(tvOS 14.0, *) {
       mg.buttonA.preferredSystemGestureState = .disabled
@@ -351,7 +351,7 @@ private func installTouchpadIRHandlers(_ c: GCController, eg: GCExtendedGamepad)
   func mapTouch(_ touchpad: GCControllerDirectionPad?) {
     // Runs for every touchpad x and y sample: never build the log string unless input_debug is on.
     let debug = TCManagerInterface.inputDebugEnabled
-    if debug { log.debug("mapTouch: \(String(describing: touchpad))") }
+    if debug { fileLog.debug("mapTouch: \(String(describing: touchpad))") }
     guard let slot = ControllerManager.shared.wiimoteIndex(for: c) else { return }
     let controllerId = ControllerManager.touchscreenWiimoteIdBase - 1 + slot
 
@@ -369,7 +369,7 @@ private func installTouchpadIRHandlers(_ c: GCController, eg: GCExtendedGamepad)
 
     switch irMode {
     case 0, 1, 2: // absolute mapping for stability
-      if debug { log.debug("setIR(controllerId \(controllerId) \(absX) , \(absY)") }
+      if debug { fileLog.debug("setIR(controllerId \(controllerId) \(absX) , \(absY)") }
       setIR(controllerId: controllerId, x: absX, y: absY)
 //    case 2: // drag/relative – accumulate deltas
 //      if !state.touching {

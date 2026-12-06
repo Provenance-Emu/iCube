@@ -7,7 +7,7 @@ import SkinCatalogKit
 import SkinKitCore
 import SkinKitManager
 
-private let log = ICubeLog.logger("SkinStore")
+private let fileLog = ICubeLog.logger("SkinStore")
 
 /// Wires iCube into SkinKit once, at launch (the same single `configure()` shape Provenance uses).
 ///
@@ -30,24 +30,24 @@ enum SkinKitSetup {
     // SkinKit defaults to its own os.Logger subsystem; route its three modules to iCube's, keeping each level.
     SkinCatalogLog.logger = { level, message in
       switch level {
-      case .info: log.debug("\(message)")
-      case .warning: log.warning("\(message)")
+      case .info: fileLog.debug("\(message)")
+      case .warning: fileLog.warning("\(message)")
       }
     }
     SkinManagerLog.logger = { level, message in
       switch level {
-      case .debug: log.debug("\(message)")
-      case .info: log.info("\(message)")
-      case .warning: log.warning("\(message)")
-      case .error: log.error("\(message)")
+      case .debug: fileLog.debug("\(message)")
+      case .info: fileLog.info("\(message)")
+      case .warning: fileLog.warning("\(message)")
+      case .error: fileLog.error("\(message)")
       }
     }
     SkinKitCoreLog.logger = { level, message in
       switch level {
-      case .debug: log.debug("\(message)")
-      case .info: log.info("\(message)")
-      case .warning: log.warning("\(message)")
-      case .error: log.error("\(message)")
+      case .debug: fileLog.debug("\(message)")
+      case .info: fileLog.info("\(message)")
+      case .warning: fileLog.warning("\(message)")
+      case .error: fileLog.error("\(message)")
       }
     }
 

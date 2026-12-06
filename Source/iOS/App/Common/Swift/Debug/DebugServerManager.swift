@@ -19,7 +19,7 @@ import Security
 #if canImport(UIKit)
 import UIKit
 
-private let log = ICubeLog.logger("DebugServerManager")
+private let fileLog = ICubeLog.logger("DebugServerManager")
 #endif
 
 /// Reference-counted wrapper around `UIApplication.isIdleTimerDisabled`.
@@ -74,7 +74,7 @@ enum KeepAwake {
     #if canImport(UIKit)
     guard UIApplication.shared.isIdleTimerDisabled != disabled else { return }
     UIApplication.shared.isIdleTimerDisabled = disabled
-    log.debug("[KeepAwake] idle timer disabled = \(disabled) (reasons held: \(count))")
+    fileLog.debug("[KeepAwake] idle timer disabled = \(disabled) (reasons held: \(count))")
     #endif
   }
 }
@@ -194,11 +194,11 @@ final class DebugServerManager: NSObject {
             + "(LAN reachable: Perf Test Bench is on in a non-DEBUG build; "
             + "LAN requests need Authorization: Bearer <token> — see Settings > Debug)")
         } else {
-          log.debug("[DebugServer] listening on \(self.serverURL) (loopback only; iproxy to reach over USB)")
+          fileLog.debug("[DebugServer] listening on \(self.serverURL) (loopback only; iproxy to reach over USB)")
         }
       } catch {
         self.isRunning = false
-        log.error("[DebugServer] failed to start: \(error.localizedDescription)")
+        fileLog.error("[DebugServer] failed to start: \(error.localizedDescription)")
       }
     }
   }

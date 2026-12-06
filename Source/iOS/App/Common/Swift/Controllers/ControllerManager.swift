@@ -3,7 +3,7 @@ import Foundation
 import GameController
 import GamepadKit
 
-private let log = ICubeLog.logger("ControllerManager")
+private let fileLog = ICubeLog.logger("ControllerManager")
 
 @objcMembers
 final class ControllerManager: NSObject, ObservableObject {
@@ -117,7 +117,7 @@ final class ControllerManager: NSObject, ObservableObject {
     guard PhysicalProfileController.isNeeded(for: controller) else { return controller }
     let wrapper = PhysicalProfileController(wrapping: controller)
     physicalProfileWrappers[id] = wrapper
-    log.debug("[INPUT] synthesized extended gamepad for \(String(describing: controller.vendorName ?? "?")) (no extended/micro profile)")
+    fileLog.debug("[INPUT] synthesized extended gamepad for \(String(describing: controller.vendorName ?? "?")) (no extended/micro profile)")
     return wrapper
   }
 
@@ -138,11 +138,11 @@ final class ControllerManager: NSObject, ObservableObject {
   /// what the mapping has to recognise.
   private func logExposedProfiles(_ controller: GCController) {
     let elements = controller.physicalInputProfile.elements.keys.sorted().joined(separator: ", ")
-    log.debug("[INPUT] connected \(String(describing: controller.vendorName ?? "(nil)")) (\(String(describing: controller.productCategory))): extendedGamepad=\(Int(controller.extendedGamepad != nil ? 1 : 0)) microGamepad=\(Int(controller.microGamepad != nil ? 1 : 0)) physicalInputProfile.elements=[\(String(describing: elements))]")
+    fileLog.debug("[INPUT] connected \(String(describing: controller.vendorName ?? "(nil)")) (\(String(describing: controller.productCategory))): extendedGamepad=\(Int(controller.extendedGamepad != nil ? 1 : 0)) microGamepad=\(Int(controller.microGamepad != nil ? 1 : 0)) physicalInputProfile.elements=[\(String(describing: elements))]")
     // What the pointer resolver can use. The Siri Remote is offered as the Wii pointer only when it
     // reports a rotation rate, which is unverified per remote model: this line settles it on a device.
     let motion = controller.motion
-    log.debug("[INPUT] capabilities \(String(describing: controller.vendorName ?? "(nil)")): menuRemote=\(Int(controller.isMenuRemote ? 1 : 0)) motion=\(Int(motion != nil ? 1 : 0)) rotationRate=\(Int(motion?.hasRotationRate == true ? 1 : 0)) attitude=\(Int(motion?.hasAttitude == true ? 1 : 0)) gravity=\(Int(motion?.hasGravityAndUserAcceleration == true ? 1 : 0)) touchpad=\(Int(controller.supportsTouchpad ? 1 : 0))")
+    fileLog.debug("[INPUT] capabilities \(String(describing: controller.vendorName ?? "(nil)")): menuRemote=\(Int(controller.isMenuRemote ? 1 : 0)) motion=\(Int(motion != nil ? 1 : 0)) rotationRate=\(Int(motion?.hasRotationRate == true ? 1 : 0)) attitude=\(Int(motion?.hasAttitude == true ? 1 : 0)) gravity=\(Int(motion?.hasGravityAndUserAcceleration == true ? 1 : 0)) touchpad=\(Int(controller.supportsTouchpad ? 1 : 0))")
   }
 
   // MARK: Observing / Publishers
@@ -589,12 +589,12 @@ final class ControllerManager: NSObject, ObservableObject {
   /// the assignment is refused loudly instead of guessing.
   private func assign(_ controller: GCController, toPlayer portZeroBased: Int, system: EmulatedSystem) {
     guard !controller.isMenuRemote else {
-      log.debug("[INPUT] Refusing to assign \(String(describing: controller.vendorName ?? "remote")) to player \(portZeroBased + 1): a menu remote never plays")
+      fileLog.debug("[INPUT] Refusing to assign \(String(describing: controller.vendorName ?? "remote")) to player \(portZeroBased + 1): a menu remote never plays")
       return
     }
     let qualifier = TVControllerMappingBridge.qualifiedName(for: controller) as String
     guard !qualifier.isEmpty else {
-      log.error("[INPUT] Cannot assign \(String(describing: controller.vendorName ?? "controller")) to player \(portZeroBased + 1): no ControllerInterface device yet")
+      fileLog.error("[INPUT] Cannot assign \(String(describing: controller.vendorName ?? "controller")) to player \(portZeroBased + 1): no ControllerInterface device yet")
       return
     }
     assignmentService.assign(qualifier: qualifier, toPlayer: portZeroBased, system: system)

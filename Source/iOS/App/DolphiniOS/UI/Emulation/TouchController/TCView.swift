@@ -4,7 +4,7 @@
 import Foundation
 import UIKit
 
-private let log = ICubeLog.logger("TCView")
+private let fileLog = ICubeLog.logger("TCView")
 
 @objc class TCView: UIView {
   var real_view: UIView?
@@ -100,7 +100,7 @@ private let log = ICubeLog.logger("TCView")
   private func debugLog(_ message: @autoclosure () -> String) {
     if TCManagerInterface.inputDebugEnabled {
       let text = message()
-      log.debug("\(text)")
+      fileLog.debug("\(text)")
     }
   }
 }

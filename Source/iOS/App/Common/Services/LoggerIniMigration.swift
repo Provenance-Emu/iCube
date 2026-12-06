@@ -3,7 +3,7 @@
 
 import Foundation
 
-private let log = ICubeLog.logger("LoggerIniMigration")
+private let fileLog = ICubeLog.logger("LoggerIniMigration")
 
 /// One-time move of an existing install's Logger.ini from the old shipped default (every log type
 /// enabled at Verbosity 4, WriteToWindow on) to the quiet default.
@@ -119,9 +119,9 @@ final class LoggerIniMigration: NSObject {
       do {
         try quietDefault(from: text).write(toFile: iniPath, atomically: true, encoding: .utf8)
         defaults.set(version, forKey: versionKey)
-        log.debug("[LoggerIniMigration] Logger.ini moved to the quiet default (v\(version))")
+        fileLog.debug("[LoggerIniMigration] Logger.ini moved to the quiet default (v\(version))")
       } catch {
-        log.error("[LoggerIniMigration] could not rewrite Logger.ini: \(error.localizedDescription); retrying next launch")
+        fileLog.error("[LoggerIniMigration] could not rewrite Logger.ini: \(error.localizedDescription); retrying next launch")
       }
     case .keepCustomized:
       defaults.set(version, forKey: versionKey)
@@ -189,7 +189,7 @@ final class LoggerIniMigration: NSObject {
     do {
       try updated.write(toFile: iniPath, atomically: true, encoding: .utf8)
     } catch {
-      log.error("[LoggerIniMigration] could not write the launch options to Logger.ini: \(error.localizedDescription)")
+      fileLog.error("[LoggerIniMigration] could not write the launch options to Logger.ini: \(error.localizedDescription)")
     }
   }
 

@@ -4,7 +4,7 @@
 import Foundation
 import PVLibrarySnapshot
 
-private let log = ICubeLog.logger("EcosystemHandoffInbox")
+private let fileLog = ICubeLog.logger("EcosystemHandoffInbox")
 
 /// The receiving half of the shared drop box (see `EcosystemHandoff`): finds
 /// the hand-offs a sibling app left for this one and moves their files into the
@@ -115,7 +115,7 @@ enum EcosystemHandoffInbox {
         placement.placed.append(destination)
         if isPrimary { placement.primaries.append(destination) }
       } catch {
-        log.error("[Ecosystem] couldn't move '\(String(describing: file.path))' into the library: \(error.localizedDescription)")
+        fileLog.error("[Ecosystem] couldn't move '\(String(describing: file.path))' into the library: \(error.localizedDescription)")
         placement.failed.append(file.path)
       }
     }

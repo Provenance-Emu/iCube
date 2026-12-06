@@ -353,7 +353,7 @@ internal struct PauseMenuView: View {
       switch pane {
       case .main:
         mainMenu
-          .onAppear { log.debug("[PAUSE] Main menu appeared") }
+          .onAppear { fileLog.debug("[PAUSE] Main menu appeared") }
       case .perfHUD:
         VStack(spacing: 0) {
           #if os(iOS)
@@ -369,13 +369,13 @@ internal struct PauseMenuView: View {
         .onDisappear { performanceControls.stopRefreshing() }
       case .saves:
         savesMenu
-          .onAppear { log.debug("[PAUSE] Saves menu appeared") }
+          .onAppear { fileLog.debug("[PAUSE] Saves menu appeared") }
       case .cheats:
         CheatsMenuView(game: game, onBack: { pane = .main })
-          .onAppear { log.debug("[PAUSE] Cheats menu appeared") }
+          .onAppear { fileLog.debug("[PAUSE] Cheats menu appeared") }
       case .audio:
         audioPane
-          .onAppear { log.debug("[PAUSE] Audio pane appeared") }
+          .onAppear { fileLog.debug("[PAUSE] Audio pane appeared") }
       case .audioEffect(let page):
         effectPane(page)
       case .discs:
@@ -387,7 +387,7 @@ internal struct PauseMenuView: View {
         NavigationStack {
           ControllerHubView(system: .forRunningGame, onBack: { pane = .main })
         }
-        .onAppear { log.debug("[PAUSE] Controllers hub appeared") }
+        .onAppear { fileLog.debug("[PAUSE] Controllers hub appeared") }
       #else
       case .controllers:
         mainMenu
@@ -402,7 +402,7 @@ internal struct PauseMenuView: View {
       }
     }
     .onAppear {
-      log.debug("[PAUSE] PauseMenuView appeared")
+      fileLog.debug("[PAUSE] PauseMenuView appeared")
       #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
       GameActivityManager.update(isPaused: true, elapsedSeconds: 0)
       #endif
@@ -1606,7 +1606,7 @@ enum QuickMenuHost {
 #if DEBUG
 import UIKit
 
-private let log = ICubeLog.logger("PauseMenuView")
+private let fileLog = ICubeLog.logger("PauseMenuView")
 
 extension PauseMenuView {
   /// Fictional stand-in ID for the placeholder game (no real title's ID).

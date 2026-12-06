@@ -20,7 +20,7 @@ import Foundation
 import Network
 import os
 
-private let log = ICubeLog.logger("NativeWebServer")
+private let fileLog = ICubeLog.logger("NativeWebServer")
 
 /// A lightweight loopback HTTP/JSON server for the debug + benchmark API.
 final class NativeWebServer: @unchecked Sendable {
@@ -235,7 +235,7 @@ final class NativeWebServer: @unchecked Sendable {
           if claimFirstResume(resumed) {
             continuation.resume(throwing: error)
           } else {
-            log.error("[DebugServer] listener failed after ready: \(String(describing: error))")
+            fileLog.error("[DebugServer] listener failed after ready: \(String(describing: error))")
             self?.onListenerLost?(error)
           }
         case .cancelled:

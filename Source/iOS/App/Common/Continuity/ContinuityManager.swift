@@ -12,7 +12,7 @@ import PVContinuity
 import PVWebServer
 import UIKit
 
-private let log = ICubeLog.logger("ContinuityManager")
+private let fileLog = ICubeLog.logger("ContinuityManager")
 
 /// The app-side owner of everything continuity: this device's pairing identity,
 /// the trust and grant stores, the session server and its routes, the Bonjour
@@ -634,12 +634,12 @@ final class ContinuityManager: ObservableObject {
     case .keep:
       return
     case .withdraw:
-      log.debug("[Continuity] web server is down; withdrawing the advert for port \(self.advertisedPort ?? 0)")
+      fileLog.debug("[Continuity] web server is down; withdrawing the advert for port \(self.advertisedPort ?? 0)")
       await takeDownRecord()
     case .republish:
       guard let port else { return }
       if let old = advertisedPort, old != port {
-        log.debug("[Continuity] web server moved from port \(old) to \(port); republishing the advert")
+        fileLog.debug("[Continuity] web server moved from port \(old) to \(port); republishing the advert")
       }
       advert.urlCandidates = candidates
       wantedAdvertisement = advert

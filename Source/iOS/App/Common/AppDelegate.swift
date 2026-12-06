@@ -3,7 +3,7 @@
 
 import UIKit
 
-private let log = ICubeLog.logger("AppDelegate")
+private let fileLog = ICubeLog.logger("AppDelegate")
 
 class AppDelegate: UIResponder, UIApplicationDelegate {
   var window: UIWindow?
@@ -60,7 +60,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
       do {
         try await BundledControllerSkins.installIfNeededInBackground()
       } catch {
-        log.error("Bundled controller skin could not be installed: \(error.localizedDescription)")
+        fileLog.error("Bundled controller skin could not be installed: \(error.localizedDescription)")
       }
     }
     #endif

@@ -4,7 +4,7 @@
 import Foundation
 import UIKit
 
-private let log = ICubeLog.logger("TCWiiPad")
+private let fileLog = ICubeLog.logger("TCWiiPad")
 
 class TCWiiPad: TCView, UIGestureRecognizerDelegate {
   var mode: TCWiiTouchIRMode = .gyro
@@ -265,7 +265,7 @@ class TCWiiPad: TCView, UIGestureRecognizerDelegate {
   private func debugLog(_ message: @autoclosure () -> String) {
     if TCManagerInterface.inputDebugEnabled {
       let text = message()
-      log.debug("\(text)")
+      fileLog.debug("\(text)")
     }
   }
 }
