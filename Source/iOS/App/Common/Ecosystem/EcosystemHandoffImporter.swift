@@ -119,7 +119,8 @@ enum EcosystemHandoffImporter {
   private static func report(_ received: [Received]) {
     var placedAny = false
     for item in received {
-      fileLog.error("[Ecosystem] hand-off '\(String(describing: item.manifest.title))' from \(String(describing: item.manifest.from)):// — \(item.placement.placed.count) placed, \(item.placement.alreadyPresent.count) already here, \(item.placement.rejected.count) refused, \(item.placement.failed.count) failed")
+      let failed = !item.placement.rejected.isEmpty || !item.placement.failed.isEmpty
+      if failed { fileLog.error("[Ecosystem] hand-off '\(String(describing: item.manifest.title))' from \(String(describing: item.manifest.from)):// — \(item.placement.placed.count) placed, \(item.placement.alreadyPresent.count) already here, \(item.placement.rejected.count) refused, \(item.placement.failed.count) failed") } else { fileLog.debug("[Ecosystem] hand-off '\(String(describing: item.manifest.title))' from \(String(describing: item.manifest.from)):// — \(item.placement.placed.count) placed, \(item.placement.alreadyPresent.count) already here, \(item.placement.rejected.count) refused, \(item.placement.failed.count) failed") }
       for url in item.placement.placed {
         LibraryAddedDateStore.record(path: url.path)
         placedAny = true

@@ -210,7 +210,7 @@ final class SettingsRepair: NSObject {
     // Retried on the next launch; the defaults wait for that run, so a disk that keeps refusing the
     // write does not wipe the learned clocks on every launch.
     guard unsaved.isEmpty else {
-      fileLog.debug("[SettingsRepair] v\(previousVersion) -> v\(version) not recorded: the saved config still holds \(String(describing: unsaved.joined(separator: ", "))); retrying next launch")
+      fileLog.error("[SettingsRepair] v\(previousVersion) -> v\(version) not recorded: the saved config still holds \(String(describing: unsaved.joined(separator: ", "))); retrying next launch")
       return true
     }
     let removedDefaults = cleanUserDefaults(defaults, afterVersion: previousVersion)

@@ -30,7 +30,7 @@ enum SkinKitSetup {
     // SkinKit defaults to its own os.Logger subsystem; route its three modules to iCube's, keeping each level.
     SkinCatalogLog.logger = { level, message in
       switch level {
-      case .info: fileLog.debug("\(message)")
+      case .info: fileLog.info("\(message)")
       case .warning: fileLog.warning("\(message)")
       }
     }

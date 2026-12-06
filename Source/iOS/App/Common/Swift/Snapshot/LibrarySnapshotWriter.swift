@@ -60,6 +60,7 @@ enum LibrarySnapshotWriter {
       let saved = LibrarySnapshotStore().save(snapshot)
       let counts = (games: snapshot.byGameID.count, recent: snapshot.recentlyPlayed.count, favorites: snapshot.favorites.count)
       fileLog.debug("[Snapshot] wrote \(counts.games) games (\(counts.recent) recent, \(counts.favorites) favorites) saved=\(saved)")
+      if !saved { fileLog.error("[Snapshot] save failed") }
       if let completion { await completion(saved) }
       guard saved else { return }
       #if os(tvOS)
