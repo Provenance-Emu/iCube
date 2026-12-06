@@ -270,8 +270,8 @@ static const NSInteger kFirstIPadTXMDeviceVersion = 14 * kDeviceVersionMajorScal
   const bool byModel = [self txmByDeviceModel];
   const bool byProbe = [self txmByPrebootProbe];
 
-  DOLDebugLog(@"[JitManager] TXM detection: model=%d preboot=%d device=%@", (int)byModel, (int)byProbe,
-        [self hardwareIdentifier]);
+  DOLDebugLog(@"[JitManager] TXM detection: model=%d preboot=%d device=%@", (int)byModel,
+              (int)byProbe, [self hardwareIdentifier]);
 
   return byModel || byProbe;
 }

@@ -41,6 +41,7 @@
 #include "Core/System.h"
 #include "Core/TimePlayed.h"
 #include "DiscIO/VolumeDisc.h"
+#import "ICubeLog.h"
 #include "InputCommon/ControllerEmu/ControllerEmu.h"
 #include "VideoCommon/AsyncRequests.h"
 #include "VideoCommon/FrameDumper.h"
@@ -48,7 +49,6 @@
 #include "VideoCommon/PostProcessing.h"
 #include "VideoCommon/Present.h"
 #include "WiimoteEmu/WiimoteEmu.h"
-#import "ICubeLog.h"
 
 extern std::unique_ptr<VideoCommon::Presenter> g_presenter;
 extern std::unique_ptr<FramebufferManager> g_framebuffer_manager;
@@ -103,7 +103,7 @@ static bool StateOperationAllowed(Core::System& system, const char* operation)
   if (Core::IsRunning(system))
     return true;
   DOLDebugLog(@"[SaveState] Ignoring %s: the core is not running (state %d)", operation,
-        static_cast<int>(Core::GetState(system)));
+              static_cast<int>(Core::GetState(system)));
   return false;
 }
 

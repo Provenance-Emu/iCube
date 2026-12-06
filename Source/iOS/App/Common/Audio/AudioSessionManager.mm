@@ -11,8 +11,8 @@
 #include "AudioCommon/IOSAudioSession.h"
 #import "Core/Config/iOSSettings.h"
 
-#import "Swift.h"
 #import "ICubeLog.h"
+#import "Swift.h"
 
 /// 10.7 ms at 48 kHz: half the callbacks of the old 5 ms request for a difference the game's own
 /// 80 ms mixer buffer makes inaudible.
@@ -52,8 +52,8 @@ static const double kPreferredSampleRate = 48000.0;
               usingBlock:^(NSNotification* note) {
                 NSNumber* reason = note.userInfo[AVAudioSessionRouteChangeReasonKey];
                 DOLDebugLog(@"[Audio] route changed (reason %@) -> %@", reason,
-                      [AudioSessionManager
-                          describeRoute:[AVAudioSession sharedInstance].currentRoute]);
+                            [AudioSessionManager
+                                describeRoute:[AVAudioSession sharedInstance].currentRoute]);
               }];
 }
 
@@ -166,9 +166,9 @@ static const double kPreferredSampleRate = 48000.0;
   {
     NSLog(@"[Audio] setActive failed: %@", activateError);
   }
-  DOLDebugLog(@"[Audio] session category=%@ mode=%@ options=0x%lx mic=%d route=%@", session.category,
-        session.mode, (unsigned long)session.categoryOptions, (int)_microphoneActive,
-        [AudioSessionManager describeRoute:session.currentRoute]);
+  DOLDebugLog(@"[Audio] session category=%@ mode=%@ options=0x%lx mic=%d route=%@",
+              session.category, session.mode, (unsigned long)session.categoryOptions,
+              (int)_microphoneActive, [AudioSessionManager describeRoute:session.currentRoute]);
   [self observeRouteChangesOnce];
 }
 

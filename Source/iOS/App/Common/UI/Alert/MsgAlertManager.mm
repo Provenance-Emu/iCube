@@ -10,10 +10,10 @@
 #import "Common/MsgHandler.h"
 
 #import "FoundationStringUtil.h"
+#import "ICubeLog.h"
 #import "LocalizationUtil.h"
 #import "MainSceneCoordinator.h"
 #import "iCube-Swift.h"
-#import "ICubeLog.h"
 
 @interface MsgAlertManager ()
 
@@ -121,7 +121,8 @@ static void CoreBreadcrumb(const char* category, const char* message)
   NSString* foundationText = CToFoundationString(text);
 
   // Log to console as a backup
-  DOLDebugLog(@"MsgAlert - %@: %@ (question: %d)", foundationCaption, foundationText, question ? 1 : 0);
+  DOLDebugLog(@"MsgAlert - %@: %@ (question: %d)", foundationCaption, foundationText,
+              question ? 1 : 0);
   [DOLSentryTelemetryBridge recordMsgAlertWithCaption:foundationCaption ?: @""
                                                  text:foundationText ?: @""
                                              question:question];

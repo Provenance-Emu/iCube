@@ -82,8 +82,8 @@ void Reset();
 #import "TVControllerMappingBridge.h"
 #import "iCube-Swift.h"
 
-#include "ProfileLoading.h"
 #import "ICubeLog.h"
+#include "ProfileLoading.h"
 
 // Dump the perf-relevant settings as one readable key=value block, once at game START and once at
 // game EXIT. Goes to both NSLog (device console) and INFO_LOG_FMT(CORE, ...) (Dolphin log file) so
@@ -2104,7 +2104,7 @@ static void BindTouchscreen(InputConfig* config, int index,
   if (config == Wiimote::GetConfig())
     [TVControllerMappingBridge enforceTouchscreenPointerForWiimote:index + 1];
   DOLDebugLog(@"[iCube][Input] %s %d -> %s (%s)", config->GetGUIName().c_str(), index + 1,
-        dq_touch.ToString().c_str(), what.c_str());
+              dq_touch.ToString().c_str(), what.c_str());
 }
 
 // The platform of the title about to boot, from its boot parameters: the system is not booted yet,
@@ -2363,8 +2363,8 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                                   Common::GetTXMRegionMappedAddress_LuckTXM()]
                        }];
           DOLDebugLog(@"[JitManager] TXM boot: attached=%d authorized=%d fallback=%d",
-                (int)jitManager.debuggerAttached, (int)jitManager.txmAuthorized,
-                (int)txmInterpreterFallback);
+                      (int)jitManager.debuggerAttached, (int)jitManager.txmAuthorized,
+                      (int)txmInterpreterFallback);
         }
         else
         {

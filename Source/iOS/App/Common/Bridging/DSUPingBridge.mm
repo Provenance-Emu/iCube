@@ -12,9 +12,9 @@
 #import <sys/socket.h>
 
 // C++ DSU proto
+#import "ICubeLog.h"
 #include "InputCommon/ControllerInterface/DualShockUDPClient/DualShockUDPClient.h"
 #include "InputCommon/ControllerInterface/DualShockUDPClient/DualShockUDPProto.h"
-#import "ICubeLog.h"
 
 namespace DSUPB = ciface::DualShockUDPClient::Proto;
 
@@ -149,7 +149,7 @@ namespace DSUPB = ciface::DualShockUDPClient::Proto;
     if (!ok)
     {
       DOLDebugLog(@"[DSU-PING] timeout after %.0f ms to %@:%d", timeout * 1000.0, host,
-            (int)ntohs(dst.sin_port));
+                  (int)ntohs(dst.sin_port));
 #if DEBUG
       postToast(
           [NSString stringWithFormat:@"[Ping] Timeout to %@:%d", host, (int)ntohs(dst.sin_port)]);

@@ -80,10 +80,11 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
   if (batch.archivesProcessed > 0 || batch.failedArchives > 0 ||
       batch.installedPackMessages.count > 0)
   {
-    DOLDebugLog(@"[ArchiveImport] Recovered %ld archive(s), imported %ld game(s), skipped %ld existing, "
-          @"%ld failed",
-          (long)batch.archivesProcessed, (long)batch.gamesImported, (long)batch.gamesSkipped,
-          (long)batch.failedArchives);
+    DOLDebugLog(
+        @"[ArchiveImport] Recovered %ld archive(s), imported %ld game(s), skipped %ld existing, "
+        @"%ld failed",
+        (long)batch.archivesProcessed, (long)batch.gamesImported, (long)batch.gamesSkipped,
+        (long)batch.failedArchives);
     NSString* snackbar = [DOLZipImportHelper snackbarTextForBatchImportResult:batch];
     if (snackbar.length > 0)
     {
@@ -286,9 +287,10 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
       }
       catch (const std::exception& e)
       {
-        DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s -- attempting cache "
-              @"rebuild",
-              e.what());
+        DOLDebugLog(
+            @"GameFileCache UpdateAdditionalMetadata std::exception: %s -- attempting cache "
+            @"rebuild",
+            e.what());
         // One-shot rebuild on metadata failure
         delete self->_cache;
         self->_cache = new UICommon::GameFileCache();
@@ -306,7 +308,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
       catch (...)
       {
         DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata unknown exception -- attempting cache "
-              @"rebuild");
+                    @"rebuild");
         delete self->_cache;
         self->_cache = new UICommon::GameFileCache();
         bool rebuiltUpdated = self->_cache->Update(all);
@@ -405,9 +407,10 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
                          }
                          catch (const std::exception& e)
                          {
-                           DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s -- "
-                                 @"attempting cache rebuild",
-                                 e.what());
+                           DOLDebugLog(
+                               @"GameFileCache UpdateAdditionalMetadata std::exception: %s -- "
+                               @"attempting cache rebuild",
+                               e.what());
                            delete self->_cache;
                            self->_cache = new UICommon::GameFileCache();
                            bool rebuiltUpdated = self->_cache->Update(all);
@@ -423,8 +426,9 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
                          }
                          catch (...)
                          {
-                           DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata unknown exception -- "
-                                 @"attempting cache rebuild");
+                           DOLDebugLog(
+                               @"GameFileCache UpdateAdditionalMetadata unknown exception -- "
+                               @"attempting cache rebuild");
                            delete self->_cache;
                            self->_cache = new UICommon::GameFileCache();
                            bool rebuiltUpdated = self->_cache->Update(all);

@@ -15,8 +15,8 @@
 #import "InputCommon/ControllerEmu/ControllerEmu.h"
 #import "InputCommon/InputConfig.h"
 
-#include "ProfileLoading.h"
 #import "ICubeLog.h"
+#include "ProfileLoading.h"
 
 @implementation FirstRunInitializationService
 
@@ -66,7 +66,8 @@
     }
     else
     {
-      DOLDebugLog(@"[Config] Skipping Base default MAIN_GFX_BACKEND because higher layer is active");
+      DOLDebugLog(
+          @"[Config] Skipping Base default MAIN_GFX_BACKEND because higher layer is active");
     }
   }
 

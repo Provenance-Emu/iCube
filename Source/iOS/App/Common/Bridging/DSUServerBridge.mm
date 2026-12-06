@@ -17,9 +17,9 @@
 // Logging category used by DSU proto
 #include "Common/Hash.h"
 #include "Common/Logging/Log.h"
+#import "ICubeLog.h"
 #include "InputCommon/ControllerInterface/DualShockUDPClient/DualShockUDPClient.h"
 #include "InputCommon/ControllerInterface/DualShockUDPClient/DualShockUDPProto.h"
-#import "ICubeLog.h"
 
 using namespace ciface::DualShockUDPClient;
 using ProtoFromClient = ciface::DualShockUDPClient::Proto::Message<
@@ -399,7 +399,8 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
   [[self shared] sendPadData];
   if (TCManagerInterface.inputDebugEnabled)
   {
-    DOLDebugLog(@"[DSU] setButton idx=%ld state=%d -> b1=%02x b2=%02x", (long)button, state, b1, b2);
+    DOLDebugLog(@"[DSU] setButton idx=%ld state=%d -> b1=%02x b2=%02x", (long)button, state, b1,
+                b2);
   }
 }
 
@@ -444,9 +445,9 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
   [[self shared] sendPadData];
   if (TCManagerInterface.inputDebugEnabled)
   {
-    DOLDebugLog(@"[DSU] setAxis idx=%ld value=%.3f -> LX=%u LY=%u RX=%u RY=%u L2=%u R2=%u", (long)axis,
-          value, p.left_stick_x, p.left_stick_y_inverted, p.right_stick_x, p.right_stick_y_inverted,
-          p.trigger_l2, p.trigger_r2);
+    DOLDebugLog(@"[DSU] setAxis idx=%ld value=%.3f -> LX=%u LY=%u RX=%u RY=%u L2=%u R2=%u",
+                (long)axis, value, p.left_stick_x, p.left_stick_y_inverted, p.right_stick_x,
+                p.right_stick_y_inverted, p.trigger_l2, p.trigger_r2);
   }
 }
 
@@ -989,10 +990,10 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
     const char* ip = inet_ntop(AF_INET, &dst->sin_addr, ipbuf, sizeof(ipbuf));
     uint16_t p = ntohs(dst->sin_port);
     DOLDebugLog(@"[DSU] Sent PadDataResponse %zd bytes to %s:%hu hid_counter=%u buttons1=%02x "
-          @"buttons2=%02x l2=%02x r2=%02x",
-          sent, ip ? ip : "<unknown>", p, pd.m_message.hid_packet_counter,
-          pd.m_message.button_states1, pd.m_message.button_states2, pd.m_message.trigger_l2,
-          pd.m_message.trigger_r2);
+                @"buttons2=%02x l2=%02x r2=%02x",
+                sent, ip ? ip : "<unknown>", p, pd.m_message.hid_packet_counter,
+                pd.m_message.button_states1, pd.m_message.button_states2, pd.m_message.trigger_l2,
+                pd.m_message.trigger_r2);
   }
 }
 

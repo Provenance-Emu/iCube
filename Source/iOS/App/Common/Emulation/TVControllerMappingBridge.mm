@@ -27,8 +27,8 @@
 #include "InputCommon/InputConfig.h"
 #include "LocalizationUtil.h"
 
-#include "ProfileLoading.h"
 #import "ICubeLog.h"
+#include "ProfileLoading.h"
 
 NSString* const TVControllerDevicesChangedNotification = @"TVControllerDevicesChangedNotification";
 
@@ -271,7 +271,8 @@ static bool DisableCoreIMUPointerIfTouchscreen(int idx)
   if (!group || (group->enabled.IsSimpleValue() && !group->enabled.GetValue()))
     return false;
   group->enabled.SetValue(false);
-  DOLDebugLog(@"[iCube][Input] Wiimote%d: core IMU pointer disabled (touchscreen drives IR)", idx + 1);
+  DOLDebugLog(@"[iCube][Input] Wiimote%d: core IMU pointer disabled (touchscreen drives IR)",
+              idx + 1);
   return true;
 }
 
@@ -1270,7 +1271,8 @@ static BOOL RestoreStashedMapping(ControllerEmu::EmulatedController* controller,
   }
   controller->UpdateReferences(g_controller_interface);
   File::Delete(path, File::IfAbsentBehavior::NoConsoleWarning);
-  DOLDebugLog(@"[iCube][Input] %s: mapping restored for %s", controller->GetName().c_str(), q.c_str());
+  DOLDebugLog(@"[iCube][Input] %s: mapping restored for %s", controller->GetName().c_str(),
+              q.c_str());
   return YES;
 }
 
