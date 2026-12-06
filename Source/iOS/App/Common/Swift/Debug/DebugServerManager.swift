@@ -16,10 +16,11 @@
 import Foundation
 import PVWebServer
 import Security
+private let fileLog = ICubeLog.logger("DebugServerManager")
+
 #if canImport(UIKit)
 import UIKit
 
-private let fileLog = ICubeLog.logger("DebugServerManager")
 #endif
 
 /// Reference-counted wrapper around `UIApplication.isIdleTimerDisabled`.

@@ -4178,10 +4178,11 @@ extension TVLibraryView {
 }
 #endif
 
+private let fileLog = ICubeLog.logger("TVLibraryView")
+
 #if canImport(TipKit)
 import TipKit
 
-private let fileLog = ICubeLog.logger("TVLibraryView")
 @available(iOS 17, tvOS 17, *)
 private struct AttachTipModifier: ViewModifier {
   enum Kind { case importGame }

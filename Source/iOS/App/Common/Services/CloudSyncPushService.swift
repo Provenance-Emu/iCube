@@ -4,10 +4,11 @@
 import Foundation
 import PVCloudSync
 import UIKit
+private let fileLog = ICubeLog.logger("CloudSyncPushService")
+
 #if canImport(CloudKit)
 import CloudKit
 
-private let fileLog = ICubeLog.logger("CloudSyncPushService")
 #endif
 
 /// Silent CloudKit pushes in, sync runs out.

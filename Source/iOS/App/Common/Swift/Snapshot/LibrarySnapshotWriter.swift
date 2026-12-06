@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 import PVLibrarySnapshot
+private let fileLog = ICubeLog.logger("LibrarySnapshotWriter")
+
 #if os(tvOS)
 import TVServices
 
-private let fileLog = ICubeLog.logger("LibrarySnapshotWriter")
 #endif
 
 /// Projects the core's game list into the App Group snapshot. Collects on the main

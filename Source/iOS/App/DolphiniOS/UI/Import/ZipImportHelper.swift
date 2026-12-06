@@ -11,10 +11,11 @@ import PLzmaShim
 #if canImport(SWCompression)
 import SWCompression
 #endif
+private let fileLog = ICubeLog.logger("ZipImportHelper")
+
 #if canImport(RarArchive)
 import RarArchive
 
-private let fileLog = ICubeLog.logger("ZipImportHelper")
 #endif
 
 /// Result of attempting to extract an archive of disc images.

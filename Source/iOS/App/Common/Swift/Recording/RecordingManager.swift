@@ -6,10 +6,11 @@ import ReplayKit
 #if canImport(Photos)
 import Photos
 #endif
+private let fileLog = ICubeLog.logger("RecordingManager")
+
 #if canImport(UIKit)
 import UIKit
 
-private let fileLog = ICubeLog.logger("RecordingManager")
 #endif
 
 /// The slice of `RPScreenRecorder` the manager uses, so tests can substitute a fake.

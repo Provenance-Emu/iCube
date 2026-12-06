@@ -1603,10 +1603,10 @@ enum QuickMenuHost {
   }
 }
 
+private let fileLog = ICubeLog.logger("PauseMenuView")
+
 #if DEBUG
 import UIKit
-
-private let fileLog = ICubeLog.logger("PauseMenuView")
 
 extension PauseMenuView {
   /// Fictional stand-in ID for the placeholder game (no real title's ID).
