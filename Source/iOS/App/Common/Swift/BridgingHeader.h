@@ -36,6 +36,7 @@
 #import "DOLControllerInputLease.h"
 #import "DOLControllerSettingsBridge.h"
 #import "DOLDebugBridge.h"
+#import "DOLHomebrewProgramBridge.h"
 #import "DOLNFCCapability.h"
 #import "DOLPathsBridge.h"
 #import "DOLPerfBridge.h"
