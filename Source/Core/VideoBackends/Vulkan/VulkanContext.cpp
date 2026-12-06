@@ -7,6 +7,10 @@
 #include <array>
 #include <cstring>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #include "Common/Assert.h"
 #include "Common/Contains.h"
 #include "Common/Logging/Log.h"
@@ -552,6 +556,17 @@ void VulkanContext::PopulateBackendInfoMultisampleModes(BackendInfo* backend_inf
   VkSampleCountFlags supported_sample_counts =
       info.framebufferColorSampleCounts & info.framebufferDepthSampleCounts &
       efb_color_properties.sampleCounts & efb_depth_properties.sampleCounts;
+
+#if defined(__APPLE__) && !TARGET_OS_OSX
+  // MoltenVK maps a 2D array view of a multisampled image to MTLTextureType2DMultisampleArray on
+  // macOS only (mvkMTLTextureTypeFromVkImageViewTypeObj). Everywhere else the view of an EFB
+  // attachment becomes an MTLTextureType2DArray over an MTLTextureType2DMultisample texture, and
+  // Metal aborts the process in the first render pass: "source texture textureType
+  // (MTLTextureType2DMultisample) not compatible with texture view textureType
+  // (MTLTextureType2DArray)". ICUBE-7C, ICUBE-Z3. Offer no MSAA, so VideoConfig::VerifyValidity
+  // puts a stored sample count back to 1.
+  supported_sample_counts = VK_SAMPLE_COUNT_1_BIT;
+#endif
 
   // No AA
   backend_info->AAModes.clear();
