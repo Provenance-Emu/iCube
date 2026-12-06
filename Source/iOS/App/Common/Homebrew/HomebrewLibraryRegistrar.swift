@@ -25,9 +25,13 @@ enum HomebrewPaths {
 }
 
 struct LiveHomebrewLibraryRegistrar: HomebrewLibraryRegistering {
+  /// The library takes any file named `.dol` or `.elf`, so the core's loader reads the file too:
+  /// a package whose program it refuses fails here, not with "Failed to init core" at Play.
   @MainActor
   func canBoot(_ program: URL) async -> Bool {
-    DiscImageBridge.gameItem(forPath: program.path) != nil
+    guard DiscImageBridge.gameItem(forPath: program.path) != nil else { return false }
+    let path = program.path
+    return await Task.detached(priority: .userInitiated) { DOLHomebrewProgramIsLoadable(path) }.value
   }
 
   /// A `.dol` has no game ID, so the library knows it by a hash of its bytes. An update has new
