@@ -99,7 +99,8 @@ private let log = ICubeLog.logger("TCView")
   /// The message is only built when `input_debug` is on, and is never used as a format string.
   private func debugLog(_ message: @autoclosure () -> String) {
     if TCManagerInterface.inputDebugEnabled {
-      log.debug("\(message())")
+      let text = message()
+      log.debug("\(text)")
     }
   }
 }
