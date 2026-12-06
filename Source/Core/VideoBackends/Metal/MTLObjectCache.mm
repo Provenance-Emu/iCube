@@ -391,6 +391,22 @@ public:
   std::once_flag m_archive_open_once;
   bool m_loaded_archive = false;
   bool m_archive_dirty = false;
+  // Set once a save shows the archive has outgrown kMaxArchiveBytes. Guarded by m_archive_mutex.
+  bool m_archive_full = false;
+
+  // Metal serializes the whole archive through one in-memory buffer and indexes it with signed
+  // 32-bit offsets, so an archive past 2 GiB crashes inside serializeToURL (ICUBE-XF, ICUBE-XK).
+  // Nothing in MTLBinaryArchive reports its size or evicts entries, so the file on disk is the
+  // only measure: past this size the archive stops growing and the next launch starts a new one.
+  static constexpr unsigned long long kMaxArchiveBytes = 256ull * 1024 * 1024;
+
+  static unsigned long long ArchiveFileSize(NSURL* url)
+  {
+    NSNumber* size = nil;
+    if (![url getResourceValue:&size forKey:NSURLFileSizeKey error:nullptr])
+      return 0;
+    return [size unsignedLongLongValue];
+  }
 
   bool EnsureArchive()
   {
@@ -414,6 +430,11 @@ public:
         GetDiskShaderCacheFileName(APIType::Metal, "pipelines-v1", true, false);
     m_archive_url = MRCRetain([NSURL fileURLWithPath:@(path.c_str())]);
     auto descriptor = MRCTransfer([MTLBinaryArchiveDescriptor new]);
+    if (ArchiveFileSize(m_archive_url) > kMaxArchiveBytes)
+    {
+      WARN_LOG_FMT(VIDEO, "Discarding oversized Metal pipeline archive");
+      [[NSFileManager defaultManager] removeItemAtURL:m_archive_url error:nullptr];
+    }
     if ([[NSFileManager defaultManager] fileExistsAtPath:[m_archive_url path]])
     {
       [descriptor setUrl:m_archive_url];
@@ -455,6 +476,9 @@ public:
       else
       {
         m_archive_dirty = false;
+        // Keep serving hits from it for this session, but harvest nothing more.
+        if (ArchiveFileSize(m_archive_url) > kMaxArchiveBytes)
+          m_archive_full = true;
         return;
       }
 
@@ -486,8 +510,11 @@ public:
       }
       {
         std::unique_lock lock(m_archive_mutex);
-        if ([m_archive addRenderPipelineFunctionsWithDescriptor:desc error:nullptr])
+        if (!m_archive_full &&
+            [m_archive addRenderPipelineFunctionsWithDescriptor:desc error:nullptr])
+        {
           m_archive_dirty = true;
+        }
       }
       // Use newly harvested functions too. Release the read lock before retrying
       // without the archive if the driver rejects it.
