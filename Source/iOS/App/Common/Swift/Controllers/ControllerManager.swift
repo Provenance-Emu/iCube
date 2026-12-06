@@ -138,11 +138,11 @@ final class ControllerManager: NSObject, ObservableObject {
   /// what the mapping has to recognise.
   private func logExposedProfiles(_ controller: GCController) {
     let elements = controller.physicalInputProfile.elements.keys.sorted().joined(separator: ", ")
-    log.debug("[INPUT] connected \(String(describing: controller.vendorName ?? "(nil)")) (\(String(describing: controller.productCategory))): extendedGamepad=\(controller.extendedGamepad != nil ? 1 : 0) microGamepad=\(controller.microGamepad != nil ? 1 : 0) physicalInputProfile.elements=[\(String(describing: elements))]")
+    log.debug("[INPUT] connected \(String(describing: controller.vendorName ?? "(nil)")) (\(String(describing: controller.productCategory))): extendedGamepad=\(Int(controller.extendedGamepad != nil ? 1 : 0)) microGamepad=\(Int(controller.microGamepad != nil ? 1 : 0)) physicalInputProfile.elements=[\(String(describing: elements))]")
     // What the pointer resolver can use. The Siri Remote is offered as the Wii pointer only when it
     // reports a rotation rate, which is unverified per remote model: this line settles it on a device.
     let motion = controller.motion
-    log.debug("[INPUT] capabilities \(String(describing: controller.vendorName ?? "(nil)")): menuRemote=\(controller.isMenuRemote ? 1 : 0) motion=\(motion != nil ? 1 : 0) rotationRate=\(motion?.hasRotationRate == true ? 1 : 0) attitude=\(motion?.hasAttitude == true ? 1 : 0) gravity=\(motion?.hasGravityAndUserAcceleration == true ? 1 : 0) touchpad=\(controller.supportsTouchpad ? 1 : 0)")
+    log.debug("[INPUT] capabilities \(String(describing: controller.vendorName ?? "(nil)")): menuRemote=\(Int(controller.isMenuRemote ? 1 : 0)) motion=\(Int(motion != nil ? 1 : 0)) rotationRate=\(Int(motion?.hasRotationRate == true ? 1 : 0)) attitude=\(Int(motion?.hasAttitude == true ? 1 : 0)) gravity=\(Int(motion?.hasGravityAndUserAcceleration == true ? 1 : 0)) touchpad=\(Int(controller.supportsTouchpad ? 1 : 0))")
   }
 
   // MARK: Observing / Publishers

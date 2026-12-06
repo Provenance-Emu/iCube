@@ -57,7 +57,7 @@ enum LibrarySnapshotWriter {
         ContinuesList.save(continues, to: ICubeSnapshot.appGroup.defaults)
       }
       let saved = LibrarySnapshotStore().save(snapshot)
-      log.debug("[Snapshot] wrote \(snapshot.byGameID.count) games (\(snapshot.recentlyPlayed.count) recent, \(snapshot.favorites.count) favorites) saved=\(saved ? 1 : 0)")
+      log.debug("[Snapshot] wrote \(snapshot.byGameID.count) games (\(snapshot.recentlyPlayed.count) recent, \(snapshot.favorites.count) favorites) saved=\(Int(saved ? 1 : 0))")
       if let completion { await completion(saved) }
       guard saved else { return }
       #if os(tvOS)
