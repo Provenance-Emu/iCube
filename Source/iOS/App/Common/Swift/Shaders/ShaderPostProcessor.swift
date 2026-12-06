@@ -95,7 +95,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     DispatchQueue.main.async {
       if storesAsHostError { self.lastError = message }
       guard self.reportedErrors.insert(message).inserted else { return }
-      fileLog.debug("[Shaders] \(String(describing: message))")
+      fileLog.error("[Shaders] \(String(describing: message))")
       NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil,
                                       userInfo: ["text": message])
     }
