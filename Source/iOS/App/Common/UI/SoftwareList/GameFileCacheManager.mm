@@ -287,10 +287,9 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
       }
       catch (const std::exception& e)
       {
-        NSLog(
-            @"GameFileCache UpdateAdditionalMetadata std::exception: %s -- attempting cache "
-            @"rebuild",
-            e.what());
+        NSLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s -- attempting cache "
+              @"rebuild",
+              e.what());
         // One-shot rebuild on metadata failure
         delete self->_cache;
         self->_cache = new UICommon::GameFileCache();
@@ -308,7 +307,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
       catch (...)
       {
         NSLog(@"GameFileCache UpdateAdditionalMetadata unknown exception -- attempting cache "
-                    @"rebuild");
+              @"rebuild");
         delete self->_cache;
         self->_cache = new UICommon::GameFileCache();
         bool rebuiltUpdated = self->_cache->Update(all);
@@ -407,10 +406,9 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
                          }
                          catch (const std::exception& e)
                          {
-                           NSLog(
-                               @"GameFileCache UpdateAdditionalMetadata std::exception: %s -- "
-                               @"attempting cache rebuild",
-                               e.what());
+                           NSLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s -- "
+                                 @"attempting cache rebuild",
+                                 e.what());
                            delete self->_cache;
                            self->_cache = new UICommon::GameFileCache();
                            bool rebuiltUpdated = self->_cache->Update(all);
@@ -426,9 +424,8 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
                          }
                          catch (...)
                          {
-                           NSLog(
-                               @"GameFileCache UpdateAdditionalMetadata unknown exception -- "
-                               @"attempting cache rebuild");
+                           NSLog(@"GameFileCache UpdateAdditionalMetadata unknown exception -- "
+                                 @"attempting cache rebuild");
                            delete self->_cache;
                            self->_cache = new UICommon::GameFileCache();
                            bool rebuiltUpdated = self->_cache->Update(all);
