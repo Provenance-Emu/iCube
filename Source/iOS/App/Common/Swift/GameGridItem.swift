@@ -3,6 +3,8 @@
 
 import SwiftUI
 
+private let log = ICubeLog.logger("GameGridItem")
+
 struct GameGridItem: View {
   let item: TVGameItem
   let select: (TVGameItem) -> Void
@@ -1077,7 +1079,7 @@ struct GameGridItem: View {
           self.isPreCaching = false
           self.showPreCacheProgress = false
           self.cacheStateVersion += 1 // Force UI update
-          print("Pre-cache completed for: \(self.item.title)")
+          log.debug("Pre-cache completed for: \(self.item.title)")
         }
       } catch {
         DispatchQueue.main.async {
@@ -1102,7 +1104,7 @@ struct GameGridItem: View {
             """
           }
           self.showStorageAlert(message)
-          print("Pre-cache failed for \(self.item.title): \(error)")
+          log.error("Pre-cache failed for \(self.item.title): \(String(describing: error))")
         }
       }
     }
@@ -1145,7 +1147,7 @@ struct GameGridItem: View {
           self.cacheStateVersion += 1 // Force UI update for cache state
         }
       } catch {
-        print("Error: \(error.localizedDescription)")
+        log.error("Error: \(error.localizedDescription)")
       }
     }
   }

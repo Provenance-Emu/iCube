@@ -3,6 +3,8 @@
 
 import Foundation
 
+private let log = ICubeLog.logger("EcosystemHandoffImporter")
+
 /// Runs iCube's side of the shared drop box (see `EcosystemHandoff`) at the
 /// moments the app is in front: publishes iCube's presence entry, clears out
 /// what its own sends left behind, and imports the games sibling apps have
@@ -29,7 +31,7 @@ enum EcosystemHandoffImporter {
       do {
         try presence.write(root: root)
       } catch {
-        NSLog("[Ecosystem] couldn't write presence: %@", error.localizedDescription)
+        log.error("[Ecosystem] couldn't write presence: \(error.localizedDescription)")
       }
     }
   }
@@ -42,7 +44,7 @@ enum EcosystemHandoffImporter {
     Task.detached(priority: .utility) {
       let removed = EcosystemHandoffStager.collectGarbage(root: root)
       if removed > 0 {
-        NSLog("[Ecosystem] removed %d stale hand-off(s) from the drop box", removed)
+        log.debug("[Ecosystem] removed \(removed) stale hand-off(s) from the drop box")
       }
     }
     Task { await importPending() }
@@ -117,9 +119,7 @@ enum EcosystemHandoffImporter {
   private static func report(_ received: [Received]) {
     var placedAny = false
     for item in received {
-      NSLog("[Ecosystem] hand-off '%@' from %@:// — %d placed, %d already here, %d refused, %d failed",
-            item.manifest.title, item.manifest.from, item.placement.placed.count,
-            item.placement.alreadyPresent.count, item.placement.rejected.count, item.placement.failed.count)
+      log.error("[Ecosystem] hand-off '\(String(describing: item.manifest.title))' from \(String(describing: item.manifest.from)):// — \(item.placement.placed.count) placed, \(item.placement.alreadyPresent.count) already here, \(item.placement.rejected.count) refused, \(item.placement.failed.count) failed")
       for url in item.placement.placed {
         LibraryAddedDateStore.record(path: url.path)
         placedAny = true

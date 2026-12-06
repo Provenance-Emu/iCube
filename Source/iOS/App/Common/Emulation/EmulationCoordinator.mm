@@ -83,6 +83,7 @@ void Reset();
 #import "iCube-Swift.h"
 
 #include "ProfileLoading.h"
+#import "ICubeLog.h"
 
 // Dump the perf-relevant settings as one readable key=value block, once at game START and once at
 // game EXIT. Goes to both NSLog (device console) and INFO_LOG_FMT(CORE, ...) (Dolphin log file) so
@@ -221,7 +222,7 @@ static std::string _ICubeBuildPerfSettingsString(const char* phase)
 static void _ICubeDumpPerfSettings(const char* phase)
 {
   const std::string b = _ICubeBuildPerfSettingsString(phase);
-  NSLog(@"%s", b.c_str());
+  DOLDebugLog(@"%s", b.c_str());
   INFO_LOG_FMT(CORE, "{}", b);
 }
 
@@ -1941,13 +1942,13 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     // Also emit the hot-block report to the log on BOTH platforms (Copy State on iOS only puts the
     // full dump on the clipboard; this guarantees the profiler output is grep-able in the device
     // log).
-    NSLog(@"[iCube CIR hotblocks]\n%s", cir.c_str());
+    DOLDebugLog(@"[iCube CIR hotblocks]\n%s", cir.c_str());
   }
 
   NSString* text = [NSString stringWithUTF8String:b.c_str()];
 #if TARGET_OS_TV
   // tvOS has no UIPasteboard; the perf-state dump still goes to the log/OSD.
-  NSLog(@"[iCube perf-state]\n%@", text);
+  DOLDebugLog(@"[iCube perf-state]\n%@", text);
 #else
   dispatch_async(dispatch_get_main_queue(), ^{
     [UIPasteboard generalPasteboard].string = text;
@@ -2102,7 +2103,7 @@ static void BindTouchscreen(InputConfig* config, int index,
   // `IR/` keys; this turns the former off and re-binds the IR directions for the latter.
   if (config == Wiimote::GetConfig())
     [TVControllerMappingBridge enforceTouchscreenPointerForWiimote:index + 1];
-  NSLog(@"[iCube][Input] %s %d -> %s (%s)", config->GetGUIName().c_str(), index + 1,
+  DOLDebugLog(@"[iCube][Input] %s %d -> %s (%s)", config->GetGUIName().c_str(), index + 1,
         dq_touch.ToString().c_str(), what.c_str());
 }
 
@@ -2361,7 +2362,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                               (unsigned long)
                                                   Common::GetTXMRegionMappedAddress_LuckTXM()]
                        }];
-          NSLog(@"[JitManager] TXM boot: attached=%d authorized=%d fallback=%d",
+          DOLDebugLog(@"[JitManager] TXM boot: attached=%d authorized=%d fallback=%d",
                 (int)jitManager.debuggerAttached, (int)jitManager.txmAuthorized,
                 (int)txmInterpreterFallback);
         }

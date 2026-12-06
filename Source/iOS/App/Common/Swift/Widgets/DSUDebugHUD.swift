@@ -3,6 +3,8 @@
 
 import SwiftUI
 
+private let log = ICubeLog.logger("DSUDebugHUD")
+
 /// DSU HUD with RX blink indicator (always compiled; visibility controlled by setting)
 struct DSUDebugHUD: View {
   @State private var rx: UInt = 0
@@ -29,7 +31,7 @@ struct DSUDebugHUD: View {
               let msg = ok ?
                 "[DSU] Ping OK: \(info ?? "")" :
                 "[DSU] Ping Timeout"
-              NSLog("%@", msg)
+              log.debug("\(msg)")
               NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": msg])
             }
           }

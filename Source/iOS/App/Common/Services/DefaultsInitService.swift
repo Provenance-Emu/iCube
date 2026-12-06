@@ -3,6 +3,8 @@
 
 import UIKit
 
+private let log = ICubeLog.logger("DefaultsInitService")
+
 class DefaultsInitService: UIResponder, UIApplicationDelegate {
   func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     // Create the Documents folder in case it doesn't exist. Do NOT force-try: a sandbox/permission
@@ -14,7 +16,7 @@ class DefaultsInitService: UIResponder, UIApplicationDelegate {
       try FileManager.default.createDirectory(atPath: userFolder, withIntermediateDirectories: true, attributes: nil)
       try FileManager.default.createDirectory(atPath: softwareFolder, withIntermediateDirectories: true, attributes: nil)
     } catch {
-      NSLog("[DefaultsInit] Could not create user/software folder: %@", error.localizedDescription)
+      log.error("[DefaultsInit] Could not create user/software folder: \(error.localizedDescription)")
     }
 
     // Exclude the software folder from iCloud backup. Best-effort; never fatal.
@@ -25,11 +27,11 @@ class DefaultsInitService: UIResponder, UIApplicationDelegate {
     do {
       try softwareFolderUrl.setResourceValues(softwareResourceValues)
     } catch {
-      NSLog("[DefaultsInit] Could not set no-backup on software folder: %@", error.localizedDescription)
+      log.error("[DefaultsInit] Could not set no-backup on software folder: \(error.localizedDescription)")
     }
 
     #if targetEnvironment(simulator)
-    NSLog("User folder: %@", userFolder)
+    log.debug("User folder: \(String(describing: userFolder))")
     #endif
 
     return true

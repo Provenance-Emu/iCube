@@ -13,6 +13,8 @@ import SWCompression
 #endif
 #if canImport(RarArchive)
 import RarArchive
+
+private let log = ICubeLog.logger("ZipImportHelper")
 #endif
 
 /// Result of attempting to extract an archive of disc images.
@@ -433,7 +435,7 @@ final class ZipImportHelper: NSObject {
     }
 
     if let message = result.errorMessage {
-      NSLog("[ArchiveImport] Archive import failed for \(path): \(message)")
+      log.error("[ArchiveImport] Archive import failed for \(path): \(message)")
       result.movedToRejectedImports = moveArchiveAside(atPath: path, libraryFolder: libraryFolder)
     }
     return result
@@ -455,7 +457,7 @@ final class ZipImportHelper: NSObject {
       try fm.moveItem(atPath: path, toPath: target.path)
       return true
     } catch {
-      NSLog("[ArchiveImport] Failed to move rejected archive \(path) aside: \(error.localizedDescription)")
+      log.error("[ArchiveImport] Failed to move rejected archive \(path) aside: \(error.localizedDescription)")
       return false
     }
   }
@@ -485,7 +487,7 @@ final class ZipImportHelper: NSObject {
       try fm.moveItem(at: sourceURL, to: trashURL)
       try fm.removeItem(at: trashURL)
     } catch {
-      NSLog("[ArchiveImport] Failed to remove archive at \(path): \(error.localizedDescription)")
+      log.error("[ArchiveImport] Failed to remove archive at \(path): \(error.localizedDescription)")
       try? fm.removeItem(atPath: path)
     }
   }

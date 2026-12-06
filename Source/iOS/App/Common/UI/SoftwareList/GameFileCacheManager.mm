@@ -80,7 +80,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
   if (batch.archivesProcessed > 0 || batch.failedArchives > 0 ||
       batch.installedPackMessages.count > 0)
   {
-    NSLog(@"[ArchiveImport] Recovered %ld archive(s), imported %ld game(s), skipped %ld existing, "
+    DOLDebugLog(@"[ArchiveImport] Recovered %ld archive(s), imported %ld game(s), skipped %ld existing, "
           @"%ld failed",
           (long)batch.archivesProcessed, (long)batch.gamesImported, (long)batch.gamesSkipped,
           (long)batch.failedArchives);
@@ -286,7 +286,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
       }
       catch (const std::exception& e)
       {
-        NSLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s -- attempting cache "
+        DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s -- attempting cache "
               @"rebuild",
               e.what());
         // One-shot rebuild on metadata failure
@@ -305,7 +305,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
       }
       catch (...)
       {
-        NSLog(@"GameFileCache UpdateAdditionalMetadata unknown exception -- attempting cache "
+        DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata unknown exception -- attempting cache "
               @"rebuild");
         delete self->_cache;
         self->_cache = new UICommon::GameFileCache();
@@ -323,7 +323,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
     }
     @catch (NSException* ex)
     {
-      NSLog(@"GameFileCache rescan exception: %@", ex);
+      DOLDebugLog(@"GameFileCache rescan exception: %@", ex);
     }
 
     if (updated)
@@ -405,7 +405,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
                          }
                          catch (const std::exception& e)
                          {
-                           NSLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s -- "
+                           DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s -- "
                                  @"attempting cache rebuild",
                                  e.what());
                            delete self->_cache;
@@ -423,7 +423,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
                          }
                          catch (...)
                          {
-                           NSLog(@"GameFileCache UpdateAdditionalMetadata unknown exception -- "
+                           DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata unknown exception -- "
                                  @"attempting cache rebuild");
                            delete self->_cache;
                            self->_cache = new UICommon::GameFileCache();
@@ -441,7 +441,7 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
                        }
                        @catch (NSException* ex)
                        {
-                         NSLog(@"GameFileCache rescanLocal exception: %@", ex);
+                         DOLDebugLog(@"GameFileCache rescanLocal exception: %@", ex);
                        }
 
                        if (updated)
@@ -499,11 +499,11 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
     }
     catch (const std::exception& e)
     {
-      NSLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s", e.what());
+      DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s", e.what());
     }
     catch (...)
     {
-      NSLog(@"GameFileCache UpdateAdditionalMetadata unknown exception");
+      DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata unknown exception");
     }
     if (!updated)
       return;
@@ -615,11 +615,11 @@ static void ProcessOrphanedArchivesBeforeRescan(void)
         }
         catch (const std::exception& e)
         {
-          NSLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s", e.what());
+          DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata std::exception: %s", e.what());
         }
         catch (...)
         {
-          NSLog(@"GameFileCache UpdateAdditionalMetadata unknown exception");
+          DOLDebugLog(@"GameFileCache UpdateAdditionalMetadata unknown exception");
         }
       }
       if (updated)

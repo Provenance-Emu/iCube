@@ -28,6 +28,7 @@
 #include "LocalizationUtil.h"
 
 #include "ProfileLoading.h"
+#import "ICubeLog.h"
 
 NSString* const TVControllerDevicesChangedNotification = @"TVControllerDevicesChangedNotification";
 
@@ -270,7 +271,7 @@ static bool DisableCoreIMUPointerIfTouchscreen(int idx)
   if (!group || (group->enabled.IsSimpleValue() && !group->enabled.GetValue()))
     return false;
   group->enabled.SetValue(false);
-  NSLog(@"[iCube][Input] Wiimote%d: core IMU pointer disabled (touchscreen drives IR)", idx + 1);
+  DOLDebugLog(@"[iCube][Input] Wiimote%d: core IMU pointer disabled (touchscreen drives IR)", idx + 1);
   return true;
 }
 
@@ -334,7 +335,7 @@ static bool RepairTouchscreenIRPointer(int idx)
     }
   }
   wm->UpdateReferences(g_controller_interface);
-  NSLog(@"[iCube][Input] Wiimote%d: IR pointer rebound to the touchscreen", idx + 1);
+  DOLDebugLog(@"[iCube][Input] Wiimote%d: IR pointer rebound to the touchscreen", idx + 1);
   return true;
 }
 
@@ -421,7 +422,7 @@ static void SetWiimoteIRExpressions(int idx, ControllerEmu::ControlGroup* ir,
       WiimoteIRHasOwnBinding(ir))
     return NO;
   SetWiimoteIRExpressions(idx, ir, kRemotePointerIRExpressions);
-  NSLog(@"[iCube][Input] Wiimote%d: IR pointer bound to the Siri Remote", idx + 1);
+  DOLDebugLog(@"[iCube][Input] Wiimote%d: IR pointer bound to the Siri Remote", idx + 1);
   return YES;
 }
 
@@ -433,7 +434,7 @@ static void SetWiimoteIRExpressions(int idx, ControllerEmu::ControlGroup* ir,
     return NO;
   static constexpr const char* kEmpty[kIRDirectionCount] = {"", "", "", ""};
   SetWiimoteIRExpressions(idx, ir, kEmpty);
-  NSLog(@"[iCube][Input] Wiimote%d: Siri Remote pointer binding removed", idx + 1);
+  DOLDebugLog(@"[iCube][Input] Wiimote%d: Siri Remote pointer binding removed", idx + 1);
   return YES;
 }
 
@@ -466,7 +467,7 @@ static bool RepairTouchscreenMicrophone(int port)
     mic->SetControlExpression(0, kTouchscreenMicExpression);
   }
   pad->UpdateReferences(g_controller_interface);
-  NSLog(@"[iCube][Input] GCPad%d: Microphone button bound to the touchscreen", port + 1);
+  DOLDebugLog(@"[iCube][Input] GCPad%d: Microphone button bound to the touchscreen", port + 1);
   return true;
 }
 
@@ -502,7 +503,7 @@ static bool RepairTouchscreenTriforce(int port, bool usedDefaults)
   if (!changed)
     return false;
   pad->UpdateReferences(g_controller_interface);
-  NSLog(@"[iCube][Input] GCPad%d: Triforce switches bound to the touchscreen", port + 1);
+  DOLDebugLog(@"[iCube][Input] GCPad%d: Triforce switches bound to the touchscreen", port + 1);
   return true;
 }
 
@@ -1269,7 +1270,7 @@ static BOOL RestoreStashedMapping(ControllerEmu::EmulatedController* controller,
   }
   controller->UpdateReferences(g_controller_interface);
   File::Delete(path, File::IfAbsentBehavior::NoConsoleWarning);
-  NSLog(@"[iCube][Input] %s: mapping restored for %s", controller->GetName().c_str(), q.c_str());
+  DOLDebugLog(@"[iCube][Input] %s: mapping restored for %s", controller->GetName().c_str(), q.c_str());
   return YES;
 }
 

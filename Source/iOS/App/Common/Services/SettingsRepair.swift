@@ -3,6 +3,8 @@
 
 import Foundation
 
+private let log = ICubeLog.logger("SettingsRepair")
+
 /// One-time repair of settings that older builds saved by mistake. Runs once per install, at launch
 /// (`DolphinCoreService`), before the launch defaults are seeded.
 ///
@@ -197,11 +199,10 @@ final class SettingsRepair: NSObject {
     let deleted = config.deleteBaseKeys(doomed)
     config.save()
     for key in deleted.keys.sorted() {
-      NSLog("[SettingsRepair] deleted %@ (was %@)", key, deleted[key] ?? "")
+      log.debug("[SettingsRepair] deleted \(String(describing: key)) (was \(String(describing: deleted[key] ?? "")))")
     }
     guard let saved = config.savedBaseSnapshot() else {
-      NSLog("[SettingsRepair] v%ld -> v%ld not recorded: the saved config could not be read back; retrying next launch",
-            previousVersion, version)
+      log.error("[SettingsRepair] v\(previousVersion) -> v\(version) not recorded: the saved config could not be read back; retrying next launch")
       return true
     }
     let unsaved = baseKeysToDelete(saved, fastmemAvailable: fastmemAvailable,
@@ -209,14 +210,12 @@ final class SettingsRepair: NSObject {
     // Retried on the next launch; the defaults wait for that run, so a disk that keeps refusing the
     // write does not wipe the learned clocks on every launch.
     guard unsaved.isEmpty else {
-      NSLog("[SettingsRepair] v%ld -> v%ld not recorded: the saved config still holds %@; retrying next launch",
-            previousVersion, version, unsaved.joined(separator: ", "))
+      log.debug("[SettingsRepair] v\(previousVersion) -> v\(version) not recorded: the saved config still holds \(String(describing: unsaved.joined(separator: ", "))); retrying next launch")
       return true
     }
     let removedDefaults = cleanUserDefaults(defaults, afterVersion: previousVersion)
     defaults.set(version, forKey: versionKey)
-    NSLog("[SettingsRepair] v%ld -> v%ld: %ld config keys deleted, %ld defaults removed",
-          previousVersion, version, deleted.count, removedDefaults.count)
+    log.debug("[SettingsRepair] v\(previousVersion) -> v\(version): \(deleted.count) config keys deleted, \(removedDefaults.count) defaults removed")
     SentryTelemetryService.recordSettingsRepair(version: version, deleted: deleted,
                                                 removedDefaults: removedDefaults)
     return true

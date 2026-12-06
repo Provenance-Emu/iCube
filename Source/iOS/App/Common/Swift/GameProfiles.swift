@@ -1,6 +1,8 @@
 import Foundation
 import PVCloudSync
 
+private let log = ICubeLog.logger("GameProfiles")
+
 struct GameProfile: Codable {
   var shaderPresetPath: String?
   var irMode: Int?
@@ -66,7 +68,7 @@ final class GameProfiles {
       let merged = try KeyedTimestampDocumentMerger(timestampKey: "updatedAt").merge(local: memory, remote: disk)
       profiles = try JSONDecoder().decode([String: GameProfile].self, from: merged)
     } catch {
-      print("[Profiles] Failed to load: \(error)")
+      log.error("[Profiles] Failed to load: \(String(describing: error))")
     }
   }
 
@@ -78,7 +80,7 @@ final class GameProfiles {
       encoder.outputFormatting = [.sortedKeys]
       try encoder.encode(profiles).write(to: url, options: .atomic)
     } catch {
-      print("[Profiles] Failed to save: \(error)")
+      log.error("[Profiles] Failed to save: \(String(describing: error))")
     }
   }
 

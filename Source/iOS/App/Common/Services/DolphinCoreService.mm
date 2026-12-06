@@ -43,6 +43,7 @@
 #include <cstdlib>
 #include <thread>
 #include <unistd.h>
+#import "ICubeLog.h"
 
 namespace
 {
@@ -337,7 +338,7 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
     {
       NSString* pgoPath = [pgoDir stringByAppendingPathComponent:@"icube-%m.profraw"];
       ICubePGOSetPath([pgoPath UTF8String]);
-      NSLog(@"[PGO] instrumented core detected; profiles -> %@", pgoPath);
+      DOLDebugLog(@"[PGO] instrumented core detected; profiles -> %@", pgoPath);
     }
   }
 

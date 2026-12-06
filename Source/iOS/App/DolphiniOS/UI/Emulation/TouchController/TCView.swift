@@ -4,6 +4,8 @@
 import Foundation
 import UIKit
 
+private let log = ICubeLog.logger("TCView")
+
 @objc class TCView: UIView {
   var real_view: UIView?
 
@@ -97,7 +99,7 @@ import UIKit
   /// The message is only built when `input_debug` is on, and is never used as a format string.
   private func debugLog(_ message: @autoclosure () -> String) {
     if TCManagerInterface.inputDebugEnabled {
-      NSLog("%@", message())
+      log.debug("\(message())")
     }
   }
 }

@@ -48,6 +48,7 @@
 #include "VideoCommon/PostProcessing.h"
 #include "VideoCommon/Present.h"
 #include "WiimoteEmu/WiimoteEmu.h"
+#import "ICubeLog.h"
 
 extern std::unique_ptr<VideoCommon::Presenter> g_presenter;
 extern std::unique_ptr<FramebufferManager> g_framebuffer_manager;
@@ -101,7 +102,7 @@ static bool StateOperationAllowed(Core::System& system, const char* operation)
 {
   if (Core::IsRunning(system))
     return true;
-  NSLog(@"[SaveState] Ignoring %s: the core is not running (state %d)", operation,
+  DOLDebugLog(@"[SaveState] Ignoring %s: the core is not running (state %d)", operation,
         static_cast<int>(Core::GetState(system)));
   return false;
 }

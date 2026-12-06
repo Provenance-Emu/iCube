@@ -16,6 +16,7 @@
 #import "InputCommon/InputConfig.h"
 
 #include "ProfileLoading.h"
+#import "ICubeLog.h"
 
 @implementation FirstRunInitializationService
 
@@ -65,7 +66,7 @@
     }
     else
     {
-      NSLog(@"[Config] Skipping Base default MAIN_GFX_BACKEND because higher layer is active");
+      DOLDebugLog(@"[Config] Skipping Base default MAIN_GFX_BACKEND because higher layer is active");
     }
   }
 

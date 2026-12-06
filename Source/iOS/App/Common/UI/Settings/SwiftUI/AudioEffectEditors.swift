@@ -22,6 +22,8 @@ struct AudioEffectsSheet: View {
 #if os(iOS)
 import AVFoundation
 
+private let log = ICubeLog.logger("AudioEffectEditors")
+
 struct FXChainEditor: View {
   @State private var effects: [FXItem] = []
   @State private var showingAU: UIViewController?
@@ -88,7 +90,7 @@ struct FXChainEditor: View {
 
   private func add(_ name: String) {
     if !AudioFXBridge.addEffect(withName: name) {
-      NSLog("[FX] Add failed for %@ (engineActive=%d)", name, Int32(AudioFXBridge.isEngineActive() ? 1 : 0))
+      log.error("[FX] Add failed for \(String(describing: name)) (engineActive=\(Int32(AudioFXBridge.isEngineActive() ? 1 : 0)))")
     }
     refresh()
   }

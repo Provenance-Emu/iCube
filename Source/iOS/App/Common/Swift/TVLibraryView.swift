@@ -640,7 +640,7 @@ struct TVLibraryView: View {
             ScreenshotDemoUnavailableView(title: item.title)
           } else {
             EmulationScreen(game: item)
-              .onAppear { NSLog("[INPUT] NavigationDestination -> EmulationScreen for game: %@", item.title) }
+              .onAppear { log.debug("[INPUT] NavigationDestination -> EmulationScreen for game: \(String(describing: item.title))") }
           }
         }
       }
@@ -902,7 +902,7 @@ struct TVLibraryView: View {
       let resourceValues = try cachesURL.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       return Int64(resourceValues.volumeAvailableCapacity ?? 0)
     } catch {
-      print("Error getting storage space: \(error)")
+      log.error("Error getting storage space: \(String(describing: error))")
       return 0
     }
   }
@@ -2664,9 +2664,9 @@ struct TVLibraryView: View {
         UserDefaults.standard.set(true, forKey: "library_sort_added_direction_migrated_v1")
       }
       // Initialize shared remote sources store to start querying immediately
-      print("TVLibraryView: initializing RemoteSourcesStore.shared")
+      log.debug("TVLibraryView: initializing RemoteSourcesStore.shared")
       let store = RemoteSourcesStore.shared
-      print("TVLibraryView: RemoteSourcesStore has \(store.sources.count) sources")
+      log.debug("TVLibraryView: RemoteSourcesStore has \(store.sources.count) sources")
 
       // Store hydration already starts sources; avoid redundant boot-time refresh triggers
 
@@ -3504,7 +3504,7 @@ struct TVLibraryView: View {
       model.pendingSelection = item
       model.showReplaceAlert = true
     } else {
-      NSLog("[INPUT] TVLibraryView selecting game: %@", item.title)
+      log.debug("[INPUT] TVLibraryView selecting game: \(String(describing: item.title))")
 
       // Auto pre-cache if enabled and not already cached
       if let url = URL(string: item.filePath),
@@ -3526,7 +3526,7 @@ struct TVLibraryView: View {
                 // Skip auto pre-cache if insufficient storage space
                 if !TVLibraryView.hasEnoughSpaceForPreCache(fileSize: fileSize) {
                   let availableSpace = TVLibraryView.getAvailableStorageSpace()
-                  print("Auto pre-cache skipped for \(item.title): insufficient space. Available: \(TVLibraryView.formatStorageSpace(availableSpace)), Required: \(TVLibraryView.formatStorageSpace(fileSize + TVLibraryView.STORAGE_BUFFER_MB))")
+                  log.debug("Auto pre-cache skipped for \(item.title): insufficient space. Available: \(TVLibraryView.formatStorageSpace(availableSpace)), Required: \(TVLibraryView.formatStorageSpace(fileSize + TVLibraryView.STORAGE_BUFFER_MB))")
                   DispatchQueue.main.async {
                     autoPreCacheActive.remove(gameKey)
                     autoPreCacheProgress.removeValue(forKey: gameKey)
@@ -3549,7 +3549,7 @@ struct TVLibraryView: View {
                   autoPreCacheProgress.removeValue(forKey: gameKey)
                 }
               } catch {
-                print("Auto pre-cache failed: \(error)")
+                log.error("Auto pre-cache failed: \(String(describing: error))")
                 DispatchQueue.main.async {
                   autoPreCacheActive.remove(gameKey)
                   autoPreCacheProgress.removeValue(forKey: gameKey)
@@ -4180,6 +4180,8 @@ extension TVLibraryView {
 
 #if canImport(TipKit)
 import TipKit
+
+private let log = ICubeLog.logger("TVLibraryView")
 @available(iOS 17, tvOS 17, *)
 private struct AttachTipModifier: ViewModifier {
   enum Kind { case importGame }

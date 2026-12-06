@@ -5,6 +5,8 @@ import Foundation
 import GameController
 import GamepadKit
 
+private let inputLog = ICubeLog.logger("Input")
+
 // iCube's side of GamepadKit (github.com/Provenance-Emu/GamepadKit, shared with Provenance and
 // iFly). The package wraps a `GCController` the system exposes without an extended gamepad (a
 // Switch Online SNES or N64 pad, or a plain USB / Bluetooth HID pad) and synthesizes one from its
@@ -106,7 +108,10 @@ extension PhysicalProfileConfiguration {
     isRemote: { $0.isMenuRemote || PhysicalProfileBridge.isRemoteProductCategory($0.productCategory) },
     bindingsResolver: { controller, _ in ICubePhysicalProfile.bindings(for: controller) },
     log: { level, message in
-      if level == .info { NSLog("[INPUT] %@", message) }
+      switch level {
+      case .info: inputLog.info("\(message)")
+      case .debug: inputLog.debug("\(message)")
+      }
     }
   )
 }

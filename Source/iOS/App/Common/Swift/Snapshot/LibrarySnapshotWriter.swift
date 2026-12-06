@@ -4,6 +4,8 @@ import Foundation
 import PVLibrarySnapshot
 #if os(tvOS)
 import TVServices
+
+private let log = ICubeLog.logger("LibrarySnapshotWriter")
 #endif
 
 /// Projects the core's game list into the App Group snapshot. Collects on the main
@@ -55,8 +57,7 @@ enum LibrarySnapshotWriter {
         ContinuesList.save(continues, to: ICubeSnapshot.appGroup.defaults)
       }
       let saved = LibrarySnapshotStore().save(snapshot)
-      NSLog("[Snapshot] wrote %d games (%d recent, %d favorites) saved=%d",
-            snapshot.byGameID.count, snapshot.recentlyPlayed.count, snapshot.favorites.count, saved ? 1 : 0)
+      log.debug("[Snapshot] wrote \(snapshot.byGameID.count) games (\(snapshot.recentlyPlayed.count) recent, \(snapshot.favorites.count) favorites) saved=\(saved ? 1 : 0)")
       if let completion { await completion(saved) }
       guard saved else { return }
       #if os(tvOS)
