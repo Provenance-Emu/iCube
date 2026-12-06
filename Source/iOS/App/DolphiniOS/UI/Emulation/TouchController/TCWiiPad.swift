@@ -265,7 +265,7 @@ class TCWiiPad: TCView, UIGestureRecognizerDelegate {
   private func debugLog(_ message: @autoclosure () -> String) {
     if TCManagerInterface.inputDebugEnabled {
       let text = message()
-      fileLog.debug("\(text)")
+      fileLog.info("\(text)")
     }
   }
 }

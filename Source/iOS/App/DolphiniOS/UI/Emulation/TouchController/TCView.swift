@@ -100,7 +100,7 @@ private let fileLog = ICubeLog.logger("TCView")
   private func debugLog(_ message: @autoclosure () -> String) {
     if TCManagerInterface.inputDebugEnabled {
       let text = message()
-      fileLog.debug("\(text)")
+      fileLog.info("\(text)")
     }
   }
 }

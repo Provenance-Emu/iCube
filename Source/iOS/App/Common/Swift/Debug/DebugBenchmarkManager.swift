@@ -146,7 +146,7 @@ final class DebugBenchmarkManager {
     defer { isRunning = false }
 
     guard await Self.waitForCoreState(["running"], timeout: Self.bootRunningTimeout) else {
-      fileLog.debug("[Bench] runBenchmark: core never reached 'running' (state=\(DOLDebugBridge.coreState()))")
+      fileLog.warning("[Bench] runBenchmark: core never reached 'running' (state=\(DOLDebugBridge.coreState()))")
       return nil
     }
     // DOLDebugBridge.loadStateSlot blocks (on the host thread) until State::Load actually

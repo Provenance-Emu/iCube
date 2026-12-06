@@ -351,7 +351,7 @@ private func installTouchpadIRHandlers(_ c: GCController, eg: GCExtendedGamepad)
   func mapTouch(_ touchpad: GCControllerDirectionPad?) {
     // Runs for every touchpad x and y sample: never build the log string unless input_debug is on.
     let debug = TCManagerInterface.inputDebugEnabled
-    if debug { fileLog.debug("mapTouch: \(String(describing: touchpad))") }
+    if debug { fileLog.info("mapTouch: \(String(describing: touchpad))") }
     guard let slot = ControllerManager.shared.wiimoteIndex(for: c) else { return }
     let controllerId = ControllerManager.touchscreenWiimoteIdBase - 1 + slot
 
@@ -369,7 +369,7 @@ private func installTouchpadIRHandlers(_ c: GCController, eg: GCExtendedGamepad)
 
     switch irMode {
     case 0, 1, 2: // absolute mapping for stability
-      if debug { fileLog.debug("setIR(controllerId \(controllerId) \(absX) , \(absY)") }
+      if debug { fileLog.info("setIR(controllerId \(controllerId) \(absX) , \(absY)") }
       setIR(controllerId: controllerId, x: absX, y: absY)
 //    case 2: // drag/relative – accumulate deltas
 //      if !state.touching {
