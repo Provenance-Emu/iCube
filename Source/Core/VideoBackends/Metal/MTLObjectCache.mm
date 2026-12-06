@@ -10,6 +10,8 @@
 #include <optional>
 #include <shared_mutex>
 
+#include <sys/stat.h>
+
 #include "Common/Assert.h"
 #include "Common/Config/Config.h"
 #include "Common/Logging/Log.h"
@@ -400,12 +402,14 @@ public:
   // only measure: past this size the archive stops growing and the next launch starts a new one.
   static constexpr unsigned long long kMaxArchiveBytes = 256ull * 1024 * 1024;
 
+  // stat, not NSURL resource values: NSURL caches those until the run loop turns, and neither
+  // the video thread nor a dispatch worker has one, so a second query would repeat the first.
   static unsigned long long ArchiveFileSize(NSURL* url)
   {
-    NSNumber* size = nil;
-    if (![url getResourceValue:&size forKey:NSURLFileSizeKey error:nullptr])
+    struct stat info;
+    if (stat([url fileSystemRepresentation], &info) != 0)
       return 0;
-    return [size unsignedLongLongValue];
+    return static_cast<unsigned long long>(info.st_size);
   }
 
   bool EnsureArchive()
