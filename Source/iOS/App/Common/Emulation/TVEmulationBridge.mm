@@ -41,6 +41,7 @@
 #include "Core/System.h"
 #include "Core/TimePlayed.h"
 #include "DiscIO/VolumeDisc.h"
+#import "ICubeLog.h"
 #include "InputCommon/ControllerEmu/ControllerEmu.h"
 #include "VideoCommon/AsyncRequests.h"
 #include "VideoCommon/FrameDumper.h"
@@ -101,8 +102,8 @@ static bool StateOperationAllowed(Core::System& system, const char* operation)
 {
   if (Core::IsRunning(system))
     return true;
-  NSLog(@"[SaveState] Ignoring %s: the core is not running (state %d)", operation,
-        static_cast<int>(Core::GetState(system)));
+  DOLDebugLog(@"[SaveState] Ignoring %s: the core is not running (state %d)", operation,
+              static_cast<int>(Core::GetState(system)));
   return false;
 }
 

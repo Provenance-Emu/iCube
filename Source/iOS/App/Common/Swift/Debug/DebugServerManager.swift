@@ -16,8 +16,11 @@
 import Foundation
 import PVWebServer
 import Security
+private let fileLog = ICubeLog.logger("DebugServerManager")
+
 #if canImport(UIKit)
 import UIKit
+
 #endif
 
 /// Reference-counted wrapper around `UIApplication.isIdleTimerDisabled`.
@@ -72,7 +75,7 @@ enum KeepAwake {
     #if canImport(UIKit)
     guard UIApplication.shared.isIdleTimerDisabled != disabled else { return }
     UIApplication.shared.isIdleTimerDisabled = disabled
-    NSLog("[KeepAwake] idle timer disabled = \(disabled) (reasons held: \(count))")
+    fileLog.debug("[KeepAwake] idle timer disabled = \(disabled) (reasons held: \(count))")
     #endif
   }
 }
@@ -192,11 +195,11 @@ final class DebugServerManager: NSObject {
             + "(LAN reachable: Perf Test Bench is on in a non-DEBUG build; "
             + "LAN requests need Authorization: Bearer <token> — see Settings > Debug)")
         } else {
-          NSLog("[DebugServer] listening on \(self.serverURL) (loopback only; iproxy to reach over USB)")
+          fileLog.debug("[DebugServer] listening on \(self.serverURL) (loopback only; iproxy to reach over USB)")
         }
       } catch {
         self.isRunning = false
-        NSLog("[DebugServer] failed to start: \(error.localizedDescription)")
+        fileLog.error("[DebugServer] failed to start: \(error.localizedDescription)")
       }
     }
   }

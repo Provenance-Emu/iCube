@@ -353,7 +353,7 @@ internal struct PauseMenuView: View {
       switch pane {
       case .main:
         mainMenu
-          .onAppear { NSLog("[PAUSE] Main menu appeared") }
+          .onAppear { fileLog.debug("[PAUSE] Main menu appeared") }
       case .perfHUD:
         VStack(spacing: 0) {
           #if os(iOS)
@@ -369,13 +369,13 @@ internal struct PauseMenuView: View {
         .onDisappear { performanceControls.stopRefreshing() }
       case .saves:
         savesMenu
-          .onAppear { NSLog("[PAUSE] Saves menu appeared") }
+          .onAppear { fileLog.debug("[PAUSE] Saves menu appeared") }
       case .cheats:
         CheatsMenuView(game: game, onBack: { pane = .main })
-          .onAppear { NSLog("[PAUSE] Cheats menu appeared") }
+          .onAppear { fileLog.debug("[PAUSE] Cheats menu appeared") }
       case .audio:
         audioPane
-          .onAppear { NSLog("[PAUSE] Audio pane appeared") }
+          .onAppear { fileLog.debug("[PAUSE] Audio pane appeared") }
       case .audioEffect(let page):
         effectPane(page)
       case .discs:
@@ -387,7 +387,7 @@ internal struct PauseMenuView: View {
         NavigationStack {
           ControllerHubView(system: .forRunningGame, onBack: { pane = .main })
         }
-        .onAppear { NSLog("[PAUSE] Controllers hub appeared") }
+        .onAppear { fileLog.debug("[PAUSE] Controllers hub appeared") }
       #else
       case .controllers:
         mainMenu
@@ -402,7 +402,7 @@ internal struct PauseMenuView: View {
       }
     }
     .onAppear {
-      NSLog("[PAUSE] PauseMenuView appeared")
+      fileLog.debug("[PAUSE] PauseMenuView appeared")
       #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
       GameActivityManager.update(isPaused: true, elapsedSeconds: 0)
       #endif
@@ -1602,6 +1602,8 @@ enum QuickMenuHost {
     }
   }
 }
+
+private let fileLog = ICubeLog.logger("PauseMenuView")
 
 #if DEBUG
 import UIKit

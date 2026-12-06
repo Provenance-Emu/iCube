@@ -4,6 +4,8 @@
 import Foundation
 import PVLibrarySnapshot
 
+private let fileLog = ICubeLog.logger("EcosystemShareCenter")
+
 /// One incoming `dolphinios://requestGame` ask, awaiting the user's decision.
 struct EcosystemShareRequest: Identifiable {
   let id = UUID()
@@ -173,14 +175,14 @@ final class EcosystemShareCenter: ObservableObject {
       }.value
       switch staged {
       case .success(let manifest):
-        NSLog("[Ecosystem] staged '%@' (%d file(s)) for %@:// as %@", title, manifest.files.count, peer, manifest.id)
+        fileLog.debug("[Ecosystem] staged '\(String(describing: title))' (\(manifest.files.count) file(s)) for \(String(describing: peer)):// as \(String(describing: manifest.id))")
         var opened = false
         if let url = EcosystemHandoff.wakeURL(to: peer, id: manifest.id) {
           opened = await EcosystemBridge.open(url)
         }
         if !opened {
           // The game is in the peer's inbox either way; it imports the next time the peer runs.
-          NSLog("[Ecosystem] couldn't open %@:// after staging '%@'", peer, title)
+          fileLog.error("[Ecosystem] couldn't open \(String(describing: peer)):// after staging '\(String(describing: title))'")
           let peerName = Self.peerName(peer)
           notice = EcosystemNotice(
             title: String(format: L("Open %@"), peerName),
@@ -189,7 +191,7 @@ final class EcosystemShareCenter: ObservableObject {
           )
         }
       case .failure(let error):
-        NSLog("[Ecosystem] direct hand-off of '%@' to %@:// failed: %@", title, peer, error.localizedDescription)
+        fileLog.error("[Ecosystem] direct hand-off of '\(String(describing: title))' to \(String(describing: peer)):// failed: \(error.localizedDescription)")
         presentShareSheet(items: items, title: title, peer: peer)
       }
     }

@@ -4,6 +4,8 @@
 import Foundation
 import PVContinuity
 
+private let fileLog = ICubeLog.logger("ContinuityIdentityStore")
+
 /// Custody of this device's long-term pairing key.
 ///
 /// The key lives in the **Keychain**, not in the User directory, for one
@@ -41,7 +43,7 @@ enum ContinuityIdentityStore {
     let fresh = ContinuityPeerIdentity(name: displayName)
     defaults.set(fresh.id, forKey: idDefaultsKey)
     if !writeKey(fresh.privateKeyData) {
-      NSLog("[Continuity] could not persist the pairing key; this device will have to pair again next launch")
+      fileLog.error("[Continuity] could not persist the pairing key; this device will have to pair again next launch")
     }
     return fresh
   }

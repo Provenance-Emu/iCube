@@ -7,6 +7,7 @@
 #import <sys/sysctl.h>
 #import <sys/utsname.h>
 #import <unistd.h>
+#import "ICubeLog.h"
 
 #define CS_OPS_STATUS 0
 #define CS_DEBUGGED 0x10000000
@@ -269,8 +270,8 @@ static const NSInteger kFirstIPadTXMDeviceVersion = 14 * kDeviceVersionMajorScal
   const bool byModel = [self txmByDeviceModel];
   const bool byProbe = [self txmByPrebootProbe];
 
-  NSLog(@"[JitManager] TXM detection: model=%d preboot=%d device=%@", (int)byModel, (int)byProbe,
-        [self hardwareIdentifier]);
+  DOLDebugLog(@"[JitManager] TXM detection: model=%d preboot=%d device=%@", (int)byModel,
+              (int)byProbe, [self hardwareIdentifier]);
 
   return byModel || byProbe;
 }

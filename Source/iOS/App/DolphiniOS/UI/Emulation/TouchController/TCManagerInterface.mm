@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <os/lock.h>
+#import "ICubeLog.h"
 
 // setAxisValueFor: runs for every analog sample (touch stick moves, the phone's IMU at 200 Hz, a
 // physical controller's motion and touchpad), so it must not read NSUserDefaults each time. These
@@ -472,8 +473,8 @@ static inline float TCCombineSplitAxes(float negativeValue, float positiveValue)
   float y = TCCombineSplitAxes(upValue, downValue);     // down positive, up negative
   if (s_inputDebug.load(std::memory_order_relaxed))
   {
-    NSLog(@"[DSU] combLR: leftVal=%.3f rightVal=%.3f result=%.3f", leftValue, rightValue, x);
-    NSLog(@"[DSU] combUD: upVal=%.3f downVal=%.3f result=%.3f", upValue, downValue, y);
+    DOLDebugLog(@"[DSU] combLR: leftVal=%.3f rightVal=%.3f result=%.3f", leftValue, rightValue, x);
+    DOLDebugLog(@"[DSU] combUD: upVal=%.3f downVal=%.3f result=%.3f", upValue, downValue, y);
   }
 
   if (axis >= 11 && axis <= 14)

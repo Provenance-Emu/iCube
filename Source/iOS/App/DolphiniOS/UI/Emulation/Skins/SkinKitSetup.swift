@@ -7,6 +7,8 @@ import SkinCatalogKit
 import SkinKitCore
 import SkinKitManager
 
+private let fileLog = ICubeLog.logger("SkinStore")
+
 /// Wires iCube into SkinKit once, at launch (the same single `configure()` shape Provenance uses).
 ///
 /// What SkinKit takes over: the catalog models and service (`SkinCatalogKit`), the store's policy, downloader, installer
@@ -14,7 +16,6 @@ import SkinKitManager
 /// (`SkinKitCore`, read through `SkinInfo`). What stays here: `SkinLibrary` (import, `selection.json`, pad-kind picks),
 /// the overlay, the settings UI and the install step, which is `SkinLibrary.importSkin`.
 enum SkinKitSetup {
-  private static let logPrefix = "[SKINSTORE]"
   private static let lock = NSLock()
   private static var isConfigured = false
   private static var visibilityObserver: NSObjectProtocol?
@@ -26,11 +27,29 @@ enum SkinKitSetup {
     guard !isConfigured else { return }
     isConfigured = true
 
-    // iCube logged the store with `NSLog("[SKINSTORE] ...")`; SkinKit defaults to os.Logger, so route its three
-    // modules to the same place and prefix.
-    SkinCatalogLog.logger = { _, message in NSLog("%@ %@", logPrefix, message) }
-    SkinManagerLog.logger = { _, message in NSLog("%@ %@", logPrefix, message) }
-    SkinKitCoreLog.logger = { _, message in NSLog("%@ %@", logPrefix, message) }
+    // SkinKit defaults to its own os.Logger subsystem; route its three modules to iCube's, keeping each level.
+    SkinCatalogLog.logger = { level, message in
+      switch level {
+      case .info: fileLog.info("\(message)")
+      case .warning: fileLog.warning("\(message)")
+      }
+    }
+    SkinManagerLog.logger = { level, message in
+      switch level {
+      case .debug: fileLog.debug("\(message)")
+      case .info: fileLog.info("\(message)")
+      case .warning: fileLog.warning("\(message)")
+      case .error: fileLog.error("\(message)")
+      }
+    }
+    SkinKitCoreLog.logger = { level, message in
+      switch level {
+      case .debug: fileLog.debug("\(message)")
+      case .info: fileLog.info("\(message)")
+      case .warning: fileLog.warning("\(message)")
+      case .error: fileLog.error("\(message)")
+      }
+    }
 
     // The store hides `sample`-tagged test skins (Debug) and `mature`-tagged skins (Interface) unless their switch is on.
     applyContentVisibility()

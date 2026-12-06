@@ -7,6 +7,8 @@ import CoreGraphics
 import Foundation
 import SkinKit2Core
 
+private let fileLog = ICubeLog.logger("TouchOverlayLayoutStore")
+
 /// Where a group the user moved sits: on each axis, the canvas edge (or centre line) nearest to
 /// it and the distance in points from there to the group's centre. Points from an edge, like the
 /// defaults' `TouchOverlayPlacement.inset`, so a stick placed 40 pt from the right edge stays 40 pt
@@ -152,7 +154,7 @@ final class TouchOverlayLayoutStore: ObservableObject {
       do {
         layouts = try JSONDecoder().decode([String: [String: Entry]].self, from: Data(contentsOf: url))
       } catch {
-        NSLog("[TouchOverlay] Failed to load %@: %@", url.lastPathComponent, String(describing: error))
+        fileLog.error("[TouchOverlay] Failed to load \(url.lastPathComponent): \(String(describing: error))")
       }
       return
     }
@@ -161,7 +163,7 @@ final class TouchOverlayLayoutStore: ObservableObject {
       let legacy = try JSONDecoder().decode([String: [String: [Double]]].self, from: Data(contentsOf: url))
       layouts = legacy.mapValues { groups in groups.compactMapValues { Entry(legacy: $0) } }
     } catch {
-      NSLog("[TouchOverlay] Failed to load %@: %@", url.lastPathComponent, String(describing: error))
+      fileLog.error("[TouchOverlay] Failed to load \(url.lastPathComponent): \(String(describing: error))")
     }
   }
 
@@ -172,7 +174,7 @@ final class TouchOverlayLayoutStore: ObservableObject {
       encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
       try encoder.encode(layouts).write(to: url, options: .atomic)
     } catch {
-      NSLog("[TouchOverlay] Failed to save %@: %@", url.lastPathComponent, String(describing: error))
+      fileLog.error("[TouchOverlay] Failed to save \(url.lastPathComponent): \(String(describing: error))")
     }
   }
 

@@ -4,8 +4,11 @@
 import Foundation
 import PVCloudSync
 import UIKit
+private let fileLog = ICubeLog.logger("CloudSyncPushService")
+
 #if canImport(CloudKit)
 import CloudKit
+
 #endif
 
 /// Silent CloudKit pushes in, sync runs out.
@@ -39,7 +42,7 @@ final class CloudSyncPushService {
 
   func didFailToRegister(_ error: Error) {
     // Expected on builds signed without `aps-environment`.
-    NSLog("iCloud sync: remote notifications unavailable: %@", error.localizedDescription)
+    fileLog.debug("iCloud sync: remote notifications unavailable: \(error.localizedDescription)")
   }
 
   // MARK: - Delivery
@@ -167,7 +170,7 @@ final class CloudSyncPushSubscriber {
         Self.store(subscription.marker(accountIdentity: accountIdentity, installation: Self.installation, savedAt: Date()))
       } catch {
         // Not marked, so the next sync run tries again.
-        NSLog("iCloud sync: could not save the change subscription: %@", error.localizedDescription)
+        fileLog.error("iCloud sync: could not save the change subscription: \(error.localizedDescription)")
       }
     }
     #endif

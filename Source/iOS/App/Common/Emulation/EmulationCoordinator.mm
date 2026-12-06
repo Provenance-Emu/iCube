@@ -82,6 +82,7 @@ void Reset();
 #import "TVControllerMappingBridge.h"
 #import "iCube-Swift.h"
 
+#import "ICubeLog.h"
 #include "ProfileLoading.h"
 
 // Dump the perf-relevant settings as one readable key=value block, once at game START and once at
@@ -221,7 +222,7 @@ static std::string _ICubeBuildPerfSettingsString(const char* phase)
 static void _ICubeDumpPerfSettings(const char* phase)
 {
   const std::string b = _ICubeBuildPerfSettingsString(phase);
-  NSLog(@"%s", b.c_str());
+  DOLDebugLog(@"%s", b.c_str());
   INFO_LOG_FMT(CORE, "{}", b);
 }
 
@@ -2102,8 +2103,8 @@ static void BindTouchscreen(InputConfig* config, int index,
   // `IR/` keys; this turns the former off and re-binds the IR directions for the latter.
   if (config == Wiimote::GetConfig())
     [TVControllerMappingBridge enforceTouchscreenPointerForWiimote:index + 1];
-  NSLog(@"[iCube][Input] %s %d -> %s (%s)", config->GetGUIName().c_str(), index + 1,
-        dq_touch.ToString().c_str(), what.c_str());
+  DOLDebugLog(@"[iCube][Input] %s %d -> %s (%s)", config->GetGUIName().c_str(), index + 1,
+              dq_touch.ToString().c_str(), what.c_str());
 }
 
 // The platform of the title about to boot, from its boot parameters: the system is not booted yet,
@@ -2361,9 +2362,9 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                               (unsigned long)
                                                   Common::GetTXMRegionMappedAddress_LuckTXM()]
                        }];
-          NSLog(@"[JitManager] TXM boot: attached=%d authorized=%d fallback=%d",
-                (int)jitManager.debuggerAttached, (int)jitManager.txmAuthorized,
-                (int)txmInterpreterFallback);
+          DOLDebugLog(@"[JitManager] TXM boot: attached=%d authorized=%d fallback=%d",
+                      (int)jitManager.debuggerAttached, (int)jitManager.txmAuthorized,
+                      (int)txmInterpreterFallback);
         }
         else
         {

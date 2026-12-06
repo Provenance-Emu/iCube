@@ -5,6 +5,8 @@ import Darwin
 import Foundation
 import UIKit
 
+private let fileLog = ICubeLog.logger("ImportFileManager")
+
 /// Staged, verified writes into the library folder.
 ///
 /// Why: `copyItem` straight to the final filename is not atomic. iOS killing the app mid-copy
@@ -131,7 +133,7 @@ public final class ImportStaging: NSObject {
       try FileManager.default.removeItem(atPath: source)
     } catch {
       // The game is imported; a source we cannot delete is not a failed import.
-      NSLog("[Import] copied but could not remove the source of a move: %@", error.localizedDescription)
+      fileLog.error("[Import] copied but could not remove the source of a move: \(error.localizedDescription)")
     }
     keepAlive.finish(item: itemIndex)
   }
@@ -236,7 +238,7 @@ public final class ImportStaging: NSObject {
       }
     }
     if removed > 0 {
-      NSLog("[Import] removed %d interrupted import(s) from %@", removed, folder)
+      fileLog.debug("[Import] removed \(removed) interrupted import(s) from \(String(describing: folder))")
     }
     return removed
   }

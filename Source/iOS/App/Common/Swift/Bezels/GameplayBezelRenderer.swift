@@ -6,6 +6,8 @@ import PVSlangRuntime
 import SkinKitBezels
 import UIKit
 
+private let fileLog = ICubeLog.logger("GameplayBezelRenderer")
+
 /// One game session owns the request and GPU failure latch, independently of its view layout.
 final class GameplayBezelRenderer: @unchecked Sendable {
   struct Request: Equatable, Sendable {
@@ -167,7 +169,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       }
       return (scene, chain, try MetalPictureCompositor(device: device, pixelFormat: .bgra8Unorm))
     } catch {
-      NSLog("[Bezels] Could not load %@: %@", scene.presetID, String(describing: error))
+      fileLog.error("[Bezels] Could not load \(String(describing: scene.presetID)): \(String(describing: error))")
       return nil
     }
   }
@@ -282,7 +284,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     encodeFailures = 0
     let token = generation
     let variant = request.variant
-    NSLog("[Bezels] Could not encode the TV scene for %d frames; falling back", Self.encodeFailureLimit)
+    fileLog.error("[Bezels] Could not encode the TV scene for \(Self.encodeFailureLimit) frames; falling back")
     DispatchQueue.main.async { [weak self] in
       guard let self, self.lock.withLock({ self.generation == token && self.requestFailed }) else { return }
       self.didFail?(variant)
@@ -312,7 +314,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       return true
     }
     guard didChange else { return }
-    NSLog("[Bezels] Disabled for this game session after a Metal command buffer failure")
+    fileLog.error("[Bezels] Disabled for this game session after a Metal command buffer failure")
     didDrop?()
     if action != .accessRevoked { TVEmulationBridge.redrawPausedFrame() }
   }

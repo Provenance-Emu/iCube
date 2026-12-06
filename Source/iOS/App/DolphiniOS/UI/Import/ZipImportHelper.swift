@@ -11,8 +11,11 @@ import PLzmaShim
 #if canImport(SWCompression)
 import SWCompression
 #endif
+private let fileLog = ICubeLog.logger("ZipImportHelper")
+
 #if canImport(RarArchive)
 import RarArchive
+
 #endif
 
 /// Result of attempting to extract an archive of disc images.
@@ -433,7 +436,7 @@ final class ZipImportHelper: NSObject {
     }
 
     if let message = result.errorMessage {
-      NSLog("[ArchiveImport] Archive import failed for \(path): \(message)")
+      fileLog.error("[ArchiveImport] Archive import failed for \(path): \(message)")
       result.movedToRejectedImports = moveArchiveAside(atPath: path, libraryFolder: libraryFolder)
     }
     return result
@@ -455,7 +458,7 @@ final class ZipImportHelper: NSObject {
       try fm.moveItem(atPath: path, toPath: target.path)
       return true
     } catch {
-      NSLog("[ArchiveImport] Failed to move rejected archive \(path) aside: \(error.localizedDescription)")
+      fileLog.error("[ArchiveImport] Failed to move rejected archive \(path) aside: \(error.localizedDescription)")
       return false
     }
   }
@@ -485,7 +488,7 @@ final class ZipImportHelper: NSObject {
       try fm.moveItem(at: sourceURL, to: trashURL)
       try fm.removeItem(at: trashURL)
     } catch {
-      NSLog("[ArchiveImport] Failed to remove archive at \(path): \(error.localizedDescription)")
+      fileLog.error("[ArchiveImport] Failed to remove archive at \(path): \(error.localizedDescription)")
       try? fm.removeItem(atPath: path)
     }
   }

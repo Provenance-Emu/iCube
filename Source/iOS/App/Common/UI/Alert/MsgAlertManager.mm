@@ -10,6 +10,7 @@
 #import "Common/MsgHandler.h"
 
 #import "FoundationStringUtil.h"
+#import "ICubeLog.h"
 #import "LocalizationUtil.h"
 #import "MainSceneCoordinator.h"
 #import "iCube-Swift.h"

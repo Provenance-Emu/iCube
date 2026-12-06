@@ -4,6 +4,8 @@
 import Foundation
 import PVCloudSync
 
+private let fileLog = ICubeLog.logger("LibraryStateStore")
+
 /// Owner of `<UserFolder>/Profiles/library_state.json`: favorites, last played,
 /// launch counts and play time per game, as a `LibraryStateDocument` that
 /// `PVCloudSync` merges across devices.
@@ -225,7 +227,7 @@ final class LibraryStateStore {
       try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
       try document.encoded().write(to: fileURL, options: .atomic)
     } catch {
-      NSLog("[LibraryStateStore] save failed: \(error)")
+      fileLog.error("[LibraryStateStore] save failed: \(String(describing: error))")
     }
   }
 
@@ -234,7 +236,7 @@ final class LibraryStateStore {
     do {
       return try LibraryStateDocument.decode(data)
     } catch {
-      NSLog("[LibraryStateStore] could not decode library_state.json: \(error)")
+      fileLog.error("[LibraryStateStore] could not decode library_state.json: \(String(describing: error))")
       return LibraryStateDocument()
     }
   }

@@ -12,6 +12,7 @@
 #import <sys/socket.h>
 
 // C++ DSU proto
+#import "ICubeLog.h"
 #include "InputCommon/ControllerInterface/DualShockUDPClient/DualShockUDPClient.h"
 #include "InputCommon/ControllerInterface/DualShockUDPClient/DualShockUDPProto.h"
 
@@ -75,7 +76,7 @@ namespace DSUPB = ciface::DualShockUDPClient::Proto;
         dst.sin_addr = a->sin_addr;  // copy IPv4
         char ipbuf[INET_ADDRSTRLEN];
         const char* ip = inet_ntop(AF_INET, &dst.sin_addr, ipbuf, sizeof(ipbuf));
-        NSLog(@"[DSU-PING] resolved %@ -> %s", host, ip ? ip : "<unknown>");
+        DOLDebugLog(@"[DSU-PING] resolved %@ -> %s", host, ip ? ip : "<unknown>");
         freeaddrinfo(res);
       }
       else
@@ -95,7 +96,7 @@ namespace DSUPB = ciface::DualShockUDPClient::Proto;
     DSUPB::Message<DSUPB::MessageType::VersionRequest> req(0);
     req.Finish();
 
-    NSLog(@"[DSU-PING] sending VersionRequest to %@:%d", host, (int)ntohs(dst.sin_port));
+    DOLDebugLog(@"[DSU-PING] sending VersionRequest to %@:%d", host, (int)ntohs(dst.sin_port));
 #if DEBUG
     postToast([NSString stringWithFormat:@"[Ping] Sent to %@:%d", host, (int)ntohs(dst.sin_port)]);
 #endif
@@ -131,7 +132,7 @@ namespace DSUPB = ciface::DualShockUDPClient::Proto;
         uint16_t p = ntohs(src.sin_port);
         if (ip)
           info = [NSString stringWithFormat:@"%s:%hu", ip, p];
-        NSLog(@"[DSU-PING] received %zd bytes from %s:%hu", n, ip ? ip : "<unknown>", p);
+        DOLDebugLog(@"[DSU-PING] received %zd bytes from %s:%hu", n, ip ? ip : "<unknown>", p);
 #if DEBUG
         postToast(
             [NSString stringWithFormat:@"[Ping] Reply from %s:%hu", ip ? ip : "<unknown>", p]);
@@ -147,8 +148,8 @@ namespace DSUPB = ciface::DualShockUDPClient::Proto;
 
     if (!ok)
     {
-      NSLog(@"[DSU-PING] timeout after %.0f ms to %@:%d", timeout * 1000.0, host,
-            (int)ntohs(dst.sin_port));
+      DOLDebugLog(@"[DSU-PING] timeout after %.0f ms to %@:%d", timeout * 1000.0, host,
+                  (int)ntohs(dst.sin_port));
 #if DEBUG
       postToast(
           [NSString stringWithFormat:@"[Ping] Timeout to %@:%d", host, (int)ntohs(dst.sin_port)]);

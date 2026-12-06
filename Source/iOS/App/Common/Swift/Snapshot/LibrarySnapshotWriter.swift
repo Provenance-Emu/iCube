@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import Foundation
 import PVLibrarySnapshot
+private let fileLog = ICubeLog.logger("LibrarySnapshotWriter")
+
 #if os(tvOS)
 import TVServices
+
 #endif
 
 /// Projects the core's game list into the App Group snapshot. Collects on the main
@@ -55,8 +58,9 @@ enum LibrarySnapshotWriter {
         ContinuesList.save(continues, to: ICubeSnapshot.appGroup.defaults)
       }
       let saved = LibrarySnapshotStore().save(snapshot)
-      NSLog("[Snapshot] wrote %d games (%d recent, %d favorites) saved=%d",
-            snapshot.byGameID.count, snapshot.recentlyPlayed.count, snapshot.favorites.count, saved ? 1 : 0)
+      let counts = (games: snapshot.byGameID.count, recent: snapshot.recentlyPlayed.count, favorites: snapshot.favorites.count)
+      fileLog.debug("[Snapshot] wrote \(counts.games) games (\(counts.recent) recent, \(counts.favorites) favorites) saved=\(saved)")
+      if !saved { fileLog.error("[Snapshot] save failed") }
       if let completion { await completion(saved) }
       guard saved else { return }
       #if os(tvOS)
