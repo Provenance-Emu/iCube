@@ -8,6 +8,12 @@ set_target_properties(dolphin PROPERTIES
   LINK_FLAGS "-Wl,-all_load"
 )
 
+# dsymutil runs after linking. Keep the native object produced from LTO bitcode
+# so the debug map still points to Dolphin's optimized code when it runs.
+if(APPLE)
+  target_link_options(dolphin PRIVATE "LINKER:-object_path_lto,${CMAKE_CURRENT_BINARY_DIR}/dolphin-lto.o")
+endif()
+
 target_link_libraries(dolphin
 PUBLIC
   common

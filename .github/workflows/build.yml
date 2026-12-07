@@ -209,6 +209,12 @@ jobs:
           for sdk in iphoneos iphonesimulator appletvos appletvsimulator macosx; do
             matches=(build-"$sdk"-Release/Source/iOS/Library/*.dSYM)
             [[ ${#matches[@]} == 1 && -d "${matches[0]}" ]]
+            # A UUID can match even when only bundled C libraries have line tables.
+            binary="${matches[0]%.dSYM}"
+            address=$(xcrun nm -n "$binary" | awk '$3 == "__ZN4Core8GetStateERNS_6SystemE" {print "0x" $1}')
+            [[ -n "$address" ]]
+            lookup=$(xcrun dwarfdump --lookup "$address" "${matches[0]}")
+            grep -E "Line info: file '([^']*/)?Core\.cpp', line [1-9][0-9]*" <<< "$lookup"
             ditto "${matches[0]}" "$symbols/$sdk.dSYM"
           done
           ditto -c -k --keepParent --norsrc "$symbols" "$RUNNER_TEMP/PVlibDolphin.dSYMs.zip"
