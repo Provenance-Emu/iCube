@@ -106,6 +106,10 @@ final class ICubeNearbyLibrary: Sendable {
       } catch let error as URLError where Self.isUnreachable(error) {
         failure = error
         continue
+      } catch ICubeNearbyLibraryError.unreachable {
+        // A server error from this address; another advertised one may answer.
+        failure = ICubeNearbyLibraryError.unreachable
+        continue
       }
     }
     throw failure is URLError ? ICubeNearbyLibraryError.unreachable : failure

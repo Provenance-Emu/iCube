@@ -50,7 +50,7 @@ import PVContinuity
 @MainActor final class HostApprovalManager {
     var pendingPairing: PendingPairingPrompt?
     var pendingLibraryPull: PendingLibraryPullPrompt?
-    func refreshLibraryGrants() async {}
+    func refreshLibraryGrants() {}
 ''' + prompts + "\n" + "\n".join(methods) + "\n}\n")
 for name in ("ICubeHandoffReceiver.swift", "ICubeHandoffHost.swift", "ICubeLiveHandoff.swift", "ICubeSaveStateMinter.swift", "ICubeV2Library.swift", "ICubeLibraryGrants.swift", "ICubeNearbyLibrary.swift", "RemoteGameCatalog.swift", "RemoteLibrarySources.swift", "ContinuityApprovalRequest.swift", "ContinuityTransferGate.swift", "ContinuityFileDigestCache.swift"):
     path = app / "Common/Continuity" / name

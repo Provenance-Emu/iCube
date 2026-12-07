@@ -381,8 +381,12 @@ final class ContinuityManager: ObservableObject {
     if !shares {
       // Nothing is being served any more, so no token should still be
       // able to ask. Library routes read the switch live; dropping the
-      // save grants stops those too.
+      // save grants and the issued v2 tokens stops what is already running.
       await saveServer?.forgetAllPeers()
+      for peer in libraryPeers {
+        await handoffHost?.access.authorization.revoke(peerID: peer.id)
+        await savedStateHost?.access.authorization.revoke(peerID: peer.id)
+      }
     }
     await refreshLibraryAdvertising()
   }
