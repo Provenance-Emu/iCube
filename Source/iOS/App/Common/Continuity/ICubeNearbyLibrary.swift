@@ -34,6 +34,7 @@ enum ICubeNearbyLibraryError: LocalizedError, Equatable {
   case notShared
   case busy
   case damaged
+  case codeRejected
 
   var errorDescription: String? {
     switch self {
@@ -43,6 +44,7 @@ enum ICubeNearbyLibraryError: LocalizedError, Equatable {
     case .notShared: return L("That game isn't shared any more.")
     case .busy: return L("The other device is busy. Try again in a moment.")
     case .damaged: return L("The copy arrived damaged and was discarded. Try again.")
+    case .codeRejected: return L("That code didn't match. Check the other device and try again.")
     }
   }
 }
@@ -73,7 +75,7 @@ final class ICubeNearbyLibrary: Sendable {
   /// - `pin`: reads the code the other device shows. Nil never starts pairing.
   /// - `didPair`: remembers the device after a successful pairing, with the library id an iCube host reports.
   static func connect(
-    to device: ICubeNearbyDevice, identity: ContinuityPeerIdentity, authorize: Bool,
+    to device: ICubeNearbyDevice, identity: ContinuityPeerIdentity, authorize: Bool, needsLibraryID: Bool = false,
     pin: (@Sendable () async throws -> String)?,
     didPair: @escaping @Sendable (ContinuityV2AuthPeer, String?) async -> Void
   ) async throws -> ICubeNearbyLibrary {
@@ -86,7 +88,8 @@ final class ICubeNearbyLibrary: Sendable {
       guard let connection = try? ContinuityV2PeerConnection(origin: origin, peer: remote) else { continue }
       do {
         let token = try await grant(connection: connection, remote: remote, record: record, identity: identity,
-                                    authorize: authorize || pin != nil, pin: pin, didPair: didPair)
+                                    authorize: authorize || pin != nil, needsLibraryID: needsLibraryID, pin: pin,
+                                    didPair: didPair)
         let catalogue: ContinuityV2AnonymousCatalogueClient
         if let token, token.scopes.contains("browse") {
           catalogue = try ContinuityV2AnonymousCatalogueClient(connection: connection, peer: remote, grant: token)
@@ -97,6 +100,8 @@ final class ICubeNearbyLibrary: Sendable {
           token.scopes.contains("copy") ? ICubePeerTransfer(connection: connection, remote: remote, token: token.token) : nil
         }
         let source = ContinuityPeerLibrarySource(record: record, name: device.name, catalogue: catalogue, transfer: transfer)
+        // Keep this origin only once it serves the catalogue; another advertised address may.
+        _ = try await mapped { try await source.page(CatalogueQuery(systems: systems), after: nil) }
         return ICubeNearbyLibrary(device: device, source: source, canCopy: transfer != nil)
       } catch let error as URLError where Self.isUnreachable(error) {
         failure = error
@@ -108,29 +113,62 @@ final class ICubeNearbyLibrary: Sendable {
 
   private static func grant(
     connection: ContinuityV2PeerConnection, remote: ContinuityV2AuthPeer, record: ContinuityV2DiscoveryRecord,
-    identity: ContinuityPeerIdentity, authorize: Bool, pin: (@Sendable () async throws -> String)?,
+    identity: ContinuityPeerIdentity, authorize: Bool, needsLibraryID: Bool, pin: (@Sendable () async throws -> String)?,
     didPair: @Sendable (ContinuityV2AuthPeer, String?) async -> Void
   ) async throws -> ContinuityV2HostAuthorization.Token? {
     guard authorize else { return nil }
     let client = ContinuityV2AccessClient(connection: ICubeApprovalConnection(connection: connection, peer: remote),
                                           identity: identity, app: .icube, remote: record)
+    let token: ContinuityV2HostAuthorization.Token
     do {
-      return try await client.authorize(peer: remote, scopes: scopes, accountProof: ICubeHandoffHost.accountProof())
-    } catch ContinuityV2AccessClient.Failure.pairingRequired {
+      token = try await mapped { try await client.authorize(peer: remote, scopes: scopes, accountProof: ICubeHandoffHost.accountProof()) }
+    } catch ICubeNearbyLibraryError.pairingRequired {
       // A device that lists its titles to the network can still be browsed without pairing.
       guard let pin else { return nil }
-      _ = try await client.pair { _ in try await pin() }
-      let token = try await client.authorize(peer: remote, scopes: scopes)
-      var libraryID: String?
-      if remote.app == "icube" {
-        let response = try? await connection.sendAuthenticated(
-          .init(method: "GET", path: "/continuity/v2/icube/library-identity"), peer: remote)
-        if response?.status == 200, let body = response?.body { libraryID = String(data: body, encoding: .utf8) }
+      do {
+        _ = try await client.pair { _ in try await pin() }
+      } catch let error as URLError {
+        throw error
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch ContinuityV2AccessClient.Failure.httpStatus(let status) {
+        throw status == 429 ? ICubeNearbyLibraryError.busy : ICubeNearbyLibraryError.pairingRequired
+      } catch {
+        throw ICubeNearbyLibraryError.codeRejected
       }
+      let paired = try await mapped { try await client.authorize(peer: remote, scopes: scopes) }
+      await didPair(remote, await libraryID(of: remote, over: connection))
+      return paired
+    }
+    // A pairing whose library id lookup failed gets it now, so save transfers can name the host.
+    if needsLibraryID, let libraryID = await libraryID(of: remote, over: connection) {
       await didPair(remote, libraryID)
-      return token
+    }
+    return token
+  }
+
+  /// The id an iCube host's save transfers use, or nil for another app or when the host doesn't answer.
+  private static func libraryID(of remote: ContinuityV2AuthPeer, over connection: ContinuityV2PeerConnection) async -> String? {
+    guard remote.app == "icube" else { return nil }
+    for _ in 0 ..< 2 {
+      let response = try? await connection.sendAuthenticated(
+        .init(method: "GET", path: "/continuity/v2/icube/library-identity"), peer: remote)
+      if response?.status == 200, let body = response?.body, let id = String(data: body, encoding: .utf8),
+         UUID(uuidString: id) != nil {
+        return id
+      }
+    }
+    return nil
+  }
+
+  /// Runs a request, turning the peer's HTTP refusals into the errors the browser explains.
+  private static func mapped<T>(_ body: () async throws -> T) async throws -> T {
+    do {
+      return try await body()
+    } catch ContinuityV2AccessClient.Failure.pairingRequired {
+      throw ICubeNearbyLibraryError.pairingRequired
     } catch ContinuityV2AccessClient.Failure.httpStatus(let status) {
-      throw status == 429 ? ICubeNearbyLibraryError.busy : ICubeNearbyLibraryError.pairingRequired
+      throw failure(status)
     }
   }
 
@@ -145,7 +183,7 @@ final class ICubeNearbyLibrary: Sendable {
     var seen = Set<String>()
     repeat {
       try Task.checkCancellation()
-      let page = try await source.page(CatalogueQuery(systems: Self.systems), after: cursor)
+      let page = try await Self.mapped { try await source.page(CatalogueQuery(systems: Self.systems), after: cursor) }
       games.append(contentsOf: page.games.filter { seen.insert($0.sourceGameID).inserted })
       guard let next = page.next, next != cursor else { break }
       cursor = next

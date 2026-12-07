@@ -47,7 +47,8 @@ struct ICubeV2Library: ContinuityV2CatalogueProviding, ContinuityV2TransferProvi
     case .denied: return nil
     case .askPerGame:
       if !grant.verifiedSameAccount {
-        guard let approveCopy, await approveCopy(grant.client, entry.identity.title) else { return nil }
+        guard let approveCopy, await approveCopy(grant.client, entry.identity.title),
+              ICubeLibraryGrants.grant(forPeerID: grant.client.pid) != .denied else { return nil }
       }
     }
     let url = try await library.fileURL(for: descriptor)

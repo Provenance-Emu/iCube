@@ -19,7 +19,6 @@ struct ContinuityPeerLibraryView: View {
 
   @StateObject private var controller = ContinuityLibraryBrowseController()
   @State private var pairingCode = ""
-  @State private var codeRejected = false
 
   var body: some View {
     List {
@@ -36,7 +35,7 @@ struct ContinuityPeerLibraryView: View {
         }
 
       case .awaitingPairing:
-        Section(footer: codeRejected ? Text(L("That code didn't match. Check the other device and try again.")) : nil) {
+        Section {
           Text(String(format: L("Enter the 6-digit code shown on %@."), peerName))
           ContinuityPairingCodeField(code: $pairingCode, onSubmit: submit)
           Button(L("Pair")) { submit(pairingCode) }
@@ -105,14 +104,12 @@ struct ContinuityPeerLibraryView: View {
     .onDisappear { controller.cancel() }
   }
 
-  /// The controller drops back to `.awaitingPairing` on a wrong code without
-  /// saying so; the footer is how the user finds out.
+  /// A wrong code fails the pairing, and the failure says the code didn't match.
   private func submit(_ code: String) {
     guard ContinuityPairingCodeField.isComplete(code) else { return }
     pairingCode = ""
     Task {
       await controller.submitPairingCode(code)
-      codeRejected = controller.phase == .awaitingPairing
     }
   }
 }

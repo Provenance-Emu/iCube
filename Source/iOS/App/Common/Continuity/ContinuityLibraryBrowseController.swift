@@ -147,7 +147,8 @@ final class ContinuityLibraryBrowseController: ObservableObject {
     do {
       let identity = try manager.v2Identity()
       let library = try await ICubeNearbyLibrary.connect(
-        to: device, identity: identity, authorize: manager.isPaired(device), pin: pin,
+        to: device, identity: identity, authorize: manager.isPaired(device),
+        needsLibraryID: device.isICube && manager.isPaired(device) && manager.savedStatePeerID(for: device) == nil, pin: pin,
         didPair: { peer, libraryID in await manager.rememberLibraryHost(peer, libraryID: libraryID) })
       try Task.checkCancellation()
       phase = .loading
