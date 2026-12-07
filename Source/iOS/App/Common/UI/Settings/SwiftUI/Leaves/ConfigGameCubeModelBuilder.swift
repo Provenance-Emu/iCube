@@ -15,8 +15,11 @@ enum ConfigGameCubeModelBuilder {
   static func make(state: ConfigGameCubeState, apply: @escaping (ConfigGameCubeChange) -> Void) -> MenuModel {
     let general = MenuSection(id: "general", header: L("General"), items: [
       SettingsRow.toggle("load-main-menu", L("Load GameCube Main Menu"), state.loadMainMenu,
-                         L("Boots through the console's startup menu (IPL/BIOS animation) instead of straight into the game. Needs a matching-region GameCube IPL dump; without one, games boot directly anyway. Turn off to start games faster."),
+                         L("Boots through the console's startup menu (IPL/BIOS animation) instead of straight into the game. Needs a GameCube BIOS for the game's region; without one, the game asks whether to boot directly. Turn off to start games faster."),
                          set: { apply(.loadMainMenu($0)) }),
+      SettingsRow.action("bios-status", L("GameCube BIOS"),
+                         L("Import your BIOS dump like a game, under any file name. iCube recognises it and files it for its region. Select to check the games folder again."),
+                         icon: "memorychip", badge: biosBadge(state.biosRegions)) { apply(.scanForBIOS) },
     ])
     // The old screen's section header was the row's own label, so it is the row's title here.
     let language = MenuSection(id: "system-language", items: [
@@ -25,6 +28,11 @@ enum ConfigGameCubeModelBuilder {
                         set: { apply(.language($0)) }),
     ])
     return MenuModel(sections: [general, language] + peripheralSections(state, apply: apply))
+  }
+
+  /// "USA, Japan" for the installed regions, or "Not Installed".
+  static func biosBadge(_ regions: [GameCubeBIOS.Region]) -> String {
+    regions.isEmpty ? L("Not Installed") : regions.map(\.title).joined(separator: ", ")
   }
 
   /// The GameCube Microphone sits in memory card slot B. iOS only: tvOS exposes no microphone to apps.

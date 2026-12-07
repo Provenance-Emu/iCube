@@ -828,6 +828,10 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   // Cheap guards first so a normal launch pays nothing: only when skip-IPL is OFF and there is no
   // IPL dump do we generate the (disc-reading) boot parameters to confirm this is actually a GC
   // disc boot.
+  // A BIOS dump imported like a game is still in the Software folder: file it before giving up.
+  if (!Config::Get(Config::MAIN_SKIP_IPL) && !ExpansionInterface::CEXIIPL::HasIPLDump())
+    [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder];
+
   if (!Config::Get(Config::MAIN_SKIP_IPL) && !ExpansionInterface::CEXIIPL::HasIPLDump())
   {
     std::unique_ptr<BootParameters> boot = [bootParameter generateDolphinBootParameter];

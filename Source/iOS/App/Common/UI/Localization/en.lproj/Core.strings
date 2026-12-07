@@ -6217,3 +6217,19 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "The other device is busy. Try again in a moment." = "The other device is busy. Try again in a moment.";
 
 "This device lists its games but hasn't allowed this one to copy them." = "This device lists its games but hasn't allowed this one to copy them.";
+
+"Boots through the console's startup menu (IPL/BIOS animation) instead of straight into the game. Needs a GameCube BIOS for the game's region; without one, the game asks whether to boot directly. Turn off to start games faster." = "Boots through the console's startup menu (IPL/BIOS animation) instead of straight into the game. Needs a GameCube BIOS for the game's region; without one, the game asks whether to boot directly. Turn off to start games faster.";
+
+"GameCube BIOS" = "GameCube BIOS";
+
+"Import your BIOS dump like a game, under any file name. iCube recognises it and files it for its region. Select to check the games folder again." = "Import your BIOS dump like a game, under any file name. iCube recognises it and files it for its region. Select to check the games folder again.";
+
+"Not Installed" = "Not Installed";
+
+"Menu Button Opens" = "Menu Button Opens";
+
+"What the Menu button does during a game. It does not make the Siri Remote a game input. Pause Menu stops the game. Live Performance adjusts settings while you play, and needs a connected controller; without one it opens Pause Menu. Back closes the live panel." = "What the Menu button does during a game. It does not make the Siri Remote a game input. Pause Menu stops the game. Live Performance adjusts settings while you play, and needs a connected controller; without one it opens Pause Menu. Back closes the live panel.";
+
+"Scan to Open on Your Phone" = "Scan to Open on Your Phone";
+
+"QR code for the link" = "QR code for the link";
