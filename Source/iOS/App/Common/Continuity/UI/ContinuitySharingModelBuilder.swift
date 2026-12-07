@@ -53,7 +53,7 @@ enum ContinuitySharingModelBuilder {
     let options = ICubeLibraryGrant.allCases.map { (ContinuityGrantDetailView.title(for: $0), $0) }
     var sections = [MenuSection(id: "grant", header: L("When This Device Asks"), footer: ContinuityManager.transportSecurityNotice, items: [
       SettingsRow.picker("grant", peerName, options, current,
-                         L("Always Allow copies without asking. Ask Every Time asks per game. Don't Share hides your list."),
+                         L("Always Allow copies without asking. Ask Every Time asks per game. Don't Share blocks every copy and hides your list, except from devices on your iCloud account."),
                          set: choose),
     ])]
     if hasExplicitGrant {

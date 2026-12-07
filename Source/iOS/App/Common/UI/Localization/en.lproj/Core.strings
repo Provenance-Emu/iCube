@@ -5127,6 +5127,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Last synced %@" = "Last synced %@";
 "Runs a sync pass right away." = "Runs a sync pass right away.";
 "Always Allow copies without asking. Ask Every Time asks per game. Don't Share hides your list." = "Always Allow copies without asking. Ask Every Time asks per game. Don't Share hides your list.";
+"Always Allow copies without asking. Ask Every Time asks per game. Don't Share blocks every copy and hides your list, except from devices on your iCloud account." = "Always Allow copies without asking. Ask Every Time asks per game. Don't Share blocks every copy and hides your list, except from devices on your iCloud account.";
 "Back to asking every time." = "Back to asking every time.";
 "Clearing the setting puts this device back to asking you every time." = "Clearing the setting puts this device back to asking you every time.";
 "Close this screen." = "Close this screen.";
