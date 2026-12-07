@@ -379,12 +379,10 @@ final class ContinuityManager: ObservableObject {
     UserDefaults.standard.set(shares, forKey: ContinuityDefaultsKeys.sharesLibrary)
     updateSecureAdvertisement()
     if !shares {
-      // Nothing is being served any more, so no token should still be
-      // able to ask. Library routes read the switch live; dropping the
-      // save grants and the issued v2 tokens stops what is already running.
+      // Library routes read the switch live. The handoff host's tokens stay, because a game being
+      // continued uses them; the save grants and the saved-state host's tokens go.
       await saveServer?.forgetAllPeers()
       for peer in libraryPeers {
-        await handoffHost?.access.authorization.revoke(peerID: peer.id)
         await savedStateHost?.access.authorization.revoke(peerID: peer.id)
       }
     }
@@ -414,8 +412,8 @@ final class ContinuityManager: ObservableObject {
     ICubeLibraryGrants.set(grant, forPeerID: peerId)
     if grant == .denied {
       await saveServer?.forgetPeer(peerId)
-      // Issued tokens carry browse and copy; the device re-authorizes with only what it is still granted.
-      await handoffHost?.access.authorization.revoke(peerID: peerId)
+      // The handoff host checks Don't Share live on every browse and copy, so its tokens stay for a game
+      // being continued. The saved-state host's tokens go.
       await savedStateHost?.access.authorization.revoke(peerID: peerId)
     }
     refreshLibraryGrants()

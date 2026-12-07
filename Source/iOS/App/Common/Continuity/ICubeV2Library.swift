@@ -78,7 +78,7 @@ struct ICubeV2Library: ContinuityV2CatalogueProviding, ContinuityV2TransferProvi
     case .askPerGame:
       if !grant.verifiedSameAccount {
         guard let approveCopy, await approveCopy(grant.client, entry.identity.title, Self.approvalTimeout),
-              ICubeLibraryGrants.grant(forPeerID: grant.client.pid) != .denied else {
+              ICubeLibraryGrants.sharesLibrary, ICubeLibraryGrants.grant(forPeerID: grant.client.pid) != .denied else {
           Self.refusal?.refused = true
           return nil
         }

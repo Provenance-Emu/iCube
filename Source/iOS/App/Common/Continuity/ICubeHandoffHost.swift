@@ -74,6 +74,13 @@ final class ICubeHandoffHost: Sendable {
       }
       switch request.path {
       case "/continuity/v2/catalog", "/continuity/v2/art":
+        // Don't Share is read live here, so a device set to it stops browsing without losing the token
+        // a running handoff still uses.
+        if let header = request.header("Authorization"), header.hasPrefix("Bearer "),
+           let grant = await access.authorization.authorize(token: String(header.dropFirst(7)), requiring: "browse"),
+           ICubeLibraryGrants.grant(forPeerID: grant.client.pid) == .denied {
+          return .error(403, "access revoked")
+        }
         return await catalogue.handle(request)
       case "/continuity/v2/pair/start", "/continuity/v2/pair/complete", "/continuity/v2/auth/start", "/continuity/v2/auth/complete":
         return await access.handle(request)
