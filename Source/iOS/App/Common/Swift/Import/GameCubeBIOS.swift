@@ -71,8 +71,9 @@ enum GameCubeBIOS {
   }
 
   /// Files every dump found at the top level of `folder`. A region that already has a BIOS is
-  /// left alone and nothing is overwritten. A dump leaves `folder` once it has been filed, so it
-  /// stops showing up among the games; one that was not needed stays where it is.
+  /// left alone and nothing is overwritten. A dump leaves `folder` once it has been filed and every
+  /// region it serves has a BIOS, so it stops showing up among the games; one that was not needed,
+  /// or whose copy failed for a region, stays where it is for the next scan.
   /// - Returns: The regions that gained a BIOS.
   @discardableResult
   static func adoptDumps(in folder: URL, userDirectory: URL, fileManager: FileManager = .default) -> [Region] {
@@ -87,14 +88,23 @@ enum GameCubeBIOS {
         guard !fileManager.fileExists(atPath: target.path) else { continue }
         do {
           try fileManager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-          try fileManager.copyItem(at: url, to: target)
+          // Staged beside the target and renamed in: the core takes any file at `target` as a BIOS.
+          let staged = target.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).importing")
+          try fileManager.copyItem(at: url, to: staged)
+          do {
+            try fileManager.moveItem(at: staged, to: target)
+          } catch {
+            try? fileManager.removeItem(at: staged)
+            throw error
+          }
           gained.append(region)
           filed = true
         } catch {
           continue
         }
       }
-      if filed { try? fileManager.removeItem(at: url) }
+      let served = kind.regions.allSatisfy { fileManager.fileExists(atPath: destination(for: $0, userDirectory: userDirectory).path) }
+      if filed, served { try? fileManager.removeItem(at: url) }
     }
     return gained
   }

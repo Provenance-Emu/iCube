@@ -18,7 +18,7 @@ enum ConfigGameCubeModelBuilder {
                          L("Boots through the console's startup menu (IPL/BIOS animation) instead of straight into the game. Needs a GameCube BIOS for the game's region; without one, the game asks whether to boot directly. Turn off to start games faster."),
                          set: { apply(.loadMainMenu($0)) }),
       SettingsRow.action("bios-status", L("GameCube BIOS"),
-                         L("Import your BIOS dump like a game, under any file name. iCube recognises it and files it for its region. Select to check the games folder again."),
+                         L("Import your BIOS dump like a game, as a .bin file with any name. iCube recognises it and files it for its region. Select to check the games folder again."),
                          icon: "memorychip", badge: biosBadge(state.biosRegions)) { apply(.scanForBIOS) },
     ])
     // The old screen's section header was the row's own label, so it is the row's title here.
