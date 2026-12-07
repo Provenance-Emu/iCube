@@ -6067,44 +6067,76 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Search code names" = "コード名を検索";
 "No matching codes" = "一致するコードはありません";
 "Install All Matches (%d)" = "一致するコードをすべてインストール（%d）";
+
 "The selected cheat codes are no longer available." = "選択したチートコードは利用できなくなりました。";
+
 "Could not delete “%@”. %@" = "「%1$@」を削除できませんでした。%2$@";
+
 "Could not rename “%@”. %@" = "「%1$@」の名前を変更できませんでした。%2$@";
 "Cannot Load Save State" = "ステートを読み込めません";
+
 "Add the original game to your library to load this save state." = "このステートを読み込むには、元のゲームをライブラリに追加してください。";
+
 "Allow Browsing Without Pairing" = "ペアリングなしの閲覧を許可";
+
 "Anyone on this local network can view shared game titles and artwork." = "このローカルネットワーク上のすべての人が、共有中のゲームのタイトルとアートワークを閲覧できます。";
+
 "Read-Only Library" = "読み取り専用ライブラリ";
+
 "The library changed. Reload to see its current games." = "ライブラリが変更されました。再読み込みして最新のゲームを表示してください。";
+
 "No compatible games found." = "対応するゲームが見つかりませんでした。";
 "Could not load the local pairing identity." = "このデバイスのペアリング情報を読み込めませんでした。";
+
 "Enter this PIN on %@: %@" = "%@ に次の PIN を入力してください：%@";
+
 "Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN." = "ハンドオフでは、ゲームと互換性のあるステートセーブを暗号化されたローカル接続で送信します。お使いのほかの Apple デバイスは iCloud 経由で接続できます。新しいデバイスは PIN でペアリングできます。";
+
 "Start Game" = "ゲームを開始";
+
 "Starting game…" = "ゲームを起動中…";
+
 "The game is ready. The other device didn’t send a compatible save state." = "ゲームの準備ができました。相手のデバイスから互換性のあるステートセーブは送信されませんでした。";
+
 "Transferring…" = "転送中…";
+
 "This game cannot be offered to nearby devices." = "このゲームは近くのデバイスに引き継げません。";
+
 "Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?" = "「ペアリング済みのデバイス」から削除するまで、%@ とのハンドオフとセーブデータの転送を許可しますか？";
+
 "Allow this handoff and remember %@ for future handoffs and save transfers?" = "このハンドオフを許可し、今後のハンドオフとセーブデータ転送のために %@ を登録しますか？";
+
 "Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access." = "ペアリングすると、ハンドオフとセーブデータ転送用にこのデバイスが登録されます。許可を取り消すには「ペアリング済みのデバイス」から削除してください。";
 "%@ buttons" = "%@ のボタン";
 "Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed." = "スキンの各ボタンに割り当てるコントローラのボタンを選びます。十字キー、メニュー、クイックセーブ、クイックロードは変更できません。";
 "Reset to Virtual Console defaults" = "バーチャルコンソールの初期設定に戻す";
+
 "Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game." = "ベゼルは標準または背景が透明なコントローラで使用できます。枠付きスキンを選ぶと、このゲームのベゼルは非表示になります。";
+
 "Game Artwork" = "ゲームアートワーク";
+
 "Auto-download matching game artwork" = "一致するゲームアートワークを自動ダウンロード";
+
 "Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens." = "ベゼルが固定されていないすべてのゲームに適用されます。ゲームを開くと The Bezel Project から一致するアートワークを探します。";
 "Bezel Screen Shader" = "ベゼル画面のシェーダー";
 "Built-In Shader" = "内蔵シェーダー";
 "Host Shader" = "アプリのシェーダー";
 "Could not load the bezel’s screen shader: %@" = "ベゼルの画面シェーダーを読み込めませんでした：%@";
+
 "Show Quit Options" = "終了オプションを表示";
+
 "The Bezel Project" = "The Bezel Project";
+
 "Remove this game's bezel override and auto-match" = "このゲームのベゼル指定を解除して自動検索";
+
 "TV bezels and automatic game artwork from The Bezel Project." = "テレビベゼルと The Bezel Project のゲームアートワーク自動取得。";
+
 "Room Light" = "ルームライト";
+
 "Bezels & Room Light" = "ベゼルとルームライト";
+
 "Preview Room Light on a built-in TV in landscape." = "横向きで内蔵テレビを選ぶとルームライトをプレビューできます。";
+
 "Lights the room around a built-in TV with colors from the picture." = "画面の色で内蔵テレビの周りを照らします。";
+
 "Preview TV bezels, reflections and room lighting over the paused game." = "ゲームを一時停止したままテレビのベゼル、反射、ルームライトをプレビューします。";

@@ -6123,30 +6123,54 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Search code names" = "Search code names";
 "No matching codes" = "No matching codes";
 "Install All Matches (%d)" = "Install All Matches (%d)";
+
 "The selected cheat codes are no longer available." = "The selected cheat codes are no longer available.";
+
 "Could not delete “%@”. %@" = "Could not delete “%@”. %@";
+
 "Could not rename “%@”. %@" = "Could not rename “%@”. %@";
 "Cannot Load Save State" = "Cannot Load Save State";
+
 "Add the original game to your library to load this save state." = "Add the original game to your library to load this save state.";
+
 "Move with the D-pad, select with A, and return with B." = "Move with the D-pad, select with A, and return with B.";
+
 "Could not load the local pairing identity." = "Could not load the local pairing identity.";
+
 "Enter this PIN on %@: %@" = "Enter this PIN on %@: %@";
+
 "Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN." = "Handoff sends the offered game and compatible save state over an encrypted local connection. Your other Apple devices can connect through iCloud. New devices can pair with a PIN.";
+
 "Start Game" = "Start Game";
+
 "Starting game…" = "Starting game…";
+
 "The game is ready. The other device didn’t send a compatible save state." = "The game is ready. The other device didn’t send a compatible save state.";
+
 "Transferring…" = "Transferring…";
+
 "This game cannot be offered to nearby devices." = "This game cannot be offered to nearby devices.";
+
 "Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?" = "Trust %@ for nearby handoffs and save transfers until you remove it from Paired Devices?";
+
 "Allow this handoff and remember %@ for future handoffs and save transfers?" = "Allow this handoff and remember %@ for future handoffs and save transfers?";
+
 "Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access." = "Pairing remembers this device for handoffs and save transfers. Remove it in Paired Devices to revoke access.";
+
 "Allow Browsing Without Pairing" = "Allow Browsing Without Pairing";
+
 "Anyone on this local network can view shared game titles and artwork." = "Anyone on this local network can view shared game titles and artwork.";
+
 "Read-Only Library" = "Read-Only Library";
+
 "The library changed. Reload to see its current games." = "The library changed. Reload to see its current games.";
+
 "No compatible games found." = "No compatible games found.";
+
 "Pair with PIN" = "Pair with PIN";
+
 "Pair with a PIN or enter a read token to browse this server." = "Pair with a PIN or enter a read token to browse this server.";
+
 "Controls layout" = "Controls layout";
 "GameCube or Wii" = "GameCube or Wii";
 "Game type" = "Game type";
@@ -6157,31 +6181,55 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "%@ buttons" = "%@ buttons";
 "Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed." = "Choose which button of this controller each button on a skin presses. The D-pad and the menu, quick save and quick load buttons can't be changed.";
 "Reset to Virtual Console defaults" = "Reset to Virtual Console defaults";
+
 "Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game." = "Bezels use default or clear-background controls. Choosing a framed skin hides the bezel for this game.";
+
 "Game Artwork" = "Game Artwork";
+
 "Auto-download matching game artwork" = "Auto-download matching game artwork";
+
 "Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens." = "Applies to all games without a pinned bezel. Looks for a match from The Bezel Project when a game opens.";
 "Bezel Screen Shader" = "Bezel Screen Shader";
 "Built-In Shader" = "Built-In Shader";
 "Host Shader" = "Host Shader";
 "Could not load the bezel’s screen shader: %@" = "Could not load the bezel’s screen shader: %@";
+
 "Show Quit Options" = "Show Quit Options";
+
 "The Bezel Project" = "The Bezel Project";
+
 "Remove this game's bezel override and auto-match" = "Remove this game's bezel override and auto-match";
+
 "TV bezels and automatic game artwork from The Bezel Project." = "TV bezels and automatic game artwork from The Bezel Project.";
+
 "Room Light" = "Room Light";
+
 "Bezels & Room Light" = "Bezels & Room Light";
+
 "Preview Room Light on a built-in TV in landscape." = "Preview Room Light on a built-in TV in landscape.";
+
 "Lights the room around a built-in TV with colors from the picture." = "Lights the room around a built-in TV with colors from the picture.";
+
 "Preview TV bezels, reflections and room lighting over the paused game." = "Preview TV bezels, reflections and room lighting over the paused game.";
+
 "That device didn't answer. Check that both devices are on the same Wi-Fi." = "That device didn't answer. Check that both devices are on the same Wi-Fi.";
+
 "The other device is busy. Try again in a moment." = "The other device is busy. Try again in a moment.";
+
 "This device lists its games but hasn't allowed this one to copy them." = "This device lists its games but hasn't allowed this one to copy them.";
+
 "Boots through the console's startup menu (IPL/BIOS animation) instead of straight into the game. Needs a GameCube BIOS for the game's region; without one, the game asks whether to boot directly. Turn off to start games faster." = "Boots through the console's startup menu (IPL/BIOS animation) instead of straight into the game. Needs a GameCube BIOS for the game's region; without one, the game asks whether to boot directly. Turn off to start games faster.";
+
 "GameCube BIOS" = "GameCube BIOS";
+
 "Import your BIOS dump like a game, as a .bin file with any name. iCube recognises it and files it for its region. Select to check the games folder again." = "Import your BIOS dump like a game, as a .bin file with any name. iCube recognises it and files it for its region. Select to check the games folder again.";
+
 "Not Installed" = "Not Installed";
+
 "Menu Button Opens" = "Menu Button Opens";
+
 "What the Menu button does during a game. It does not make the Siri Remote a game input. Pause Menu stops the game. Live Performance adjusts settings while you play, and needs a connected controller; without one it opens Pause Menu. Back closes the live panel." = "What the Menu button does during a game. It does not make the Siri Remote a game input. Pause Menu stops the game. Live Performance adjusts settings while you play, and needs a connected controller; without one it opens Pause Menu. Back closes the live panel.";
+
 "Scan to Open on Your Phone" = "Scan to Open on Your Phone";
+
 "QR code for the link" = "QR code for the link";
