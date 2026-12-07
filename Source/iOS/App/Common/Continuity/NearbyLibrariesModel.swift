@@ -6,8 +6,8 @@ import Foundation
 import PVContinuity
 import RomMClient
 
-/// The other libraries the main library shows: iCube devices on this network
-/// that share their library, Emulation Servers (found over Bonjour or saved),
+/// The other libraries the main library shows: devices on this network that
+/// share GameCube or Wii games over Continuity v2 (iCube, Provenance), Emulation Servers (found over Bonjour or saved),
 /// and saved RomM servers, each with a game count once it can be read.
 ///
 /// ## Servers
@@ -26,8 +26,8 @@ import RomMClient
 /// ## Never pair passively
 ///
 /// A catalog is fetched only for a device this one is already paired with,
-/// and always with `allowsPairing: false`. Asking an unpaired host for its
-/// catalog starts pairing, which puts a code prompt on the *other* device:
+/// and always with `allowsPairing: false`. Asking an unpaired host for access
+/// can put a prompt on the *other* device:
 /// doing that for every device in view whenever the library opened would
 /// spam everyone nearby. An unpaired device is listed as "Pair to browse" and
 /// pairing starts only when the user opens it.
@@ -36,17 +36,28 @@ final class NearbyLibrariesModel: ObservableObject {
   static let shared = NearbyLibrariesModel()
 
   struct Peer: Identifiable, Equatable {
-    /// The device's pairing identity (`advertisement.peerId`), not the
-    /// Bonjour session id, which changes when the device re-advertises.
+    /// The device's Continuity v2 identity and app (`ICubeNearbyDevice.id`),
+    /// or the server's id.
     let id: String
     let name: String
     let deviceType: String?
-    let advertisement: ContinuityAdvertisement?
+    let device: ICubeNearbyDevice?
     var server: EmulationServer? = nil
     var romm: RomMServer? = nil
     let isPaired: Bool
     var serverConnected = false
     var canLoadCatalog: Bool { isPaired || serverConnected }
+    /// Save states travel only between iCube devices, over iCube's own route, once this device knows the other's
+    /// library id. A pairing whose lookup failed gets it on the next connection.
+    @MainActor var supportsSaveTransfer: Bool { saveSourceID != nil }
+
+    /// The id save transfers name this device by: the library id it reported when paired. The host checks signed
+    /// requests against that id, so there is no other id to fall back on.
+    @MainActor var saveSourceID: String? {
+      guard let device, device.isICube else { return nil }
+      return ContinuityManager.shared.savedStatePeerID(for: device)
+    }
+
     /// An Emulation Server or RomM server, as opposed to another device.
     var isServer: Bool { server != nil || romm != nil }
     var needsServerConnection: Bool { isServer && !serverConnected }
@@ -111,7 +122,7 @@ final class NearbyLibrariesModel: ObservableObject {
 
   private func saveServers() {
     UserDefaults.standard.set(try? JSONEncoder().encode(servers), forKey: "icube.emulationServers")
-    rebuild(discovered: manager.discoveredPeers, trusted: manager.trustedPeers)
+    rebuild(discovered: manager.browsePeers)
   }
 
   private static let rommServersKey = "icube.rommServers"
@@ -147,7 +158,7 @@ final class NearbyLibrariesModel: ObservableObject {
 
   private func saveRomMServers() {
     UserDefaults.standard.set(try? JSONEncoder().encode(rommServers), forKey: Self.rommServersKey)
-    rebuild(discovered: manager.discoveredPeers, trusted: manager.trustedPeers)
+    rebuild(discovered: manager.browsePeers)
   }
 
   private let serverDiscovery = EmulationServerDiscovery()
@@ -161,16 +172,18 @@ final class NearbyLibrariesModel: ObservableObject {
   init(manager: ContinuityManager = .shared) {
     self.manager = manager
     emulating = EmulationState.shared.isActive
-    manager.$discoveredPeers
-      .combineLatest(manager.$trustedPeers)
-      .sink { [weak self] discovered, trusted in
-        MainActor.assumeIsolated { self?.rebuild(discovered: discovered, trusted: trusted) }
+    manager.$browsePeers
+      .combineLatest(manager.$trustedPeers, manager.$handoffTrustedPeers)
+      // @Published fires before the new value is stored; rebuild reads the manager, so wait for the store.
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] discovered, _, _ in
+        MainActor.assumeIsolated { self?.rebuild(discovered: discovered) }
       }
       .store(in: &cancellables)
     serverDiscovery.onChange = { [weak self] advertisements in
       guard let self else { return }
       self.serverAdvertisements = advertisements
-      self.rebuild(discovered: self.manager.discoveredPeers, trusted: self.manager.trustedPeers)
+      self.rebuild(discovered: self.manager.browsePeers)
     }
     EmulationState.shared.addTransitionHandler { [weak self] active in
       guard let self else { return }
@@ -251,20 +264,16 @@ final class NearbyLibrariesModel: ObservableObject {
     serverDiscovery.setBrowsing(required)
   }
 
-  private func rebuild(discovered: [ContinuityPeer], trusted: [TrustedPeer]) {
-    let trustedIDs = Set(trusted.map(\.id))
+  private func rebuild(discovered: [ICubeNearbyDevice]) {
     var seen = Set<String>()
     var next: [Peer] = []
-    for peer in discovered {
-      guard let ad = peer.advertisement, ad.sharesLibrary, !ad.urlCandidates.isEmpty,
-            let id = ad.peerId, !id.isEmpty, !id.hasPrefix("ecs:"), id != manager.identity.id,
-            seen.insert(id).inserted else { continue }
+    for device in discovered where seen.insert(device.id).inserted {
       next.append(Peer(
-        id: id,
-        name: peer.serviceName,
-        deviceType: ad.deviceType,
-        advertisement: ad,
-        isPaired: trustedIDs.contains(id)
+        id: device.id,
+        name: device.name,
+        deviceType: device.deviceType,
+        device: device,
+        isPaired: manager.isPaired(device)
       ))
     }
     let connectedOrigins = Set(servers.map(\.id))
@@ -282,15 +291,15 @@ final class NearbyLibrariesModel: ObservableObject {
     for advertisement in advertisements where seenServerIDs.insert(advertisement.id).inserted {
       let server = advertisement.server
       guard seen.insert(server.id).inserted else { continue }
-      next.append(Peer(id: server.id, name: advertisement.name, deviceType: "server", advertisement: nil,
+      next.append(Peer(id: server.id, name: advertisement.name, deviceType: "server", device: nil,
                        server: server, isPaired: false, serverConnected: connectedOrigins.contains(server.id)))
     }
     for server in servers where seen.insert(server.id).inserted {
-      next.append(Peer(id: server.id, name: server.name, deviceType: "server", advertisement: nil,
+      next.append(Peer(id: server.id, name: server.name, deviceType: "server", device: nil,
                        server: server, isPaired: false, serverConnected: true))
     }
     for server in rommServers where seen.insert(server.id).inserted {
-      next.append(Peer(id: server.id, name: server.name, deviceType: "romm", advertisement: nil,
+      next.append(Peer(id: server.id, name: server.name, deviceType: "romm", device: nil,
                        romm: server, isPaired: false, serverConnected: true))
     }
     next.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -315,13 +324,13 @@ final class NearbyLibrariesModel: ObservableObject {
     for peer in peers where peer.canLoadCatalog && statuses[peer.id] == nil && fetches[peer.id] == nil {
       statuses[peer.id] = .loading
       let id = peer.id
-      fetches[id] = Task { [weak self, manager] in
+      fetches[id] = Task { [weak self] in
         let status: Status
         if let catalog = peer.remoteCatalog() {
           // A server counts its own games; reading pages for that would probe every file on them.
           status = (try? await catalog.gameCount()).map(Status.games) ?? .unavailable
         } else {
-          let browser = ContinuityLibraryBrowseController(identity: manager.identity)
+          let browser = ContinuityLibraryBrowseController()
           await browser.load(peer: peer, allowsPairing: false)
           if case .browsing(let entries) = browser.phase {
             status = .games(entries.count)

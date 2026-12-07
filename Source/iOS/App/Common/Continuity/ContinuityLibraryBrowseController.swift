@@ -5,8 +5,8 @@ import Foundation
 import PVContinuity
 import PVRemoteLibrary
 
-/// Drives the browsing half of nearby library sharing: authenticate, list the
-/// peer's games, and copy one.
+/// Drives browsing another library: a nearby device over Continuity v2 (pair, list its games, copy one), or an
+/// Emulation Server or RomM server.
 @MainActor
 final class ContinuityLibraryBrowseController: ObservableObject {
   enum Phase: Equatable {
@@ -29,55 +29,40 @@ final class ContinuityLibraryBrowseController: ObservableObject {
   /// Verified primary file registered by the last successful copy, including
   /// a matching file already on disk. Cleared before the next operation.
   private(set) var copiedFileURLs: [URL] = []
-  private(set) var verifiedDescriptors: [FileDescriptor] = []
   var copiedFileURL: URL? { copiedFileURLs.first }
   /// Cover art, keyed by catalog key. Fetched lazily per visible row.
   @Published private(set) var artwork: [String: Data] = [:]
 
-  private let boundTransport: PeerBoundContinuityTransport
-  private let client: ContinuityLibraryClient
-  private let pairingClient: ContinuityPairingClient
-  private let fileProvider: any ContinuityFileProviding
-  private let didPair: @MainActor (ContinuityPairingClient.PairingHandle) async -> Void
   private let covers: RemoteCoverCache
   private var serverLibrary: (any RemoteGameCatalog)?
   private var serverEntries: [ContinuityLibraryEntry] = []
   private var serverEntryKeys = Set<String>()
-  private var baseURL: URL?
-  private var expectedPeerID: String?
-  private var pendingPairing: ContinuityPairingClient.PairingHandle?
+  /// The nearby device being browsed, once it answered.
+  private var nearby: ICubeNearbyLibrary?
+  private var pinRequest: ContinuityApprovalRequest<String?>?
   private var operation: Task<Void, Never>?
   private var operationID = UUID()
 
-  init(
-    identity: ContinuityPeerIdentity,
-    transport: any ContinuityTransport = ICubeContinuityTransport(),
-    fileProvider: any ContinuityFileProviding = ICubeContinuityFileProvider(currentGameFilePath: { nil }),
-    covers: RemoteCoverCache = RemoteCovers.shared,
-    didPair: @escaping @MainActor (ContinuityPairingClient.PairingHandle) async -> Void = {
-      await ContinuityManager.shared.rememberPairedHost($0)
-    }
-  ) {
-    let bound = PeerBoundContinuityTransport(base: transport)
-    self.boundTransport = bound
-    self.client = ContinuityLibraryClient(identity: identity, transport: bound)
-    self.pairingClient = ContinuityPairingClient(identity: identity, transport: bound)
-    self.fileProvider = fileProvider
+  init(covers: RemoteCoverCache = RemoteCovers.shared) {
     self.covers = covers
-    self.didPair = didPair
   }
+
+  /// False while a nearby device lists its titles to the network but has not let this one copy.
+  var canCopy: Bool { serverLibrary != nil || nearby?.canCopy == true }
 
   // MARK: - Browsing
 
-  func load(from advertisement: ContinuityAdvertisement, allowsPairing: Bool = true) async {
+  /// Lists a nearby device's games. `allowsPairing` false never starts pairing and asks an unpaired device for
+  /// nothing but its public titles, because asking can put a prompt on the other device's screen.
+  func load(device: ICubeNearbyDevice, allowsPairing: Bool = true) async {
     serverLibrary = nil
     resetServerCatalog()
-    await runOperation { await self.loadCatalog(from: advertisement, allowsPairing: allowsPairing) }
+    await runOperation { await self.loadDevice(device, allowsPairing: allowsPairing) }
   }
 
   func load(peer: NearbyLibrariesModel.Peer, allowsPairing: Bool = true, search: String = "") async {
-    if let advertisement = peer.advertisement {
-      await load(from: advertisement, allowsPairing: allowsPairing)
+    if let device = peer.device {
+      await load(device: device, allowsPairing: allowsPairing)
       return
     }
     guard let library = peer.remoteCatalog() else {
@@ -89,6 +74,7 @@ final class ContinuityLibraryBrowseController: ObservableObject {
 
   func load(catalog library: any RemoteGameCatalog, search: String = "") async {
     await runOperation {
+      self.nearby = nil
       self.serverLibrary = library
       self.resetServerCatalog()
       self.phase = .loading
@@ -146,97 +132,59 @@ final class ContinuityLibraryBrowseController: ObservableObject {
     phase = .browsing(serverEntries)
   }
 
-  private func loadCatalog(from advertisement: ContinuityAdvertisement, allowsPairing: Bool) async {
+  private func loadDevice(_ device: ICubeNearbyDevice, allowsPairing: Bool) async {
     copiedFileURLs = []
-    verifiedDescriptors = []
-    pendingPairing = nil
-    expectedPeerID = advertisement.peerId
-    boundTransport.setExpectedPeerID(advertisement.peerId)
-    guard let baseURL = advertisement.urlCandidates.first else {
-      phase = .failed(L("That device didn't say how to reach it."))
-      return
-    }
-    self.baseURL = baseURL
+    nearby = nil
     phase = .loading
+    let manager = ContinuityManager.shared
+    var pin: (@Sendable () async throws -> String)?
+    if allowsPairing {
+      pin = { [weak self] in
+        guard let self else { throw CancellationError() }
+        return try await self.requestPairingCode()
+      }
+    }
     do {
-      // A reused endpoint/token must not bypass a newly selected peer ID.
-      await client.invalidateToken(for: baseURL)
+      let identity = try manager.v2Identity()
+      let library = try await ICubeNearbyLibrary.connect(
+        to: device, identity: identity, authorize: manager.isPaired(device),
+        needsLibraryID: device.isICube && manager.isPaired(device) && manager.savedStatePeerID(for: device) == nil, pin: pin,
+        didPair: { peer, libraryID in await manager.rememberLibraryHost(peer, libraryID: libraryID) })
       try Task.checkCancellation()
-      let catalog = try await client.catalog(from: baseURL)
-      guard !Task.isCancelled else { return }
-      phase = .browsing(catalog.entries)
-    } catch ContinuityError.notPaired {
-      // The host answers "not paired" for a genuinely unknown device, for
-      // one it has marked Don't Share, and for one that simply is not
-      // sharing. It deliberately does not distinguish them on the wire,
-      // so this message must not claim to know which.
-      guard !Task.isCancelled else { return }
-      guard allowsPairing else {
-        phase = .failed(Self.describe(ContinuityError.notPaired))
-        return
-      }
-      do {
-        let handle = try await pairingClient.beginPairing(baseURL: baseURL)
-        guard !Task.isCancelled else { return }
-        try validateServer(handle)
-        pendingPairing = handle
-        phase = .awaitingPairing
-      } catch {
-        guard !Task.isCancelled else { return }
-        phase = .failed(Self.describe(error))
-      }
+      phase = .loading
+      let games = try await library.allGames()
+      try Task.checkCancellation()
+      nearby = library
+      phase = .browsing(games.map(ContinuityLibraryEntry.init(game:)))
     } catch {
       guard !Task.isCancelled else { return }
       phase = .failed(Self.describe(error))
     }
   }
 
-  /// Pairing can succeed while the host has no handoff session. Its legacy
-  /// 404 means trust was saved; library auth must then use its own token.
-  func submitPairingCode(_ code: String) async {
-    guard let handle = pendingPairing else { return }
-    await runOperation {
-      self.phase = .loading
-      do {
-        try self.validateServer(handle)
-        do {
-          _ = try await self.pairingClient.completePairing(handle, code: code)
-        } catch ContinuityError.noActiveSession {
-          // Paired, with no active game. This is normal for a library.
-        }
-        guard !Task.isCancelled else { return }
-        self.pendingPairing = nil
-        await self.didPair(handle)
-        guard !Task.isCancelled else { return }
-        await self.client.invalidateToken(for: handle.baseURL)
-        let catalog = try await self.client.catalog(from: handle.baseURL)
-        guard !Task.isCancelled else { return }
-        self.phase = .browsing(catalog.entries)
-      } catch ContinuityError.tokenRejected {
-        guard !Task.isCancelled else { return }
-        self.phase = .awaitingPairing
-      } catch {
-        guard !Task.isCancelled else { return }
-        self.pendingPairing = nil
-        self.phase = .failed(Self.describe(error))
-      }
-    }
+  /// Shows the code entry and waits for the code the other device displays.
+  private func requestPairingCode() async throws -> String {
+    pinRequest?.resolve(nil)
+    let request = ContinuityApprovalRequest<String?>(cancellationValue: nil) { [weak self] _ in self?.pinRequest = nil }
+    pinRequest = request
+    phase = .awaitingPairing
+    guard let code = await request.wait() else { throw CancellationError() }
+    phase = .loading
+    return code
   }
 
-  private func validateServer(_ handle: ContinuityPairingClient.PairingHandle) throws {
-    guard expectedPeerID == nil || expectedPeerID == handle.serverId else {
-      throw ContinuityError.tokenRejected
-    }
+  /// Hands the code to the pairing in progress. A wrong code fails the pairing, which says so.
+  func submitPairingCode(_ code: String) async {
+    pinRequest?.resolve(code)
   }
 
   func cancel() {
     operation?.cancel()
     operation = nil
     operationID = UUID()
-    pendingPairing = nil
+    pinRequest?.resolve(nil)
     copiedFileURLs = []
-    verifiedDescriptors = []
-    phase = .failed(Self.describe(ContinuityError.cancelled))
+    phase = .failed(L("Cancelled."))
   }
 
   private func runOperation(_ body: @escaping @MainActor () async -> Void) async {
@@ -270,23 +218,7 @@ final class ContinuityLibraryBrowseController: ObservableObject {
   /// The library being browsed, as the shared library model sees it.
   private var librarySource: (any SharedLibrarySource)? {
     if let serverLibrary { return RemoteCatalogSource(catalog: serverLibrary) }
-    guard let baseURL, let expectedPeerID else { return nil }
-    return NearbyPeerSource(peerID: expectedPeerID, client: client, baseURL: baseURL)
-  }
-
-  /// A catalog does not contain content hashes. Mirrors must fetch a current,
-  /// ROM-only manifest before considering a prior verified receipt reusable.
-  func validatedManifest(for entry: ContinuityLibraryEntry) async throws -> ContinuityManifest {
-    guard let baseURL else { throw ContinuityError.cancelled }
-    let manifest = try await client.manifest(from: baseURL, key: entry.key)
-    try Task.checkCancellation()
-    guard manifest.saveState == nil, !manifest.files.isEmpty,
-          manifest.game.stableKey == entry.game.stableKey,
-          manifest.files.allSatisfy({ $0.kind == .gameFile }),
-          Set(manifest.files.map(\.relativePath)).count == manifest.files.count else {
-      throw CocoaError(.fileReadCorruptFile)
-    }
-    return manifest
+    return nearby?.source
   }
 
   // MARK: - Copying
@@ -296,7 +228,7 @@ final class ContinuityLibraryBrowseController: ObservableObject {
       if let serverLibrary = self.serverLibrary {
         await self.copyServerEntry(entry, from: serverLibrary, temporaryFolder: temporaryFolder)
       } else {
-        await self.copyEntry(entry)
+        await self.copyDeviceEntry(entry, temporaryFolder: temporaryFolder)
       }
     }
   }
@@ -305,7 +237,6 @@ final class ContinuityLibraryBrowseController: ObservableObject {
     _ entry: ContinuityLibraryEntry, from library: any RemoteGameCatalog, temporaryFolder: URL?
   ) async {
     copiedFileURLs = []
-    verifiedDescriptors = []
     let id = operationID
     phase = .copying(entry: entry, progress: nil)
     do {
@@ -337,62 +268,36 @@ final class ContinuityLibraryBrowseController: ObservableObject {
     }
   }
 
-  private func copyEntry(_ entry: ContinuityLibraryEntry) async {
-    guard let baseURL else { return }
+  private func copyDeviceEntry(_ entry: ContinuityLibraryEntry, temporaryFolder: URL?) async {
+    guard let nearby else { return }
     let id = operationID
     copiedFileURLs = []
-    verifiedDescriptors = []
     phase = .copying(entry: entry, progress: nil)
-
+    let total = max(entry.sizeBytes, 1)
+    let file = FileDescriptor(kind: .gameFile, relativePath: entry.game.displayName, sha256: "", size: entry.sizeBytes)
     do {
-      let token = try await client.token(for: baseURL)
-      let manifest = try await validatedManifest(for: entry)
-      let puller = await client.puller(forKey: entry.key, fileProvider: fileProvider)
-      try await ContinuityTransferGate.shared.withPermit {
-        // Re-plan after acquiring the lease: a manual copy or mirror
-        // may have completed this same destination while we waited.
-        let plan = await puller.makePlan(for: manifest)
-        try Task.checkCancellation()
-        try await puller.execute(plan: plan, baseURL: baseURL, token: token) { [weak self] progress in
-          Task { @MainActor in
-            guard let self, self.operationID == id,
-                  case .copying = self.phase else { return }
+      let game = LibraryGame(entry: entry, source: nearby.source.info.id)
+      let urls = try await ContinuityTransferGate.shared.withPermit {
+        try await nearby.copy(game, into: temporaryFolder) { fraction in
+          let progress = PullProgress(currentFile: file, completedFiles: 0, totalFiles: 1,
+                                      bytesTransferred: Int64(Double(total) * fraction), totalBytes: total)
+          Task { @MainActor [weak self] in
+            guard let self, self.operationID == id, case .copying = self.phase else { return }
             self.phase = .copying(entry: entry, progress: progress)
           }
         }
-        try Task.checkCancellation()
-        // No-op plans still register an existing checksum-matching image.
-        copiedFileURLs = try await registerInLibrary(manifest)
-        verifiedDescriptors = manifest.files
-        phase = .copied(entry)
       }
-    } catch let failure as PullFailure {
-      guard !Task.isCancelled else { return }
-      // The partial `.part` file stays on disk: `ContinuityPuller` only
-      // discards it on a checksum failure, so a retry resumes rather
-      // than starting the gigabytes again.
-      phase = .failed(Self.describe(failure.underlying))
+      try Task.checkCancellation()
+      // A freshly copied disc is not in the library cache yet; without this it would be on disk and invisible.
+      if temporaryFolder == nil {
+        TVLibraryBridge.updateLibrary(withRemotePaths: urls.map(\.path), fetchMetadata: true)
+      }
+      copiedFileURLs = urls
+      phase = .copied(entry)
     } catch {
       guard !Task.isCancelled else { return }
       phase = .failed(Self.describe(error))
     }
-  }
-
-  /// A freshly pulled disc image is not in the library cache yet, so without
-  /// this the game would be on disk and invisible.
-  private func registerInLibrary(_ manifest: ContinuityManifest) async throws -> [URL] {
-    var destinations: [URL] = []
-    for descriptor in manifest.files where descriptor.kind == .gameFile {
-      let url = try await fileProvider.destinationURL(for: descriptor)
-      guard FileManager.default.fileExists(atPath: url.path) else {
-        throw CocoaError(.fileNoSuchFile)
-      }
-      destinations.append(url)
-    }
-    guard !destinations.isEmpty else { throw CocoaError(.fileNoSuchFile) }
-    try Task.checkCancellation()
-    TVLibraryBridge.updateLibrary(withRemotePaths: destinations.map(\.path), fetchMetadata: true)
-    return destinations
   }
 
   // MARK: - Messages
@@ -401,24 +306,8 @@ final class ContinuityLibraryBrowseController: ObservableObject {
   /// option: the whole point of this feature's error handling is that a
   /// transfer that did not happen says so.
   private static func describe(_ error: Error) -> String {
-    guard let continuityError = error as? ContinuityError else {
-      return String(describing: error)
-    }
-    switch continuityError {
-    case .notPaired:
-      return L("That device isn't sharing its library with this one.")
-    case .tokenRejected:
-      return L("That device stopped sharing partway through. Nothing was copied.")
-    case .cancelled:
-      return L("Cancelled.")
-    case .invalidResponse(let status) where status == 403:
-      return L("The other device declined the copy.")
-    case .invalidResponse(let status) where status == 404:
-      return L("That game isn't shared any more.")
-    case .checksumMismatch:
-      return L("The copy arrived damaged and was discarded. Try again.")
-    default:
-      return continuityError.localizedDescription
-    }
+    if error is CancellationError { return L("Cancelled.") }
+    if let failure = error as? ICubeNearbyLibraryError { return failure.localizedDescription }
+    return error.localizedDescription
   }
 }

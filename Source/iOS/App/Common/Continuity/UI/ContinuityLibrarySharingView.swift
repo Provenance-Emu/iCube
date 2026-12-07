@@ -59,7 +59,7 @@ struct ContinuityLibrarySharingView: View {
     .continuityLibraryPullPrompt()
     .task {
       await manager.refreshTrustedPeers()
-      await manager.refreshLibraryGrants()
+      manager.refreshLibraryGrants()
       reloadExclusions()
     }
   }
@@ -98,7 +98,7 @@ struct ContinuityLibrarySharingView: View {
             + "it merely looks at your list."
         ))
       ) {
-        if manager.trustedPeers.isEmpty && manager.libraryGrants.isEmpty {
+        if manager.libraryPeers.isEmpty && manager.libraryGrants.isEmpty {
           Text(L("No paired devices yet."))
             .foregroundColor(.secondary)
         } else {
@@ -146,7 +146,7 @@ struct ContinuityLibrarySharingView: View {
     .continuityLibraryPullPrompt()
     .task {
       await manager.refreshTrustedPeers()
-      await manager.refreshLibraryGrants()
+      manager.refreshLibraryGrants()
       reloadExclusions()
     }
   }
@@ -167,14 +167,14 @@ struct ContinuityLibrarySharingView: View {
   /// Every peer worth a row: the paired ones, plus any peer that has a
   /// remembered decision but is no longer paired.
   ///
-  /// Including the latter is the whole reason `allGrants()` exists. A
+  /// Including the latter is why grants are listed on their own (`ICubeLibraryGrants.all()`). A
   /// persisted "Don't Share" against a device that was later forgotten would
   /// otherwise be invisible and permanent.
   private var grantRows: [GrantRow] {
-    var rows = manager.trustedPeers.map {
+    var rows = manager.libraryPeers.map {
       GrantRow(peerId: $0.id, name: $0.name, grant: manager.libraryGrants[$0.id])
     }
-    let pairedIds = Set(manager.trustedPeers.map(\.id))
+    let pairedIds = Set(manager.libraryPeers.map(\.id))
     for (peerId, grant) in manager.libraryGrants where !pairedIds.contains(peerId) {
       rows.append(GrantRow(
         peerId: peerId,
@@ -188,7 +188,7 @@ struct ContinuityLibrarySharingView: View {
   private struct GrantRow: Identifiable {
     let peerId: String
     let name: String
-    let grant: ContinuityLibraryGrant?
+    let grant: ICubeLibraryGrant?
     var id: String { peerId }
   }
 }
@@ -196,7 +196,7 @@ struct ContinuityLibrarySharingView: View {
 /// One peer's row: name and current setting, as a single focusable unit.
 private struct ContinuityGrantRowLabel: View {
   let name: String
-  let grant: ContinuityLibraryGrant?
+  let grant: ICubeLibraryGrant?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
@@ -260,7 +260,7 @@ struct ContinuityGrantDetailView: View {
       }
 
       Section(header: Text(L("When This Device Asks"))) {
-        ForEach(ContinuityLibraryGrant.allCases, id: \.self) { option in
+        ForEach(ICubeLibraryGrant.allCases, id: \.self) { option in
           Button {
             Task { await manager.setLibraryGrant(option, forPeerId: peerId) }
           } label: {
@@ -299,15 +299,15 @@ struct ContinuityGrantDetailView: View {
   /// Nothing recorded means the default, which is Ask Every Time. Shown as
   /// the checked row rather than as "no selection", because an empty list of
   /// options is not a state the user can act on.
-  private var current: ContinuityLibraryGrant {
-    manager.libraryGrants[peerId] ?? ContinuityLibraryServer.defaultGrant
+  private var current: ICubeLibraryGrant {
+    manager.libraryGrants[peerId] ?? ICubeLibraryGrants.defaultGrant
   }
 
-  static func describe(_ grant: ContinuityLibraryGrant?) -> String {
-    title(for: grant ?? ContinuityLibraryServer.defaultGrant)
+  static func describe(_ grant: ICubeLibraryGrant?) -> String {
+    title(for: grant ?? ICubeLibraryGrants.defaultGrant)
   }
 
-  static func title(for grant: ContinuityLibraryGrant) -> String {
+  static func title(for grant: ICubeLibraryGrant) -> String {
     switch grant {
     case .everything: return L("Always Allow")
     case .askPerGame: return L("Ask Every Time")
@@ -315,7 +315,7 @@ struct ContinuityGrantDetailView: View {
     }
   }
 
-  static func detail(for grant: ContinuityLibraryGrant) -> String {
+  static func detail(for grant: ICubeLibraryGrant) -> String {
     switch grant {
     case .everything:
       return L("Copies any game without asking.")

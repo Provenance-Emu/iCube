@@ -388,11 +388,13 @@ let iCube = Target.target(
         // tvOS slice and fail. Condition keeps iOS linking byte-for-byte unchanged.
         .xcframework(path: "../../../Externals/MoltenVK-iOS/MoltenVK.xcframework", condition: .when([.ios])),
         .package(product: "PVWebServer"),
-        // WS-4 nearby sharing + continuity handoff. Depends on PVSyncRules (the
-        // shared "what may leave the device" table) and on PVWebServer, whose route
-        // registry it hangs its HTTP API off.
+        // PVContinuity now supplies only the library model types the Emulation Server and RomM
+        // paths share (entries, pull progress, the trust store file format). Nearby sharing,
+        // pairing and continue run on ContinuityKit 2 (Continuity v2, `_pvcontinuity._tcp`).
         .package(product: "PVContinuity"),
         .package(product: "ContinuityKit"),
+        // A nearby Continuity v2 peer as one more PVRemoteLibrary source.
+        .package(product: "ContinuityRemoteLibrary"),
         .package(product: "EmulatorContentClient"),
         .package(product: "RomMClient"),
         // One model of a game on a server, a RomM share or a nearby device, and the cover cache
@@ -908,7 +910,7 @@ let project = Project(
         // Externals/RomMClient, kept only until the server repo published it as a product.
         .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.8")),
         .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.6")),
-        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("1.2.1")),
+        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("2.0.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.4")),
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
         .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.5")),

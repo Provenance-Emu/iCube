@@ -13,10 +13,11 @@ import SwiftUI
 /// A `List` row is a **single** focus target on tvOS, so a row containing
 /// several controls collapses into one focusable element and the rest become
 /// unreachable. Every row here is therefore either a `NavigationLink` into a
-/// detail screen or a single `Button` — never a stack of controls. The actions
-/// for a peer live on `ContinuityPeerDetailView`, one per row, for the same
-/// reason.
+/// detail screen or a single `Button` — never a stack of controls.
 struct ContinuityBrowseView: View {
+  /// A shared library's row id, apart from the same device's handoff row.
+  private static func libraryID(_ device: ICubeNearbyDevice) -> String { "library:" + device.id }
+
   @ObservedObject private var manager = ContinuityManager.shared
   @Environment(\.dismiss) private var dismiss
   #if os(tvOS)
@@ -49,23 +50,17 @@ struct ContinuityBrowseView: View {
         peers: manager.handoffPeers.map { peer in
           ContinuityPeerSummary(id: peer.handoffID, name: peer.name,
                                 subtitle: peer.advertisement.runningGame?.title ?? "", glyph: "gamecontroller")
-        } + manager.browsePeers.map { peer in
-          ContinuityPeerSummary(id: peer.catalogueID, name: peer.name, subtitle: L("Read-Only Library"), glyph: "books.vertical")
-        } + manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }.map {
-          ContinuityPeerSummary(
-            id: $0.id, name: $0.serviceName,
-            subtitle: ContinuityPeerRow.subtitle(for: $0),
-            glyph: ContinuityPeerRow.glyph(for: $0.advertisement?.deviceType)
-          )
+        } + manager.browsePeers.map { device in
+          ContinuityPeerSummary(id: Self.libraryID(device), name: device.name, subtitle: L("Sharing its library"),
+                                glyph: NearbyLibrariesModel.glyph(for: device.deviceType))
         },
         trusted: manager.pairedDevices.map { ($0.id, $0.name) },
         sharesLibrary: manager.sharesLibrary,
         showsDone: showsDoneRow,
         peerDetail: { id in
           if let handoff = manager.handoffPeers.first(where: { $0.handoffID == id }) { return AnyView(ICubeHandoffDetail(peer: handoff)) }
-          if let peer = manager.browsePeers.first(where: { $0.catalogueID == id }) { return AnyView(ICubeReadOnlyLibraryView(peer: peer)) }
-          guard let peer = manager.discoveredPeers.first(where: { $0.id == id }) else { return AnyView(EmptyView()) }
-          return AnyView(ContinuityPeerDetailView(peer: peer))
+          guard let device = manager.browsePeers.first(where: { Self.libraryID($0) == id }) else { return AnyView(EmptyView()) }
+          return AnyView(ContinuityPeerLibraryView(device: device))
         },
         trustedDetail: { id in
           guard let peer = manager.pairedDevices.first(where: { $0.id == id }) else { return AnyView(EmptyView()) }
@@ -87,7 +82,7 @@ struct ContinuityBrowseView: View {
     .task {
       manager.startBrowsing()
       await manager.refreshTrustedPeers()
-      await manager.refreshLibraryGrants()
+      manager.refreshLibraryGrants()
     }
     .onDisappear { manager.stopBrowsing() }
   }
@@ -105,24 +100,17 @@ struct ContinuityBrowseView: View {
             Label(handoff.name, systemImage: "gamecontroller")
           }
         }
-        ForEach(manager.browsePeers, id: \.catalogueID) { peer in
-          NavigationLink(destination: ICubeReadOnlyLibraryView(peer: peer)) {
+        ForEach(manager.browsePeers, id: \.id) { device in
+          NavigationLink(destination: ContinuityPeerLibraryView(device: device)) {
             VStack(alignment: .leading) {
-              Label(peer.name, systemImage: "books.vertical")
-              Text(L("Read-Only Library")).icubeText(.detail).foregroundStyle(.secondary)
+              Label(device.name, systemImage: NearbyLibrariesModel.glyph(for: device.deviceType))
+              Text(L("Sharing its library")).icubeText(.detail).foregroundStyle(.secondary)
             }
           }
         }
-        let libraries = manager.discoveredPeers.filter { $0.advertisement?.sharesLibrary == true }
-        if manager.handoffPeers.isEmpty && manager.browsePeers.isEmpty && libraries.isEmpty {
+        if manager.handoffPeers.isEmpty && manager.browsePeers.isEmpty {
           Text(L("Looking for other devices running iCube on this network…"))
             .foregroundColor(.secondary)
-        } else {
-          ForEach(libraries) { peer in
-            NavigationLink(destination: ContinuityPeerDetailView(peer: peer)) {
-              ContinuityPeerRow(peer: peer)
-            }
-          }
         }
       }
 
@@ -180,7 +168,7 @@ struct ContinuityBrowseView: View {
     .task {
       manager.startBrowsing()
       await manager.refreshTrustedPeers()
-      await manager.refreshLibraryGrants()
+      manager.refreshLibraryGrants()
     }
     .onDisappear { manager.stopBrowsing() }
   }
@@ -233,49 +221,7 @@ private struct ContinuityDeviceNameSheet: View {
   }
 }
 
-/// One discovered peer, rendered as a single focusable unit.
-private struct ContinuityPeerRow: View {
-  let peer: ContinuityPeer
-
-  var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: Self.glyph(for: peer.advertisement?.deviceType))
-        .foregroundColor(.secondary)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(peer.serviceName)
-        Text(Self.subtitle(for: peer))
-          .font(.footnote)
-          .foregroundColor(.secondary)
-      }
-    }
-  }
-
-  fileprivate static func subtitle(for peer: ContinuityPeer) -> String {
-    guard let advertisement = peer.advertisement else {
-      return L("Not compatible with this version of iCube")
-    }
-    if let game = advertisement.game {
-      return String(format: L("Playing %@"), game.displayName)
-    }
-    if advertisement.sharesLibrary {
-      return L("Sharing its library")
-    }
-    return L("No game in progress")
-  }
-
-  fileprivate static func glyph(for deviceType: String?) -> String {
-    switch deviceType {
-    case "tv": return "appletv"
-    case "pd": return "ipad"
-    case "mc": return "desktopcomputer"
-    default: return "iphone"
-    }
-  }
-}
-
 private extension ContinuityV2Bonjour.Peer {
-  var catalogueID: String { "catalog:" + handoffID }
   var handoffID: String { advertisement.app.rawValue + ":" + advertisement.peerID }
 }
 
@@ -318,30 +264,6 @@ private struct ICubeHandoffDetail: View {
     guard ContinuityPairingCodeField.isComplete(value) else { return }
     receiver.submit(value)
     pin = ""
-  }
-}
-
-/// Actions for one discovered peer, each on its own row so tvOS can focus them
-/// individually.
-private struct ContinuityPeerDetailView: View {
-  let peer: ContinuityPeer
-
-  var body: some View {
-    List {
-      if let advertisement = peer.advertisement, advertisement.sharesLibrary {
-        // Its own row rather than a second action inside the section
-        // above: on tvOS a row holding two buttons is one focus target
-        // and the second one is unreachable.
-        Section(header: Text(L("Library"))) {
-          NavigationLink(destination: ContinuityPeerLibraryView(
-            peerName: peer.serviceName, advertisement: advertisement
-          )) {
-            Label(L("Browse Its Games"), systemImage: "square.stack.3d.up")
-          }
-        }
-      }
-    }
-    .navigationTitle(peer.serviceName)
   }
 }
 

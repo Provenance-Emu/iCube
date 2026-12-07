@@ -5127,6 +5127,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Last synced %@" = "Last synced %@";
 "Runs a sync pass right away." = "Runs a sync pass right away.";
 "Always Allow copies without asking. Ask Every Time asks per game. Don't Share hides your list." = "Always Allow copies without asking. Ask Every Time asks per game. Don't Share hides your list.";
+"Always Allow copies without asking. Ask Every Time asks per game. Don't Share blocks every copy and hides your list, except from devices on your iCloud account." = "Always Allow copies without asking. Ask Every Time asks per game. Don't Share blocks every copy and hides your list, except from devices on your iCloud account.";
 "Back to asking every time." = "Back to asking every time.";
 "Clearing the setting puts this device back to asking you every time." = "Clearing the setting puts this device back to asking you every time.";
 "Close this screen." = "Close this screen.";
@@ -6210,3 +6211,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Lights the room around a built-in TV with colors from the picture." = "Lights the room around a built-in TV with colors from the picture.";
 
 "Preview TV bezels, reflections and room lighting over the paused game." = "Preview TV bezels, reflections and room lighting over the paused game.";
+
+"That device didn't answer. Check that both devices are on the same Wi-Fi." = "That device didn't answer. Check that both devices are on the same Wi-Fi.";
+
+"The other device is busy. Try again in a moment." = "The other device is busy. Try again in a moment.";
+
+"This device lists its games but hasn't allowed this one to copy them." = "This device lists its games but hasn't allowed this one to copy them.";

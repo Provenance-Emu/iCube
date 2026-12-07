@@ -48,12 +48,12 @@ enum ContinuitySharingModelBuilder {
     return MenuModel(sections: [share, paired, notShared])
   }
 
-  static func grant(peerName: String, current: ContinuityLibraryGrant, hasExplicitGrant: Bool,
-                    choose: @escaping (ContinuityLibraryGrant) -> Void, clear: @escaping () -> Void) -> MenuModel {
-    let options = ContinuityLibraryGrant.allCases.map { (ContinuityGrantDetailView.title(for: $0), $0) }
+  static func grant(peerName: String, current: ICubeLibraryGrant, hasExplicitGrant: Bool,
+                    choose: @escaping (ICubeLibraryGrant) -> Void, clear: @escaping () -> Void) -> MenuModel {
+    let options = ICubeLibraryGrant.allCases.map { (ContinuityGrantDetailView.title(for: $0), $0) }
     var sections = [MenuSection(id: "grant", header: L("When This Device Asks"), footer: ContinuityManager.transportSecurityNotice, items: [
       SettingsRow.picker("grant", peerName, options, current,
-                         L("Always Allow copies without asking. Ask Every Time asks per game. Don't Share hides your list."),
+                         L("Always Allow copies without asking. Ask Every Time asks per game. Don't Share blocks every copy and hides your list, except from devices on your iCloud account."),
                          set: choose),
     ])]
     if hasExplicitGrant {

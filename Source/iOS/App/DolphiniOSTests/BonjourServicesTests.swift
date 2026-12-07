@@ -17,8 +17,12 @@ final class BonjourServicesTests: XCTestCase {
     XCTAssertTrue(declaredServices.contains("_dolphin-dsu._udp"))
   }
 
-  func test_continuityServiceType_isStillDeclared() {
-    XCTAssertTrue(declaredServices.contains("_icube-continuity._tcp"))
+  func test_continuityServiceType_isDeclared() {
     XCTAssertTrue(declaredServices.contains("_pvcontinuity._tcp"))
+  }
+
+  /// Continuity v2 replaced iCube's own wire; old builds must not find new ones.
+  func test_retiredContinuityServiceType_isGone() {
+    XCTAssertFalse(declaredServices.contains("_icube-continuity._tcp"))
   }
 }

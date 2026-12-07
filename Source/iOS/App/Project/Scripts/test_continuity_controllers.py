@@ -21,7 +21,7 @@ scratch = args.scratch or pathlib.Path(tempfile.mkdtemp(prefix="icube-continuity
 scratch.mkdir(parents=True, exist_ok=True)
 sources = scratch / "Sources"
 sources.mkdir(exist_ok=True)
-for name in ("PVSyncRules", "PVWebServer", "PVContinuity", "PVRemoteLibrary", "PVSystems"):
+for name in ("PVSyncRules", "PVWebServer", "PVContinuity"):
     target = sources / name
     if not target.exists():
         target.symlink_to(args.checkouts.resolve() / name / "Sources" / name, target_is_directory=True)
@@ -30,7 +30,7 @@ if not reader.exists():
     reader.symlink_to(args.checkouts.resolve() / "PVCloudSync/Sources/PVSignedCloudEntitlements", target_is_directory=True)
 host = sources / "Host"
 host.mkdir(exist_ok=True)
-for name in ("ContinuityLibraryBrowseController.swift", "ContinuityPaths.swift", "ICubeContinuityFileProvider.swift"):
+for name in ("ContinuityPaths.swift", "ICubeContinuityFileProvider.swift"):
     # Combine is implicitly available through the application target's imports.
     (host / name).write_text("import Combine\n" + (app / "Common/Continuity" / name).read_text())
 manager = (app / "Common/Continuity/ContinuityManager.swift").read_text()
@@ -50,9 +50,9 @@ import PVContinuity
 @MainActor final class HostApprovalManager {
     var pendingPairing: PendingPairingPrompt?
     var pendingLibraryPull: PendingLibraryPullPrompt?
-    func refreshLibraryGrants() async {}
+    func refreshLibraryGrants() {}
 ''' + prompts + "\n" + "\n".join(methods) + "\n}\n")
-for name in ("ICubeHandoffReceiver.swift", "ICubeHandoffHost.swift", "ICubeLiveHandoff.swift", "ICubeSaveStateMinter.swift", "ICubeV2Library.swift", "RemoteGameCatalog.swift", "RemoteLibrarySources.swift", "ContinuityApprovalRequest.swift", "ICubeContinuityTransport.swift", "ContinuityTransferGate.swift", "PeerBoundContinuityTransport.swift", "ContinuityFileDigestCache.swift", "ContinuityVerifiedFileReceipt.swift"):
+for name in ("ICubeHandoffReceiver.swift", "ICubeHandoffHost.swift", "ICubeLiveHandoff.swift", "ICubeSaveStateMinter.swift", "ICubeV2Library.swift", "ICubeLibraryGrants.swift", "ICubeNearbyLibrary.swift", "RemoteGameCatalog.swift", "RemoteLibrarySources.swift", "ContinuityApprovalRequest.swift", "ContinuityTransferGate.swift", "ContinuityFileDigestCache.swift"):
     path = app / "Common/Continuity" / name
     if path.exists():
         (host / name).write_text(path.read_text())
@@ -80,14 +80,20 @@ if not kit.exists():
     kit.symlink_to(args.checkouts.resolve() / "ContinuityKit", target_is_directory=True)
 (scratch / "Package.swift").write_text('''// swift-tools-version:5.9
 import PackageDescription
-let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v14)], dependencies: [.package(path: "ContinuityKit")], targets: [
+// ContinuityKit 2 brings PVRemoteLibrary and PVSystems as packages of its own, so the harness takes them from
+// there rather than declaring local copies with the same module names.
+let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v14)], dependencies: [
+    .package(path: "ContinuityKit"),
+    .package(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", exact: "0.3.5"),
+    .package(url: "https://github.com/Provenance-Emu/PVSystems.git", from: "1.0.4")
+], targets: [
     .target(name: "PVSyncRules"),
-    .target(name: "PVSystems", resources: [.process("Resources")]),
-    .target(name: "PVRemoteLibrary", dependencies: ["PVSystems"]),
     .target(name: "PVWebServer", resources: [.process("Resources")]),
     .target(name: "PVContinuity", dependencies: ["PVSyncRules", "PVWebServer"]),
     .target(name: "PVSignedCloudEntitlements"),
-    .target(name: "Host", dependencies: ["PVSignedCloudEntitlements", "PVContinuity", "PVSyncRules", "ContinuityKit", "PVRemoteLibrary", "PVSystems"]),
+    .target(name: "Host", dependencies: ["PVSignedCloudEntitlements", "PVContinuity", "PVSyncRules", "ContinuityKit",
+        .product(name: "ContinuityRemoteLibrary", package: "ContinuityKit"),
+        .product(name: "PVRemoteLibrary", package: "PVRemoteLibrary"), .product(name: "PVSystems", package: "PVSystems")]),
     .testTarget(name: "ControllerTests", dependencies: ["Host", "PVContinuity", "ContinuityKit"], path: "Tests")
 ''' + extra_targets + "])\n")
 print(f"Harness: {scratch}", flush=True)

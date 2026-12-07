@@ -9,14 +9,12 @@ import class ContinuityKit.ContinuityV2PeerConnection
 import struct ContinuityKit.ContinuityV2Session
 import Foundation
 import PVContinuity
-import PVWebServer
 import UIKit
 
-private let fileLog = ICubeLog.logger("ContinuityManager")
 
 /// The app-side owner of everything continuity: this device's pairing identity,
-/// the trust and grant stores, the session server and its routes, the Bonjour
-/// advertiser, and the browser other devices are discovered through.
+/// the trust stores and library grants, the Continuity v2 listener (handoff,
+/// saves, library browse and copy) and the browser other devices are found with.
 ///
 /// ## Transport security — surfaced, not buried
 ///
@@ -45,8 +43,6 @@ final class ContinuityManager: ObservableObject {
   /// A pairing request waiting for this user's answer, with the code to read
   /// out. nil when nothing is pending.
   @Published private(set) var pendingPairing: PendingPairingPrompt?
-  /// Peers currently visible on the network.
-  @Published private(set) var discoveredPeers: [ContinuityPeer] = []
   /// The live outbound session, when this device is offering a game.
   @Published private(set) var activeSession: ContinuityV2Session?
   /// Paired devices, refreshed whenever trust changes.
@@ -73,7 +69,7 @@ final class ContinuityManager: ObservableObject {
   @Published private(set) var pendingLibraryPull: PendingLibraryPullPrompt?
   /// Every remembered per-peer library decision, for the review-and-revoke
   /// list. Refreshed whenever grants change.
-  @Published private(set) var libraryGrants: [String: ContinuityLibraryGrant] = [:]
+  @Published private(set) var libraryGrants: [String: ICubeLibraryGrant] = [:]
 
   struct PendingPairingPrompt: Identifiable {
     let id: UUID
@@ -101,7 +97,6 @@ final class ContinuityManager: ObservableObject {
   private(set) var identity: ContinuityPeerIdentity
   let handoffTrustStore: FileTrustStore
   let trustStore: FileTrustStore
-  let grantStore: FileLibraryGrantStore
 
   let liveHandoff = ICubeLiveHandoff()
   private var savedStateRetry: Task<Void, Never>?
@@ -119,35 +114,11 @@ final class ContinuityManager: ObservableObject {
   private var handoffGeneration = UUID()
   private var handoffPINPeerID: String?
   private var accountObserver: NSObjectProtocol?
-  private var pairingServer: ContinuityPairingServer?
-  private var libraryServer: ContinuityLibraryServer?
   private var saveServer: NearbySaveServer?
-  private var advertiser: ContinuityBonjourAdvertiser?
-  /// True while this device holds a `sessionDidBegin` on behalf of library
-  /// sharing — i.e. it has told `WebServerLifecycleService` to keep the
-  /// listener up. Tracked separately from `advertiser` because the two have
-  /// different lifetimes: a handoff replaces the Bonjour RECORD without
-  /// releasing the lifecycle HOLD, and `WebServerLifecyclePolicy` counts
-  /// begin/end notifications, so an unbalanced pair unbinds the socket.
-  private var holdsLibraryServerSession = false
-  /// The advert the network should see (handoff or library presence). Kept while
-  /// the server is down, so the record comes back when the server does.
-  private var wantedAdvertisement: ContinuityAdvertisement?
-  /// The port the live Bonjour record names; `nil` while nothing is published.
-  private var advertisedPort: Int?
-  /// Re-checks the server while an advert is wanted. The PVWebServer facade has
-  /// no state callback, and iOS can defunct the listener while iCube is suspended.
-  private var serverWatchTask: Task<Void, Never>?
-  private var foregroundObserver: NSObjectProtocol?
-  /// Serialises advert syncs: two interleaved ones would each publish a record.
-  private var advertSyncTask: Task<Void, Never>?
-  private let browser = ContinuityBrowser()
-  @Published private(set) var browsePeers: [ContinuityV2Bonjour.Peer] = []
+  /// Devices sharing a library with GameCube or Wii games, one per device and app.
+  @Published private(set) var browsePeers: [ICubeNearbyDevice] = []
   @Published private(set) var handoffPeers: [ContinuityV2Bonjour.Peer] = []
   private var handoffBrowseTask: Task<Void, Never>?
-  private var browseTask: Task<Void, Never>?
-  private var browserStopTask: Task<Void, Never>?
-  private var browseGeneration: UInt64 = 0
   private var manualBrowsing = false
   private var mirrorBrowsing = false
   /// The library screen lists nearby libraries while it is on screen.
@@ -157,7 +128,6 @@ final class ContinuityManager: ObservableObject {
     let storeDirectory = ContinuityPaths.userRoot.appendingPathComponent("Continuity", isDirectory: true)
     self.handoffTrustStore = FileTrustStore(fileURL: storeDirectory.appendingPathComponent("handoff-peers.json"))
     self.trustStore = FileTrustStore(fileURL: storeDirectory.appendingPathComponent("trusted-peers.json"))
-    self.grantStore = FileLibraryGrantStore(fileURL: storeDirectory.appendingPathComponent("library-grants.json"))
     self.identity = ContinuityIdentityStore.loadOrCreate(displayName: Self.deviceName())
     EmulationState.shared.addTransitionHandler { [weak self] active in
       guard let self, !active, self.activeSession != nil else { return }
@@ -183,53 +153,35 @@ final class ContinuityManager: ObservableObject {
 
   // MARK: - Setup
 
-  /// Registers the continuity routes on the app's web server.
-  ///
-  /// Called once at launch, NOT per session: the routes answer 404 while no
-  /// session is open, which is the correct answer to a stale peer that kept a
-  /// URL around, and registering per session would mean the route table grew
-  /// every time a user handed a game off.
-  func registerRoutes(on registrar: any WebRouteRegistering) {
-    let pairingServer = ContinuityPairingServer(
-      identity: identity,
-      trustStore: trustStore,
-      approver: PairingApprovalBridge(manager: self),
-      sessionTokenProvider: { nil }
-    )
-    self.pairingServer = pairingServer
-
-    // Nearby library sharing. Its own server, not a mode on the session
-    // one, for two reasons: there is no session when a library is browsed
-    // (the session routes would 404 forever), and grants are per-peer, so
-    // the server has to know who is asking — which a single shared session
-    // token structurally cannot say. See `ContinuityLibraryServer`.
-    let libraryServer = ContinuityLibraryServer(
-      identity: identity,
-      libraryProvider: ICubeLibraryProvider(),
-      trustStore: trustStore,
-      grantStore: grantStore,
-      approver: LibraryPullApprovalBridge(manager: self),
-      sourceDevice: Self.sourceDevice(),
-      // Read live, so turning the switch off in Settings takes effect on
-      // a peer's very next request rather than at next launch.
-      sharesLibraryProvider: { [weak self] in
-        guard let manager = self else { return false }
-        return await manager.sharesLibrary
-      }
-    )
-    self.libraryServer = libraryServer
+  /// Starts library sharing at launch when the owner opted in, so this device is findable before it hands a
+  /// game off.
+  func start() {
     let saveServer = NearbySaveServer(manager: self)
     self.saveServer = saveServer
-
     Task {
-      await pairingServer.activate(on: registrar)
-      await libraryServer.activate(on: registrar)
       await self.refreshTrustedPeers()
-      await self.refreshLibraryGrants()
-      // A host that opted in should be findable from launch, not only
-      // after it hands a game off.
+      await self.migrateLegacyLibraryGrants()
+      self.refreshLibraryGrants()
       await self.refreshLibraryAdvertising()
     }
+  }
+
+  /// Carries each device's decision from the pre-2.0 grant file over to its v2 peer id, once. A decision already
+  /// made under 2.0 wins; the old file is left in place.
+  private func migrateLegacyLibraryGrants() async {
+    let migratedKey = "icube.library.v2.legacyGrantsMigrated"
+    guard !UserDefaults.standard.bool(forKey: migratedKey) else { return }
+    let file = ContinuityPaths.userRoot.appendingPathComponent("Continuity", isDirectory: true)
+      .appendingPathComponent("library-grants.json")
+    if FileManager.default.fileExists(atPath: file.path) {
+      for (id, legacy) in await FileLibraryGrantStore(fileURL: file).allGrants() {
+        let pid = v2PeerID(forStoredID: id)
+        guard ICubeLibraryGrants.explicitGrant(forPeerID: pid) == nil,
+              let grant = ICubeLibraryGrant(rawValue: legacy.rawValue) else { continue }
+        ICubeLibraryGrants.set(grant, forPeerID: pid)
+      }
+    }
+    UserDefaults.standard.set(true, forKey: migratedKey)
   }
 
   // MARK: - Serving a handoff
@@ -292,7 +244,20 @@ final class ContinuityManager: ObservableObject {
         guard let self else { throw CancellationError() }
         try await self.rememberHandoffPeer(peer, generation: generation)
       },
-      allowsLANBrowse: { UserDefaults.standard.bool(forKey: ContinuityDefaultsKeys.sharesLibrary) && UserDefaults.standard.bool(forKey: ContinuityDefaultsKeys.lanBrowse) },
+      allowsLANBrowse: { ICubeLibraryGrants.sharesLibrary && UserDefaults.standard.bool(forKey: ContinuityDefaultsKeys.lanBrowse) },
+      approveCopy: { [weak self] peer, title, timeout in
+        // The listener keeps the request open while the owner decides; an unanswered prompt is a no.
+        await withTaskGroup(of: Bool?.self) { group in
+          group.addTask { await self?.approveLibraryCopy(peerID: peer.pid, peerName: peer.name, gameName: title) }
+          group.addTask {
+            try? await Task.sleep(for: .seconds(timeout))
+            return nil
+          }
+          let first = await group.next() ?? nil
+          group.cancelAll()
+          return first ?? false
+        }
+      },
       savedStates: { [weak saveServer] request in
         guard let saveServer else { return .error(404, "not sharing") }
         return await saveServer.handle(request)
@@ -399,7 +364,6 @@ final class ContinuityManager: ObservableObject {
     await saved?.stop()
     await liveHandoff.end()
     await saveServer?.forgetAllPeers()
-    await stopAdvertisingLibrary()
   }
 
   // MARK: - Nearby library sharing
@@ -415,11 +379,12 @@ final class ContinuityManager: ObservableObject {
     UserDefaults.standard.set(shares, forKey: ContinuityDefaultsKeys.sharesLibrary)
     updateSecureAdvertisement()
     if !shares {
-      // Nothing is being served any more, so no token should still be
-      // able to ask. Dropping them stops an in-flight transfer rather
-      // than letting it run to completion after the user said stop.
-      await libraryServer?.forgetAllPeers()
+      // Library routes read the switch live. The handoff host's tokens stay, because a game being
+      // continued uses them; the save grants and the saved-state host's tokens go.
       await saveServer?.forgetAllPeers()
+      for peer in libraryPeers {
+        await savedStateHost?.access.authorization.revoke(peerID: peer.id)
+      }
     }
     await refreshLibraryAdvertising()
   }
@@ -435,21 +400,23 @@ final class ContinuityManager: ObservableObject {
     catch { lastError = error.localizedDescription }
   }
 
-  func refreshLibraryGrants() async {
-    libraryGrants = await grantStore.allGrants()
+  func refreshLibraryGrants() {
+    libraryGrants = ICubeLibraryGrants.all()
   }
 
   /// Records (or changes) what one peer may do with this device's library.
   ///
-  /// `.denied` additionally drops the peer's live token and any cached pull
-  /// approvals, so "Don't Share" is immediate rather than next-launch.
-  func setLibraryGrant(_ grant: ContinuityLibraryGrant, forPeerId peerId: String) async {
-    await grantStore.setGrant(grant, forPeerId: peerId)
+  /// The listener reads grants live, so `.denied` stops the device's next
+  /// request; it also drops the device's save grants.
+  func setLibraryGrant(_ grant: ICubeLibraryGrant, forPeerId peerId: String) async {
+    ICubeLibraryGrants.set(grant, forPeerID: peerId)
     if grant == .denied {
-      await libraryServer?.forgetPeer(peerId)
       await saveServer?.forgetPeer(peerId)
+      // The handoff host checks Don't Share live on every browse and copy, so its tokens stay for a game
+      // being continued. The saved-state host's tokens go.
+      await savedStateHost?.access.authorization.revoke(peerID: peerId)
     }
-    await refreshLibraryGrants()
+    refreshLibraryGrants()
   }
 
   /// Forgets a remembered decision, putting the peer back to the default
@@ -457,59 +424,73 @@ final class ContinuityManager: ObservableObject {
   /// persisted no with no way to reverse it would kill the feature for that
   /// peer with no recovery short of reinstalling.
   func clearLibraryGrant(forPeerId peerId: String) async {
-    await grantStore.removeGrant(forPeerId: peerId)
-    await libraryServer?.forgetPeer(peerId)
+    ICubeLibraryGrants.remove(forPeerID: peerId)
     await saveServer?.forgetPeer(peerId)
-    await refreshLibraryGrants()
+    refreshLibraryGrants()
   }
 
   /// Display name for a peer id, for the grant review list. Falls back to the
   /// raw id for a grant whose peer has since been forgotten — which is
   /// exactly the row a user needs to see in order to clear it.
   func displayName(forPeerId peerId: String) -> String {
-    trustedPeers.first { $0.id == peerId }?.name ?? peerId
+    libraryPeers.first { $0.id == peerId }?.name ?? peerId
+  }
+
+  /// Paired devices as library grants see them: one row per signing key, keyed by its Continuity v2 peer id.
+  var libraryPeers: [TrustedPeer] {
+    var seen = Set<String>()
+    return pairedDevices.compactMap { peer in
+      let pid = ContinuityV2AuthPeer.peerID(for: peer.publicKey)
+      guard seen.insert(pid).inserted else { return nil }
+      return TrustedPeer(id: pid, name: peer.name, publicKey: peer.publicKey, addedAt: peer.addedAt)
+    }
+  }
+
+  /// The owner's answer to one copy from a device set to Ask Per Game. "Always" answers are remembered.
+  func approveLibraryCopy(peerID: String, peerName: String, gameName: String) async -> Bool {
+    switch await awaitLibraryPullApproval(peerName: peerName, gameName: gameName) {
+    case .allowOnce:
+      return true
+    case .allowAlways:
+      await setLibraryGrant(.everything, forPeerId: peerID)
+      return true
+    case .denyAlways:
+      await setLibraryGrant(.denied, forPeerId: peerID)
+      return false
+    case .denyOnce:
+      return false
+    }
   }
 
   // MARK: - Library advertising
 
-  /// Publishes, or withdraws, the library-presence advert.
+  /// Starts or stops the Continuity v2 listener that advertises this library.
   ///
-  /// A library-presence advert has `game: nil` — the app is open and sharing,
-  /// but nothing is being played, so a browsing device must not offer to
-  /// "continue" anything.
-  ///
-  /// It posts the same session-began/ended notifications a handoff does,
-  /// because it needs the same thing from `WebServerLifecycleService`: the
-  /// server has to be running and stay running. Without that, a user who
-  /// switches sharing on and then boots a game becomes unreachable the moment
-  /// emulation starts, which is a green build and a dead feature.
+  /// While a game is offered, the handoff listener carries the library too; this
+  /// one runs only between handoffs.
   private func refreshLibraryAdvertising() async {
     if sharesLibrary {
-      if savedStateHost == nil, activeSession == nil {
-        let generation = UUID()
-        savedStateGeneration = generation
-        do {
-          let host = try makeSecureHost(generation: generation)
-          savedStateHost = host
-          try await host.start(session: nil, device: Self.deviceTypeCode())
-          if savedStateHost !== host { await host.stop() }
-        } catch {
-          if savedStateGeneration == generation {
-            savedStateHost = nil
-            lastError = error.localizedDescription
-            scheduleSavedStateRetry()
-          }
+      guard savedStateHost == nil, activeSession == nil else { return }
+      let generation = UUID()
+      savedStateGeneration = generation
+      do {
+        let host = try makeSecureHost(generation: generation)
+        savedStateHost = host
+        try await host.start(session: nil, device: Self.deviceTypeCode())
+        if savedStateHost !== host { await host.stop() }
+      } catch {
+        if savedStateGeneration == generation {
+          savedStateHost = nil
+          lastError = error.localizedDescription
+          scheduleSavedStateRetry()
         }
       }
-      guard sharesLibrary else { return }
-      await startAdvertisingLibrary()
     } else {
       savedStateRetry?.cancel()
       savedStateRetry = nil
       let host = savedStateHost
       savedStateHost = nil
       await host?.stop()
-      await stopAdvertisingLibrary()
     }
   }
 
@@ -521,137 +502,6 @@ final class ContinuityManager: ObservableObject {
       self.savedStateRetry = nil
       guard self.sharesLibrary, self.activeSession == nil, self.savedStateHost == nil else { return }
       await self.refreshLibraryAdvertising()
-    }
-  }
-
-  private func startAdvertisingLibrary() async {
-    guard sharesLibrary else { return }
-    if !holdsLibraryServerSession {
-      holdsLibraryServerSession = true
-      NotificationCenter.default.post(name: .continuitySessionDidBegin, object: nil)
-    }
-    // Already publishing (or waiting for the server to come back). The hold
-    // above is idempotent and the server watch keeps the record current.
-    guard wantedAdvertisement == nil else { return }
-
-    guard let candidates = await Self.awaitServerURLCandidates(), !candidates.isEmpty else {
-      lastError = L("Couldn't start the local server, so other devices can't see this library. Check that Wi-Fi is on.")
-      await stopAdvertisingLibrary()
-      return
-    }
-    guard sharesLibrary, wantedAdvertisement == nil else { return }
-    await publishAdvertisement(ContinuityAdvertisement(
-      sessionId: UUID().uuidString,
-      token: "",
-      game: nil,
-      urlCandidates: candidates,
-      sharesLibrary: true,
-      peerId: identity.id,
-      deviceType: Self.deviceTypeCode()
-    ))
-  }
-
-  /// Stops sharing entirely: withdraws the record AND releases the lifecycle
-  /// hold, letting the server go back to its normal stop-during-emulation
-  /// behaviour.
-  private func stopAdvertisingLibrary() async {
-    await withdrawAdvertisement()
-    guard holdsLibraryServerSession else { return }
-    holdsLibraryServerSession = false
-    NotificationCenter.default.post(name: .continuitySessionDidEnd, object: nil)
-  }
-
-  /// Takes the Bonjour record down without touching the lifecycle hold.
-  ///
-  private func withdrawAdvertisement() async {
-    wantedAdvertisement = nil
-    serverWatchTask?.cancel()
-    serverWatchTask = nil
-    await takeDownRecord()
-  }
-
-  /// Withdraws the live record but keeps `wantedAdvertisement`.
-  private func takeDownRecord() async {
-    let live = advertiser
-    advertiser = nil
-    advertisedPort = nil
-    await live?.withdraw()
-  }
-
-  // MARK: - Following the server
-
-  /// Makes `advertisement` the wanted advert and publishes it from the live
-  /// server: its port and URLs come from what the server holds right now.
-  private func publishAdvertisement(_ advertisement: ContinuityAdvertisement) async {
-    wantedAdvertisement = advertisement
-    watchServer()
-    requestAdvertSync()
-    await advertSyncTask?.value
-  }
-
-  private func watchServer() {
-    if foregroundObserver == nil {
-      foregroundObserver = NotificationCenter.default.addObserver(
-        forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-      ) { _ in
-        Task { @MainActor in ContinuityManager.shared.requestAdvertSync() }
-      }
-    }
-    guard serverWatchTask == nil else { return }
-    serverWatchTask = Task { @MainActor in
-      while !Task.isCancelled {
-        try? await Task.sleep(nanoseconds: Self.serverWatchInterval)
-        guard !Task.isCancelled else { return }
-        ContinuityManager.shared.requestAdvertSync()
-      }
-    }
-  }
-
-  private func requestAdvertSync() {
-    guard wantedAdvertisement != nil else { return }
-    let previous = advertSyncTask
-    advertSyncTask = Task { @MainActor in
-      await previous?.value
-      await self.syncAdvertWithServer()
-    }
-  }
-
-  /// Withdraws the record while the server is down, and rebuilds it from the
-  /// live server when it is back, possibly on another port: iFly or Provenance
-  /// may have taken ours while iCube was suspended.
-  private func syncAdvertWithServer() async {
-    guard var advert = wantedAdvertisement else { return }
-    let server = PVWebServer.shared
-    let url = server.url
-    let port = ContinuityAdvertSync.boundPort(serverPort: server.port)
-    let candidates = ContinuityAdvertSync.candidates(serverURL: url, bonjourURL: server.bonjourSeverURL, boundPort: port)
-    let action = ContinuityAdvertSync.action(
-      serverPort: candidates.isEmpty ? nil : port,
-      advertisedPort: advertisedPort,
-      candidatesChanged: candidates != advert.urlCandidates
-    )
-    switch action {
-    case .keep:
-      return
-    case .withdraw:
-      fileLog.debug("[Continuity] web server is down; withdrawing the advert for port \(self.advertisedPort ?? 0)")
-      await takeDownRecord()
-    case .republish:
-      guard let port else { return }
-      if let old = advertisedPort, old != port {
-        fileLog.debug("[Continuity] web server moved from port \(old) to \(port); republishing the advert")
-      }
-      advert.urlCandidates = candidates
-      wantedAdvertisement = advert
-      await takeDownRecord()
-      let advertiser = ContinuityBonjourAdvertiser(port: port)
-      self.advertiser = advertiser
-      advertisedPort = port
-      await advertiser.publish(advert)
-      // Withdrawn while publishing: don't leave this record behind.
-      if self.advertiser !== advertiser || wantedAdvertisement == nil {
-        await advertiser.withdraw()
-      }
     }
   }
 
@@ -694,7 +544,8 @@ final class ContinuityManager: ObservableObject {
                 return record.capabilities.contains(.library) && record.publicKey != nil &&
                   !Set(record.systems).isDisjoint(with: ["gamecube", "wii"]) &&
                   seenLibraries.insert(record.app.rawValue + ":" + record.peerID).inserted
-              }
+              }.map(ICubeNearbyDevice.init(peer:))
+              libraryMirror.environmentChanged()
               var seen = Set<String>()
               handoffPeers = peers.filter { peer in
                 guard let game = peer.advertisement.runningGame, ["gamecube", "wii"].contains(game.system),
@@ -717,35 +568,6 @@ final class ContinuityManager: ObservableObject {
       handoffPeers = []
       browsePeers = []
     }
-
-    guard manualBrowsing || mirrorBrowsing || libraryBrowsing else {
-      browseGeneration &+= 1
-      browseTask?.cancel()
-      browseTask = nil
-      let previousStop = browserStopTask
-      browserStopTask = Task { [browser] in
-        await previousStop?.value
-        await browser.stop()
-      }
-      discoveredPeers = []
-      return
-    }
-    guard browseTask == nil else { return }
-    browseGeneration &+= 1
-    let generation = browseGeneration
-    let stop = browserStopTask
-    browseTask = Task { [browser] in
-      await stop?.value
-      guard !Task.isCancelled, self.browseGeneration == generation else { return }
-      self.browserStopTask = nil
-      for await peers in await browser.peers() {
-        await MainActor.run {
-          guard !Task.isCancelled, self.browseGeneration == generation else { return }
-          self.discoveredPeers = peers
-          self.libraryMirror.environmentChanged()
-        }
-      }
-    }
   }
 
   func stopBrowsing() {
@@ -760,16 +582,6 @@ final class ContinuityManager: ObservableObject {
     handoffTrustedPeers = await handoffTrustStore.allPeers()
     hasLoadedTrustedPeers = true
     libraryMirror.environmentChanged()
-  }
-
-  /// Keep the approved host on the receiving device too, so outgoing pairing
-  /// appears in Paired Devices and can be chosen as an automatic-copy source.
-  func rememberPairedHost(_ handle: ContinuityPairingClient.PairingHandle) async {
-    guard !handle.serverId.isEmpty, handle.serverId != identity.id,
-          handle.serverPublicKey.count == 32 else { return }
-    await trustStore.add(TrustedPeer(id: handle.serverId, name: handle.serverName,
-                                     publicKey: handle.serverPublicKey))
-    await refreshTrustedPeers()
   }
 
   /// Revokes a peer. Takes effect on that peer's very next request — the
@@ -789,12 +601,11 @@ final class ContinuityManager: ObservableObject {
       libraryMirror.setEnabled(false, for: id)
       await handoffTrustStore.removePeer(withId: id)
       await trustStore.removePeer(withId: id)
-      await grantStore.removeGrant(forPeerId: id)
-      await libraryServer?.forgetPeer(id)
+      ICubeLibraryGrants.remove(forPeerID: id)
       await saveServer?.forgetPeer(id)
     }
     await refreshTrustedPeers()
-    await refreshLibraryGrants()
+    refreshLibraryGrants()
   }
 
   func revokeAllTrust() async {
@@ -806,11 +617,10 @@ final class ContinuityManager: ObservableObject {
     await handoffTrustStore.removeAll()
     libraryMirror.disableAll()
     await trustStore.removeAll()
-    await grantStore.removeAll()
-    await libraryServer?.forgetAllPeers()
+    ICubeLibraryGrants.removeAll()
     await saveServer?.forgetAllPeers()
     await refreshTrustedPeers()
-    await refreshLibraryGrants()
+    refreshLibraryGrants()
   }
 
   // MARK: - Pairing prompt plumbing
@@ -852,7 +662,7 @@ final class ContinuityManager: ObservableObject {
     )
     let decision = await approval.wait()
     if decision == .allowAlways || decision == .denyAlways {
-      Task { await self.refreshLibraryGrants() }
+      refreshLibraryGrants()
     }
     return decision
   }
@@ -861,16 +671,6 @@ final class ContinuityManager: ObservableObject {
 
   private static func deviceName() -> String {
     ICubeDeviceName.current()
-  }
-
-  private static func sourceDevice() -> SourceDevice {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-    #if os(tvOS)
-    let platform = "tvOS"
-    #else
-    let platform = "iOS"
-    #endif
-    return SourceDevice(name: deviceName(), platform: platform, appVersion: version)
   }
 
   /// Device-type code for the browse list's glyph.
@@ -882,64 +682,6 @@ final class ContinuityManager: ObservableObject {
     #endif
   }
 
-  /// How often to re-check the server while an advert is wanted.
-  private static let serverWatchInterval: UInt64 = 2_000_000_000 // 2 s
-
-  /// How long to wait for the web server's listener to bind before giving up
-  /// on a handoff. Generous enough for a cold start, short enough that a user
-  /// staring at the pause menu gets an answer.
-  private static let serverBindTimeout: TimeInterval = 5
-  private static let serverBindPollInterval: UInt64 = 100_000_000 // 100 ms
-
-  /// Polls until the server reports a URL, or the timeout expires (nil).
-  private static func awaitServerURLCandidates() async -> [URL]? {
-    let deadline = Date().addingTimeInterval(serverBindTimeout)
-    while Date() < deadline {
-      let candidates = serverURLCandidates()
-      if !candidates.isEmpty { return candidates }
-      try? await Task.sleep(nanoseconds: serverBindPollInterval)
-    }
-    return nil
-  }
-
-  /// Continuity rides the upload server's listener, so these are that
-  /// server's URLs, and only while it holds a port.
-  private static func serverURLCandidates() -> [URL] {
-    let server = PVWebServer.shared
-    let url = server.url
-    return ContinuityAdvertSync.candidates(
-      serverURL: url,
-      bonjourURL: server.bonjourSeverURL,
-      boundPort: ContinuityAdvertSync.boundPort(serverPort: server.port)
-    )
-  }
-}
-
-// MARK: - Approval bridge
-
-/// Adapts the actor-isolated approval protocol to the main-actor manager.
-///
-/// A separate `Sendable` type rather than a conformance on `ContinuityManager`
-/// itself: the pairing server calls this from its own actor, and making the
-/// manager conform would drag `@MainActor` isolation into a protocol the kit
-/// deliberately keeps free of it.
-private struct PairingApprovalBridge: ContinuityPairingApproving {
-  let manager: ContinuityManager
-
-  func approvePairing(peerName: String, code: String) async -> Bool {
-    await manager.awaitPairingApproval(peerName: peerName, code: code)
-  }
-}
-
-/// The same adaptation for the per-pull prompt.
-private struct LibraryPullApprovalBridge: ContinuityLibraryPullApproving {
-  let manager: ContinuityManager
-
-  func approveLibraryPull(
-    peerName: String, gameName: String
-  ) async -> ContinuityLibraryPullDecision {
-    await manager.awaitLibraryPullApproval(peerName: peerName, gameName: gameName)
-  }
 }
 
 // MARK: - Notifications

@@ -8,7 +8,7 @@ import SwiftUI
 /// library: inline in the tvOS content column, in a sheet on iOS.
 ///
 /// Opening it is the explicit user action, so it is the one place pairing may
-/// start (`load(from:)` with pairing allowed): an unpaired device asks for the
+/// start (`load(peer:)` with pairing allowed): an unpaired device asks for the
 /// code here, inline, instead of sending the user through Settings.
 ///
 /// Settings' Nearby screen keeps its own list-based `ContinuityPeerLibraryView`;
@@ -55,11 +55,8 @@ struct NearbyPeerLibraryView: View {
   @State private var pendingCopy: (ContinuityLibraryEntry, NearbyCopyOptions)?
   @State private var pendingBootGame: TVGameItem?
 
-  @StateObject private var controller = ContinuityLibraryBrowseController(
-    identity: ContinuityManager.shared.identity
-  )
+  @StateObject private var controller = ContinuityLibraryBrowseController()
   @State private var pairingCode = ""
-  @State private var codeRejected = false
   /// The catalog stays on screen while a copy runs and after it lands.
   @State private var entries: [ContinuityLibraryEntry] = []
   @State private var hasCatalog = false
@@ -213,6 +210,7 @@ struct NearbyPeerLibraryView: View {
           entry: entry,
           peer: peer,
           isOwned: localGame(for: entry) != nil,
+          canDownload: controller.canCopy,
           onCopy: { options in
             pendingCopy = (entry, options)
             sheet = nil
@@ -326,11 +324,6 @@ struct NearbyPeerLibraryView: View {
       ContinuityPairingCodeField(code: $pairingCode, onSubmit: submit)
         .frame(maxWidth: Metrics.codeFieldWidth)
         .modifier(FirstFocus(binding: initialFocus))
-      if codeRejected {
-        Text(L("That code didn't match. Check the other device and try again."))
-          .icubeText(.detail)
-          .foregroundStyle(.red)
-      }
       actionStack {
         actionButton(L("Pair"), systemImage: "link", prominent: true) { submit(pairingCode) }
           .disabled(!ContinuityPairingCodeField.isComplete(pairingCode))
@@ -353,7 +346,7 @@ struct NearbyPeerLibraryView: View {
             entry: entry,
             artwork: controller.artwork[entry.key],
             isOwned: localGame(for: entry) != nil,
-            supportsSaveTransfer: peer.advertisement != nil
+            supportsSaveTransfer: peer.supportsSaveTransfer
           )
         }
         #if os(tvOS)
@@ -466,7 +459,6 @@ struct NearbyPeerLibraryView: View {
   }
 
   private func load() async {
-    codeRejected = false
     let request = catalogRequest
     if loadedRequest != request {
       entries = []
@@ -477,15 +469,12 @@ struct NearbyPeerLibraryView: View {
     if Task.isCancelled, loadedRequest == request { loadedRequest = nil }
   }
 
-  /// The controller drops back to `.awaitingPairing` on a wrong code without
-  /// saying so; `codeRejected` is how the user finds out.
+  /// A wrong code fails the pairing, and the failure says the code didn't match.
   private func submit(_ code: String) {
     guard ContinuityPairingCodeField.isComplete(code) else { return }
     pairingCode = ""
-    codeRejected = false
     Task {
       await controller.submitPairingCode(code)
-      codeRejected = controller.phase == .awaitingPairing
     }
   }
 
@@ -502,24 +491,18 @@ struct NearbyPeerLibraryView: View {
 
   /// Match disc and revision, not just GameID (multi-disc and patched games share IDs).
   private func localGame(for entry: ContinuityLibraryEntry) -> TVGameItem? {
-    if let game = downloaded[entry.key], Self.existsLocally(game.filePath) { return game }
+    if let game = downloaded[entry.key], game.existsLocally { return game }
     if let folder = peer.folder(for: entry) {
       return TVLibraryBridge.currentGames().first { item in
-        guard Self.existsLocally(item.filePath) else { return false }
+        guard item.existsLocally else { return false }
         let url = item.filePath.hasPrefix("/") ? URL(fileURLWithPath: item.filePath) : URL(string: item.filePath)
         return url?.deletingLastPathComponent().resolvingSymlinksInPath().path == folder.path
       }
     }
     return TVLibraryBridge.currentGames().first {
       !$0.isDemoItem && GameIdentity(gameItem: $0).stableKey == entry.game.stableKey &&
-        Self.existsLocally($0.filePath)
+        $0.existsLocally
     }
-  }
-
-  private static func existsLocally(_ path: String) -> Bool {
-    if path.hasPrefix("/") { return FileManager.default.fileExists(atPath: path) }
-    guard let url = URL(string: path), url.isFileURL else { return false }
-    return FileManager.default.fileExists(atPath: url.path)
   }
 
   private func playTemporarily(_ entry: ContinuityLibraryEntry) {
@@ -547,13 +530,13 @@ struct NearbyPeerLibraryView: View {
     let id = UUID()
     transferID = id
     transferTask = Task {
-      if let advertisement = peer.advertisement, let catalog = options.catalog, !options.states.isEmpty {
+      if let saveSource = peer.saveSourceID, let catalog = options.catalog, !options.states.isEmpty {
         copyingSaves = true
         saveProgress = (0, options.states.reduce(0) { $0 + $1.size })
         onShowStatus()
         do {
           _ = try await ContinuityManager.shared.savedStateClient()
-            .copy(options.states, catalog: catalog, from: advertisement.peerId, gameKey: entry.key, gameID: entry.game.gameID, title: entry.game.displayName) { bytes, total in
+            .copy(options.states, catalog: catalog, from: saveSource, gameKey: entry.key, gameID: entry.game.gameID, title: entry.game.displayName) { bytes, total in
               Task { @MainActor in
                 if transferID == id, copyingSaves { saveProgress = (bytes, total) }
               }

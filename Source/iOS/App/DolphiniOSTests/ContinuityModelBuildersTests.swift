@@ -81,11 +81,11 @@ final class ContinuityModelBuildersTests: XCTestCase {
   }
 
   func test_grant_isAPicker_withClearOnlyWhenExplicit() {
-    var chosen: [ContinuityLibraryGrant] = []
+    var chosen: [ICubeLibraryGrant] = []
     let explicit = ContinuitySharingModelBuilder.grant(peerName: "iPad", current: .askPerGame, hasExplicitGrant: true, choose: { chosen.append($0) }, clear: {})
     guard case .picker(let options, let sel) = explicit.item(id: "grant")?.role else { return XCTFail() }
     XCTAssertEqual(options.map(\.0), ["Always Allow", "Ask Every Time", "Don't Share"])
-    sel.wrappedValue = AnyHashable(ContinuityLibraryGrant.everything)
+    sel.wrappedValue = AnyHashable(ICubeLibraryGrant.everything)
     XCTAssertEqual(chosen, [.everything])
     XCTAssertNotNil(explicit.item(id: "clear"))
     XCTAssertNil(ContinuitySharingModelBuilder.grant(peerName: "iPad", current: .askPerGame, hasExplicitGrant: false, choose: { _ in }, clear: {}).item(id: "clear"))

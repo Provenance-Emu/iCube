@@ -15,31 +15,48 @@ final class ICubeHandoffHost: Sendable {
   let identity: ContinuityPeerIdentity
   static let scopes: Set<String> = ["continue", "saves"]
 
+  /// What a trusted device may do right now. Library scopes follow the sharing switch and the device's grant.
+  static func grantedScopes(for pid: String) -> Set<String> {
+    guard ICubeLibraryGrants.sharesLibrary, ICubeLibraryGrants.grant(forPeerID: pid) != .denied else { return Self.scopes }
+    return Self.scopes.union(ICubeNearbyLibrary.scopes)
+  }
+
   init(identity: ContinuityPeerIdentity, sessions: ICubeLiveHandoff,
        policy: @escaping @Sendable (ContinuityV2AuthPeer) -> ContinuityV2HostAuthorization.Policy,
        approve: @escaping @Sendable (ContinuityV2AuthPeer) async -> Bool,
        showPIN: @escaping @Sendable (ContinuityV2AuthPeer, String) async -> Void,
        save: @escaping @Sendable (ContinuityV2AuthPeer) async throws -> Void,
        allowsLANBrowse: @escaping @Sendable () -> Bool,
+       approveCopy: @escaping @Sendable (ContinuityV2AuthPeer, String, Double) async -> Bool,
        savedStates: @escaping ContinuityV2RequestHandler,
        stopped: @escaping @Sendable () -> Void) throws {
     self.identity = identity
     self.allowsLANBrowse = allowsLANBrowse
     let access = ContinuityV2AccessRoutes(identity: identity, app: "icube", sharingEnabled: { true }, policy: policy,
                                           approvePairing: approve, displayPIN: showPIN, savePeer: save,
-                                          accountProof: Self.accountProof(), accountScopes: { Self.scopes })
+                                          accountProof: Self.accountProof(),
+                                          accountScopes: { ICubeLibraryGrants.sharesLibrary ? Self.scopes.union(ICubeNearbyLibrary.scopes) : Self.scopes })
     self.access = access
-    let library = ICubeV2Library()
+    let library = ICubeV2Library(approveCopy: approveCopy)
+    // Paired devices browse and copy while sharing is on; anyone on the network may read titles only when
+    // the owner also allowed that.
     let catalogue = ContinuityV2CatalogueRoutes(provider: library, authorization: access.authorization,
-                                                sharingEnabled: allowsLANBrowse, allowsAnonymousBrowse: allowsLANBrowse)
+                                                sharingEnabled: { ICubeLibraryGrants.sharesLibrary }, allowsAnonymousBrowse: allowsLANBrowse)
     let transfers = ContinuityV2TransferRoutes(provider: library, authorization: access.authorization,
-                                               sharingEnabled: { false }, sessions: sessions, sessionSharingEnabled: { true })
+                                               sharingEnabled: { ICubeLibraryGrants.sharesLibrary },
+                                               sessions: sessions, sessionSharingEnabled: { true })
     let approvals = ICubePendingApprovals()
     self.approvals = approvals
     listener = try ContinuityV2LANListener(name: "iCube Handoff", identityProvider: { try ContinuityV2PeerTLS.listenerIdentity(for: identity, app: .icube) },
                                            allowsAnonymousBrowse: allowsLANBrowse, onUnexpectedStop: stopped) { request in
       if request.method == "GET", request.path == ICubePendingApprovals.path {
         return await approvals.poll(request)
+      }
+      // A copy may wait on the owner's per-game answer, which can outlast one request.
+      if request.method == "GET", request.path == ICubeApprovalConnection.manifestPath, request.header("Prefer") == "respond-async" {
+        return await approvals.start(source: request.remoteAddress) {
+          await ICubeV2Library.$approvalIsPolled.withValue(true) { await ICubeV2Library.manifest(request) { await transfers.handle(request) } }
+        }
       }
       if request.method == "POST", request.header("Prefer") == "respond-async" {
         if request.path == "/continuity/v2/pair/start" {
@@ -57,10 +74,22 @@ final class ICubeHandoffHost: Sendable {
       }
       switch request.path {
       case "/continuity/v2/catalog", "/continuity/v2/art":
+        // Don't Share is read live here, so a device set to it stops browsing without losing the token
+        // a running handoff still uses. The owner's own devices keep the list, as the setting says.
+        if let header = request.header("Authorization"), header.hasPrefix("Bearer "),
+           let grant = await access.authorization.authorize(token: String(header.dropFirst(7)), requiring: "browse"),
+           !grant.verifiedSameAccount, ICubeLibraryGrants.grant(forPeerID: grant.client.pid) == .denied {
+          return .error(403, "access revoked")
+        }
         return await catalogue.handle(request)
       case "/continuity/v2/pair/start", "/continuity/v2/pair/complete", "/continuity/v2/auth/start", "/continuity/v2/auth/complete":
         return await access.handle(request)
-      case "/continuity/v2/session", "/continuity/v2/session/mint", "/continuity/v2/file":
+      case ICubeApprovalConnection.manifestPath:
+        return await ICubeV2Library.manifest(request) { await transfers.handle(request) }
+      case "/continuity/v2/file":
+        guard await ICubeV2Library.fileAllowed(request, authorization: access.authorization) else { return .error(403, "access revoked") }
+        return await transfers.handle(request)
+      case "/continuity/v2/session", "/continuity/v2/session/mint":
         return await transfers.handle(request)
       default: return .error(404, "unknown route")
       }
@@ -102,7 +131,7 @@ final class ICubeHandoffHost: Sendable {
                                               key: current.key, title: current.identity.title)
     }
     var capabilities: Set<ContinuityV2DiscoveryRecord.Capability> = running == nil ? [.saves] : [.handoff, .saves]
-    if allowsLANBrowse() { capabilities.insert(.library) }
+    if ICubeLibraryGrants.sharesLibrary { capabilities.insert(.library) }
     guard !origins.isEmpty, let record = ContinuityV2DiscoveryRecord(
       app: .icube, peerID: ContinuityV2AuthPeer.peerID(for: identity.publicKeyData), publicKey: identity.publicKeyData,
       deviceType: device, capabilities: capabilities,
@@ -127,7 +156,7 @@ enum ICubeHandoffGrants {
   }
 
   static func policy(_ peer: ContinuityV2AuthPeer) -> ContinuityV2HostAuthorization.Policy {
-    UserDefaults.standard.bool(forKey: key(peer.pid, peer.app)) ? .grant(ICubeHandoffHost.scopes) : .ask
+    UserDefaults.standard.bool(forKey: key(peer.pid, peer.app)) ? .grant(ICubeHandoffHost.grantedScopes(for: peer.pid)) : .ask
   }
 
   static func remember(_ peer: ContinuityV2AuthPeer) {
@@ -215,6 +244,7 @@ actor ICubePendingApprovals {
 }
 
 struct ICubeApprovalConnection: ContinuityV2AccessClient.Connection {
+  static let manifestPath = "/continuity/v2/manifest"
   let connection: ContinuityV2PeerConnection
   let peer: ContinuityV2AuthPeer
 
@@ -224,7 +254,7 @@ struct ICubeApprovalConnection: ContinuityV2AccessClient.Connection {
 
   func sendAuthenticated(_ request: ContinuityV2Request, peer: ContinuityV2AuthPeer) async throws -> ContinuityResponse {
     var start = request
-    if request.path == "/continuity/v2/pair/start" || request.path == "/continuity/v2/icube/states" {
+    if [Self.manifestPath, "/continuity/v2/pair/start", "/continuity/v2/icube/states"].contains(request.path) {
       start.headers["prefer"] = "respond-async"
     }
     let response = try await connection.sendAuthenticated(start, peer: peer)
