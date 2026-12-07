@@ -1,28 +1,7 @@
 name: Release
 
-on:
-  release:
-    types:
-      - published
-  # Dry run: builds every product and uploads them as a run artifact, publishes nothing.
-  workflow_dispatch:
-    inputs:
-      prerelease:
-        description: 'Build the Beta configurations, as a prerelease would'
-        type: boolean
-        default: false
-  # A pull request that changes this workflow dry-runs it, so it is not first tried on a release.
-  pull_request:
-    branches: [ develop, master ]
-    paths:
-      - '.github/workflows/release.yml'
+on: workflow_dispatch
 
-# Builds the same way build.yml does: the PVlibDolphin xcframework first, then the Xcode project
-# generated from Source/iOS/App/Project.swift by Tuist. This workflow used to archive the
-# hand-maintained DolphiniOS.xcodeproj with the upstream "DiOS" schemes and DolphiniOS.app, none
-# of which exist any more, on a self-hosted runner the repo does not have. Only a published release
-# attaches the products to a GitHub release; a manual run or a pull request touching this file is a
-# dry run that uploads them as an artifact.
 env:
   # Self-hosted Homebrew is owned by another user: never auto-update or clean up.
   HOMEBREW_NO_AUTO_UPDATE: 1
@@ -41,7 +20,7 @@ jobs:
     # never run untrusted fork code on the self-hosted machine.
     runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
     permissions:
-      contents: write
+      contents: read
 
     env:
       # Every slice is built up front, so the app's Build Dolphin Core phase skips its rebuild.
@@ -95,24 +74,6 @@ jobs:
 
       # A prerelease, or a dry run asked to, builds the Beta configurations; a pull request's dry
       # run builds the normal ones.
-      - name: Select configurations
-        env:
-          PRERELEASE: ${{ (github.event_name == 'release' && github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && inputs.prerelease) }}
-        run: |
-          set -euo pipefail
-          if [ "$PRERELEASE" = "true" ]; then
-            echo "XCODE_CONFIGURATION_NJB=Release (Beta, Non-Jailbroken)" >> "$GITHUB_ENV"
-            echo "XCODE_CONFIGURATION_JB=Release (Beta, Jailbroken)" >> "$GITHUB_ENV"
-            echo "XCODE_CONFIGURATION_TS=Release (Beta, TrollStore)" >> "$GITHUB_ENV"
-            echo "DEB_CONTROL_NAME=control-beta" >> "$GITHUB_ENV"
-          else
-            echo "XCODE_CONFIGURATION_NJB=Release (Non-Jailbroken)" >> "$GITHUB_ENV"
-            echo "XCODE_CONFIGURATION_JB=Release (Jailbroken)" >> "$GITHUB_ENV"
-            echo "XCODE_CONFIGURATION_TS=Release (TrollStore)" >> "$GITHUB_ENV"
-            echo "DEB_CONTROL_NAME=control-normal" >> "$GITHUB_ENV"
-          fi
-          echo "Prerelease configurations: $PRERELEASE"
-
       - name: Prepare the released Dolphin core and symbols
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,52 +96,19 @@ jobs:
           tuist generate --no-open
           ls -d iCube.xcworkspace iCube.xcodeproj
 
-      - name: Build Application
+      - name: Archive and check the tvOS App Store build
         run: |
-          set -o pipefail
-          rm -rf "${{ github.workspace }}/archives" || true
-          mkdir "${{ github.workspace }}/archives"
-          xcodebuild archive -archivePath "${{ github.workspace }}/archives/NonJailbroken.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_NJB }}" -scheme "iCube (NJB)" ${{ env.XCODE_COMMON_BUILD_ARGS }} 2>&1 | tee -a "${{ runner.temp }}/xcodebuild-icube.log"
-          xcodebuild archive -archivePath "${{ github.workspace }}/archives/Jailbroken.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_JB }}" -scheme "iCube (JB)" ${{ env.XCODE_COMMON_BUILD_ARGS }} 2>&1 | tee -a "${{ runner.temp }}/xcodebuild-icube.log"
-          xcodebuild archive -archivePath "${{ github.workspace }}/archives/TrollStore.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_TS }}" -scheme "iCube (JB)" ${{ env.XCODE_COMMON_BUILD_ARGS }} 2>&1 | tee -a "${{ runner.temp }}/xcodebuild-icube.log"
+          set -euo pipefail
+          archive="$RUNNER_TEMP/iCube-tvOS.xcarchive"
+          xcodebuild archive -workspace Source/iOS/App/iCube.xcworkspace -scheme "iCube (AppStore)" -configuration "Release (AppStore)" -destination "generic/platform=tvOS" -archivePath "$archive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          python3 Tools/release-audit/check_device_core.py --platform tvos --archive "$archive" --dsym "$DOL_RELEASE_SYMBOLS/appletvos.dSYM"
+          mkdir -p "$RUNNER_TEMP/tvos-audit/Payload"
+          ditto "$archive/Products/Applications/iCube.app" "$RUNNER_TEMP/tvos-audit/Payload/iCube.app"
+          ditto -c -k --keepParent --norsrc "$RUNNER_TEMP/tvos-audit/Payload" "$RUNNER_TEMP/tvos-unsigned.ipa"
 
-      - name: Upload raw xcodebuild log on failure
-        if: failure()
+      - name: Upload unsigned tvOS app for independent verification
         uses: actions/upload-artifact@v4
         with:
-          name: xcodebuild-icube-log
-          path: ${{ runner.temp }}/xcodebuild-icube.log
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: Check archived Dolphin binaries against the release symbols
-        run: bash Tools/release-audit/check-sideload-archives.sh
-
-      - name: Build IPA Files
-        run: |
-          mkdir "${{ github.workspace }}/products"
-          "${{ github.workspace }}/Source/iOS/App/Project/Scripts/CreateIpa.sh" "${{ github.workspace }}/archives/NonJailbroken.xcarchive/Products/Applications/iCube.app" "-" "${{ github.workspace }}/Source/iOS/App/Project/Entitlements/Public.entitlements" "${{ github.workspace }}/products/Non-Jailbroken.ipa"
-          "${{ github.workspace }}/Source/iOS/App/Project/Scripts/CreateIpa.sh" "${{ github.workspace }}/archives/TrollStore.xcarchive/Products/Applications/iCube.app" "-" "${{ github.workspace }}/Source/iOS/App/Project/Entitlements/Private.entitlements" "${{ github.workspace }}/products/TrollStore.tipa"
-
-      - name: Build DEB File
-        run: |
-          "${{ github.workspace }}/Source/iOS/App/Project/Scripts/CreateDeb.sh" "${{ github.workspace }}/archives/Jailbroken.xcarchive/Products/Applications/iCube.app" "-" "${{ github.workspace }}/Source/iOS/App/Project/Entitlements/Private.entitlements" "${{ github.workspace }}/Source/iOS/App/Project/Package/Deb/${{ env.DEB_CONTROL_NAME }}.in" "${{ github.workspace }}/Source/iOS/App/Project/Package/Deb/postinst.sh" "${{ github.workspace }}/Source/iOS/App/Project/Package/Deb/postrm.sh" "Applications" "${{ github.workspace }}/products/Jailbroken-Rootful.deb"
-          "${{ github.workspace }}/Source/iOS/App/Project/Scripts/CreateDeb.sh" "${{ github.workspace }}/archives/Jailbroken.xcarchive/Products/Applications/iCube.app" "-" "${{ github.workspace }}/Source/iOS/App/Project/Entitlements/Private.entitlements" "${{ github.workspace }}/Source/iOS/App/Project/Package/Deb/${{ env.DEB_CONTROL_NAME }}-rootless.in" "${{ github.workspace }}/Source/iOS/App/Project/Package/Deb/postinst.sh" "${{ github.workspace }}/Source/iOS/App/Project/Package/Deb/postrm.sh" "var/jb/Applications" "${{ github.workspace }}/products/Jailbroken-Rootless.deb"
-
-      - name: Upload products (dry run)
-        if: github.event_name != 'release'
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-products
-          path: products/
-          retention-days: 7
+          name: unsigned-tvos
+          path: ${{ runner.temp }}/tvos-unsigned.ipa
           if-no-files-found: error
-
-      - uses: softprops/action-gh-release@v2
-        if: github.event_name == 'release'
-        with:
-          files: |
-            products/Non-Jailbroken.ipa
-            products/TrollStore.tipa
-            products/Jailbroken-Rootful.deb
-            products/Jailbroken-Rootless.deb
