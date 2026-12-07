@@ -405,7 +405,6 @@ void PerformanceMetrics::DrawImGuiStats(const float backbuffer_scale)
         ImPlot::PushStyleColor(ImPlotCol_PlotBg, {0, 0, 0, 0});
         ImPlot::PushStyleColor(ImPlotCol_LegendBg, {0, 0, 0, 0.2f});
         ImPlot::PushStyleVar(ImPlotStyleVar_FitPadding, ImVec2(0.f, 0.f));
-        ImPlot::PushStyleVar(ImPlotStyleVar_LineWeight, 1.5f * backbuffer_scale);
         ImPlot::SetupAxes(nullptr, nullptr,
                           ImPlotAxisFlags_Lock | ImPlotAxisFlags_Invert |
                               ImPlotAxisFlags_NoDecorations | ImPlotAxisFlags_NoHighlight,
@@ -415,10 +414,11 @@ void PerformanceMetrics::DrawImGuiStats(const float backbuffer_scale)
         ImPlot::SetupAxisTicks(ImAxis_Y1, tick_marks.data(), num_ticks);
         ImPlot::SetupAxesLimits(0, total_frame_time, 0, m_graph_max_time, ImGuiCond_Always);
         ImPlot::SetupLegend(ImPlotLocation_SouthEast, ImPlotLegendFlags_None);
-        m_vps_counter.ImPlotPlotLines("V-Blank (ms)");
-        m_fps_counter.ImPlotPlotLines("Frame (ms)");
+        const float line_weight = 1.5f * backbuffer_scale;
+        m_vps_counter.ImPlotPlotLines("V-Blank (ms)", line_weight);
+        m_fps_counter.ImPlotPlotLines("Frame (ms)", line_weight);
         ImPlot::EndPlot();
-        ImPlot::PopStyleVar(2);
+        ImPlot::PopStyleVar();
         ImPlot::PopStyleColor(2);
       }
       ImGui::PopStyleVar();

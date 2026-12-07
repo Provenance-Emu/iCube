@@ -28,7 +28,7 @@ public:
   // Calls must come from the same thread.
   // UpdateStats is expected to be called regularly to empty the SPSC queue.
   void UpdateStats();
-  void ImPlotPlotLines(const char* label) const;
+  void ImPlotPlotLines(const char* label, float line_weight) const;
 
   // May call from any thread, but not concurrently, not that you'd want to..
   void Count();
