@@ -63,6 +63,8 @@ class DeviceCoreTests(unittest.TestCase):
 
     def tool(self, args, **kwargs):
         tool, path = args[1], Path(args[-1])
+        if tool == 'otool':
+            return 'Section\n  sectname __text\n   segname __TEXT\n      addr 0x1000\n      size 0x5\n    offset 0\n'
         if tool == 'nm':
             return self.symbols
         if tool == 'vtool':
@@ -114,7 +116,7 @@ class DeviceCoreTests(unittest.TestCase):
         embedded = (archive / 'Products/Applications/iCube.app/Contents/Frameworks'
                     / 'PVlibDolphin-maccatalyst.framework/Versions/A/PVlibDolphin-maccatalyst')
         embedded.parent.mkdir(parents=True)
-        embedded.write_bytes(b'stripped and signed')
+        embedded.write_bytes(b'fresh core, signed')
         self.platforms[embedded] = 'MACCATALYST'
         self.assertEqual(self.guard.validate(self.root, 'mac', archive=archive)['embedded'], str(embedded))
         self.platforms[alias] = 'IOS'
@@ -172,9 +174,11 @@ class DeviceCoreTests(unittest.TestCase):
         archive = self.root / 'iCube.xcarchive'
         embedded = archive / 'Products/Applications/iCube.app/Frameworks/PVlibDolphin-ios.framework/PVlibDolphin-ios'
         embedded.parent.mkdir(parents=True)
-        embedded.write_bytes(b'different bytes after Xcode signing and stripping')
+        embedded.write_bytes(b'fresh core after Xcode signing and stripping')
         result = self.guard.validate(self.root, 'ios', archive=archive)
         self.assertEqual(result['embedded_uuid'], UUID)
+        embedded.write_bytes(b'other core with the same UUID')
+        self.assert_rejected('executable code differs', archive=archive)
         self.uuids[embedded] = OTHER_UUID
         self.assert_rejected('embedded.*UUID', archive=archive)
 

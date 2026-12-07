@@ -11,7 +11,6 @@ import Foundation
 import PVContinuity
 import UIKit
 
-
 /// The app-side owner of everything continuity: this device's pairing identity,
 /// the trust stores and library grants, the Continuity v2 listener (handoff,
 /// saves, library browse and copy) and the browser other devices are found with.
@@ -681,7 +680,6 @@ final class ContinuityManager: ObservableObject {
     return UIDevice.current.userInterfaceIdiom == .pad ? "pd" : "ip"
     #endif
   }
-
 }
 
 // MARK: - Notifications
