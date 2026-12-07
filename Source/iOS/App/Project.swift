@@ -932,7 +932,7 @@ let project = Project(
         // Keep the transitive SQLite and ZIPFoundation binaries on the symbol-bearing release.
         .remote(url: "https://github.com/Provenance-Emu/PVDependencies.git", requirement: .exact("1.0.1")),
         // Home screen game list widgets, shared with Provenance and iFly. 0.x: a minor may break.
-        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .exact("0.1.4")),
+        .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .exact("0.1.5")),
         // Keep this wrapper local: Xcode rejects PLzmaSDK unsafe build flags
         // across a remote package boundary (see PLzmaShim/Package.swift).
         .local(path: "../PLzmaShim"),
