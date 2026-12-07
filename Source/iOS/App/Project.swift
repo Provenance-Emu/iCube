@@ -918,7 +918,7 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVHelp.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; iCube's choices are in
         // Common/Swift/Controllers/PhysicalProfile/ICubePhysicalProfile.swift.
-        .remote(url: "https://github.com/Provenance-Emu/PVSlangRuntime.git", requirement: .exact("1.1.0")), // Release revision 6887b108e27c55476e2966e0c5b1403075e004c9
+        .remote(url: "https://github.com/Provenance-Emu/PVSlangRuntime.git", requirement: .exact("1.1.0")), // Verified source 6887b108e27c55476e2966e0c5b1403075e004c9
         .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.4.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVHashing.git", requirement: .exact("1.0.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVLogging.git", requirement: .exact("1.0.1")),
