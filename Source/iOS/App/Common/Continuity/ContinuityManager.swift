@@ -160,9 +160,28 @@ final class ContinuityManager: ObservableObject {
     self.saveServer = saveServer
     Task {
       await self.refreshTrustedPeers()
+      await self.migrateLegacyLibraryGrants()
       self.refreshLibraryGrants()
       await self.refreshLibraryAdvertising()
     }
+  }
+
+  /// Carries each device's decision from the pre-2.0 grant file over to its v2 peer id, once. A decision already
+  /// made under 2.0 wins; the old file is left in place.
+  private func migrateLegacyLibraryGrants() async {
+    let migratedKey = "icube.library.v2.legacyGrantsMigrated"
+    guard !UserDefaults.standard.bool(forKey: migratedKey) else { return }
+    let file = ContinuityPaths.userRoot.appendingPathComponent("Continuity", isDirectory: true)
+      .appendingPathComponent("library-grants.json")
+    if FileManager.default.fileExists(atPath: file.path) {
+      for (id, legacy) in await FileLibraryGrantStore(fileURL: file).allGrants() {
+        let pid = v2PeerID(forStoredID: id)
+        guard ICubeLibraryGrants.explicitGrant(forPeerID: pid) == nil,
+              let grant = ICubeLibraryGrant(rawValue: legacy.rawValue) else { continue }
+        ICubeLibraryGrants.set(grant, forPeerID: pid)
+      }
+    }
+    UserDefaults.standard.set(true, forKey: migratedKey)
   }
 
   // MARK: - Serving a handoff

@@ -215,9 +215,18 @@ final class ICubeNearbyLibrary: Sendable {
     }
     defer { try? manager.removeItem(at: fetched.directory) }
     var placed: [URL] = []
-    for file in fetched.files {
-      try Task.checkCancellation()
-      placed.append(try Self.place(file, in: folder))
+    var moved: [URL] = []
+    do {
+      for file in fetched.files {
+        try Task.checkCancellation()
+        let result = try Self.place(file, in: folder)
+        placed.append(result.url)
+        if result.moved { moved.append(result.url) }
+      }
+    } catch {
+      // A game arrives whole or not at all; files that were already here stay.
+      for url in moved { try? manager.removeItem(at: url) }
+      throw error
     }
     return placed
   }
@@ -240,7 +249,7 @@ final class ICubeNearbyLibrary: Sendable {
   }
 
   /// Moves a verified file to its place without overwriting a different file of the same name.
-  private static func place(_ file: URL, in folder: URL?) throws -> URL {
+  private static func place(_ file: URL, in folder: URL?) throws -> (url: URL, moved: Bool) {
     let manager = FileManager.default
     let name = file.lastPathComponent
     let directory = try folder ?? ContinuityPaths.validatedURL(forRelativePath: "Software/" + name).deletingLastPathComponent()
@@ -252,11 +261,11 @@ final class ICubeNearbyLibrary: Sendable {
       let destination = directory.appendingPathComponent(candidate, isDirectory: false)
       guard manager.fileExists(atPath: destination.path) else {
         try manager.moveItem(at: file, to: destination)
-        return destination
+        return (destination, true)
       }
       if try ContinuityFileDigestCache.shared.digest(at: destination).sha256 == ContinuityFileDigestCache.shared.digest(at: file).sha256 {
         try manager.removeItem(at: file)
-        return destination
+        return (destination, false)
       }
     }
     throw CocoaError(.fileWriteFileExists)

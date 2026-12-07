@@ -47,13 +47,15 @@ final class NearbyLibrariesModel: ObservableObject {
     let isPaired: Bool
     var serverConnected = false
     var canLoadCatalog: Bool { isPaired || serverConnected }
-    /// Save states travel only between iCube devices, over iCube's own route.
-    var supportsSaveTransfer: Bool { device?.isICube == true }
+    /// Save states travel only between iCube devices, over iCube's own route, once this device knows the other's
+    /// library id. A pairing whose lookup failed gets it on the next connection.
+    @MainActor var supportsSaveTransfer: Bool { saveSourceID != nil }
 
-    /// The id save transfers name this device by: the library id it reported when paired, else its peer id.
+    /// The id save transfers name this device by: the library id it reported when paired. The host checks signed
+    /// requests against that id, so there is no other id to fall back on.
     @MainActor var saveSourceID: String? {
       guard let device, device.isICube else { return nil }
-      return ContinuityManager.shared.savedStatePeerID(for: device) ?? device.record.peerID
+      return ContinuityManager.shared.savedStatePeerID(for: device)
     }
 
     /// An Emulation Server or RomM server, as opposed to another device.
