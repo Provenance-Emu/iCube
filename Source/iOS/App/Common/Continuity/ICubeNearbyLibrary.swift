@@ -154,7 +154,7 @@ final class ICubeNearbyLibrary: Sendable {
   }
 
   /// Bounds a catalogue that keeps handing out cursors.
-  private static let maximumGames = 20_000
+  private static let maximumGames = 20000
 
   /// Copies one game. The files land in `folder`, or in Software when it is nil; a file already there with the
   /// same contents is reused rather than copied twice.
@@ -206,7 +206,7 @@ final class ICubeNearbyLibrary: Sendable {
     try manager.createDirectory(at: directory, withIntermediateDirectories: true)
     let stem = (name as NSString).deletingPathExtension
     let ext = (name as NSString).pathExtension
-    for attempt in 1...Self.maximumNameAttempts {
+    for attempt in 1 ... Self.maximumNameAttempts {
       let candidate = attempt == 1 ? name : "\(stem) (\(attempt))" + (ext.isEmpty ? "" : "." + ext)
       let destination = directory.appendingPathComponent(candidate, isDirectory: false)
       guard manager.fileExists(atPath: destination.path) else {
