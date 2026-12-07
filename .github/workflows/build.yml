@@ -212,9 +212,16 @@ jobs:
             # A UUID can match even when only bundled C libraries have line tables.
             binary="${matches[0]%.dSYM}"
             address=$(xcrun nm -n "$binary" | awk '$3 == "__ZN4Core8GetStateERNS_6SystemE" {print "0x" $1}')
-            [[ -n "$address" ]]
-            lookup=$(xcrun dwarfdump --lookup "$address" "${matches[0]}")
-            grep -E "Line info: file '([^']*/)?Core\.cpp', line [1-9][0-9]*" <<< "$lookup"
+            if [[ -z "$address" ]]; then
+              echo "::error::$sdk has no Core::GetState symbol in $binary"
+              exit 1
+            fi
+            if ! lookup=$(xcrun dwarfdump --lookup "$address" "${matches[0]}" 2>&1) ||
+               ! grep -E "Line info: file '([^']*/)?Core\.cpp', line [1-9][0-9]*" <<< "$lookup"; then
+              echo "::error::$sdk could not resolve Core::GetState at $address to a Core.cpp line"
+              echo "$lookup"
+              exit 1
+            fi
             ditto "${matches[0]}" "$symbols/$sdk.dSYM"
           done
           ditto -c -k --keepParent --norsrc "$symbols" "$RUNNER_TEMP/PVlibDolphin.dSYMs.zip"
