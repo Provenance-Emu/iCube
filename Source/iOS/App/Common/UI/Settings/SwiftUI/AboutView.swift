@@ -27,6 +27,8 @@ struct AboutView: View {
   @Environment(\.settingsPaneBack) private var paneBack
   @Environment(\.icubeLeafParentTitle) private var parentTitle
   @State private var confirmReset = false
+  /// tvOS cannot open a web link, so a link row shows its QR code instead.
+  @State private var qrLink: LinkQRCodeItem?
   #endif
 
   private func openPlus() {
@@ -40,10 +42,11 @@ struct AboutView: View {
       #if os(tvOS)
       MenuScreen(model: AboutModelBuilder.make(
         appVersion: VersionManager.shared().appVersion.userFacing, coreVersion: VersionManager.shared().coreVersion,
-        open: { openURL($0) }, blog: AnyView(DolphinBlogView()), help: AnyView(WikiHelpView()),
+        open: { qrLink = LinkQRCodeItem(url: $0) }, blog: AnyView(DolphinBlogView()), help: AnyView(WikiHelpView()),
         resetAll: { confirmReset = true }, membershipStatus: membershipStatus, openPlus: openPlus),
       style: .list, onBack: SettingsLeafScreen.backAction(paneBack: paneBack, dismiss: { dismiss() }),
       tvHeader: SettingsLeafScreen.header(title: L("About"), parentTitle: parentTitle), tvInset: .xxl)
+        .fullScreenCover(item: $qrLink) { LinkQRCodeView(url: $0.url) }
         .alert(L("Reset All Settings"), isPresented: $confirmReset) {
           Button(L("Cancel"), role: .cancel) {}
           Button(L("Reset"), role: .destructive) { DOLConfigBridge.resetAllToDefaults() }

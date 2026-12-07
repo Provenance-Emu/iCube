@@ -16,7 +16,18 @@ struct ConfigGameCubeView: View {
     s.loadMainMenu = !DOLConfigBridge.mainSkipIPL()
     s.language = ConfigGameCubeState.displayedLanguage(stored: DOLConfigBridge.mainGCLanguage())
     s.slotBMicrophone = DOLConfigBridge.mainSlotBMicrophone()
+    s.biosRegions = GameCubeBIOSInstaller.installedRegions()
     state = s
+    scanForBIOS()
+  }
+
+  /// Off the main thread: a candidate is a 2 MiB read and checksum.
+  private func scanForBIOS() {
+    Task.detached(priority: .userInitiated) {
+      GameCubeBIOSInstaller.adoptFromSoftwareFolder()
+      let regions = GameCubeBIOSInstaller.installedRegions()
+      await MainActor.run { state.biosRegions = regions }
+    }
   }
 
   private func apply(_ change: ConfigGameCubeChange) {
@@ -27,6 +38,7 @@ struct ConfigGameCubeView: View {
       DOLConfigBridge.setMainGCLanguage(v)
     case .slotBMicrophone(let v): state.slotBMicrophone = v
       DOLConfigBridge.setMainSlotBMicrophone(v)
+    case .scanForBIOS: scanForBIOS()
     }
   }
 }

@@ -14,15 +14,15 @@ final class ConfigGameCubeModelBuilderTests: XCTestCase {
 
   func test_rowOrder_andSections() {
     #if os(iOS)
-    XCTAssertEqual(model().allItems.map(\.id), ["load-main-menu", "language", "slot-b-microphone"])
+    XCTAssertEqual(model().allItems.map(\.id), ["load-main-menu", "bios-status", "language", "slot-b-microphone"])
     XCTAssertEqual(model().sections.map(\.id), ["general", "system-language", "peripherals"])
     XCTAssertEqual(model().sections.map(\.header), ["General", nil, "Peripherals"])
-    XCTAssertEqual(model().allItems.map(\.title), ["Load GameCube Main Menu", "System Language", "Microphone in Slot B"])
+    XCTAssertEqual(model().allItems.map(\.title), ["Load GameCube Main Menu", "GameCube BIOS", "System Language", "Microphone in Slot B"])
     #else
-    XCTAssertEqual(model().allItems.map(\.id), ["load-main-menu", "language"])
+    XCTAssertEqual(model().allItems.map(\.id), ["load-main-menu", "bios-status", "language"])
     XCTAssertEqual(model().sections.map(\.id), ["general", "system-language"])
     XCTAssertEqual(model().sections.map(\.header), ["General", nil])
-    XCTAssertEqual(model().allItems.map(\.title), ["Load GameCube Main Menu", "System Language"])
+    XCTAssertEqual(model().allItems.map(\.title), ["Load GameCube Main Menu", "GameCube BIOS", "System Language"])
     #endif
   }
 
@@ -90,6 +90,17 @@ final class ConfigGameCubeModelBuilderTests: XCTestCase {
     for value in [-1, 6, 99] {
       XCTAssertEqual(ConfigGameCubeState.displayedLanguage(stored: value), 0)
     }
+  }
+
+  func test_biosRow_showsTheInstalledRegions_andAsksForAScan() {
+    XCTAssertEqual(model().item(id: "bios-status")?.badge, "Not Installed")
+    var s = ConfigGameCubeState()
+    s.biosRegions = [.usa, .japan]
+    let row = model(s).item(id: "bios-status")
+    XCTAssertEqual(row?.badge, "USA, Japan")
+    guard case .action(let run)? = row?.role else { return XCTFail("not an action") }
+    run()
+    XCTAssertEqual(changes, [.scanForBIOS])
   }
 
   func test_defaults_matchTheOldViewsState() {

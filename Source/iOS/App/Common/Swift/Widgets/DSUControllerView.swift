@@ -552,7 +552,21 @@ private final class TouchControllerHostViewController: UIViewController {
     if let wii = loaded as? TCWiiPad {
       let mode = DOLConfigBridge.mainTouchPadIRMode()
       wii.mode = TCWiiTouchIRMode(rawValue: mode) ?? .gyro
+      // The toolbar's Pointer menu changes the mode while this pad is up. Without this the pad
+      // stayed in the mode it loaded with, and a switch to a touch mode sent no pointer at all.
+      pointerModeObserver = NotificationCenter.default.addObserver(forName: .DOLPointerModeDidChange, object: nil, queue: .main) { [weak wii] _ in
+        MainActor.assumeIsolated {
+          guard let mode = TCWiiTouchIRMode(rawValue: DOLConfigBridge.mainTouchPadIRMode()) else { return }
+          wii?.setTouchIRMode(mode)
+        }
+      }
     }
+  }
+
+  private var pointerModeObserver: NSObjectProtocol?
+
+  deinit {
+    if let pointerModeObserver { NotificationCenter.default.removeObserver(pointerModeObserver) }
   }
 }
 
