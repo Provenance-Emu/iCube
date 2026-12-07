@@ -32,4 +32,11 @@ extension ContinuityManager {
     guard device.isICube, let key = device.publicKey else { return nil }
     return pairedDevices.first { $0.publicKey == key && UUID(uuidString: $0.id) != nil }?.id
   }
+
+  /// The Continuity v2 peer id for an id stored before 2.0, which may be a paired device's legacy UUID.
+  /// Ids already in v2 form, and ids no paired device carries, come back unchanged.
+  func v2PeerID(forStoredID id: String) -> String {
+    guard let peer = pairedDevices.first(where: { $0.id == id }) else { return id }
+    return ContinuityV2AuthPeer.peerID(for: peer.publicKey)
+  }
 }

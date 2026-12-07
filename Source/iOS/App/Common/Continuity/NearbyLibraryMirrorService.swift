@@ -72,7 +72,7 @@ final class NearbyLibraryMirrorService: ObservableObject {
     if !restored {
       restored = true
       for id in defaults.stringArray(forKey: Self.preferenceKey) ?? [] {
-        scheduler.setEnabled(true, for: id)
+        scheduler.setEnabled(true, for: manager.v2PeerID(forStoredID: id))
       }
     }
     scheduler.environmentChanged()
