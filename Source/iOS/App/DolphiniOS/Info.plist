@@ -224,7 +224,7 @@
 					<string>$(PRODUCT_MODULE_NAME).MainDisplaySceneDelegate</string>
 				</dict>
 			</array>
-			<key>UIWindowSceneSessionRoleExternalDisplay</key>
+			<key>UIWindowSceneSessionRoleExternalDisplayNonInteractive</key>
 			<array>
 				<dict>
 					<key>UISceneConfigurationName</key>
