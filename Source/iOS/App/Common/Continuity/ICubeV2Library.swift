@@ -32,11 +32,41 @@ struct ICubeV2Library: ContinuityV2CatalogueProviding, ContinuityV2TransferProvi
 
   @TaskLocal static var refusal: Refusal?
 
+  /// Library copies this host issued, by token and game key, so their file requests can recheck Don't Share.
+  /// ContinuityKit's file route rechecks the sharing switch but not iCube's per-device grant.
+  private actor IssuedCopies {
+    private var keys = Set<String>()
+    private static let limit = 256
+
+    func insert(_ key: String) {
+      if keys.count >= Self.limit { keys.removeAll() }
+      keys.insert(key)
+    }
+
+    func contains(_ key: String) -> Bool { keys.contains(key) }
+  }
+
+  private static let issuedCopies = IssuedCopies()
+
+  private static func copyKey(_ request: ContinuityV2Request) -> String? {
+    guard let header = request.header("Authorization"), header.hasPrefix("Bearer "), let game = request.query["key"] else { return nil }
+    return ContinuityHash.sha256Hex(of: Data(header.dropFirst(7).utf8)) + "|" + game
+  }
+
   /// Answers a manifest request, turning an owner's refusal into 403.
-  static func manifest(_ handle: () async -> ContinuityV2Response) async -> ContinuityV2Response {
+  static func manifest(_ request: ContinuityV2Request, _ handle: () async -> ContinuityV2Response) async -> ContinuityV2Response {
     let refusal = Refusal()
     let response = await $refusal.withValue(refusal) { await handle() }
+    if response.status == 200, let key = copyKey(request) { await issuedCopies.insert(key) }
     return response.status == 404 && refusal.refused ? .error(403, "copy declined") : response
+  }
+
+  /// False when a file request belongs to a library copy whose device has since been set to Don't Share.
+  static func fileAllowed(_ request: ContinuityV2Request, authorization: ContinuityV2HostAuthorization) async -> Bool {
+    guard request.query["source"] != "session", let key = copyKey(request), await issuedCopies.contains(key),
+          let header = request.header("Authorization"),
+          let grant = await authorization.authorize(token: String(header.dropFirst(7)), requiring: "copy") else { return true }
+    return ICubeLibraryGrants.grant(forPeerID: grant.client.pid) != .denied
   }
 
   init(approveCopy: (@Sendable (ContinuityV2AuthPeer, String, Double) async -> Bool)? = nil) {

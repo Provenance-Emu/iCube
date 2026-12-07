@@ -55,7 +55,7 @@ final class ICubeHandoffHost: Sendable {
       // A copy may wait on the owner's per-game answer, which can outlast one request.
       if request.method == "GET", request.path == ICubeApprovalConnection.manifestPath, request.header("Prefer") == "respond-async" {
         return await approvals.start(source: request.remoteAddress) {
-          await ICubeV2Library.$approvalIsPolled.withValue(true) { await ICubeV2Library.manifest { await transfers.handle(request) } }
+          await ICubeV2Library.$approvalIsPolled.withValue(true) { await ICubeV2Library.manifest(request) { await transfers.handle(request) } }
         }
       }
       if request.method == "POST", request.header("Prefer") == "respond-async" {
@@ -85,8 +85,11 @@ final class ICubeHandoffHost: Sendable {
       case "/continuity/v2/pair/start", "/continuity/v2/pair/complete", "/continuity/v2/auth/start", "/continuity/v2/auth/complete":
         return await access.handle(request)
       case ICubeApprovalConnection.manifestPath:
-        return await ICubeV2Library.manifest { await transfers.handle(request) }
-      case "/continuity/v2/session", "/continuity/v2/session/mint", "/continuity/v2/file":
+        return await ICubeV2Library.manifest(request) { await transfers.handle(request) }
+      case "/continuity/v2/file":
+        guard await ICubeV2Library.fileAllowed(request, authorization: access.authorization) else { return .error(403, "access revoked") }
+        return await transfers.handle(request)
+      case "/continuity/v2/session", "/continuity/v2/session/mint":
         return await transfers.handle(request)
       default: return .error(404, "unknown route")
       }
