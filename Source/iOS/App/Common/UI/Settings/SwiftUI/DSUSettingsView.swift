@@ -70,12 +70,6 @@ struct DSUSettingsView: View {
           UserDefaults.standard.set(v, forKey: "ui_show_dsu_debug_hud")
           #endif
         }))
-        Toggle(L("Send DSU Gyro/Accel"), isOn: Binding(get: {
-          let has = UserDefaults.standard.object(forKey: "dsu_enable_gyro") != nil
-          return has ? UserDefaults.standard.bool(forKey: "dsu_enable_gyro") : true
-        }, set: { v in
-          UserDefaults.standard.set(v, forKey: "dsu_enable_gyro")
-        }))
         if dsuServers.isEmpty {
           HStack {
             Text(L("Servers"))
