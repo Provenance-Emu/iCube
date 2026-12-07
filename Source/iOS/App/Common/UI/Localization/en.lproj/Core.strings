@@ -6233,3 +6233,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Scan to Open on Your Phone" = "Scan to Open on Your Phone";
 
 "QR code for the link" = "QR code for the link";
+
+"Pause when − is on that button" = "Pause when − is on that button";
+
+"Hold View / Share / − for half a second, then let go" = "Hold View / Share / − for half a second, then let go";

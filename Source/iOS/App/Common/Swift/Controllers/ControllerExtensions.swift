@@ -152,6 +152,13 @@ private func presentPauseMenu(_ reason: String) {
 /// unused by the Wii Remote + Nunchuk layout) and leaves Options to the pause
 /// route, the same split as GameCube Start. Existing bindings pick the new
 /// profile up when the controller is next bound (reconnect / launch).
+///
+/// The per-family Wii profiles (`Xbox Controller.ini`, `PlayStation Controller.ini`,
+/// `Nintendo Controller.ini`) put `-` back on Options, the pad's left centre button. For a pad
+/// whose port binds Options, a tap is the game's alone and a hold of
+/// `PauseGestureTracker.quickMenuHoldDuration` opens the menu (`OptionsButtonBinding`,
+/// `PauseGestureTracker.optionsTapBelongsToGame`). Home and the shoulder chord pause as before.
+/// `Physical Controller.ini` keeps `-` on R3, so a port still on it is unchanged.
 func installPauseMenuHandlers(_ c: GCController) {
   if #available(iOS 14.0, tvOS 14.0, *) {
     c.microGamepad?.buttonMenu.preferredSystemGestureState = .disabled
@@ -188,10 +195,13 @@ func installPauseMenuHandlers(_ c: GCController) {
   }
 
   // Options is the one dedicated pause-menu button on extended gamepads.
-  eg.buttonOptions?.pressedChangedHandler = { _, _, pressed in
+  // Where the pad's port binds Options to the game (Wii "-" in the per-family profiles), a tap is
+  // the game's and only a hold opens the menu: see `PauseGestureTracker.optionsTapBelongsToGame`.
+  eg.buttonOptions?.pressedChangedHandler = { [weak c] _, _, pressed in
     let overlayOwned = EmuEventVC.isPauseOverlayVisible()
     Task { @MainActor in
-      PauseGestureTracker.shared.optionsButtonChanged(pressed: pressed, overlayOwned: overlayOwned)
+      let gameOwned = pressed && (c.map { OptionsButtonBinding.isBoundInRunningGame(for: $0) } ?? false)
+      PauseGestureTracker.shared.optionsButtonChanged(pressed: pressed, overlayOwned: overlayOwned, gameOwned: gameOwned)
       PauseGestureTracker.shared.menuButtonChanged(pressed: pressed, reason: PauseGestureTracker.optionsReason, overlayOwned: overlayOwned)
     }
   }

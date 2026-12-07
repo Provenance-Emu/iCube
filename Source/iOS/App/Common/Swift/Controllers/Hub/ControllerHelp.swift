@@ -19,6 +19,9 @@ enum ControllerHelp {
   static func lines(platform: PlatformKind) -> [ControllerHelpLine] {
     var lines = [
       ControllerHelpLine(id: "pause", action: L("Pause"), how: L("View / Share / − button, or Home on Xbox and PlayStation pads")),
+      ControllerHelpLine(
+        id: "pause-hold", action: L("Pause when − is on that button"),
+        how: L("Hold View / Share / − for half a second, then let go")),
       ControllerHelpLine(id: "pause-chord", action: L("Pause on any pad"), how: L("Hold all four shoulder buttons, then press Menu")),
       ControllerHelpLine(id: "fast-forward", action: L("Fast-forward"), how: L("Hold all four shoulder buttons")),
       ControllerHelpLine(id: "start", action: L("Start / +"), how: L("Menu / Options / + button")),

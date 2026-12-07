@@ -112,4 +112,13 @@ final class QuickMenuTests: XCTestCase {
     XCTAssertTrue(PauseGestureTracker.optionsHoldFired(start: 10, now: 10 + hold))
     XCTAssertFalse(PauseGestureTracker.optionsHoldFired(start: 10, now: 10 + DOLMenuLongPressDuration))
   }
+
+  /// Options bound to the game (Wii "-" in the per-family profiles): a tap is the game's, a hold
+  /// still reaches the menu, and a pad that does not bind it pauses on a tap as before.
+  func test_optionsTap_belongsToTheGameOnlyWhenBoundAndShort() {
+    let hold = PauseGestureTracker.quickMenuHoldDuration
+    XCTAssertTrue(PauseGestureTracker.optionsTapBelongsToGame(start: 10, now: 10.1, gameOwned: true))
+    XCTAssertFalse(PauseGestureTracker.optionsTapBelongsToGame(start: 10, now: 10 + hold, gameOwned: true))
+    XCTAssertFalse(PauseGestureTracker.optionsTapBelongsToGame(start: 10, now: 10.1, gameOwned: false))
+  }
 }
