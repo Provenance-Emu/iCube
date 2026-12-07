@@ -175,7 +175,8 @@ final class NearbyLibraryMirrorService: ObservableObject {
     let message: String
     switch phase {
     case .failed(let reason): message = reason
-    case .awaitingPairing, .browsing: message = L("Pair this device again in Nearby before enabling automatic copying.")
+    case .awaitingPairing: message = L("Pair this device again in Nearby before enabling automatic copying.")
+    case .browsing: message = L("This device lists its games but hasn't allowed this one to copy them.")
     default: message = L("The game could not be verified and added to this library.")
     }
     return NSError(domain: "iCube.NearbyLibraryMirror", code: 1,
