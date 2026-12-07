@@ -36,6 +36,22 @@ def device_platform(path, expected):
         raise IntegrityError(f'Wrong Mach-O device platform for {path}: {actual}; expected {expected}')
 
 
+def executable_hash(path):
+    # Xcode can strip symbols and re-sign the archive. The instructions in
+    # __TEXT,__text must still match the selected release slice byte for byte.
+    sections = re.findall(r'^Section\s+sectname __text\s+segname __TEXT\s+'
+                          r'addr 0x[\da-fA-F]+\s+size (0x[\da-fA-F]+)\s+offset (\d+)$',
+                          tool('otool', '-l', path), re.MULTILINE)
+    if len(sections) != 1:
+        raise IntegrityError(f'Expected one executable text section in {path}')
+    size, offset = int(sections[0][0], 16), int(sections[0][1])
+    if not size or offset + size > path.stat().st_size:
+        raise IntegrityError(f'Invalid executable text section bounds in {path}')
+    with path.open('rb') as stream:
+        stream.seek(offset)
+        return hashlib.sha256(stream.read(size)).hexdigest()
+
+
 def file_hash(path):
     digest = hashlib.sha256()
     with path.open('rb') as stream:
@@ -127,8 +143,10 @@ def validate(root, platform, archive=None, dsym=None):
         embedded_uuid = binary_uuid(embedded)
         if embedded_uuid != uuid:
             raise IntegrityError(f'Archived embedded core UUID {embedded_uuid} differs from fresh core/dSYM UUID {uuid}')
-        # Xcode stripping and signing change bytes. UUID is the archive identity check.
-        result.update(embedded=str(embedded), embedded_uuid=embedded_uuid)
+        text_digest = executable_hash(embedded)
+        if text_digest != executable_hash(alias):
+            raise IntegrityError('Archived executable code differs from the selected release core')
+        result.update(embedded=str(embedded), embedded_uuid=embedded_uuid, text_sha256=text_digest)
     return result
 
 
