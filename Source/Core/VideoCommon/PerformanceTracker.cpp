@@ -132,7 +132,7 @@ void PerformanceTracker::InvalidateLastTime()
   m_is_last_time_sane = false;
 }
 
-void PerformanceTracker::ImPlotPlotLines(const char* label) const
+void PerformanceTracker::ImPlotPlotLines(const char* label, float line_weight) const
 {
   // "quality" graph uses twice as many points.
   static_assert(MAX_QUALITY_GRAPH_SIZE * 2 <= MAX_DT_QUEUE_SIZE);
@@ -169,7 +169,8 @@ void PerformanceTracker::ImPlotPlotLines(const char* label) const
   for (auto dt : m_dt_queue)
     add_point(dt, dt, x[point_index - 1]);
 
-  ImPlot::PlotLine(label, x.data(), y.data(), static_cast<int>(point_index));
+  ImPlot::PlotLine(label, x.data(), y.data(), static_cast<int>(point_index),
+                   {ImPlotProp_LineWeight, line_weight});
 }
 
 void PerformanceTracker::PushFront(DT value)
