@@ -172,6 +172,8 @@ final class NearbyLibrariesModel: ObservableObject {
     emulating = EmulationState.shared.isActive
     manager.$browsePeers
       .combineLatest(manager.$trustedPeers, manager.$handoffTrustedPeers)
+      // @Published fires before the new value is stored; rebuild reads the manager, so wait for the store.
+      .receive(on: DispatchQueue.main)
       .sink { [weak self] discovered, _, _ in
         MainActor.assumeIsolated { self?.rebuild(discovered: discovered) }
       }

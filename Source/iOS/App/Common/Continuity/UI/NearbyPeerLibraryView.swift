@@ -211,6 +211,7 @@ struct NearbyPeerLibraryView: View {
           entry: entry,
           peer: peer,
           isOwned: localGame(for: entry) != nil,
+          canDownload: controller.canCopy,
           onCopy: { options in
             pendingCopy = (entry, options)
             sheet = nil
@@ -500,24 +501,18 @@ struct NearbyPeerLibraryView: View {
 
   /// Match disc and revision, not just GameID (multi-disc and patched games share IDs).
   private func localGame(for entry: ContinuityLibraryEntry) -> TVGameItem? {
-    if let game = downloaded[entry.key], Self.existsLocally(game.filePath) { return game }
+    if let game = downloaded[entry.key], game.existsLocally { return game }
     if let folder = peer.folder(for: entry) {
       return TVLibraryBridge.currentGames().first { item in
-        guard Self.existsLocally(item.filePath) else { return false }
+        guard item.existsLocally else { return false }
         let url = item.filePath.hasPrefix("/") ? URL(fileURLWithPath: item.filePath) : URL(string: item.filePath)
         return url?.deletingLastPathComponent().resolvingSymlinksInPath().path == folder.path
       }
     }
     return TVLibraryBridge.currentGames().first {
       !$0.isDemoItem && GameIdentity(gameItem: $0).stableKey == entry.game.stableKey &&
-        Self.existsLocally($0.filePath)
+        $0.existsLocally
     }
-  }
-
-  private static func existsLocally(_ path: String) -> Bool {
-    if path.hasPrefix("/") { return FileManager.default.fileExists(atPath: path) }
-    guard let url = URL(string: path), url.isFileURL else { return false }
-    return FileManager.default.fileExists(atPath: url.path)
   }
 
   private func playTemporarily(_ entry: ContinuityLibraryEntry) {

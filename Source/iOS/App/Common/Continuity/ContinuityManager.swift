@@ -391,6 +391,9 @@ final class ContinuityManager: ObservableObject {
     ICubeLibraryGrants.set(grant, forPeerID: peerId)
     if grant == .denied {
       await saveServer?.forgetPeer(peerId)
+      // Issued tokens carry browse and copy; the device re-authorizes with only what it is still granted.
+      await handoffHost?.access.authorization.revoke(peerID: peerId)
+      await savedStateHost?.access.authorization.revoke(peerID: peerId)
     }
     refreshLibraryGrants()
   }

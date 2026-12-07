@@ -66,6 +66,7 @@ struct ContinuityPeerLibraryView: View {
                   artwork: controller.artwork[entry.key]
                 )
               }
+              .disabled(!controller.canCopy)
               .task { await controller.loadArtwork(for: entry) }
             }
           }

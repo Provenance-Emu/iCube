@@ -136,10 +136,10 @@ final class NearbyLibraryMirrorService: ObservableObject {
 
   /// A game counts as present when the library has the same disc: game id, disc number and revision.
   private func isInLibrary(peer: String, entry: NearbyLibraryMirror.Entry) -> Bool {
-    guard let game = entries[peer]?[entry.id]?.game, let gameID = game.gameID, !gameID.isEmpty else { return false }
+    guard let game = entries[peer]?[entry.id]?.game, let gameID = game.gameID?.uppercased(), !gameID.isEmpty else { return false }
     return TVLibraryBridge.currentGames().contains { item in
       !item.isDemoItem && item.gameID.uppercased() == gameID && item.discNumber == (game.discNumber ?? 0) &&
-        item.revision == (game.revision ?? 0)
+        item.revision == (game.revision ?? 0) && item.existsLocally
     }
   }
 
@@ -152,5 +152,14 @@ final class NearbyLibraryMirrorService: ObservableObject {
     }
     return NSError(domain: "iCube.NearbyLibraryMirror", code: 1,
                    userInfo: [NSLocalizedDescriptionKey: message])
+  }
+}
+
+extension TVGameItem {
+  /// True when the game's file is still on disk; a cached library entry can outlive its file.
+  var existsLocally: Bool {
+    if filePath.hasPrefix("/") { return FileManager.default.fileExists(atPath: filePath) }
+    guard let url = URL(string: filePath), url.isFileURL else { return false }
+    return FileManager.default.fileExists(atPath: url.path)
   }
 }

@@ -41,12 +41,12 @@ struct ICubeV2Library: ContinuityV2CatalogueProviding, ContinuityV2TransferProvi
           let game = await library.allEntries().first(where: { $0.key == key }),
           let entry = Self.convert(game), let descriptor = await library.gameFileDescriptor(forKey: key),
           let size = UInt64(exactly: descriptor.size) else { return nil }
-    // The owner's own devices, proven through iCloud, are never asked.
-    if !grant.verifiedSameAccount {
-      switch ICubeLibraryGrants.grant(forPeerID: grant.client.pid) {
-      case .everything: break
-      case .denied: return nil
-      case .askPerGame:
+    // Don't Share holds for every device. The owner's own devices, proven through iCloud, are never asked.
+    switch ICubeLibraryGrants.grant(forPeerID: grant.client.pid) {
+    case .everything: break
+    case .denied: return nil
+    case .askPerGame:
+      if !grant.verifiedSameAccount {
         guard let approveCopy, await approveCopy(grant.client, entry.identity.title) else { return nil }
       }
     }

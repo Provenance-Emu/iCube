@@ -14,6 +14,8 @@ struct NearbyGameOptionsView: View {
   let entry: ContinuityLibraryEntry
   let peer: NearbyLibrariesModel.Peer
   let isOwned: Bool
+  /// False when the device lists its games but hasn't let this one copy them.
+  let canDownload: Bool
   let onCopy: (NearbyCopyOptions) -> Void
   let onBoot: () -> Void
   @Environment(\.dismiss) private var dismiss
@@ -123,7 +125,7 @@ struct NearbyGameOptionsView: View {
   }
 
   private var canCopy: Bool {
-    guard !requesting else { return false }
+    guard !requesting, isOwned || canDownload else { return false }
     if mode == .none { return !isOwned }
     return !requesting && error == nil && !chosenStates.isEmpty
   }
