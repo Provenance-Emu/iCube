@@ -204,13 +204,24 @@ jobs:
           done
           ditto -c -k --keepParent --norsrc build/xcframework/PVlibDolphin.xcframework "$RUNNER_TEMP/PVlibDolphin.xcframework.zip"
 
+          symbols="$RUNNER_TEMP/PVlibDolphin.dSYMs"
+          mkdir -p "$symbols"
+          for sdk in iphoneos iphonesimulator appletvos appletvsimulator macosx; do
+            matches=(build-"$sdk"-Release/Source/iOS/Library/*.dSYM)
+            [[ ${#matches[@]} == 1 && -d "${matches[0]}" ]]
+            ditto "${matches[0]}" "$symbols/$sdk.dSYM"
+          done
+          ditto -c -k --keepParent --norsrc "$symbols" "$RUNNER_TEMP/PVlibDolphin.dSYMs.zip"
+
       - name: Upload standalone Dolphin core
         if: inputs.export_core
         uses: actions/upload-artifact@v4
         with:
           overwrite: true
           name: PVlibDolphin-xcframework-${{ github.sha }}
-          path: ${{ runner.temp }}/PVlibDolphin.xcframework.zip
+          path: |
+            ${{ runner.temp }}/PVlibDolphin.xcframework.zip
+            ${{ runner.temp }}/PVlibDolphin.dSYMs.zip
           if-no-files-found: error
 
       # Generate the Xcode project from Project.swift. The hand-maintained
