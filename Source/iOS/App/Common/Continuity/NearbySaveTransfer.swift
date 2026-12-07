@@ -44,11 +44,16 @@ actor NearbySaveServer {
     grants.removeAll()
   }
 
-  private func allowed(peerID: String, gameKey: String) async -> Bool {
-    let libraryPeer = await manager.trustStore.peer(withId: peerID)
-    let handoffPeer = await manager.handoffTrustStore.peer(withId: peerID)
-    guard await manager.sharesLibrary, libraryPeer != nil || handoffPeer != nil,
-          ICubeLibraryGrants.grant(forPeerID: peerID) != .denied,
+  /// Library grants and save grants are keyed by the v2 peer id, whatever id the trust record carries.
+  private static func grantID(for peer: TrustedPeer) -> String {
+    ContinuityV2AuthPeer.peerID(for: peer.publicKey)
+  }
+
+  /// `grantID` is a v2 peer id; a trust record under a legacy id still counts through its key.
+  private func allowed(grantID: String, gameKey: String) async -> Bool {
+    let peers = await manager.trustStore.allPeers() + manager.handoffTrustStore.allPeers()
+    guard await manager.sharesLibrary, peers.contains(where: { Self.grantID(for: $0) == grantID }),
+          ICubeLibraryGrants.grant(forPeerID: grantID) != .denied,
           !(await ICubeLibraryProvider().isExcludedFromSharing(key: gameKey)) else { return false }
     return true
   }
@@ -79,7 +84,7 @@ actor NearbySaveServer {
           let peer = await trustedSigner(for: unverified.peerID),
           let request = NearbySaveWire.verify(signed, publicKey: peer.publicKey,
                                               serverID: await manager.identity.id, now: Date()),
-          await allowed(peerID: peer.id, gameKey: request.gameKey) else {
+          await allowed(grantID: Self.grantID(for: peer), gameKey: request.gameKey) else {
       return .error(403, "Save sharing is not authorized.")
     }
     guard !awaitingApproval, grants.count < 16 else {
@@ -108,7 +113,7 @@ actor NearbySaveServer {
       group.cancelAll()
       return result
     }
-    guard approved, admission == generation, await allowed(peerID: peer.id, gameKey: entry.key) else {
+    guard approved, admission == generation, await allowed(grantID: Self.grantID(for: peer), gameKey: entry.key) else {
       return .error(403, "Save sharing was declined or expired.")
     }
     guard SyncLocalIOGate.shared.beginLocalIO() else {
@@ -140,9 +145,9 @@ actor NearbySaveServer {
                                  savedAt: state.modifiedAt ?? state.createdAt ?? .distantPast,
                                  size: Int64(size), sha256: hash))
       }
-      guard admission == generation, await allowed(peerID: peer.id, gameKey: entry.key) else { throw CocoaError(.fileReadNoPermission) }
+      guard admission == generation, await allowed(grantID: Self.grantID(for: peer), gameKey: entry.key) else { throw CocoaError(.fileReadNoPermission) }
       let token = UUID().uuidString + UUID().uuidString
-      grants[token] = Grant(peerID: peer.id, gameKey: entry.key, expires: Date().addingTimeInterval(600),
+      grants[token] = Grant(peerID: Self.grantID(for: peer), gameKey: entry.key, expires: Date().addingTimeInterval(600),
                             directory: directory, files: files)
       // Expiry cleanup does not depend on another request arriving.
       Task { [weak self] in
@@ -161,7 +166,7 @@ actor NearbySaveServer {
     guard let authorization = request.header("Authorization"), authorization.hasPrefix("Bearer "),
           let grant = grants[String(authorization.dropFirst(7))],
           request.query["key"] == "icube.saved:" + grant.gameKey, let id = request.query["path"], let url = grant.files[id],
-          await allowed(peerID: grant.peerID, gameKey: grant.gameKey) else {
+          await allowed(grantID: grant.peerID, gameKey: grant.gameKey) else {
       return .error(403, "Save grant expired or revoked.")
     }
     return .init(status: 200, headers: ["Cache-Control": "private, no-store"], body: .file(url, offset: 0, length: nil))
