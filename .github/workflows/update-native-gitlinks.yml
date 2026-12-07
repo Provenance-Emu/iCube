@@ -1,0 +1,57 @@
+name: Update tagged native dependencies
+
+on:
+  schedule:
+    - cron: '31 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      create_pr:
+        description: Open or update the grouped dependency PR
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-native-gitlinks
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          persist-credentials: false
+
+      - name: Check stable release tags
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CREATE_PR: ${{ github.event_name == 'schedule' || inputs.create_pr }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY" --summary "$RUNNER_TEMP/native-gitlinks.md")
+          if [[ "$CREATE_PR" == true ]]; then args+=(--apply); fi
+          python3 Tools/update-native-gitlinks.py "${args[@]}"
+          cat "$RUNNER_TEMP/native-gitlinks.md" >> "$GITHUB_STEP_SUMMARY"
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'build(deps): refresh tagged native dependencies'
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update the grouped pull request
+        if: steps.scan.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.SHARED_PACKAGES_TOKEN || github.token }}
+          base: develop
+          branch: deps/native-gitlinks
+          title: 'build(deps): refresh tagged native dependencies'
+          body-path: ${{ runner.temp }}/native-gitlinks.md
+          draft: true
