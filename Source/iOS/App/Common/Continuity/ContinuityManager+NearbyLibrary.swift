@@ -30,7 +30,8 @@ extension ContinuityManager {
   /// The id save transfers use for a paired iCube device, or nil when it has none.
   func savedStatePeerID(for device: ICubeNearbyDevice) -> String? {
     guard device.isICube, let key = device.publicKey else { return nil }
-    return pairedDevices.first { $0.publicKey == key && UUID(uuidString: $0.id) != nil }?.id
+    // Every trust record, not just one per key: the UUID record can sit beside a v2-id one for the same device.
+    return (trustedPeers + handoffTrustedPeers).first { $0.publicKey == key && UUID(uuidString: $0.id) != nil }?.id
   }
 
   /// The Continuity v2 peer id for an id stored before 2.0, which may be a paired device's legacy UUID.

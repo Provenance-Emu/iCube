@@ -136,17 +136,28 @@ final class NearbyLibraryMirrorService: ObservableObject {
       throw failure(for: controller.phase)
     }
     var copies = defaults.dictionary(forKey: Self.copiesKey) as? [String: [String]] ?? [:]
-    copies[Self.copyKey(peer: peerID, entry: entry.id)] = controller.copiedFileURLs.map(\.path)
+    copies[Self.copyKey(peer: peerID, entry: entry.id)] = controller.copiedFileURLs.map(Self.storedPath)
     defaults.set(copies, forKey: Self.copiesKey)
   }
 
   private static func copyKey(peer: String, entry: String) -> String { peer + "|" + entry }
 
+  /// Paths under the user root are stored relative to it: iOS can move the app's container on an update.
+  private static func storedPath(_ url: URL) -> String {
+    let root = ContinuityPaths.userRoot.standardizedFileURL.path + "/"
+    let path = url.standardizedFileURL.path
+    return path.hasPrefix(root) ? String(path.dropFirst(root.count)) : path
+  }
+
+  private static func resolvedPath(_ stored: String) -> String {
+    stored.hasPrefix("/") ? stored : ContinuityPaths.userRoot.appendingPathComponent(stored).path
+  }
+
   /// True while every file a mirror copy placed is still on disk.
   private func wasCopied(peer: String, entry: String) -> Bool {
     let copies = defaults.dictionary(forKey: Self.copiesKey) as? [String: [String]] ?? [:]
     guard let paths = copies[Self.copyKey(peer: peer, entry: entry)], !paths.isEmpty else { return false }
-    return paths.allSatisfy { FileManager.default.fileExists(atPath: $0) }
+    return paths.allSatisfy { FileManager.default.fileExists(atPath: Self.resolvedPath($0)) }
   }
 
   /// A game counts as present when this mirror's earlier copy is still on disk, or when the library has the same
