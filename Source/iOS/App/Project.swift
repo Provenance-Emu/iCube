@@ -920,7 +920,7 @@ let project = Project(
         // Common/Swift/Controllers/PhysicalProfile/ICubePhysicalProfile.swift.
         .remote(url: "https://github.com/Provenance-Emu/PVSlangRuntime.git", requirement: .exact("1.1.0")), // Verified source 6887b108e27c55476e2966e0c5b1403075e004c9
         .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.4.0")),
-        .remote(url: "https://github.com/Provenance-Emu/PVHashing.git", requirement: .exact("1.0.0")),
+        .remote(url: "https://github.com/Provenance-Emu/PVHashing.git", requirement: .exact("1.0.1")),
         .remote(url: "https://github.com/Provenance-Emu/PVLogging.git", requirement: .exact("1.0.1")),
         .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.2.0")),
         // SystemIdentifier and per-system metadata, and game metadata + artwork lookup keyed on it.
