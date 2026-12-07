@@ -140,9 +140,9 @@ final class ICubeNearbyLibrary: Sendable {
       } catch {
         throw ICubeNearbyLibraryError.codeRejected
       }
-      let paired = try await mapped { try await client.authorize(peer: remote, scopes: scopes) }
+      // The host has saved the pairing, so remember it here too even if the authorize below fails.
       await didPair(remote, await libraryID(of: remote, over: connection))
-      return paired
+      return try await mapped { try await client.authorize(peer: remote, scopes: scopes) }
     }
     // A pairing whose library id lookup failed gets it now, so save transfers can name the host.
     if needsLibraryID, let libraryID = await libraryID(of: remote, over: connection) {
