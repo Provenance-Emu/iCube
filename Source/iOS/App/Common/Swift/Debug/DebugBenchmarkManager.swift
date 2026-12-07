@@ -29,6 +29,7 @@
 // notification), not a loopback HTTP call.
 
 import Foundation
+
 private let fileLog = ICubeLog.logger("DebugBenchmarkManager")
 
 #if canImport(UIKit)
