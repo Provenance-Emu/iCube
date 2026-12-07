@@ -202,6 +202,7 @@ final class ICubeNearbyLibrary: Sendable {
   func copy(_ game: LibraryGame, into folder: URL?, progress: @escaping @Sendable (Double) -> Void) async throws -> [URL] {
     guard canCopy else { throw ICubeNearbyLibraryError.pairingRequired }
     let manager = FileManager.default
+    Self.pruneStaging()
     let staging = try Self.stagingFolder()
     let fetched: FetchedGame
     do {
@@ -241,12 +242,28 @@ final class ICubeNearbyLibrary: Sendable {
     }
   }
 
+  /// Partial downloads, kept so a copy can resume. Excluded from backups; leftovers are pruned after a few days.
   static func stagingFolder() throws -> URL {
-    let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    var folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
       .appendingPathComponent("NearbyLibraryStaging", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? folder.setResourceValues(values)
     return folder
   }
+
+  /// Removes partial downloads nobody resumed within `stagingLifetime`.
+  static func pruneStaging(now: Date = Date()) {
+    guard let folder = try? stagingFolder(),
+          let items = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+    for item in items {
+      let modified = (try? item.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+      if now.timeIntervalSince(modified) > stagingLifetime { try? FileManager.default.removeItem(at: item) }
+    }
+  }
+
+  private static let stagingLifetime: TimeInterval = 3 * 24 * 60 * 60
 
   /// Moves a verified file to its place without overwriting a different file of the same name.
   private static func place(_ file: URL, in folder: URL?) throws -> (url: URL, moved: Bool) {
@@ -294,7 +311,10 @@ struct ICubePeerTransfer: ContinuityPeerTransfer {
 
   func download(_ file: ContinuityV2TransferManifest.File, key: String, to staging: URL,
                 progress: @escaping @Sendable (UInt64) -> Void) async throws {
-    let partial = try ICubeNearbyLibrary.stagingFolder().appendingPathComponent(file.sha256 + ".part")
+    // The digest names a file on this device, so it must be a digest and nothing else.
+    let digest = file.sha256.lowercased()
+    guard digest.count == 64, digest.allSatisfy(\.isHexDigit) else { throw URLError(.badServerResponse) }
+    let partial = try ICubeNearbyLibrary.stagingFolder().appendingPathComponent(digest + ".part")
     try await connection.download(file, key: key, token: token, staging: partial, source: .library, progress: progress)
     try FileManager.default.moveItem(at: partial, to: staging)
   }
