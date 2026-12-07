@@ -77,13 +77,13 @@ struct ControllerHubView: View {
     var model = ControllerHubModelBuilder.make(state: viewModel.state, actions: viewModel.actions, platform: .current, page: page)
     #if os(tvOS)
     guard page == .root else { return model }
-    let remote = MenuSection(id: "siri-remote", header: L("Siri Remote"), items: [
-      MenuItem(id: "siri-remote-menu-action", title: L("Siri Remote Menu Button"), icon: "appletvremote.gen2",
+    let remote = MenuSection(id: "siri-remote", header: L("Siri Remote Menu Button"), items: [
+      MenuItem(id: "siri-remote-menu-action", title: L("Menu Button Opens"), icon: "appletvremote.gen2",
                role: .picker(options: SiriRemoteMenuAction.allCases.map { (L($0.title), AnyHashable($0)) },
                              selection: Binding(get: { AnyHashable(remoteMenuAction) }, set: {
                                if let value = $0.base as? SiriRemoteMenuAction { remoteMenuAction = value }
                              })),
-               description: L("Pause Menu stops the game. Live Performance adjusts settings while you play with a controller; without a controller it opens Pause Menu. Back closes the live panel.")),
+               description: L("What the Menu button does during a game. It does not make the Siri Remote a game input. Pause Menu stops the game. Live Performance adjusts settings while you play, and needs a connected controller; without one it opens Pause Menu. Back closes the live panel.")),
     ])
     model.sections.insert(remote, at: max(0, model.sections.count - 1))
     #endif
