@@ -19,6 +19,26 @@ struct ICubeV2Library: ContinuityV2CatalogueProviding, ContinuityV2TransferProvi
   static let directApprovalTimeout: Double = 25
   private static var approvalTimeout: Double { approvalIsPolled ? polledApprovalTimeout : directApprovalTimeout }
 
+  /// Set when this request's copy was refused by the owner, so the host can answer 403 instead of
+  /// ContinuityKit's 404, which the asking device would show as the game no longer being shared.
+  final class Refusal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var refused: Bool {
+      get { lock.withLock { value } }
+      set { lock.withLock { value = newValue } }
+    }
+  }
+
+  @TaskLocal static var refusal: Refusal?
+
+  /// Answers a manifest request, turning an owner's refusal into 403.
+  static func manifest(_ handle: () async -> ContinuityV2Response) async -> ContinuityV2Response {
+    let refusal = Refusal()
+    let response = await $refusal.withValue(refusal) { await handle() }
+    return response.status == 404 && refusal.refused ? .error(403, "copy declined") : response
+  }
+
   init(approveCopy: (@Sendable (ContinuityV2AuthPeer, String, Double) async -> Bool)? = nil) {
     self.approveCopy = approveCopy
   }
@@ -52,11 +72,16 @@ struct ICubeV2Library: ContinuityV2CatalogueProviding, ContinuityV2TransferProvi
     // Don't Share holds for every device. The owner's own devices, proven through iCloud, are never asked.
     switch ICubeLibraryGrants.grant(forPeerID: grant.client.pid) {
     case .everything: break
-    case .denied: return nil
+    case .denied:
+      Self.refusal?.refused = true
+      return nil
     case .askPerGame:
       if !grant.verifiedSameAccount {
         guard let approveCopy, await approveCopy(grant.client, entry.identity.title, Self.approvalTimeout),
-              ICubeLibraryGrants.grant(forPeerID: grant.client.pid) != .denied else { return nil }
+              ICubeLibraryGrants.grant(forPeerID: grant.client.pid) != .denied else {
+          Self.refusal?.refused = true
+          return nil
+        }
       }
     }
     let url = try await library.fileURL(for: descriptor)

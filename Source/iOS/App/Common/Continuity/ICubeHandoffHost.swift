@@ -55,7 +55,7 @@ final class ICubeHandoffHost: Sendable {
       // A copy may wait on the owner's per-game answer, which can outlast one request.
       if request.method == "GET", request.path == ICubeApprovalConnection.manifestPath, request.header("Prefer") == "respond-async" {
         return await approvals.start(source: request.remoteAddress) {
-          await ICubeV2Library.$approvalIsPolled.withValue(true) { await transfers.handle(request) }
+          await ICubeV2Library.$approvalIsPolled.withValue(true) { await ICubeV2Library.manifest { await transfers.handle(request) } }
         }
       }
       if request.method == "POST", request.header("Prefer") == "respond-async" {
@@ -77,7 +77,9 @@ final class ICubeHandoffHost: Sendable {
         return await catalogue.handle(request)
       case "/continuity/v2/pair/start", "/continuity/v2/pair/complete", "/continuity/v2/auth/start", "/continuity/v2/auth/complete":
         return await access.handle(request)
-      case "/continuity/v2/session", "/continuity/v2/session/mint", "/continuity/v2/file", ICubeApprovalConnection.manifestPath:
+      case ICubeApprovalConnection.manifestPath:
+        return await ICubeV2Library.manifest { await transfers.handle(request) }
+      case "/continuity/v2/session", "/continuity/v2/session/mint", "/continuity/v2/file":
         return await transfers.handle(request)
       default: return .error(404, "unknown route")
       }
