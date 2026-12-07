@@ -9,9 +9,17 @@ import Foundation
 struct ICubeV2Library: ContinuityV2CatalogueProviding, ContinuityV2TransferProviding {
   private let library = ICubeLibraryProvider()
   /// Asks the owner before a device that is set to Ask Per Game copies one title. Nil allows every copy.
-  private let approveCopy: (@Sendable (ContinuityV2AuthPeer, String) async -> Bool)?
+  /// Asks the owner about one copy: the device, the game's title and how long the answer may take.
+  private let approveCopy: (@Sendable (ContinuityV2AuthPeer, String, Double) async -> Bool)?
 
-  init(approveCopy: (@Sendable (ContinuityV2AuthPeer, String) async -> Bool)? = nil) {
+  /// True while a request is answered through iCube's polling route, which may wait the full approval time.
+  /// Other clients hold one request open, which ContinuityKit drops after 30 idle seconds.
+  @TaskLocal static var approvalIsPolled = false
+  static let polledApprovalTimeout: Double = 120
+  static let directApprovalTimeout: Double = 25
+  private static var approvalTimeout: Double { approvalIsPolled ? polledApprovalTimeout : directApprovalTimeout }
+
+  init(approveCopy: (@Sendable (ContinuityV2AuthPeer, String, Double) async -> Bool)? = nil) {
     self.approveCopy = approveCopy
   }
 
@@ -47,7 +55,7 @@ struct ICubeV2Library: ContinuityV2CatalogueProviding, ContinuityV2TransferProvi
     case .denied: return nil
     case .askPerGame:
       if !grant.verifiedSameAccount {
-        guard let approveCopy, await approveCopy(grant.client, entry.identity.title),
+        guard let approveCopy, await approveCopy(grant.client, entry.identity.title, Self.approvalTimeout),
               ICubeLibraryGrants.grant(forPeerID: grant.client.pid) != .denied else { return nil }
       }
     }

@@ -181,18 +181,21 @@ final class ICubeNearbyLibrary: Sendable {
     var games: [LibraryGame] = []
     var cursor: CatalogueCursor?
     var seen = Set<String>()
-    repeat {
+    var cursors = Set<CatalogueCursor>()
+    for _ in 0 ..< Self.maximumPages {
       try Task.checkCancellation()
       let page = try await Self.mapped { try await source.page(CatalogueQuery(systems: Self.systems), after: cursor) }
       games.append(contentsOf: page.games.filter { seen.insert($0.sourceGameID).inserted })
-      guard let next = page.next, next != cursor else { break }
+      guard let next = page.next, cursors.insert(next).inserted, games.count < Self.maximumGames else { break }
       cursor = next
-    } while games.count < Self.maximumGames
+    }
     return games
   }
 
   /// Bounds a catalogue that keeps handing out cursors.
   private static let maximumGames = 20000
+  /// Bounds a catalogue that keeps handing out new cursors with nothing on them.
+  private static let maximumPages = 500
 
   /// Copies one game. The files land in `folder`, or in Software when it is nil; a file already there with the
   /// same contents is reused rather than copied twice.

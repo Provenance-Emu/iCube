@@ -226,12 +226,12 @@ final class ContinuityManager: ObservableObject {
         try await self.rememberHandoffPeer(peer, generation: generation)
       },
       allowsLANBrowse: { ICubeLibraryGrants.sharesLibrary && UserDefaults.standard.bool(forKey: ContinuityDefaultsKeys.lanBrowse) },
-      approveCopy: { [weak self] peer, title in
+      approveCopy: { [weak self] peer, title, timeout in
         // The listener keeps the request open while the owner decides; an unanswered prompt is a no.
         await withTaskGroup(of: Bool?.self) { group in
           group.addTask { await self?.approveLibraryCopy(peerID: peer.pid, peerName: peer.name, gameName: title) }
           group.addTask {
-            try? await Task.sleep(for: .seconds(Self.copyApprovalTimeout))
+            try? await Task.sleep(for: .seconds(timeout))
             return nil
           }
           let first = await group.next() ?? nil
@@ -661,8 +661,6 @@ final class ContinuityManager: ObservableObject {
     #endif
   }
 
-  /// How long a copy waits for the owner's answer before it counts as a no.
-  nonisolated static let copyApprovalTimeout: Double = 120
 }
 
 // MARK: - Notifications

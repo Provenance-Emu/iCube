@@ -12,6 +12,9 @@ final class NearbyLibraryMirrorService: ObservableObject {
   @Published private(set) var enabledPeerIDs = Set<String>()
   @Published private(set) var progress: PullProgress?
   private static let preferenceKey = "icube.nearbyLibraryMirror.peerIDs"
+  /// Files each mirrored entry was placed as, by "peer id|entry key", so an entry the library can't match by game
+  /// id isn't downloaded again on every pass.
+  private static let copiesKey = "icube.nearbyLibraryMirror.copies"
   private weak var manager: ContinuityManager?
   private let defaults: UserDefaults
   private var scheduler: NearbyLibraryMirror!
@@ -132,10 +135,24 @@ final class NearbyLibraryMirrorService: ObservableObject {
     guard case .copied = controller.phase, !controller.copiedFileURLs.isEmpty else {
       throw failure(for: controller.phase)
     }
+    var copies = defaults.dictionary(forKey: Self.copiesKey) as? [String: [String]] ?? [:]
+    copies[Self.copyKey(peer: peerID, entry: entry.id)] = controller.copiedFileURLs.map(\.path)
+    defaults.set(copies, forKey: Self.copiesKey)
   }
 
-  /// A game counts as present when the library has the same disc: game id, disc number and revision.
+  private static func copyKey(peer: String, entry: String) -> String { peer + "|" + entry }
+
+  /// True while every file a mirror copy placed is still on disk.
+  private func wasCopied(peer: String, entry: String) -> Bool {
+    let copies = defaults.dictionary(forKey: Self.copiesKey) as? [String: [String]] ?? [:]
+    guard let paths = copies[Self.copyKey(peer: peer, entry: entry)], !paths.isEmpty else { return false }
+    return paths.allSatisfy { FileManager.default.fileExists(atPath: $0) }
+  }
+
+  /// A game counts as present when this mirror's earlier copy is still on disk, or when the library has the same
+  /// disc: game id, disc number and revision.
   private func isInLibrary(peer: String, entry: NearbyLibraryMirror.Entry) -> Bool {
+    if wasCopied(peer: peer, entry: entry.id) { return true }
     guard let game = entries[peer]?[entry.id]?.game, let gameID = game.gameID?.uppercased(), !gameID.isEmpty else { return false }
     return TVLibraryBridge.currentGames().contains { item in
       !item.isDemoItem && item.gameID.uppercased() == gameID && item.discNumber == (game.discNumber ?? 0) &&

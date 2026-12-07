@@ -27,7 +27,7 @@ final class ICubeHandoffHost: Sendable {
        showPIN: @escaping @Sendable (ContinuityV2AuthPeer, String) async -> Void,
        save: @escaping @Sendable (ContinuityV2AuthPeer) async throws -> Void,
        allowsLANBrowse: @escaping @Sendable () -> Bool,
-       approveCopy: @escaping @Sendable (ContinuityV2AuthPeer, String) async -> Bool,
+       approveCopy: @escaping @Sendable (ContinuityV2AuthPeer, String, Double) async -> Bool,
        savedStates: @escaping ContinuityV2RequestHandler,
        stopped: @escaping @Sendable () -> Void) throws {
     self.identity = identity
@@ -54,7 +54,9 @@ final class ICubeHandoffHost: Sendable {
       }
       // A copy may wait on the owner's per-game answer, which can outlast one request.
       if request.method == "GET", request.path == ICubeApprovalConnection.manifestPath, request.header("Prefer") == "respond-async" {
-        return await approvals.start(source: request.remoteAddress) { await transfers.handle(request) }
+        return await approvals.start(source: request.remoteAddress) {
+          await ICubeV2Library.$approvalIsPolled.withValue(true) { await transfers.handle(request) }
+        }
       }
       if request.method == "POST", request.header("Prefer") == "respond-async" {
         if request.path == "/continuity/v2/pair/start" {
