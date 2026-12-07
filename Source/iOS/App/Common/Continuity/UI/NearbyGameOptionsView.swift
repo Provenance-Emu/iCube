@@ -45,7 +45,7 @@ struct NearbyGameOptionsView: View {
               Button(L("Play Local Copy…")) { onBoot() }
             }
           }
-          if peer.advertisement != nil {
+          if peer.supportsSaveTransfer {
             Section(header: Text(L("Copy Save States")), footer: Text(L("Save states are imported as new copies. Your existing saves, memory cards and Wii saves are not replaced."))) {
               ForEach(SaveChoice.allCases, id: \.self) { choice in
                 Button {
@@ -93,13 +93,13 @@ struct NearbyGameOptionsView: View {
             }
           }
           Section {
-            if !isOwned || peer.advertisement != nil {
+            if !isOwned || peer.supportsSaveTransfer {
               Button(isOwned ? L("Copy Save States") : L("Download")) { confirm() }
                 .disabled(!canCopy)
             }
             Button(L("Cancel"), role: .cancel) { dismiss() }
           }
-          if peer.advertisement != nil { Section { ContinuitySecurityNotice() } }
+          if peer.supportsSaveTransfer { Section { ContinuitySecurityNotice() } }
         }
         .onChange(of: requesting) { _, active in
           if active {
@@ -133,14 +133,14 @@ struct NearbyGameOptionsView: View {
   }
 
   private func requestCatalog() {
-    guard let advertisement = peer.advertisement else { return }
+    guard let saveSource = peer.saveSourceID else { return }
     requestTask?.cancel()
     requesting = true
     error = nil
     requestTask = Task {
       do {
         let result = try await ContinuityManager.shared.savedStateClient()
-          .catalog(from: advertisement.peerId, gameKey: entry.key)
+          .catalog(from: saveSource, gameKey: entry.key)
         try Task.checkCancellation()
         catalog = result
       } catch {

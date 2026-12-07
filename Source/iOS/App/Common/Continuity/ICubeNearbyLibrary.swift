@@ -1,0 +1,251 @@
+// Copyright 2026 iCube Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import ContinuityKit
+import ContinuityRemoteLibrary
+import Foundation
+import PVRemoteLibrary
+import PVSystems
+
+/// A device on this network that shares its library over Continuity v2: another iCube,
+/// or Provenance sharing GameCube and Wii games.
+struct ICubeNearbyDevice: Equatable, Sendable {
+  let peer: ContinuityV2Bonjour.Peer
+
+  var record: ContinuityV2DiscoveryRecord { peer.advertisement }
+  /// One row per device and app, as the protocol asks.
+  var id: String { record.app.rawValue + ":" + record.peerID }
+  var name: String { peer.name }
+  var deviceType: String? { record.deviceType }
+  var publicKey: Data? { record.publicKey }
+  var isICube: Bool { record.app == .icube }
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.id == rhs.id && lhs.name == rhs.name && lhs.publicKey == rhs.publicKey &&
+      lhs.record.origins == rhs.record.origins && lhs.record.capabilities == rhs.record.capabilities &&
+      lhs.record.catalogueVersionPrefix == rhs.record.catalogueVersionPrefix
+  }
+}
+
+enum ICubeNearbyLibraryError: LocalizedError, Equatable {
+  case pairingRequired
+  case unreachable
+  case declined
+  case notShared
+  case busy
+  case damaged
+
+  var errorDescription: String? {
+    switch self {
+    case .pairingRequired: return L("That device isn't sharing its library with this one.")
+    case .unreachable: return L("That device didn't answer. Check that both devices are on the same Wi-Fi.")
+    case .declined: return L("The other device declined the copy.")
+    case .notShared: return L("That game isn't shared any more.")
+    case .busy: return L("The other device is busy. Try again in a moment.")
+    case .damaged: return L("The copy arrived damaged and was discarded. Try again.")
+    }
+  }
+}
+
+/// One nearby library, reached over a connection pinned to the device's advertised key. Browsing and copying go
+/// through ContinuityKit's `ContinuityPeerLibrarySource`, the same source every app's library browser uses.
+final class ICubeNearbyLibrary: Sendable {
+  /// What iCube plays, as catalogue systems.
+  static let systems: Set<SystemIdentifier> = [.GameCube, .Wii]
+  /// A library browse asks to list titles and to copy them.
+  static let scopes: Set<String> = ["browse", "copy"]
+
+  let device: ICubeNearbyDevice
+  let source: ContinuityPeerLibrarySource
+  /// False when the device lists its titles to anyone on the network but has not let this one copy.
+  let canCopy: Bool
+
+  private init(device: ICubeNearbyDevice, source: ContinuityPeerLibrarySource, canCopy: Bool) {
+    self.device = device
+    self.source = source
+    self.canCopy = canCopy
+  }
+
+  /// Authorizes with the device and opens its catalogue.
+  ///
+  /// - `authorize`: ask the device for a token. Off for a device this one has never paired with, unless the
+  ///   user opened it: asking can put a prompt on the other device's screen.
+  /// - `pin`: reads the code the other device shows. Nil never starts pairing.
+  /// - `didPair`: remembers the device after a successful pairing, with the library id an iCube host reports.
+  static func connect(
+    to device: ICubeNearbyDevice, identity: ContinuityPeerIdentity, authorize: Bool,
+    pin: (@Sendable () async throws -> String)?,
+    didPair: @escaping @Sendable (ContinuityV2AuthPeer, String?) async -> Void
+  ) async throws -> ICubeNearbyLibrary {
+    let record = device.record
+    guard let key = record.publicKey else { throw ICubeNearbyLibraryError.unreachable }
+    let remote = ContinuityV2AuthPeer(pid: record.peerID, app: record.app.rawValue, name: device.name, publicKey: key)
+    var failure: Error = ICubeNearbyLibraryError.unreachable
+    for origin in record.origins {
+      try Task.checkCancellation()
+      guard let connection = try? ContinuityV2PeerConnection(origin: origin, peer: remote) else { continue }
+      do {
+        let token = try await grant(connection: connection, remote: remote, record: record, identity: identity,
+                                    authorize: authorize || pin != nil, pin: pin, didPair: didPair)
+        let catalogue: ContinuityV2AnonymousCatalogueClient
+        if let token, token.scopes.contains("browse") {
+          catalogue = try ContinuityV2AnonymousCatalogueClient(connection: connection, peer: remote, grant: token)
+        } else {
+          catalogue = ContinuityV2AnonymousCatalogueClient(connection: connection, peer: remote)
+        }
+        let transfer = token.flatMap { token -> ICubePeerTransfer? in
+          token.scopes.contains("copy") ? ICubePeerTransfer(connection: connection, remote: remote, token: token.token) : nil
+        }
+        let source = ContinuityPeerLibrarySource(record: record, name: device.name, catalogue: catalogue, transfer: transfer)
+        return ICubeNearbyLibrary(device: device, source: source, canCopy: transfer != nil)
+      } catch let error as URLError where Self.isUnreachable(error) {
+        failure = error
+        continue
+      }
+    }
+    throw failure is URLError ? ICubeNearbyLibraryError.unreachable : failure
+  }
+
+  private static func grant(
+    connection: ContinuityV2PeerConnection, remote: ContinuityV2AuthPeer, record: ContinuityV2DiscoveryRecord,
+    identity: ContinuityPeerIdentity, authorize: Bool, pin: (@Sendable () async throws -> String)?,
+    didPair: @Sendable (ContinuityV2AuthPeer, String?) async -> Void
+  ) async throws -> ContinuityV2HostAuthorization.Token? {
+    guard authorize else { return nil }
+    let client = ContinuityV2AccessClient(connection: ICubeApprovalConnection(connection: connection, peer: remote),
+                                          identity: identity, app: .icube, remote: record)
+    do {
+      return try await client.authorize(peer: remote, scopes: scopes, accountProof: ICubeHandoffHost.accountProof())
+    } catch ContinuityV2AccessClient.Failure.pairingRequired {
+      // A device that lists its titles to the network can still be browsed without pairing.
+      guard let pin else { return nil }
+      _ = try await client.pair { _ in try await pin() }
+      let token = try await client.authorize(peer: remote, scopes: scopes)
+      var libraryID: String?
+      if remote.app == "icube" {
+        let response = try? await connection.sendAuthenticated(
+          .init(method: "GET", path: "/continuity/v2/icube/library-identity"), peer: remote)
+        if response?.status == 200, let body = response?.body { libraryID = String(data: body, encoding: .utf8) }
+      }
+      await didPair(remote, libraryID)
+      return token
+    } catch ContinuityV2AccessClient.Failure.httpStatus(let status) {
+      throw status == 429 ? ICubeNearbyLibraryError.busy : ICubeNearbyLibraryError.pairingRequired
+    }
+  }
+
+  private static func isUnreachable(_ error: URLError) -> Bool {
+    [.cannotConnectToHost, .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotFindHost].contains(error.code)
+  }
+
+  /// Every GameCube and Wii title the device shares, in the order it sends them.
+  func allGames() async throws -> [LibraryGame] {
+    var games: [LibraryGame] = []
+    var cursor: CatalogueCursor?
+    var seen = Set<String>()
+    repeat {
+      try Task.checkCancellation()
+      let page = try await source.page(CatalogueQuery(systems: Self.systems), after: cursor)
+      games.append(contentsOf: page.games.filter { seen.insert($0.sourceGameID).inserted })
+      guard let next = page.next, next != cursor else { break }
+      cursor = next
+    } while games.count < Self.maximumGames
+    return games
+  }
+
+  /// Bounds a catalogue that keeps handing out cursors.
+  private static let maximumGames = 20_000
+
+  /// Copies one game. The files land in `folder`, or in Software when it is nil; a file already there with the
+  /// same contents is reused rather than copied twice.
+  func copy(_ game: LibraryGame, into folder: URL?, progress: @escaping @Sendable (Double) -> Void) async throws -> [URL] {
+    guard canCopy else { throw ICubeNearbyLibraryError.pairingRequired }
+    let manager = FileManager.default
+    let staging = try Self.stagingFolder()
+    let fetched: FetchedGame
+    do {
+      fetched = try await source.fetch(game, into: staging) { update in
+        if case .downloading(let fraction) = update { progress(fraction) }
+      }
+    } catch ContinuityV2AccessClient.Failure.httpStatus(let status) {
+      throw Self.failure(status)
+    } catch let error as URLError where error.code == .cannotDecodeContentData {
+      throw ICubeNearbyLibraryError.damaged
+    }
+    defer { try? manager.removeItem(at: fetched.directory) }
+    var placed: [URL] = []
+    for file in fetched.files {
+      try Task.checkCancellation()
+      placed.append(try Self.place(file, in: folder))
+    }
+    return placed
+  }
+
+  private static func failure(_ status: Int) -> ICubeNearbyLibraryError {
+    switch status {
+    case 401: return .pairingRequired
+    case 403: return .declined
+    case 404, 410: return .notShared
+    case 429: return .busy
+    default: return .unreachable
+    }
+  }
+
+  static func stagingFolder() throws -> URL {
+    let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+      .appendingPathComponent("NearbyLibraryStaging", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return folder
+  }
+
+  /// Moves a verified file to its place without overwriting a different file of the same name.
+  private static func place(_ file: URL, in folder: URL?) throws -> URL {
+    let manager = FileManager.default
+    let name = file.lastPathComponent
+    let directory = try folder ?? ContinuityPaths.validatedURL(forRelativePath: "Software/" + name).deletingLastPathComponent()
+    try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+    let stem = (name as NSString).deletingPathExtension
+    let ext = (name as NSString).pathExtension
+    for attempt in 1...Self.maximumNameAttempts {
+      let candidate = attempt == 1 ? name : "\(stem) (\(attempt))" + (ext.isEmpty ? "" : "." + ext)
+      let destination = directory.appendingPathComponent(candidate, isDirectory: false)
+      guard manager.fileExists(atPath: destination.path) else {
+        try manager.moveItem(at: file, to: destination)
+        return destination
+      }
+      if try ContinuityFileDigestCache.shared.digest(at: destination).sha256 == ContinuityFileDigestCache.shared.digest(at: file).sha256 {
+        try manager.removeItem(at: file)
+        return destination
+      }
+    }
+    throw CocoaError(.fileWriteFileExists)
+  }
+
+  private static let maximumNameAttempts = 50
+}
+
+/// Copies with the token the device granted. Two things beyond ContinuityKit's own transfer: an iCube host may
+/// ask its owner before sending a game, which can outlast one request, so the manifest is polled; and partial
+/// files are kept by content hash, so a copy that dies resumes where it stopped.
+struct ICubePeerTransfer: ContinuityPeerTransfer {
+  let connection: ContinuityV2PeerConnection
+  let remote: ContinuityV2AuthPeer
+  let token: String
+
+  func manifest(for entry: ContinuityV2CatalogueEntry) async throws -> ContinuityV2TransferManifest {
+    let request = ContinuityV2Request(method: "GET", path: ICubeApprovalConnection.manifestPath, query: ["key": entry.key],
+                                      headers: ["Authorization": "Bearer " + token])
+    let response = try await ICubeApprovalConnection(connection: connection, peer: remote).sendAuthenticated(request, peer: remote)
+    guard response.status == 200 else { throw ContinuityV2AccessClient.Failure.httpStatus(response.status) }
+    let manifest = try JSONDecoder().decode(ContinuityV2TransferManifest.self, from: response.body)
+    guard manifest.key == entry.key, manifest.identity == entry.identity else { throw URLError(.badServerResponse) }
+    return manifest
+  }
+
+  func download(_ file: ContinuityV2TransferManifest.File, key: String, to staging: URL,
+                progress: @escaping @Sendable (UInt64) -> Void) async throws {
+    let partial = try ICubeNearbyLibrary.stagingFolder().appendingPathComponent(file.sha256 + ".part")
+    try await connection.download(file, key: key, token: token, staging: partial, source: .library, progress: progress)
+    try FileManager.default.moveItem(at: partial, to: staging)
+  }
+}

@@ -13,7 +13,7 @@ struct NearbyLibraryMirrorView: View {
   }
 
   private var model: MenuModel {
-    let rows = manager.trustedPeers.map { peer in
+    let rows = manager.libraryPeers.map { peer in
       SettingsRow.toggle("mirror-\(peer.id)", peer.name, mirror.enabledPeerIDs.contains(peer.id),
                          L("Automatically copy new games from this paired device while both apps are open nearby."),
                          icon: "arrow.down.circle", set: { mirror.setEnabled($0, for: peer.id) })

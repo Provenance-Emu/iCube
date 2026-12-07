@@ -42,10 +42,11 @@ func L(_ key: String) -> String { key }
 @MainActor final class ContinuityManager {
   static let shared = ContinuityManager()
   func rememberHandoffHost(_ peer: ContinuityV2AuthPeer, libraryID: String) async throws {}
-  var recordedHosts: [ContinuityPairingClient.PairingHandle] = []
-  func rememberPairedHost(_ handle: ContinuityPairingClient.PairingHandle) async {
-    recordedHosts.append(handle)
-  }
+}
+
+enum ContinuityDefaultsKeys {
+  static let lanBrowse = "continuity_allow_lan_browse"
+  static let sharesLibrary = "continuity_shares_library"
 }
 
 struct TVGameItem {
@@ -71,21 +72,5 @@ struct ICubeLibraryProvider: Sendable {
   func gameFileDescriptor(forKey key: String) async -> FileDescriptor? { nil }
   func fileURL(for descriptor: FileDescriptor) async throws -> URL {
     try ContinuityPaths.validatedURL(forRelativePath: descriptor.relativePath)
-  }
-}
-
-enum NearbyLibrariesModel {
-  struct Peer {
-    let advertisement: ContinuityAdvertisement?
-    let catalog: (any RemoteGameCatalog)?
-    func remoteCatalog() -> (any RemoteGameCatalog)? { catalog }
-  }
-}
-
-@MainActor final class RemoteGameDownloads {
-  static let shared = RemoteGameDownloads()
-  func copy(_ entry: ContinuityLibraryEntry, from library: any RemoteGameCatalog,
-            progress: @escaping @MainActor @Sendable (PullProgress) -> Void) async throws -> [URL] {
-    try await library.copy(entry) { value in Task { @MainActor in progress(value) } }
   }
 }

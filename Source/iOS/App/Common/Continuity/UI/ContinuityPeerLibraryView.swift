@@ -13,12 +13,11 @@ import SwiftUI
 /// button would collapse into one focusable element and the button would be
 /// unreachable. Activating the row is the copy action, and the row says so.
 struct ContinuityPeerLibraryView: View {
-  let peerName: String
-  let advertisement: ContinuityAdvertisement
+  let device: ICubeNearbyDevice
 
-  @StateObject private var controller = ContinuityLibraryBrowseController(
-    identity: ContinuityManager.shared.identity
-  )
+  private var peerName: String { device.name }
+
+  @StateObject private var controller = ContinuityLibraryBrowseController()
   @State private var pairingCode = ""
   @State private var codeRejected = false
 
@@ -54,7 +53,9 @@ struct ContinuityPeerLibraryView: View {
         } else {
           Section(
             header: Text(L("Games")),
-            footer: Text(L("Copying brings the game itself. The other device's saves stay on it."))
+            footer: Text(controller.canCopy
+              ? L("Copying brings the game itself. The other device's saves stay on it.")
+              : L("This device lists its games but hasn't allowed this one to copy them."))
           ) {
             ForEach(entries) { entry in
               Button {
@@ -85,7 +86,7 @@ struct ContinuityPeerLibraryView: View {
         Section {
           Text(String(format: L("%@ is now in your library."), entry.game.displayName))
           Button(L("Back To The List")) {
-            Task { await controller.load(from: advertisement) }
+            Task { await controller.load(device: device) }
           }
         }
 
@@ -93,13 +94,13 @@ struct ContinuityPeerLibraryView: View {
         Section(header: Text(L("Didn't Copy"))) {
           Text(message)
           Button(L("Try Again")) {
-            Task { await controller.load(from: advertisement) }
+            Task { await controller.load(device: device) }
           }
         }
       }
     }
     .navigationTitle(peerName)
-    .task { await controller.load(from: advertisement) }
+    .task { await controller.load(device: device) }
     .onDisappear { controller.cancel() }
   }
 

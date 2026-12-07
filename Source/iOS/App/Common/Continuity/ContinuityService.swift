@@ -2,23 +2,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
-import PVWebServer
 import UIKit
 
-/// Registers the continuity routes at launch, and starts the NFC tag-support check.
+/// Starts library sharing at launch when the owner opted in, and starts the NFC tag-support check.
 ///
-/// Registration is independent of the web server's listener: routes registered
-/// while the server is stopped are live the moment it binds, and they survive
-/// the stop/start cycle `WebServerLifecycleService` drives. So this can (and
-/// must) run before anything has started listening — there is no ordering
-/// dependency between the two services to get wrong.
+/// Continuity v2 runs its own listener, so this has no ordering dependency on the
+/// web server.
 final class ContinuityService: NSObject, UIApplicationDelegate {
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     MainActor.assumeIsolated {
-      ContinuityManager.shared.registerRoutes(on: PVWebServer.shared)
+      ContinuityManager.shared.start()
     }
     // Tap-to-play tags: learn whether this device reads NFC before the library
     // asks, off the main thread (see `GameTagCenter.isAvailable`).
