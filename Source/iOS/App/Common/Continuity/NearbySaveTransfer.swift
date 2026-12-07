@@ -48,7 +48,7 @@ actor NearbySaveServer {
     let libraryPeer = await manager.trustStore.peer(withId: peerID)
     let handoffPeer = await manager.handoffTrustStore.peer(withId: peerID)
     guard await manager.sharesLibrary, libraryPeer != nil || handoffPeer != nil,
-          await manager.grantStore.grant(forPeerId: peerID) != .denied,
+          ICubeLibraryGrants.grant(forPeerID: peerID) != .denied,
           !(await ICubeLibraryProvider().isExcludedFromSharing(key: gameKey)) else { return false }
     return true
   }
