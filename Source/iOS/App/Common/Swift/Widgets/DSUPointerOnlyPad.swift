@@ -60,8 +60,8 @@ final class DSUPointerOnlyPadView: UIView {
 
   /// A and B released and the pointer left where it is, for when the layout goes away.
   func releaseEverything() {
-    buttonA.release()
-    buttonB.release()
+    buttonA.letGo()
+    buttonB.letGo()
     aimingTouch = nil
   }
 
@@ -165,7 +165,7 @@ private final class PointerOnlyButton: UIControl {
     accessibilityTraits = .button
     setDown(false)
     addTarget(self, action: #selector(press), for: .touchDown)
-    addTarget(self, action: #selector(release), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+    addTarget(self, action: #selector(letGo), for: [.touchUpInside, .touchUpOutside, .touchCancel])
   }
 
   @available(*, unavailable)
@@ -179,7 +179,7 @@ private final class PointerOnlyButton: UIControl {
 
   @objc private func press() { setDown(true) }
 
-  @objc func release() { setDown(false) }
+  /// Not `release`: that selector is the Objective-C runtime's own. @objc func letGo() { setDown(false) }
 
   private func setDown(_ down: Bool) {
     backgroundColor = UIColor.white.withAlphaComponent(down ? 0.45 : 0.15)
