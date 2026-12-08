@@ -497,6 +497,11 @@ final class ControllerManager: NSObject, ObservableObject {
 
   // MARK: Reconcile
 
+  /// The DSU devices (phones) the core lists now.
+  private func connectedDSUDevices() -> Set<String> {
+    Set((TVControllerMappingBridge.allQualifiedDevices() as [String]).filter { $0.hasPrefix(SourceDevice.dsuClientPrefix) })
+  }
+
   /// The one place controller assignment is decided and applied.
   ///
   /// Sequence: snapshot, let `AssignmentEngine` decide, apply every decision through
@@ -511,10 +516,6 @@ final class ControllerManager: NSObject, ObservableObject {
   /// the engine after every explicit choice is what made a GameCube assignment also rewrite the
   /// Wii Remotes (and vice versa) and put a connected pad straight back onto a slot the user had
   /// just given to the touchscreen.
-  private func connectedDSUDevices() -> Set<String> {
-    Set((TVControllerMappingBridge.allQualifiedDevices() as [String]).filter { $0.hasPrefix(SourceDevice.dsuClientPrefix) })
-  }
-
   func reconcile(autoAssign: Bool = true) {
     // Re-entrancy guard. Connect used to run auto-assign, which called
     // reconcile, which assigned, which called reconcile again — so one connect
