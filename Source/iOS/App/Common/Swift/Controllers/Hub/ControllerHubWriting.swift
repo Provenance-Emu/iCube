@@ -25,8 +25,10 @@ protocol ControllerHubWriting {
   func testRumble()
   func resetOverlayLayouts()
   func setTouchOverlayProgrammatic(_ enabled: Bool)
-  /// Stores Wii Remote 1's Pointer Source (nil: Automatic) and re-applies the pointer binding.
-  func setPointerSourceOverride(_ kind: PointerSource.Kind?)
+  /// Stores a Wii Remote's source for one role and rewrites its source bindings.
+  func setSourceChoice(_ choice: SourceChoice, role: InputRole, wiimote: Int)
+  /// Makes a phone its own player or attaches it to one.
+  func setPhoneRole(_ role: PhoneRole, pid: String)
   /// The TV-side confirmation of an advertising phone: it connects without a second prompt.
   func connectPhone(pid: String)
 }
@@ -107,7 +109,11 @@ struct LiveControllerHubWriter: ControllerHubWriting {
     #endif
   }
 
-  func setPointerSourceOverride(_ kind: PointerSource.Kind?) { io.setPointerSourceOverride(kind) }
+  func setSourceChoice(_ choice: SourceChoice, role: InputRole, wiimote: Int) {
+    io.setSourceChoice(choice, role: role, wiimote: wiimote)
+  }
+
+  func setPhoneRole(_ role: PhoneRole, pid: String) { io.setPhoneRole(role, pid: pid) }
 
   func connectPhone(pid: String) { PhoneControllerService.shared.connect(pid: pid) }
 

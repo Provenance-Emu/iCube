@@ -97,6 +97,15 @@ private:
     bool IsDetectable() const override { return false; }
   };
 
+  // The position of the active touch, not its movement (iCube: an iPhone acting as a Wii Remote
+  // sends its computed cursor as touch point 0).
+  class TouchAbsoluteInput final : public AnalogInput<float>
+  {
+  public:
+    using AnalogInput::AnalogInput;
+    bool IsDetectable() const override { return false; }
+  };
+
   using AccelerometerInput = MotionInput;
   using GyroInput = MotionInput;
 
@@ -150,6 +159,9 @@ private:
   bool m_prev_touch_valid = false;
   int m_touch_x = 0;
   int m_touch_y = 0;
+  // Touch point 0 as a position, each axis -1..1; 0 while no touch is active.
+  float m_touch_abs_x = 0;
+  float m_touch_abs_y = 0;
   const std::string m_server_address;
   const u16 m_server_port;
 
@@ -166,6 +178,9 @@ constexpr auto SERVER_REREGISTER_INTERVAL = std::chrono::seconds{1};
 constexpr auto SERVER_LISTPORTS_INTERVAL = std::chrono::seconds{1};
 constexpr int TOUCH_X_AXIS_MAX = 1000;
 constexpr int TOUCH_Y_AXIS_MAX = 500;
+// The surface the absolute touch inputs map to -1..1: 0..1919 by 0..1079.
+constexpr float TOUCH_ABS_X_MAX = 1919.0f;
+constexpr float TOUCH_ABS_Y_MAX = 1079.0f;
 constexpr auto THREAD_MAX_WAIT_INTERVAL = std::chrono::milliseconds{250};
 constexpr auto SERVER_UNRESPONSIVE_INTERVAL = std::chrono::seconds{1};  // Can be 0
 constexpr u32 SERVER_ASKED_PADS = 4;
@@ -568,6 +583,11 @@ Device::Device(std::string name, int index, std::string server_address, u16 serv
   AddInput(new TouchInput("Touch Y-", m_touch_y, -TOUCH_Y_AXIS_MAX));
   AddInput(new TouchInput("Touch Y+", m_touch_y, TOUCH_Y_AXIS_MAX));
 
+  AddInput(new TouchAbsoluteInput("Touch Abs X-", m_touch_abs_x, -1));
+  AddInput(new TouchAbsoluteInput("Touch Abs X+", m_touch_abs_x, 1));
+  AddInput(new TouchAbsoluteInput("Touch Abs Y-", m_touch_abs_y, -1));
+  AddInput(new TouchAbsoluteInput("Touch Abs Y+", m_touch_abs_y, 1));
+
   // Convert Gs to meters per second squared
   constexpr auto accel_scale = 1.0 / GRAVITY_ACCELERATION;
 
@@ -612,6 +632,8 @@ void Device::ResetPadData()
   m_pad_data.right_stick_y_inverted = 128;
   m_pad_data.touch1.x = m_touch_x;
   m_pad_data.touch1.y = m_touch_y;
+  m_touch_abs_x = 0;
+  m_touch_abs_y = 0;
 }
 
 std::string Device::GetName() const
@@ -669,6 +691,20 @@ Core::DeviceRemoval Device::UpdateInput()
       }
       m_prev_touch = m_pad_data.touch1;
       m_prev_touch_valid = true;
+
+      // Update touch pad absolute coordinates
+      if (m_pad_data.touch1.active != 0)
+      {
+        m_touch_abs_x =
+            std::clamp(float(m_pad_data.touch1.x) / TOUCH_ABS_X_MAX * 2.0f - 1.0f, -1.0f, 1.0f);
+        m_touch_abs_y =
+            std::clamp(float(m_pad_data.touch1.y) / TOUCH_ABS_Y_MAX * 2.0f - 1.0f, -1.0f, 1.0f);
+      }
+      else
+      {
+        m_touch_abs_x = 0;
+        m_touch_abs_y = 0;
+      }
     }
   }
 

@@ -60,13 +60,19 @@ final class ControllerHubViewModelTests: XCTestCase {
     func rumbleDestination() -> RumbleDestination { rumble }
     func connectTakesPlayer1() -> Bool { connectTakesPlayer1Value }
     func touchOverlayProgrammatic() -> Bool { touchOverlayProgrammaticValue }
-    /// Wii Remote 1's qualifier each `pointerSource` read was given.
-    var pointerSourceReads: [String] = []
-    func pointerSource(wiimote1Qualifier: String, pads: [ConnectedPadState]) -> PointerSourceModel? {
-      pointerSourceReads.append(wiimote1Qualifier)
-      return PointerSourceModel.make(
-        player1: .from(qualifier: wiimote1Qualifier, pads: pads), remoteHasMotion: true, platform: .tvos,
-        preferredMode: pointerModeValue, userOverride: nil, deviceModel: "Apple TV")
+    /// The bound devices each `playerSources` read was given.
+    var playerSourcesReads: [[Int: String]] = []
+    func playerSources(slotDevices: [Int: String], pads: [ConnectedPadState]) -> PlayerSourcesSnapshot? {
+      playerSourcesReads.append(slotDevices)
+      var fixture = InputsFixture()
+      fixture.slotDevices = slotDevices
+      fixture.pads = pads.filter { !$0.isMenuRemote }.map {
+        PadSensors(qualifier: $0.qualifier, name: $0.name, hasGyro: $0.hasGyro, hasAccelerometer: $0.hasAccelerometer)
+      }
+      fixture.connectedPads = fixture.pads.map(\.qualifier)
+      fixture.siriRemote = true
+      fixture.siriRemoteHasGyro = true
+      return fixture.snapshot
     }
   }
 
@@ -259,7 +265,11 @@ final class ControllerHubViewModelTests: XCTestCase {
     func testRumble() { log.append("testRumble") }
     func resetOverlayLayouts() { log.append("resetLayouts") }
     func setTouchOverlayProgrammatic(_ enabled: Bool) { log.append("programmatic \(enabled)") }
-    func setPointerSourceOverride(_ kind: PointerSource.Kind?) { log.append("pointer-source \(kind?.rawValue ?? "auto")") }
+    func setSourceChoice(_ choice: SourceChoice, role: InputRole, wiimote: Int) {
+      log.append("source \(wiimote) \(role.rawValue) \(choice == .automatic ? "auto" : choice == .off ? "off" : "source")")
+    }
+
+    func setPhoneRole(_ role: PhoneRole, pid: String) { log.append("phone-role \(pid)") }
     func connectPhone(pid: String) {
       log.append("connect-phone \(pid)")
       reader.phones = reader.phones.map { HubPhone(pid: $0.pid, name: $0.name, isAdded: $0.isAdded || $0.pid == pid) }
@@ -824,25 +834,27 @@ final class ControllerHubViewModelTests: XCTestCase {
     XCTAssertEqual(writer.log, ["pointer gyro", "motion 2 true", "bg true", "rumble both", "takes false", "programmatic false", "testRumble", "resetLayouts"])
   }
 
-  /// The snapshot resolves Wii Remote 1's pointer source from its bound device; a GameCube-only hub
+  /// The snapshot resolves every Wii Remote's sources from the bound devices; a GameCube-only hub
   /// has no Wii Remote, so it asks nothing. Picking a source goes through the writer.
   @MainActor
-  func test_reload_resolvesWiiRemote1sPointerSource_andThePickIsWritten() {
+  func test_reload_resolvesEveryWiiRemotesSources_andThePickIsWritten() {
     let reader = FakeReader()
     reader.wii[1] = Self.xbox
     reader.pads = [ConnectedPadState(qualifier: Self.xbox, name: "Xbox", batteryPercent: nil, isCharging: false, playerLabel: nil)]
     let writer = FakeWriter(reader: reader)
     let model = makeModel(reader: reader, writer: writer)
-    XCTAssertEqual(reader.pointerSourceReads, [Self.xbox])
-    XCTAssertEqual(model.state.pointerSource?.source, .remoteGyro)
-    model.actions.setPointerSourceOverride(.remoteGyro)
-    model.actions.setPointerSourceOverride(nil)
-    XCTAssertEqual(writer.log, ["pointer-source remoteGyro", "pointer-source auto"])
+    XCTAssertEqual(reader.playerSourcesReads.last?[1], Self.xbox)
+    XCTAssertEqual(model.state.inputs[1]?.pointerKind, .siriRemoteGyro)
+    XCTAssertNil(model.state.inputs[2], "an unbound Wii Remote has no Inputs")
+    model.actions.setSourceChoice(1, .pointer, .source(id: SourceDevice.siriRemoteID, style: .gyro))
+    model.actions.setSourceChoice(1, .pointer, .automatic)
+    model.actions.setPhoneRole("pid", .player(wiimote: nil))
+    XCTAssertEqual(writer.log, ["source 1 pointer source", "source 1 pointer auto", "phone-role pid"])
 
     let gameCube = FakeReader()
     let gameCubeModel = makeModel(system: .gamecube, reader: gameCube, writer: FakeWriter(reader: gameCube))
-    XCTAssertNil(gameCubeModel.state.pointerSource)
-    XCTAssertTrue(gameCube.pointerSourceReads.isEmpty)
+    XCTAssertTrue(gameCubeModel.state.inputs.isEmpty)
+    XCTAssertTrue(gameCube.playerSourcesReads.isEmpty)
   }
 
   /// The Phones section reads the advertising phones, and connecting one is written through the writer

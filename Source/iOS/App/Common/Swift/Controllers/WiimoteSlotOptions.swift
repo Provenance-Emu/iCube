@@ -12,6 +12,8 @@ import Foundation
 enum WiimoteSlotOptions {
   /// 0 None, 1 Nunchuk, 2 Classic — `WiimoteEmu::ExtensionNumber` order.
   static let extensionCount = 3
+  /// The Nunchuk's extension value.
+  static let nunchukExtension = 1
 
   static func selectedExtension(forWiimote indexOneBased: Int) -> Int {
     Int(DOLWiimoteBridge.selectedExtension(forWiimote: indexOneBased - 1))

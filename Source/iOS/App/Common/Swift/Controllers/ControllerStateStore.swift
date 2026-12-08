@@ -40,6 +40,37 @@ final class ControllerStateStore: NSObject, Sendable {
     /// slot still bound to one is cleared by `ControllerAssignmentService.reconcile`. Defaulted
     /// so test fixtures that predate it compile; `snapshot()` always passes it.
     var menuRemoteQualifiers: [String] = []
+    /// The connected phones `PhoneControllerService` added (tvOS), as core devices. Empty on an
+    /// iPhone or iPad. Defaulted, like the two below, so older fixtures compile.
+    var phones: [PhoneDevice] = []
+    /// What is remembered per phone `pid` (`PhoneRoleStore`).
+    var phoneRoles: [String: PhoneRole] = [:]
+    /// Connected pads with no motion sensors: their player has no pointer or motion source of
+    /// their own, so a phone that appears attaches to them.
+    var motionlessQualifiers: [String] = []
+  }
+
+  /// `PhoneControllerService`'s rows, matched to the DSU devices the core enumerates.
+  static func phoneDevices(connected: [String], defaults: UserDefaults = .standard) -> [PhoneDevice] {
+    PhoneAttachments.devices(ownedDescriptions: ownedPhoneDescriptions(in: defaults), connected: connected)
+  }
+
+  /// `PhoneControllerService.ownedEntriesKey`. The service is main-actor isolated and this store is
+  /// read from any thread, so the key is repeated here; `ControllerStateStoreTests` holds them equal.
+  static let ownedPhoneEntriesKey = "dsu_phone_controller_entries"
+
+  /// `pid` to the description of the DSU row `PhoneControllerService` added for it.
+  static func ownedPhoneDescriptions(in defaults: UserDefaults) -> [String: String] {
+    (defaults.dictionary(forKey: ownedPhoneEntriesKey) ?? [:]).compactMapValues { value in
+      (value as? [String: Any])?["description"] as? String
+    }
+  }
+
+  /// `qualifiedName(for:)` of every connected gameplay pad that reports no motion.
+  static func motionlessQualifiers() -> [String] {
+    ControllerManager.shared.controllers.filter { !$0.isMenuRemote && $0.motion == nil }
+      .map { TVControllerMappingBridge.qualifiedName(for: $0) as String }
+      .filter { !$0.isEmpty }
   }
 
   /// `qualifiedName(for:)` of every connected menu remote, skipping one the ControllerInterface has
@@ -92,6 +123,9 @@ final class ControllerStateStore: NSObject, Sendable {
       connectedQualifiers: connected,
       isWiiSystem: isWii,
       touchscreenHoldsWiimote1: touchscreenHoldsWiimote1,
-      menuRemoteQualifiers: remotes)
+      menuRemoteQualifiers: remotes,
+      phones: Self.phoneDevices(connected: connected),
+      phoneRoles: PhoneRoleStore().roles(),
+      motionlessQualifiers: Self.motionlessQualifiers())
   }
 }

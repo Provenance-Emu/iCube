@@ -50,8 +50,12 @@ protocol PlayerScreenIO {
   func setShakeToWiggle(_ enabled: Bool)
   func setDragGain(_ gain: Double)
   func setGyroSensitivity(_ gain: Double)
-  /// Wii Remote 1's Pointer Source (nil: Automatic), stored for every Wii title.
-  func setPointerSourceOverride(_ kind: PointerSource.Kind?)
+  /// A Wii Remote's source for one role, stored for every Wii title.
+  func setSourceChoice(_ choice: SourceChoice, role: InputRole, wiimote: Int)
+  /// Makes a phone its own player or attaches it to one.
+  func setPhoneRole(_ role: PhoneRole, pid: String)
+  /// Mirror buttons: an attached phone's on-screen buttons act for its player.
+  func setMirrorsButtons(_ enabled: Bool, pid: String)
 }
 
 extension RemapGroupOwner {
@@ -289,8 +293,11 @@ struct LivePlayerScreenIO: PlayerScreenIO {
   /// Read on every motion sample (Task 6): nothing to restart.
   func setGyroSensitivity(_ gain: Double) { MotionSettings.setGyroPointerSensitivity(gain) }
 
-  func setPointerSourceOverride(_ kind: PointerSource.Kind?) {
-    PointerSourceOverrideStore().value = kind
-    RemotePointerBinding.shared.refresh()
+  func setSourceChoice(_ choice: SourceChoice, role: InputRole, wiimote: Int) {
+    PlayerSourcesLive.setSourceChoice(choice, role: role, wiimote: wiimote)
   }
+
+  func setPhoneRole(_ role: PhoneRole, pid: String) { ControllerManager.shared.setPhoneRole(role, pid: pid) }
+
+  func setMirrorsButtons(_ enabled: Bool, pid: String) { PlayerSourcesLive.setMirrorsButtons(enabled, pid: pid) }
 }
