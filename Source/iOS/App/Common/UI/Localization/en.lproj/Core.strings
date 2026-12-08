@@ -6234,6 +6234,42 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "QR code for the link" = "QR code for the link";
 
+"Custom binding" = "Custom binding";
+
+"This player's mapping has its own binding here, so it is left as it is. Clear it under Advanced to use a source." = "This player's mapping has its own binding here, so it is left as it is. Clear it under Advanced to use a source.";
+
+"Pair an iPhone or connect a controller with motion." = "Pair an iPhone or connect a controller with motion.";
+
+"%1$@ · %2$@" = "%1$@ · %2$@";
+
+"%@ touch" = "%@ touch";
+
+"Its own player" = "Its own player";
+
+"Attached to %@" = "Attached to %@";
+
+"Remote motion" = "Remote motion";
+
+"Nunchuk motion" = "Nunchuk motion";
+
+"Automatic picks the controller's gyro, then its touchpad, then an attached iPhone, then the Siri Remote." = "Automatic picks the controller's gyro, then its touchpad, then an attached iPhone, then the Siri Remote.";
+
+"What tilts, swings and shakes the Wii Remote. Automatic picks the controller, then an attached iPhone." = "What tilts, swings and shakes the Wii Remote. Automatic picks the controller, then an attached iPhone.";
+
+"What tilts and shakes the Nunchuk. A device's sensors move the Wii Remote or the Nunchuk, not both." = "What tilts and shakes the Nunchuk. A device's sensors move the Wii Remote or the Nunchuk, not both.";
+
+"Attached: aims and moves for this player." = "Attached: aims and moves for this player.";
+
+"This iPhone is the player." = "This iPhone is the player.";
+
+"An attached iPhone holds no Wii Remote of its own: it is the pointer and motion of a player whose controller has none." = "An attached iPhone holds no Wii Remote of its own: it is the pointer and motion of a player whose controller has none.";
+
+"The device above. Its buttons are mapped below." = "The device above. Its buttons are mapped below.";
+
+"Mirror Buttons" = "Mirror Buttons";
+
+"%@'s on-screen buttons press this player's buttons too." = "%@'s on-screen buttons press this player's buttons too.";
+
 "Pause when − is on that button" = "Pause when − is on that button";
 
 "Hold View / Share / − for half a second, then let go" = "Hold View / Share / − for half a second, then let go";

@@ -54,6 +54,17 @@ private final class FakeWriter: ControllerConfigWriting {
 }
 
 final class ControllerAssignmentServiceTests: XCTestCase {
+  func test_applyRemembersThePhonesTheEngineAttached() throws {
+    let suite = "ControllerAssignmentServiceTests.attachments"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let roles = PhoneRoleStore(defaults: defaults)
+    let fake = FakeWriter()
+    let svc = ControllerAssignmentService(writer: fake, phoneRoles: roles)
+    svc.apply(AssignmentDecision(assignments: [], attachments: [PhoneAttachment(pid: "pid-joe", wiimote: 2)]))
+    XCTAssertEqual(roles.roles(), ["pid-joe": .attached(toWiimote: 2)])
+  }
+
   func test_assignPhysical_GCPort2_activatesBindsProfilesSaves() {
     let fake = FakeWriter()
     let svc = ControllerAssignmentService(writer: fake)
@@ -166,6 +177,20 @@ final class ControllerAssignmentServiceTests: XCTestCase {
     XCTAssertEqual(fake.calls, [
       "stash=MFi/0/Gamepad@1", "wiiSrc=true@1", "bind=MFi/1/Other@1", "profile=Physical Controller@1", "save",
     ])
+  }
+
+  /// A Wii Remote's stash holds only the pad's own mapping: the source bindings the app wrote on
+  /// the slot are removed first. A GameCube port has none.
+  func test_stash_ofAWiiRemote_retiresTheAppsSourceBindingsFirst() {
+    let fake = FakeWriter()
+    fake.deviceByPort[1] = "MFi/0/Gamepad"
+    let svc = ControllerAssignmentService(writer: fake, retireSourceBindings: { fake.calls.append("retire=\($0)") })
+    svc.assign(qualifier: "MFi/1/Other", toPlayer: 1, system: .wii)
+    XCTAssertEqual(Array(fake.calls.prefix(2)), ["retire=2", "stash=MFi/0/Gamepad@1"])
+
+    fake.calls = []
+    svc.assign(qualifier: "MFi/1/Other", toPlayer: 1, system: .gamecube)
+    XCTAssertFalse(fake.calls.contains { $0.hasPrefix("retire") })
   }
 
   /// Re-binding the device the slot already has stashes nothing and restores nothing: the slot holds
@@ -395,6 +420,27 @@ final class ControllerReconnectTests: XCTestCase {
     XCTAssertEqual(cleared, [PinnedSlot(system: .wii, playerZeroBased: 0)])
     XCTAssertEqual(config.wii[0].device, "iOS/4/Touchscreen", "unpinned, so the boot pass gives it the Touchscreen")
     XCTAssertTrue(config.wii[0].active)
+  }
+
+  /// A connected Siri Remote must not cost the engine what it knows about phones: the phone still
+  /// attaches to the pad without motion instead of becoming Player 2.
+  func test_reconcile_withARemoteConnected_stillAttachesThePhone() throws {
+    let suite = "ControllerAssignmentServiceTests.remoteAndPhone"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let roles = PhoneRoleStore(defaults: defaults)
+    let pad = "MFi/0/Xbox Wireless Controller"
+    let phone = PhoneDevice(pid: "pid-joe", qualifier: "DSUClient/0/Joe's iPhone", name: "Joe's iPhone")
+    let config = SimulatedConfig()
+    config.wii[0] = SimulatedConfig.Slot(device: pad, mapping: "pad:Physical Controller", active: true)
+    var state = config.state(pads: [pad, phone.qualifier], isWii: true, remotes: ["MFi/1/Siri Remote"])
+    state.phones = [phone]
+    state.motionlessQualifiers = [pad]
+
+    ControllerAssignmentService(writer: config, phoneRoles: roles).reconcile(state, pinned: [], autoAssign: true)
+
+    XCTAssertEqual(roles.roles(), [phone.pid: .attached(toWiimote: 1)])
+    XCTAssertNotEqual(config.wii[1].device, phone.qualifier, "it holds no Wii Remote of its own")
   }
 
   func test_boot_withoutARemote_clearsNothing() {

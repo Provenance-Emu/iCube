@@ -137,6 +137,9 @@ struct ConnectedPadState: Equatable {
   /// backend expose its `Gyro …` inputs (MFiController.mm:189-198), so only then can it drive the
   /// Wii pointer. Defaulted so existing memberwise inits compile.
   var hasGyro: Bool = false
+  /// The pad reports motion at all (`GCController.motion != nil`): the MFi backend exposes its
+  /// `Accel …` inputs, so it can tilt and shake.
+  var hasAccelerometer = false
   /// The pad has an LED light bar (`GCController.light`).
   var hasLight: Bool = false
   /// The pad has a touchpad (`GCController.supportsTouchpad`: DualSense, DualShock 4).
@@ -144,9 +147,6 @@ struct ConnectedPadState: Equatable {
   /// A menu device (`GCController.isMenuRemote`: the Siri Remote). It never takes a player slot, so
   /// the hub lists it under its own caption and no Device list offers it.
   var isMenuRemote = false
-
-  /// What the pad can aim the Wii pointer with (`PointerSourceResolver`).
-  var capabilities: PadCapabilities { PadCapabilities(hasGyro: hasGyro, hasTouchpad: hasTouchpad) }
 }
 
 /// A phone advertising itself as a controller (`PhoneControllerService.advertisingPhones`), as plain values.
@@ -176,8 +176,8 @@ struct ControllerHubState {
   var pointerMode: PointerMode
   /// The running title has its own pointer mode, so a change lasts for this game only.
   var pointerIsThisGameOnly: Bool
-  /// Wii Remote 1's pointer source and its choices; nil when the hub lists no Wii Remote.
-  var pointerSource: PointerSourceModel?
+  /// Each bound Wii Remote's Inputs rows (1-based); empty when the hub lists no Wii Remote.
+  var inputs: [Int: PlayerInputsModel] = [:]
   /// Phones advertising as a controller now; the Phones section lists them and is absent while there are none.
   var phones: [HubPhone] = []
   var backgroundInput: Bool
@@ -195,7 +195,7 @@ struct ControllerHubState {
       system: system, players: [], showAllPorts: false, pads: [], isGameRunning: false,
       overlayVisible: false, overlayMode: .auto, overlayOpacityPercent: 50,
       dsuClientEnabled: false, dsuServerCount: 0,
-      pointerMode: .touchFollow, pointerIsThisGameOnly: false, pointerSource: nil, backgroundInput: false,
+      pointerMode: .touchFollow, pointerIsThisGameOnly: false, backgroundInput: false,
       rumbleDestination: .default, connectTakesPlayer1: true, touchOverlayProgrammatic: true)
   }
 
@@ -253,8 +253,10 @@ struct ControllerHubActions {
   var setTouchOverlayProgrammatic: (Bool) -> Void
   var resetOverlayLayouts: () -> Void
   var lightsDestination: () -> AnyView
-  /// Wii Remote 1's Pointer Source: nil is Automatic.
-  var setPointerSourceOverride: (PointerSource.Kind?) -> Void = { _ in }
+  /// A Wii Remote's (1-based) source for one role.
+  var setSourceChoice: (Int, InputRole, SourceChoice) -> Void = { _, _, _ in }
+  /// A phone (its pid) becomes its own player or attaches to one.
+  var setPhoneRole: (String, PhoneRole) -> Void = { _, _ in }
   /// The Phones section's Connect row (the pid): the TV-side confirmation.
   var connectPhone: (String) -> Void = { _ in }
   /// Pushes the Touch Controls page (`ControllerHubPage.touchControls`).

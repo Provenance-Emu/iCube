@@ -137,5 +137,10 @@ final class FakePlayerScreenIO: PlayerScreenIO {
   func setShakeToWiggle(_ enabled: Bool) { writes.append("shake:\(enabled)") }
   func setDragGain(_ gain: Double) { writes.append("gain:\(gain)") }
   func setGyroSensitivity(_ gain: Double) { writes.append("gyro-sensitivity:\(gain)") }
-  func setPointerSourceOverride(_ kind: PointerSource.Kind?) { writes.append("pointer-source:\(kind?.rawValue ?? "auto")") }
+  func setSourceChoice(_ choice: SourceChoice, role: InputRole, wiimote: Int) {
+    writes.append("source:\(wiimote):\(role.rawValue)")
+  }
+
+  func setPhoneRole(_ role: PhoneRole, pid: String) { writes.append("phone-role:\(pid)") }
+  func setMirrorsButtons(_ enabled: Bool, pid: String) { writes.append("mirror:\(pid):\(enabled)") }
 }

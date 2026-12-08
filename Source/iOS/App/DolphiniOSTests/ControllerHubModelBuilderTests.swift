@@ -31,7 +31,8 @@ final class ControllerHubModelBuilderTests: XCTestCase {
     testRumble: @escaping () -> Void = {},
     setTouchOverlayProgrammatic: @escaping (Bool) -> Void = { _ in },
     resetOverlayLayouts: @escaping () -> Void = {},
-    setPointerSourceOverride: @escaping (PointerSource.Kind?) -> Void = { _ in },
+    setSourceChoice: @escaping (Int, InputRole, SourceChoice) -> Void = { _, _, _ in },
+    setPhoneRole: @escaping (String, PhoneRole) -> Void = { _, _ in },
     connectPhone: @escaping (String) -> Void = { _ in }
   ) -> ControllerHubActions {
     ControllerHubActions(
@@ -56,7 +57,8 @@ final class ControllerHubModelBuilderTests: XCTestCase {
       setTouchOverlayProgrammatic: setTouchOverlayProgrammatic,
       resetOverlayLayouts: resetOverlayLayouts,
       lightsDestination: { AnyView(EmptyView()) },
-      setPointerSourceOverride: setPointerSourceOverride,
+      setSourceChoice: setSourceChoice,
+      setPhoneRole: setPhoneRole,
       connectPhone: connectPhone)
   }
 
@@ -295,83 +297,141 @@ final class ControllerHubModelBuilderTests: XCTestCase {
                            ConnectedPadState(qualifier: "MFi/1/Plain Pad", name: "Plain", batteryPercent: nil, isCharging: false, playerLabel: nil)])
     hub.pointerMode = .gyro
     hub.pointerIsThisGameOnly = true
+    var fixture = InputsFixture()
+    fixture.platform = .ios
+    fixture.slotDevices = [1: Self.touch, 2: Self.xbox, 3: "MFi/1/Plain Pad"]
+    fixture.pads = [
+      PadSensors(qualifier: Self.xbox, name: "Xbox", hasGyro: true, hasAccelerometer: true),
+      PadSensors(qualifier: "MFi/1/Plain Pad", name: "Plain"),
+    ]
+    fixture.connectedPads = [Self.xbox, "MFi/1/Plain Pad"]
+    fixture.touchscreenStyle = .gyro
+    hub.inputs = fixture.hubInputs
     let model = make(hub, actions(setPointerMode: { mode = $0 }, setMotionPointer: { motion = ($0.id, $1) }))
     guard case .cycle(let options, let selection)? = model.item(id: "wii-1-pointer")?.role else { return XCTFail("cycle") }
     XCTAssertEqual(options.map(\.0), ["Touch – Follow", "Touch – Drag", "Gyro"])
     XCTAssertEqual(model.item(id: "wii-1-pointer")?.badge, "This game", "a per-game override shows on the cycle row")
+    XCTAssertNil(model.item(id: "wii-1-pointer-source"), "the mode row is the on-screen controls' choice")
     selection.wrappedValue = AnyHashable(PointerMode.touchDrag)
     XCTAssertEqual(mode, .touchDrag)
+    // Wii Remotes 2-4 get the same rows as Wii Remote 1: the source, then the gyro pad's motion switch.
+    XCTAssertEqual(model.item(id: "wii-2-pointer-source")?.subtitle, "Xbox gyro")
     guard case .toggle(let binding)? = model.item(id: "wii-2-pointer")?.role else { return XCTFail("toggle") }
+    XCTAssertEqual(model.item(id: "wii-2-pointer")?.title, "Aim with Controller Motion")
     binding.wrappedValue = true
     XCTAssertEqual(motion?.0, "wii-2")
     XCTAssertEqual(motion?.1, true)
-    XCTAssertNil(model.item(id: "wii-3-pointer"))
+    XCTAssertNil(model.item(id: "wii-3-pointer"), "no gyro, no motion switch")
+    XCTAssertEqual(model.item(id: "wii-3-pointer-source")?.badge, "No pointer")
     XCTAssertNil(make(hub, platform: .tvos).item(id: "wii-1-pointer"), "no touchscreen pointer on tvOS")
-    XCTAssertEqual(model.item(id: "wii-2-pointer")?.subtitle, "Pointer: Xbox gyro", "the gyro toggle names the pad it reads")
   }
 
-  // MARK: Pointer source (Wii Remote 1)
-
-  private func pointerSource(
-    _ player1: PointerPlayer1, remoteHasMotion: Bool = false, platform: PlatformKind, mode: PointerMode = .touchFollow,
-    override: PointerSource.Kind? = nil
-  ) -> PointerSourceModel {
-    PointerSourceModel.make(
-      player1: player1, remoteHasMotion: remoteHasMotion, platform: platform, preferredMode: mode, userOverride: override,
-      deviceModel: platform == .tvos ? "Apple TV" : "iPhone")
+  /// A hub whose reader supplies no sources (a reader that predates them) has no pointer rows for a pad.
+  func test_pointerRows_withoutInputs_areAbsent() {
+    let hub = state(system: .wiiAndGameCube, bound: ["wii-1": Self.xbox],
+                    pads: [ConnectedPadState(qualifier: Self.xbox, name: "Xbox", batteryPercent: nil, isCharging: false, playerLabel: nil, hasGyro: true)])
+    let model = make(hub, platform: .tvos)
+    XCTAssertEqual(players(model), ["wii-1-device", "wii-1-plays-as", "wii-1", "show-all-ports"])
   }
 
-  /// tvOS used to have no pointer row for Wii Remote 1 at all: a plain pad now gets Pointer Source,
-  /// saying the Siri Remote aims, with Automatic and the remote to pick from.
-  func test_tvOS_wiiRemote1_plainPad_pointerSourceIsTheRemote() {
-    var picked: [PointerSource.Kind?] = []
-    var hub = state(system: .wiiAndGameCube, bound: ["wii-1": Self.xbox],
-                    pads: [ConnectedPadState(qualifier: Self.xbox, name: "Xbox", batteryPercent: nil, isCharging: false, playerLabel: nil)])
-    hub.pointerSource = pointerSource(.pad(name: "Xbox", capabilities: PadCapabilities()), remoteHasMotion: true, platform: .tvos)
-    let model = make(hub, actions(setPointerSourceOverride: { picked.append($0) }), platform: .tvos)
+  // MARK: Inputs (every Wii Remote)
+
+  private static let xboxPad = ConnectedPadState(qualifier: xbox, name: "Xbox", batteryPercent: nil, isCharging: false, playerLabel: nil)
+
+  private func inputsFixture() -> InputsFixture {
+    var fixture = InputsFixture()
+    fixture.slotDevices = [1: Self.xbox]
+    fixture.pads = [PadSensors(qualifier: Self.xbox, name: "Xbox")]
+    fixture.connectedPads = [Self.xbox]
+    return fixture
+  }
+
+  /// A plain pad on tvOS with a Siri Remote that reports rotation: the Pointer row says the remote
+  /// aims, with Automatic, Off and the remote to pick from.
+  func test_tvOS_plainPad_pointerIsTheSiriRemote() {
+    var picked: [String] = []
+    var hub = state(system: .wiiAndGameCube, bound: ["wii-1": Self.xbox], pads: [Self.xboxPad])
+    var fixture = inputsFixture()
+    fixture.siriRemote = true
+    fixture.siriRemoteHasGyro = true
+    hub.inputs = fixture.hubInputs
+    let model = make(hub, actions(setSourceChoice: { picked.append("\($0) \($1) \($2)") }), platform: .tvos)
     XCTAssertEqual(players(model), ["wii-1-device", "wii-1-plays-as", "wii-1-pointer-source", "wii-1", "show-all-ports"])
     let row = model.item(id: "wii-1-pointer-source")
-    XCTAssertEqual(row?.title, "Pointer Source")
-    XCTAssertEqual(row?.subtitle, "Pointer: Siri Remote")
+    XCTAssertEqual(row?.title, "Pointer")
+    XCTAssertEqual(row?.subtitle, "Siri Remote")
     guard case .cycle(let options, let selection)? = row?.role else { return XCTFail("cycle") }
-    XCTAssertEqual(options.map(\.0), ["Automatic", "Siri Remote"])
-    selection.wrappedValue = AnyHashable("remoteGyro")
-    selection.wrappedValue = AnyHashable(PointerSourceModel.automaticTag)
-    XCTAssertEqual(picked, [.remoteGyro, nil])
+    XCTAssertEqual(options.map(\.0), ["Automatic", "Off", "Siri Remote"])
+    XCTAssertEqual(selection.wrappedValue, AnyHashable(SourceChoice.automatic))
+    selection.wrappedValue = AnyHashable(SourceChoice.source(id: SourceDevice.siriRemoteID, style: .gyro))
+    selection.wrappedValue = AnyHashable(SourceChoice.off)
+    XCTAssertEqual(picked.count, 2)
+    XCTAssertTrue(picked.allSatisfy { $0.hasPrefix("1 pointer ") })
   }
 
-  /// A gyro pad on Wii Remote 1: the source row names the pad's gyro, and only then is the motion
-  /// switch shown.
-  func test_tvOS_wiiRemote1_gyroPad_showsTheSourceAndTheMotionSwitch() {
+  /// A gyro pad: the source row names the pad's gyro, and only then is the motion switch shown.
+  func test_tvOS_gyroPad_showsTheSourceAndTheMotionSwitch() {
     let ds = "MFi/0/DualSense"
     var hub = state(system: .wiiAndGameCube, bound: ["wii-1": ds],
                     pads: [ConnectedPadState(qualifier: ds, name: "DualSense", batteryPercent: nil, isCharging: false, playerLabel: nil,
                                              hasGyro: true)])
-    hub.pointerSource = pointerSource(.pad(name: "DualSense", capabilities: PadCapabilities(hasGyro: true)), platform: .tvos)
+    var fixture = InputsFixture()
+    fixture.slotDevices = [1: ds]
+    fixture.pads = [PadSensors(qualifier: ds, name: "DualSense", hasGyro: true, hasAccelerometer: true)]
+    fixture.connectedPads = [ds]
+    hub.inputs = fixture.hubInputs
     let model = make(hub, platform: .tvos)
-    XCTAssertEqual(model.item(id: "wii-1-pointer-source")?.subtitle, "Pointer: DualSense gyro")
+    XCTAssertEqual(model.item(id: "wii-1-pointer-source")?.subtitle, "DualSense gyro")
     guard case .toggle? = model.item(id: "wii-1-pointer")?.role else { return XCTFail("motion switch") }
     XCTAssertEqual(model.item(id: "wii-1-pointer")?.title, "Aim with Controller Motion")
   }
 
-  /// Nothing can aim: an enabled no-op row (tvOS focus must reach it) that says why.
-  func test_wiiRemote1_noPointer_explainsItself() {
-    var hub = state(system: .wiiAndGameCube, bound: ["wii-1": Self.xbox],
-                    pads: [ConnectedPadState(qualifier: Self.xbox, name: "Xbox", batteryPercent: nil, isCharging: false, playerLabel: nil)])
-    hub.pointerSource = pointerSource(.pad(name: "Xbox", capabilities: PadCapabilities()), platform: .tvos)
+  /// Nothing can aim: an enabled no-op row (tvOS focus must reach it) that says what would.
+  func test_noPointer_explainsItself() {
+    var hub = state(system: .wiiAndGameCube, bound: ["wii-1": Self.xbox], pads: [Self.xboxPad])
+    hub.inputs = inputsFixture().hubInputs
     let row = make(hub, platform: .tvos).item(id: "wii-1-pointer-source")
     XCTAssertEqual(row?.badge, "No pointer")
-    XCTAssertEqual(row?.subtitle, "Connect a controller with motion, or use your iPhone as the Wii Remote.")
+    XCTAssertEqual(row?.subtitle, "Pair an iPhone or connect a controller with motion.")
     XCTAssertEqual(row?.isEnabled, true)
     guard case .action? = row?.role else { return XCTFail("no-op action") }
     XCTAssertNil(make(hub, platform: .tvos).item(id: "wii-1-pointer"))
   }
 
-  /// The iOS touchscreen keeps its Follow / Drag / Gyro cycle and gains the source label.
+  /// An attached phone is listed under its player, not as one, and can be made its own player there.
+  func test_tvOS_anAttachedPhone_isListedUnderItsPlayer() {
+    var roles: [String] = []
+    var hub = state(system: .wiiAndGameCube, bound: ["wii-1": Self.xbox], pads: [Self.xboxPad])
+    var fixture = inputsFixture()
+    fixture.phones = [InputsFixture.joe]
+    fixture.attached = [InputsFixture.joe.qualifier: 1]
+    fixture.phoneStyles = [InputsFixture.joe.qualifier: .touchDrag]
+    hub.inputs = fixture.hubInputs
+    let model = make(hub, actions(setPhoneRole: { roles.append("\($0) \($1)") }), platform: .tvos)
+    XCTAssertEqual(
+      players(model),
+      ["wii-1-device", "wii-1-plays-as", "wii-1-pointer-source", "wii-1-phone-pid-joe", "wii-1", "show-all-ports"])
+    XCTAssertEqual(model.item(id: "wii-1-pointer-source")?.subtitle, "Joe's iPhone · Touch – Drag")
+    let row = model.item(id: "wii-1-phone-pid-joe")
+    XCTAssertEqual(row?.title, "Joe's iPhone")
+    guard case .cycle(let options, let selection)? = row?.role else { return XCTFail("cycle") }
+    XCTAssertEqual(options.map(\.0), ["Its own player", "Attached to Wii Remote 1"])
+    XCTAssertEqual(selection.wrappedValue, AnyHashable(PhoneRole.attached(toWiimote: 1)))
+    selection.wrappedValue = AnyHashable(PhoneRole.player(wiimote: nil))
+    XCTAssertEqual(roles.count, 1)
+    XCTAssertTrue(roles.first?.hasPrefix("pid-joe ") == true)
+  }
+
+  /// The iOS touchscreen keeps its Follow / Drag / Gyro cycle, labelled with the source it gives.
   func test_iOS_wiiRemote1_touchscreen_keepsTheModeCycle_labelled() {
     var hub = state(system: .wiiAndGameCube, bound: ["wii-1": Self.touch])
     hub.pointerMode = .touchDrag
-    hub.pointerSource = pointerSource(.touchscreen, platform: .ios, mode: .touchDrag)
+    var fixture = InputsFixture()
+    fixture.platform = .ios
+    fixture.slotDevices = [1: Self.touch]
+    fixture.connectedPads = []
+    fixture.touchscreenStyle = .touchDrag
+    hub.inputs = fixture.hubInputs
     let model = make(hub)
     XCTAssertEqual(model.item(id: "wii-1-pointer")?.subtitle, "Pointer: Touch (Drag)")
     XCTAssertNil(model.item(id: "wii-1-pointer-source"))

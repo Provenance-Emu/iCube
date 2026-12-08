@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Builds one player's screen (controller hub spec, "Player screen"):
 /// - Device (a pushed list), then Profile.
+/// - Inputs: a Wii port's source for the pointer and for motion, and the phones that are its.
 /// - Buttons: capture rows under Face / D-Pad / Sticks / Triggers / System / Motion.
 /// - Pointer & Motion: Wii ports with a pointer source, including gyro pads on iOS and tvOS.
 /// - On-Screen Stick Feel: a port bound to the touchscreen.
@@ -19,6 +20,7 @@ import SwiftUI
 enum PlayerScreenModelBuilder {
   static func make(state: PlayerScreenState, actions: PlayerScreenActions, platform: PlatformKind) -> MenuModel {
     var sections = [deviceSection(state: state, actions: actions), profileSection(state: state, actions: actions, platform: platform)]
+    if let inputs = inputsSection(state: state, actions: actions, platform: platform) { sections.append(inputs) }
     sections += buttonSections(state: state, actions: actions)
     if showsPointerAndMotion(state: state, platform: platform) {
       sections.append(pointerSection(state: state, actions: actions, platform: platform))
@@ -33,14 +35,52 @@ enum PlayerScreenModelBuilder {
     return lockedToTheArmedRow(MenuModel(sections: sections), armedControlID: state.armedControlID)
   }
 
-  /// Wii ports where something can drive the pointer: the device's motion or touch (iOS), a pad's own
-  /// gyro, or, on a bound Wii Remote 1, whatever its pointer source says (including that nothing can,
-  /// and why).
+  /// Wii ports whose pointer or motion has settings of its own: the on-screen controls (iOS), a pad
+  /// with a gyro, or a pointer the app integrates from the Siri Remote's gyro. Which source feeds
+  /// what is the Inputs section's.
   static func showsPointerAndMotion(state: PlayerScreenState, platform: PlatformKind) -> Bool {
     guard state.player.kind == .wiiRemote else { return false }
     if platform == .ios, state.isTouchscreen { return true }
-    if state.pointerSource != nil, state.player.isBound { return true }
+    if state.inputs?.pointerKind == .siriRemoteGyro, state.player.isBound { return true }
     return state.boundPad?.hasGyro == true
+  }
+
+  // MARK: Inputs
+
+  static func sourceRowID(_ role: InputRole) -> String { "inputs-\(role.rawValue)" }
+
+  /// What feeds this Wii Remote: Buttons (the device above), then a source per role, then the phones
+  /// that are this player's. Absent on a GameCube port, an unbound one, and the on-screen controls
+  /// on iOS, whose pointer is the Pointer row below.
+  private static func inputsSection(state: PlayerScreenState, actions: PlayerScreenActions, platform: PlatformKind) -> MenuSection? {
+    guard let inputs = state.inputs, state.player.isBound, !(inputs.rows.isEmpty && inputs.phones.isEmpty) else { return nil }
+    var items: [MenuItem] = []
+    if !inputs.rows.isEmpty {
+      // An enabled no-op: it names the device the roles below are measured against.
+      items.append(MenuItem(
+        id: sourceRowID(.buttons), title: InputRole.buttons.title, subtitle: L("The device above. Its buttons are mapped below."),
+        icon: "gamecontroller", role: .action({}), badge: inputs.buttons))
+    }
+    items += inputs.rows.map { row in
+      ControllerHubModelBuilder.sourceRow(id: sourceRowID(row.role), row: row, platform: platform) {
+        actions.setSourceChoice(row.role, $0)
+      }
+    }
+    for phone in inputs.phones {
+      if phone.options.count > 1 {
+        items.append(ControllerHubModelBuilder.phoneRoleRow(id: "inputs-phone-\(phone.pid)", phone: phone) {
+          actions.setPhoneRole(phone.pid, $0)
+        })
+      }
+      if let mirrors = phone.mirrorsButtons {
+        items.append(MenuItem(
+          id: "inputs-mirror-\(phone.pid)", title: L("Mirror Buttons"),
+          subtitle: String(format: L("%@'s on-screen buttons press this player's buttons too."), phone.name),
+          icon: "rectangle.on.rectangle",
+          role: .toggle(Binding(get: { mirrors }, set: { actions.setMirrorsButtons(phone.pid, $0) }))))
+      }
+    }
+    return MenuSection(id: "inputs", header: L("Inputs"), items: items)
   }
 
   /// "Physical Controller", "Physical Controller (edited)", or "Custom" when not known.
@@ -247,7 +287,7 @@ enum PlayerScreenModelBuilder {
       return MenuSection(id: "pointer", header: L("Pointer & Motion"), items: padPointerItems(state: state, actions: actions))
     }
     let motion = state.pointerMotion
-    let modeSubtitle = [state.pointerSource?.headline, motion.pointerIsThisGameOnly ? L("This game only") : nil]
+    let modeSubtitle = [state.inputs?.pointerHeadline, motion.pointerIsThisGameOnly ? L("This game only") : nil]
       .compactMap { $0 }.joined(separator: " · ")
     var items = [
       MenuItem(
@@ -287,31 +327,24 @@ enum PlayerScreenModelBuilder {
     return MenuSection(id: "pointer", header: L("Pointer & Motion"), items: items)
   }
 
-  /// A pad's port (or tvOS Wii Remote 1 on the idle touchscreen device). Wii Remote 1 gets its Pointer
-  /// Source row and then only what the selected source reads. On other ports, the motion switch
-  /// selects the gyro pointer and reveals its axis settings.
+  /// A pad's port (or a tvOS Wii Remote on the idle touchscreen device): only what the pointer's
+  /// source reads. The pad's own gyro: the motion switch, which reveals its axis settings. The Siri
+  /// Remote's gyro: recenter, sensitivity and invert.
   private static func padPointerItems(state: PlayerScreenState, actions: PlayerScreenActions) -> [MenuItem] {
-    let motionToggle = { (subtitle: String?) in
-      MenuItem(
-        id: "pointer-motion", title: L("Aim with Controller Motion"), subtitle: subtitle ?? L("The controller's gyro moves the Wii pointer."),
+    let hasGyro = state.boundPad?.hasGyro == true
+    // No Inputs model (a reader that predates it): a gyro pad aims with its own gyro.
+    let kind = state.inputs?.pointerKind ?? (hasGyro ? .ownGyro : PlayerInputsModel.PointerKind.none)
+    var items: [MenuItem] = []
+    switch kind {
+    case .ownGyro where hasGyro:
+      items.append(MenuItem(
+        id: "pointer-motion", title: L("Aim with Controller Motion"), subtitle: L("The controller's gyro moves the Wii pointer."),
         icon: "gyroscope",
-        role: .toggle(Binding(get: { state.motionPointerEnabled }, set: { actions.setMotionPointer($0) })))
-    }
-    guard let source = state.pointerSource else {
-      let label = state.boundPad.map { String(format: L("Pointer: %@"), PointerSource.padGyro(padName: $0.name).label(deviceModel: "")) }
-      var items = [motionToggle(label)]
+        role: .toggle(Binding(get: { state.motionPointerEnabled }, set: { actions.setMotionPointer($0) }))))
       if state.motionPointerEnabled {
         items += padPointerAxes(state: state, actions: actions)
       }
-      return items + motionAxisItems(state: state, actions: actions)
-    }
-    var items = [ControllerHubModelBuilder.pointerSourceRow(id: "pointer-source", source: source, setOverride: actions.setPointerSourceOverride)]
-    switch source.source {
-    case .padGyro where state.boundPad?.hasGyro == true:
-      items.append(motionToggle(nil))
-      items += padPointerAxes(state: state, actions: actions)
-      items += motionAxisItems(state: state, actions: actions)
-    case .remoteGyro:
+    case .siriRemoteGyro:
       // The remote's motion is integrated by the app (`RemotePointerBinding`): the same sensitivity and
       // invert keys as the phone-gyro pointer, and a recenter, since a relative pointer drifts.
       let motion = state.pointerMotion
@@ -328,7 +361,7 @@ enum PlayerScreenModelBuilder {
     default:
       break
     }
-    return items
+    return items + motionAxisItems(state: state, actions: actions)
   }
 
   private static func padPointerAxes(state: PlayerScreenState, actions: PlayerScreenActions) -> [MenuItem] {

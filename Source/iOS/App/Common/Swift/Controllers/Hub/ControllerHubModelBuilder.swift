@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// Root, in the order a player reaches for things:
 /// - On-Screen Controls (iOS): which controller they are, whether they show, and a push to Touch Controls.
-/// - One section per player: Device, Plays as, Pointer, then the push to its buttons and profiles.
+/// - One section per player: Device, Plays as, Pointer, its phones, then the push to its buttons and profiles.
 ///   Unbound ports appear under "Show All Ports".
 /// - Controllers: the connected pads, and everything that is about physical pads (lights, rumble,
 ///   who takes Player 1, background input).
@@ -132,57 +132,85 @@ enum ControllerHubModelBuilder {
       description: player.isPinned ? PlayerScreenHelp.devicePinned : PlayerScreenHelp.device)
   }
 
-  /// The pointer rows under a bound Wii Remote:
-  /// - iOS touchscreen: the Follow / Drag / Gyro cycle, labelled with the source it gives.
-  /// - Wii Remote 1 otherwise (and tvOS whatever holds it): Pointer Source (Automatic plus every
-  ///   source this setup can drive), then "Aim with Controller Motion" when the pad's gyro is it.
-  /// - Wii Remotes 2-4 on a gyro pad: the motion toggle, labelled with the pad. Otherwise none.
+  /// The input rows under a bound Wii Remote:
+  /// - The on-screen controls on iOS: the Follow / Drag / Gyro cycle, labelled with the source it gives.
+  /// - Anything else: Pointer (Automatic, Off and every source that can aim for this player), then
+  ///   "Aim with Controller Motion" while the pad's own gyro aims.
+  /// - Then each phone that is this player's: attached to it, or the player itself.
   private static func pointerRows(for player: PlayerState, state: ControllerHubState, actions: ControllerHubActions, platform: PlatformKind) -> [MenuItem] {
     guard player.kind == .wiiRemote, player.isBound else { return [] }
-    let source = player.port == 1 ? state.pointerSource : nil
+    let inputs = state.inputs[player.port]
     let pad = state.pads.first { $0.qualifier == player.deviceQualifier }
+    var items: [MenuItem] = []
     if DeviceFamily.from(qualifier: player.deviceQualifier) == .touchscreen, platform == .ios {
-      return [MenuItem(
-        id: "\(player.id)-pointer", title: L("Pointer"), subtitle: source?.headline, icon: state.pointerMode.systemImage,
+      items.append(MenuItem(
+        id: "\(player.id)-pointer", title: L("Pointer"), subtitle: inputs?.pointerHeadline, icon: state.pointerMode.systemImage,
         role: .cycle(options: PlayerScreenModelBuilder.pointerModes.map { ($0.title, AnyHashable($0)) }, selection: Binding(
           get: { AnyHashable(state.pointerMode) },
           set: { if let mode = $0.base as? PointerMode { actions.setPointerMode(mode) } })),
         badge: state.pointerIsThisGameOnly ? L("This game") : nil,
-        description: L("How the Wii pointer moves: follow your finger, drag it, or tilt the device."))]
-    }
-    if let source {
-      var items = [pointerSourceRow(id: "\(player.id)-pointer-source", source: source, setOverride: actions.setPointerSourceOverride)]
-      if case .padGyro = source.source, pad?.hasGyro == true {
+        description: L("How the Wii pointer moves: follow your finger, drag it, or tilt the device.")))
+    } else if let inputs, let pointer = inputs.row(.pointer) {
+      items.append(sourceRow(id: "\(player.id)-pointer-source", row: pointer, platform: platform) {
+        actions.setSourceChoice(player.port, .pointer, $0)
+      })
+      if inputs.pointerKind == .ownGyro, pad?.hasGyro == true {
         items.append(MenuItem(
           id: "\(player.id)-pointer", title: L("Aim with Controller Motion"), icon: "gyroscope",
           role: .toggle(Binding(get: { player.motionPointerEnabled }, set: { actions.setMotionPointer(player, $0) })),
           description: L("Aim with the controller's gyro.")))
       }
-      return items
     }
-    guard let pad, pad.hasGyro else { return [] }
-    return [MenuItem(
-      id: "\(player.id)-pointer", title: L("Pointer"),
-      subtitle: String(format: L("Pointer: %@"), PointerSource.padGyro(padName: pad.name).label(deviceModel: "")), icon: "gyroscope",
-      role: .toggle(Binding(get: { player.motionPointerEnabled }, set: { actions.setMotionPointer(player, $0) })),
-      description: L("Aim with the controller's gyro."))]
+    items += (inputs?.phones ?? []).filter { $0.options.count > 1 }.map { phone in
+      phoneRoleRow(id: "\(player.id)-phone-\(phone.pid)", phone: phone) { actions.setPhoneRole(phone.pid, $0) }
+    }
+    return items
   }
 
-  /// Wii Remote 1's Pointer Source: a cycle of Automatic and every source this setup can drive,
-  /// subtitled with the one in use. With no choice at all it is an enabled no-op (tvOS focus must
-  /// reach it, as the Help rows do) that says why nothing aims. The player screen uses it too.
-  static func pointerSourceRow(id: String, source: PointerSourceModel, setOverride: @escaping (PointerSource.Kind?) -> Void) -> MenuItem {
-    guard !source.choices.isEmpty else {
+  /// One role's source: a cycle of Automatic, Off and every source that can do it, subtitled with
+  /// the one in use. With nothing to choose it is an enabled no-op (tvOS focus must reach it, as
+  /// the Help rows do) that says what would fill it. The player screen uses it too.
+  static func sourceRow(
+    id: String, row: PlayerInputsModel.Row, platform: PlatformKind, set: @escaping (SourceChoice) -> Void
+  ) -> MenuItem {
+    guard !row.options.isEmpty else {
       return MenuItem(
-        id: id, title: L("Pointer Source"), subtitle: source.explanation, icon: source.source.systemImage, role: .action({}),
-        badge: source.label)
+        id: id, title: row.role.title, subtitle: row.explanation, icon: row.systemImage, role: .action({}), badge: row.value)
     }
     return MenuItem(
-      id: id, title: L("Pointer Source"), subtitle: source.headline, icon: source.source.systemImage,
-      role: .cycle(options: source.options, selection: Binding(
-        get: { AnyHashable(source.selectedTag) },
-        set: { setOverride(PointerSourceModel.override(forTag: $0)) })),
-      description: source.rowDescription)
+      id: id, title: row.role.title, subtitle: row.isCustom ? row.explanation : row.value, icon: row.systemImage,
+      role: .cycle(options: row.options.map { ($0.title, AnyHashable($0.choice)) }, selection: Binding(
+        get: { AnyHashable(row.selected) },
+        set: { if let choice = $0.base as? SourceChoice { set(choice) } })),
+      description: sourceHelp(row.role, platform: platform))
+  }
+
+  private static func sourceHelp(_ role: InputRole, platform: PlatformKind) -> String {
+    switch role {
+    case .pointer:
+      return platform == .tvos
+        ? L("Automatic picks the controller's gyro, then its touchpad, then an attached iPhone, then the Siri Remote.")
+        : L("Automatic picks the controller's gyro, then its touchpad.")
+    case .remoteMotion:
+      return L("What tilts, swings and shakes the Wii Remote. Automatic picks the controller, then an attached iPhone.")
+    case .nunchukMotion:
+      return L("What tilts and shakes the Nunchuk. A device's sensors move the Wii Remote or the Nunchuk, not both.")
+    case .buttons:
+      return ""
+    }
+  }
+
+  /// A phone that is this player's: its own player, or attached to a Wii Remote.
+  static func phoneRoleRow(id: String, phone: PlayerInputsModel.Phone, set: @escaping (PhoneRole) -> Void) -> MenuItem {
+    let attached = phone.mirrorsButtons != nil
+    return MenuItem(
+      id: id, title: phone.name,
+      subtitle: attached ? L("Attached: aims and moves for this player.") : L("This iPhone is the player."),
+      icon: "iphone.radiowaves.left.and.right",
+      role: .cycle(options: phone.options.map { ($0.title, AnyHashable($0.role)) }, selection: Binding(
+        get: { AnyHashable(phone.role) },
+        set: { if let role = $0.base as? PhoneRole { set(role) } })),
+      description: L("An attached iPhone holds no Wii Remote of its own: it is the pointer and motion of a player whose controller has none."))
   }
 
   private static func deviceName(for player: PlayerState, pads: [ConnectedPadState]) -> String {

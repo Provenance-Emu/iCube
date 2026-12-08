@@ -25,9 +25,20 @@ import Foundation
 /// so the service's mutation sequence stays deterministic and unit-testable.
 final class ControllerAssignmentService {
   private let writer: ControllerConfigWriting
+  /// Where an attach decision is remembered, per phone.
+  private let phoneRoles: PhoneRoleStore
 
-  init(writer: ControllerConfigWriting) {
+  /// Removes the source bindings the app wrote on a 1-based Wii Remote
+  /// (`SourceBindingReconciler.retire`), so a stash holds only the device's own mapping.
+  private let retireSourceBindings: (Int) -> Void
+
+  init(
+    writer: ControllerConfigWriting, phoneRoles: PhoneRoleStore = PhoneRoleStore(),
+    retireSourceBindings: @escaping (Int) -> Void = { _ in }
+  ) {
     self.writer = writer
+    self.phoneRoles = phoneRoles
+    self.retireSourceBindings = retireSourceBindings
   }
 
   /// Atomically assign a physical/DSU device qualifier to a player:
@@ -92,8 +103,11 @@ final class ControllerAssignmentService {
     activate(system: system, port: port)
   }
 
-  /// Applies one `AssignmentEngine` decision, in order.
+  /// Applies one `AssignmentEngine` decision, in order, and remembers the phones it attached.
   func apply(_ decision: AssignmentDecision) {
+    for attachment in decision.attachments {
+      phoneRoles.setRole(.attached(toWiimote: attachment.wiimote), pid: attachment.pid)
+    }
     for assignment in decision.assignments {
       if let qualifier = assignment.qualifier {
         assign(qualifier: qualifier, toPlayer: assignment.playerZeroBased, system: assignment.system)
@@ -189,7 +203,8 @@ final class ControllerAssignmentService {
       controllers: state.controllers, portAssignments: cleared(state.portAssignments),
       wiimoteAssignments: cleared(state.wiimoteAssignments), connectedQualifiers: state.connectedQualifiers,
       isWiiSystem: state.isWiiSystem, touchscreenHoldsWiimote1: state.touchscreenHoldsWiimote1,
-      menuRemoteQualifiers: state.menuRemoteQualifiers)
+      menuRemoteQualifiers: state.menuRemoteQualifiers, phones: state.phones, phoneRoles: state.phoneRoles,
+      motionlessQualifiers: state.motionlessQualifiers)
   }
 
   private func activate(system: EmulatedSystem, port: Int) {
@@ -204,6 +219,7 @@ final class ControllerAssignmentService {
   /// empty slot.
   private func stashMapping(of qualifier: String, player port: Int, system: EmulatedSystem) {
     guard AssignmentEngine.isPhysical(qualifier) else { return }
+    if system == .wii { retireSourceBindings(port + 1) }
     writer.stashMapping(forQualifier: qualifier, system: system, port: port)
   }
 }
