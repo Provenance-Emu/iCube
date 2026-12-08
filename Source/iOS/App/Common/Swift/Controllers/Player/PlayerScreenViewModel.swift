@@ -472,7 +472,7 @@ final class PlayerScreenViewModel {
   /// Asks before loading the device's default profile over this port's mapping.
   func requestReset() {
     let qualifier = state.player.deviceQualifier
-    guard !qualifier.isEmpty, let name = io.defaultProfileName(forQualifier: qualifier) else { return }
+    guard !qualifier.isEmpty, let name = io.defaultProfileName(forQualifier: qualifier, slot: slot) else { return }
     prompt = .confirmReset(profile: name)
   }
 
@@ -656,7 +656,7 @@ final class PlayerScreenViewModel {
   /// be read (no bundled DSU profile ships yet).
   func defaultExpression(for row: RemapControlRow) -> String? {
     let qualifier = state.player.deviceQualifier
-    guard !qualifier.isEmpty, let profile = io.defaultProfileName(forQualifier: qualifier) else { return nil }
+    guard !qualifier.isEmpty, let profile = io.defaultProfileName(forQualifier: qualifier, slot: slot) else { return nil }
     return io.expression(inProfile: profile, for: row, port: slot.port)
   }
 

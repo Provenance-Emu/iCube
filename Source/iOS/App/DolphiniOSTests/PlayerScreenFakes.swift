@@ -78,7 +78,7 @@ final class FakePlayerScreenIO: PlayerScreenIO {
     return true
   }
 
-  func defaultProfileName(forQualifier qualifier: String) -> String? {
+  func defaultProfileName(forQualifier qualifier: String, slot: PlayerSlot) -> String? {
     qualifier.hasPrefix("iOS/") ? "Touchscreen" : "Physical Controller"
   }
 

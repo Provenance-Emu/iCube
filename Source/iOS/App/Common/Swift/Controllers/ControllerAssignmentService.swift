@@ -57,7 +57,7 @@ final class ControllerAssignmentService {
     writer.setDefaultDevice(qualifier, system: system, port: port)
     let restored = changesDevice && writer.restoreStashedMapping(forQualifier: qualifier, system: system, port: port)
     if !restored, !writer.mappingBindsDevice(system: system, port: port),
-       let profile = writer.defaultProfileName(forQualifier: qualifier) {
+       let profile = writer.defaultProfileName(forQualifier: qualifier, system: system) {
       writer.loadProfile(profile, system: system, port: port, restoreDevice: true)
     }
     writer.saveConfig(system: system)

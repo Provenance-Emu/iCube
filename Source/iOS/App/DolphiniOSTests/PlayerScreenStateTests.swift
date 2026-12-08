@@ -74,9 +74,15 @@ final class PlayerScreenStateTests: XCTestCase {
     XCTAssertTrue(ProfileNaming.isBuiltIn("touchscreen"))
     XCTAssertTrue(ProfileNaming.isBuiltIn("Physical Controller"))
     XCTAssertFalse(ProfileNaming.isBuiltIn("My Pad"))
-    for qualifier in ["MFi/0/Xbox", "iOS/0/Touchscreen", "DSUClient/0/Pad"] {
-      let name = BridgeControllerConfigWriter().defaultProfileName(forQualifier: qualifier) ?? ""
-      XCTAssertTrue(ProfileNaming.isBuiltIn(name), "\(name) is built in: it is what a first bind loads")
+    let qualifiers = [
+      "MFi/0/Xbox Wireless Controller", "MFi/0/DualSense Wireless Controller", "MFi/0/Pro Controller", "MFi/0/Gamepad",
+      "iOS/0/Touchscreen", "DSUClient/0/Pad",
+    ]
+    for qualifier in qualifiers {
+      for system in [EmulatedSystem.gamecube, .wii] {
+        let name = BridgeControllerConfigWriter().defaultProfileName(forQualifier: qualifier, system: system) ?? ""
+        XCTAssertTrue(ProfileNaming.isBuiltIn(name), "\(name) is built in: it is what a first bind loads")
+      }
     }
   }
 
