@@ -37,6 +37,8 @@ enum SkinInputName {
   static let quickLoad = "quickLoad"
   static let leftThumbstick = "leftThumbstick"
   static let rightThumbstick = "rightThumbstick"
+  /// Delta's N64 analog stick (`analogStickUp`). An N64 skin's main stick is the GameCube main stick.
+  static let analogStick = "analogStick"
   /// N64 C buttons, as Delta skins spell them (`cUp`), Provenance's hyphenated and arrow forms too.
   static let cUp = "cUp", cDown = "cDown", cLeft = "cLeft", cRight = "cRight"
   static let cUpHyphen = "c-up", cDownHyphen = "c-down", cLeftHyphen = "c-left", cRightHyphen = "c-right"
@@ -303,6 +305,25 @@ enum SkinInputMap {
       if let action = table[input.lowercased()] { return action }
     }
     return nil
+  }
+
+  /// The stick a directional item drives, from its `up` input: `leftThumbstick` for `leftThumbstickUp` and an N64
+  /// skin's `analogStickUp`, `rightThumbstick` for `rightThumbstickUp` and the N64 C buttons (`cUp`, `c-up`, `c▲`),
+  /// which iCube already sends to the C-stick. Nil for any other name (a d-pad's `up`).
+  static func stickPrefix(ofUp up: String) -> String? {
+    let name = up.lowercased()
+    let cUps = [SkinInputName.cUp, SkinInputName.cUpHyphen, SkinInputName.cUpArrow].map { $0.lowercased() }
+    if cUps.contains(name) { return SkinInputName.rightThumbstick }
+    let suffix = "up"
+    guard name.hasSuffix(suffix) else { return nil }
+    switch String(name.dropLast(suffix.count)) {
+    case SkinInputName.leftThumbstick.lowercased(), SkinInputName.analogStick.lowercased():
+      return SkinInputName.leftThumbstick
+    case SkinInputName.rightThumbstick.lowercased():
+      return SkinInputName.rightThumbstick
+    default:
+      return nil
+    }
   }
 
   /// The stick a skin thumbstick dict (`leftThumbstick` / `rightThumbstick`) drives. The upright
