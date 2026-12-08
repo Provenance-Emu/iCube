@@ -52,8 +52,18 @@ final class ControllerStateStore: NSObject, Sendable {
 
   /// `PhoneControllerService`'s rows, matched to the DSU devices the core enumerates.
   static func phoneDevices(connected: [String], defaults: UserDefaults = .standard) -> [PhoneDevice] {
-    let owned = PhoneControllerService.ownedEntries(in: defaults).mapValues(\.description)
-    return PhoneAttachments.devices(ownedDescriptions: owned, connected: connected)
+    PhoneAttachments.devices(ownedDescriptions: ownedPhoneDescriptions(in: defaults), connected: connected)
+  }
+
+  /// `PhoneControllerService.ownedEntriesKey`. The service is main-actor isolated and this store is
+  /// read from any thread, so the key is repeated here; `ControllerStateStoreTests` holds them equal.
+  static let ownedPhoneEntriesKey = "dsu_phone_controller_entries"
+
+  /// `pid` to the description of the DSU row `PhoneControllerService` added for it.
+  static func ownedPhoneDescriptions(in defaults: UserDefaults) -> [String: String] {
+    (defaults.dictionary(forKey: ownedPhoneEntriesKey) ?? [:]).compactMapValues { value in
+      (value as? [String: Any])?["description"] as? String
+    }
   }
 
   /// `qualifiedName(for:)` of every connected gameplay pad that reports no motion.

@@ -195,7 +195,8 @@ final class ControllerAssignmentService {
       controllers: state.controllers, portAssignments: cleared(state.portAssignments),
       wiimoteAssignments: cleared(state.wiimoteAssignments), connectedQualifiers: state.connectedQualifiers,
       isWiiSystem: state.isWiiSystem, touchscreenHoldsWiimote1: state.touchscreenHoldsWiimote1,
-      menuRemoteQualifiers: state.menuRemoteQualifiers)
+      menuRemoteQualifiers: state.menuRemoteQualifiers, phones: state.phones, phoneRoles: state.phoneRoles,
+      motionlessQualifiers: state.motionlessQualifiers)
   }
 
   private func activate(system: EmulatedSystem, port: Int) {

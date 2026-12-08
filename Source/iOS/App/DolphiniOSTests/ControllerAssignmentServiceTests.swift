@@ -408,6 +408,27 @@ final class ControllerReconnectTests: XCTestCase {
     XCTAssertTrue(config.wii[0].active)
   }
 
+  /// A connected Siri Remote must not cost the engine what it knows about phones: the phone still
+  /// attaches to the pad without motion instead of becoming Player 2.
+  func test_reconcile_withARemoteConnected_stillAttachesThePhone() throws {
+    let suite = "ControllerAssignmentServiceTests.remoteAndPhone"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let roles = PhoneRoleStore(defaults: defaults)
+    let pad = "MFi/0/Xbox Wireless Controller"
+    let phone = PhoneDevice(pid: "pid-joe", qualifier: "DSUClient/0/Joe's iPhone", name: "Joe's iPhone")
+    let config = SimulatedConfig()
+    config.wii[0] = SimulatedConfig.Slot(device: pad, mapping: "pad:Physical Controller", active: true)
+    var state = config.state(pads: [pad, phone.qualifier], isWii: true, remotes: ["MFi/1/Siri Remote"])
+    state.phones = [phone]
+    state.motionlessQualifiers = [pad]
+
+    ControllerAssignmentService(writer: config, phoneRoles: roles).reconcile(state, pinned: [], autoAssign: true)
+
+    XCTAssertEqual(roles.roles(), [phone.pid: .attached(toWiimote: 1)])
+    XCTAssertNotEqual(config.wii[1].device, phone.qualifier, "it holds no Wii Remote of its own")
+  }
+
   func test_boot_withoutARemote_clearsNothing() {
     let config = SimulatedConfig()
     config.gc[0] = SimulatedConfig.Slot(device: SimulatedConfig.touchscreen, mapping: "touch:edited", active: true)
