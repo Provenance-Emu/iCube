@@ -6270,6 +6270,55 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "%@'s on-screen buttons press this player's buttons too." = "%@'s on-screen buttons press this player's buttons too.";
 
+"Remote options: buttons, motion and the Apple TV's pointer settings" = "Remote options: buttons, motion and the Apple TV's pointer settings";
+
+"Pointer Only" = "Pointer Only";
+
+"Touch area right edge" = "Touch area right edge";
+
+"Touch area bottom edge" = "Touch area bottom edge";
+
+"Drag to resize the touch area" = "Drag to resize the touch area";
+
+"Not linked to an Apple TV. Allow this iPhone on the Apple TV, then allow the Apple TV here." = "Not linked to an Apple TV. Allow this iPhone on the Apple TV, then allow the Apple TV here.";
+
+"Remote Options" = "Remote Options";
+
+"Motion Moves" = "Motion Moves";
+
+"Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only. It applies once the Apple TV has attached this iPhone to a player." = "Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only. It applies once the Apple TV has attached this iPhone to a player.";
+
+"Playing" = "Playing";
+
+"Pointer Sensitivity" = "Pointer Sensitivity";
+
+"Invert Left and Right" = "Invert Left and Right";
+
+"Invert Up and Down" = "Invert Up and Down";
+
+"Apple TV" = "Apple TV";
+
+"These are the Apple TV's own pointer settings. Changing them here changes them there." = "These are the Apple TV's own pointer settings. Changing them here changes them there.";
+
+"Reset Touch Area Size" = "Reset Touch Area Size";
+
+"While resizing, drag the touch area's right or bottom edge, then tap Done. The size is kept for each layout, upright and sideways." = "While resizing, drag the touch area's right or bottom edge, then tap Done. The size is kept for each layout, upright and sideways.";
+
+"Resize Touch Area" = "Resize Touch Area";
+
+"Linked to Apple TV" = "Linked to Apple TV";
+
+"Linked to %@" = "Linked to %@";
+
+"Player %d · %@" = "Player %d · %@";
+
+"buttons" = "buttons";
+
+"pointer" = "pointer";
+
+"motion" = "motion";
+
+"attached" = "attached";
 "Pause when − is on that button" = "Pause when − is on that button";
 
 "Hold View / Share / − for half a second, then let go" = "Hold View / Share / − for half a second, then let go";

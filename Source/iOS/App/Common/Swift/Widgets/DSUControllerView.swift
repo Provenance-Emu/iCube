@@ -62,18 +62,26 @@ struct DSUControllerView: View {
   // App-level layout lock independent of system rotation lock
   @AppStorage("dsu_lock_layout") private var lockLayout: Bool = false
   @State private var lockedLandscape: Bool? = nil
+  /// The phone and TV link: what the TV says this phone is, and the TV settings it may change.
+  @ObservedObject private var link = PhoneLinkServer.shared
+  @State private var showRemoteOptions = false
+  /// The touch area shows its resize strips and sends no touches. Off, the strips are not there.
+  @State private var resizingTouchArea = false
+  @AppStorage(PhoneRemoteSettings.mirrorButtonsKey) private var mirrorButtons: Bool = true
+  @AppStorage(PhoneRemoteSettings.motionTargetKey) private var motionTargetRaw: String = PhoneRemoteSettings.MotionTarget.remote.rawValue
+
+  private var layout: DSUControllerLayout { DSUControllerLayout(rawValue: layoutRaw) ?? .appleVirtual }
 
   /// Whether to show the touch area overlay for the current layout
   private var shouldShowTouchArea: Bool {
     guard showTouchArea else { return false }
-    let layout = DSUControllerLayout(rawValue: layoutRaw) ?? .appleVirtual
     // Show touch area for layouts that could benefit from touch input
     return layout == .appleVirtual || layout == .wiiRemote
   }
 
   var body: some View {
     Group {
-      NavigationStack { controllerContent }
+      NavigationStack { linkObserving(controllerContent) }
     }
     .ignoresSafeArea(.keyboard, edges: .bottom)
   }
@@ -101,12 +109,16 @@ struct DSUControllerView: View {
           case .wiiSideways:
             TouchControllerNibHost(layout: .wiiSideways)
               .onAppear { stopVirtualController() }
+          case .pointerOnly:
+            DSUPointerOnlyPad()
+              .ignoresSafeArea()
+              .onAppear { stopVirtualController() }
           }
         }
 
         // Touch area overlay (for layouts that support touch)
         if shouldShowTouchArea {
-          TouchAreaOverlay()
+          TouchAreaOverlay(layout: layoutRaw, isResizing: $resizingTouchArea)
         }
 
         // Tooltip overlay
@@ -119,7 +131,7 @@ struct DSUControllerView: View {
           HStack(spacing: 12) {
             // Connection indicator
             Circle().fill(hasClient ? Color.green : Color.red).frame(width: 10, height: 10)
-            Text(hasClient ? (clientAddr.isEmpty ? L("Receiver connected") : clientAddr) : L("Waiting for receiver…"))
+            Text(statusText)
               .foregroundColor(.white)
               .font(.footnote)
               .lineLimit(1)
@@ -159,6 +171,8 @@ struct DSUControllerView: View {
       }
       .onDisappear {
         sessionOpen = false
+        // Buttons are only ever muted for the TV this screen is linked to.
+        DSUServerBridge.setButtonsMuted(forClient: nil)
         KeepAwake.release(.dsuController)
         // Restore default orientation allowances when not using app-level lock
         if !lockLayout {
@@ -243,6 +257,14 @@ struct DSUControllerView: View {
           .modifier(TooltipModifier(text: L("Adjust analog stick gain, deadzone and smoothing"), showTooltips: showTooltips, activeTooltip: $activeTooltip, tooltipTimer: $tooltipTimer))
         }
         ToolbarItem(placement: .navigationBarTrailing) {
+          Button {
+            showRemoteOptions = true
+          } label: {
+            Label(L("Options"), systemImage: "slider.horizontal.3")
+          }
+          .modifier(TooltipModifier(text: L("Remote options: buttons, motion and the Apple TV's pointer settings"), showTooltips: showTooltips, activeTooltip: $activeTooltip, tooltipTimer: $tooltipTimer))
+        }
+        ToolbarItem(placement: .navigationBarTrailing) {
           Button(action: { showTouchArea.toggle() }) {
             Label(L("Touch"), systemImage: showTouchArea ? "hand.tap.fill" : "hand.tap")
           }
@@ -270,6 +292,12 @@ struct DSUControllerView: View {
       .navigationBarTitleDisplayMode(.inline)
       .navigationDestination(isPresented: $showStickFeel) { AnalogStickSettingsView().clearingSettingsPaneBack() }
       .sheet(isPresented: $showLayoutSheet) { LayoutPickerSheet(selectedRaw: $layoutRaw) }
+      .sheet(isPresented: $showRemoteOptions) {
+        DSUPhoneRemoteSheet(layout: layout, canResizeTouchArea: layout == .appleVirtual || layout == .wiiRemote) {
+          showTouchArea = true
+          resizingTouchArea = true
+        }
+      }
       .onChange(of: layoutRaw) { reconfigureVirtualControllerIfNeeded() }
       .onChange(of: restrictClient) { _, newVal in DSUServerBridge.setRestrictToClient(newVal.isEmpty ? nil : newVal) }
       .onAppear {
@@ -315,12 +343,77 @@ struct DSUControllerView: View {
     switch action {
     case .stop:
       DSUServerBridge.stop()
+      PhoneLinkServer.shared.stop()
     case .start:
       startServerIfNeeded()
       enableMotionStreaming()
+      // Only the one-tap session links with a TV; its listener went down with the server.
+      if PhoneControllerSession.isActive { PhoneLinkServer.shared.start() }
     case .none:
       break
     }
+  }
+
+  // MARK: Phone and TV link
+
+  private var motionTarget: PhoneRemoteSettings.MotionTarget {
+    PhoneRemoteSettings.MotionTarget(rawValue: motionTargetRaw) ?? .remote
+  }
+
+  /// Mirror Buttons for now: the linked TV's value while it has set one, else the stored choice.
+  private var effectiveMirrorButtons: Bool {
+    PhoneRemoteSettings.mirrorButtons(stored: mirrorButtons, setByTV: link.tvMirrorButtons)
+  }
+
+  /// The status line: what the TV says this phone is while one is linked, else the receiver.
+  private var statusText: String {
+    if link.isLinked { return PhoneRemoteSettings.statusLine(role: link.role, tvName: link.peerName) }
+    guard hasClient else { return L("Waiting for receiver…") }
+    return clientAddr.isEmpty ? L("Receiver connected") : clientAddr
+  }
+
+  /// Everything that keeps the link in step with this screen. Apart from `controllerContent`, whose
+  /// own modifier chain is as long as the type checker takes.
+  private func linkObserving(_ content: some View) -> some View {
+    content
+      .onAppear { syncLink() }
+      .onChange(of: layoutRaw) { syncLink() }
+      .onChange(of: mirrorButtons) { syncLink() }
+      .onChange(of: link.tvMirrorButtons) { syncLink() }
+      .onChange(of: link.isLinked) { _, linked in
+        syncLink()
+        // Remote is what the TV assumes; only another choice needs saying.
+        if linked, motionTarget != .remote { requestMotionTarget() }
+      }
+      .onChange(of: link.role) { syncLink() }
+      .onChange(of: motionTargetRaw) { requestMotionTarget() }
+      .onReceive(NotificationCenter.default.publisher(for: .DOLPointerModeDidChange)) { _ in
+        refreshPointerModeLabel()
+        syncLink()
+      }
+      .onReceive(link.phoneRequests) { applyPhoneRequest($0) }
+  }
+
+  /// Tells the TV how this screen is set up, and mutes or unmutes the buttons to match.
+  private func syncLink() {
+    link.update(state: PhoneRemoteSettings.phoneState(layout: layout, pointer: PointerModeController.shared.mode,
+                                                      mirrorButtons: effectiveMirrorButtons))
+    let muted = PhoneRemoteSettings.buttonsMuted(linked: link.isLinked, mirrorButtons: effectiveMirrorButtons,
+                                                 role: link.role)
+    // For the linked TV alone: another receiver the user sends to keeps its buttons.
+    DSUServerBridge.setButtonsMuted(forClient: muted ? link.peerIP : nil)
+  }
+
+  private func requestMotionTarget() {
+    link.requestRole(PhoneRemoteSettings.roleRequest(motionTarget: motionTarget, current: link.role))
+  }
+
+  /// The TV changed this screen (`setPhone`). Each change reaches `syncLink` through its own observer.
+  /// Mirror Buttons is not written here: the link keeps the TV's value for as long as it lasts
+  /// (`PhoneLinkServer.tvMirrorButtons`), and the phone's stored choice is left as it was.
+  private func applyPhoneRequest(_ patch: PhoneLinkMessage.PhoneState) {
+    if let requested = PhoneRemoteSettings.layout(requestedBy: patch, current: layout) { layoutRaw = requested.rawValue }
+    if let pointer = patch.pointer { PointerModeController.shared.set(PhoneRemoteSettings.pointerMode(pointer)) }
   }
 
   private func startVirtualController() {
@@ -437,6 +530,8 @@ private func publishLayoutTXT(raw: String) {
     DSUServerBridge.setLayout("wii", extension: nil, sideways: true)
   case .appleVirtual:
     DSUServerBridge.setLayout("appleVirtual", extension: nil, sideways: false)
+  case .pointerOnly:
+    DSUServerBridge.setLayout("pointer", extension: nil, sideways: false)
   }
 }
 
@@ -465,6 +560,8 @@ enum DSUControllerLayout: String, CaseIterable {
   case wiiRemote
   case wiiClassic
   case wiiSideways
+  /// The whole screen aims the pointer; A and B sit along one edge (`DSUPointerOnlyPad`).
+  case pointerOnly
 
   var displayName: String {
     switch self {
@@ -473,6 +570,7 @@ enum DSUControllerLayout: String, CaseIterable {
     case .wiiRemote: return L("Wii Remote (NIB)")
     case .wiiClassic: return L("Wii Classic (NIB)")
     case .wiiSideways: return L("Wii Sideways (NIB)")
+    case .pointerOnly: return L("Pointer Only")
     }
   }
 }
@@ -537,8 +635,8 @@ private final class TouchControllerHostViewController: UIViewController {
     case .wiiRemote: nibName = "TCWiiPad"
     case .wiiClassic: nibName = "TCClassicWiiPad"
     case .wiiSideways: nibName = "TCSidewaysWiiPad"
-    case .appleVirtual:
-      assertionFailure("appleVirtual should not create nib host")
+    case .appleVirtual, .pointerOnly:
+      assertionFailure("\(layout.rawValue) has no nib")
       return
     }
 
@@ -573,15 +671,38 @@ private final class TouchControllerHostViewController: UIViewController {
 // MARK: - Touch Area Overlay
 
 private struct TouchAreaOverlay: View {
+  /// The layout the size is kept for (`DSUControllerLayout` raw value).
+  let layout: String
+  /// Resizing is a mode of its own (Remote Options, Resize Touch Area). Only then are the strips
+  /// on the area's edges there to take a touch; in play every touch on the area is the game's.
+  @Binding var isResizing: Bool
+
+  private static let handleThickness: CGFloat = 28
+  private static let gripLength: CGFloat = 44
+
+  @AppStorage(DSUTouchAreaSizes.storageKey) private var storage = ""
+  /// The edge being dragged and how far. Gesture state, so a drag the system cancels (a call, an
+  /// alert, the app going away) leaves nothing behind: the area is back at its stored size.
+  @GestureState private var activeDrag: ActiveDrag?
+
+  private struct ActiveDrag: Equatable {
+    let edge: DSUTouchAreaGeometry.Edge
+    let travel: CGFloat
+  }
+
   var body: some View {
     GeometryReader { geometry in
-      let isLandscape = geometry.size.width > geometry.size.height
-      let touchAreaHeight: CGFloat = isLandscape ? 150 : 180
+      let container = geometry.size
+      let isLandscape = DSUTouchAreaGeometry.isLandscape(container)
+      let stored = DSUTouchAreaSizes(storage: storage).size(layout: layout, landscape: isLandscape)
+      let storedSize = DSUTouchAreaGeometry.size(stored: stored, in: container)
+      let size = activeDrag.map {
+        DSUTouchAreaGeometry.resized(storedSize, dragging: $0.edge, by: $0.travel, in: container)
+      } ?? storedSize
       let alignment: Alignment = isLandscape ? .center : .top
-      let topPadding: CGFloat = isLandscape ? 0 : 60 // Safe area padding for portrait
-
-      // Constrain touch area width in landscape to 16:9 aspect ratio
-      let areaWidth: CGFloat = isLandscape ? (touchAreaHeight * 16.0 / 9.0) : geometry.size.width
+      let topPadding: CGFloat = isLandscape ? 0 : DSUTouchAreaGeometry.portraitTopInset
+      let areaWidth = size.width
+      let touchAreaHeight = size.height
 
       ZStack {
         // Obvious, high-contrast touch area box
@@ -615,13 +736,55 @@ private struct TouchAreaOverlay: View {
           )
           .shadow(color: .black.opacity(0.6), radius: 8, x: 0, y: 2)
 
-        // Multi-touch capture layer (supports 2 touches)
+        // Multi-touch capture layer (supports 2 touches). Nothing is sent while resizing.
         TouchPadCapture()
+          .allowsHitTesting(!isResizing)
+
+        if isResizing {
+          resizeHandle(.trailing, size: size, base: storedSize, container: container)
+          resizeHandle(.bottom, size: size, base: storedSize, container: container)
+          Button(L("Done")) { isResizing = false }
+            .buttonStyle(.borderedProminent)
+        }
       }
+      .onDisappear { isResizing = false }
       .frame(width: areaWidth, height: touchAreaHeight)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
       .padding(.top, topPadding)
     }
+  }
+
+  /// `size` is the area as drawn now, `base` the stored size a drag is measured from.
+  private func resizeHandle(_ edge: DSUTouchAreaGeometry.Edge, size: CGSize, base: CGSize,
+                            container: CGSize) -> some View {
+    let isTrailing = edge == .trailing
+    let thickness = Self.handleThickness
+    return Color.clear
+      .contentShape(Rectangle())
+      .overlay(
+        Capsule()
+          .fill(Color(.dolphinTint))
+          .frame(width: isTrailing ? 5 : Self.gripLength, height: isTrailing ? Self.gripLength : 5)
+      )
+      .frame(width: isTrailing ? thickness : size.width - thickness, height: isTrailing ? size.height - thickness : thickness)
+      .position(x: isTrailing ? size.width - thickness / 2 : size.width / 2,
+                y: isTrailing ? size.height / 2 : size.height - thickness / 2)
+      .gesture(
+        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+          .updating($activeDrag) { drag, state, _ in
+            state = ActiveDrag(edge: edge, travel: isTrailing ? drag.translation.width : drag.translation.height)
+          }
+          .onEnded { drag in
+            let travel = isTrailing ? drag.translation.width : drag.translation.height
+            let final = DSUTouchAreaGeometry.resized(base, dragging: edge, by: travel, in: container)
+            var sizes = DSUTouchAreaSizes(storage: storage)
+            sizes.set(DSUTouchAreaGeometry.fraction(of: final, in: container), layout: layout,
+                      landscape: DSUTouchAreaGeometry.isLandscape(container))
+            storage = sizes.storage
+          }
+      )
+      .accessibilityLabel(isTrailing ? L("Touch area right edge") : L("Touch area bottom edge"))
+      .accessibilityHint(L("Drag to resize the touch area"))
   }
 }
 

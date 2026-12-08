@@ -130,4 +130,36 @@ final class DSUAdvertTests: XCTestCase {
     let added = try XCTUnwrap(DSUDiscoveryBrowser.upserting(row("Ann's iPhone", controller: true), into: rows))
     XCTAssertEqual(added.map(\.name), ["Joe's iPhone", "Desk PC", "Ann's iPhone"])
   }
+
+  // MARK: Control port
+
+  func test_controlPort_isReadFromTheCtlKey() {
+    var txt = txtData(DSUAdvert(pid: "P1", name: "N", deviceType: "iPhone", isController: true))
+    XCTAssertNil(DSUAdvert.parse(txt)?.controlPort)
+
+    txt["ctl"] = Data("51234".utf8)
+    XCTAssertEqual(DSUAdvert.parse(txt)?.controlPort, 51234)
+  }
+
+  func test_controlPort_thatIsNotAPort_isLeftOut() {
+    var txt = txtData(DSUAdvert(pid: "P1", name: "N", deviceType: "iPhone", isController: true))
+    for bad in ["", "0", "65536", "-4", "port", "80.5"] {
+      txt["ctl"] = Data(bad.utf8)
+      let advert = DSUAdvert.parse(txt)
+      XCTAssertNotNil(advert, "the rest of the record still counts")
+      XCTAssertNil(advert?.controlPort, bad)
+    }
+  }
+
+  /// The phone publishes `ctl` apart from its identity (`DSUServerBridge.setControlPort`).
+  func test_txtRecord_doesNotCarryTheControlPort() {
+    let advert = DSUAdvert(pid: "P1", name: "N", deviceType: "iPhone", isController: true, controlPort: 4000)
+    XCTAssertNil(advert.txtRecord()["ctl"])
+  }
+
+  func test_adverts_thatDifferOnlyInTheControlPort_areDifferent() {
+    let without = DSUAdvert(pid: "P1", name: "N", deviceType: "iPhone", isController: true)
+    let with = DSUAdvert(pid: "P1", name: "N", deviceType: "iPhone", isController: true, controlPort: 4000)
+    XCTAssertNotEqual(without, with)
+  }
 }

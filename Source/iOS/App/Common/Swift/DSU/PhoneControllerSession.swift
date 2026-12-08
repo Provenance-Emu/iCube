@@ -148,6 +148,8 @@ enum PhoneControllerSession {
       DSUServerBridge.stop()
       if !DSUServerBridge.start(onPort: port) { startDSUServerIfNeeded() }
     }
+    // The link listener publishes its port (`ctl`) in the same Bonjour record once it is up.
+    PhoneLinkServer.shared.start()
     log.notice("Phone controller session began; DSU server running: \(DSUServerBridge.isRunning(), privacy: .public)")
     Presentation.shared.isActive = true
   }
@@ -156,6 +158,8 @@ enum PhoneControllerSession {
   /// the user's settings come back.
   static func end(defaults: UserDefaults = .standard, pointerMode: PointerModeAccess = .live) {
     let snapshot = Snapshot.load(from: defaults)
+    PhoneLinkServer.shared.stop()
+    DSUServerBridge.setButtonsMuted(forClient: nil)
     if stopsServerOnEnd(snapshot: snapshot) {
       DSUServerBridge.stop()
       log.notice("Phone controller session ended; DSU server stopped")
@@ -211,6 +215,8 @@ enum PhoneControllerSession {
   static func approve(address: String) {
     let ip = bareIP(address)
     DSUServerBridge.setSessionClient(ip, allowed: true)
+    // The link follows the TV the session sends to: an earlier TV loses it now.
+    if let earlier = approvedTV, earlier != ip { PhoneLinkServer.shared.dropPeer(ip: earlier) }
     approvedTV = ip
     DSUServerBridge.setRestrictToClient(ip)
   }
@@ -218,7 +224,16 @@ enum PhoneControllerSession {
   static func block(address: String) {
     let ip = bareIP(address)
     DSUServerBridge.setSessionClient(ip, allowed: false)
+    PhoneLinkServer.shared.dropPeer(ip: ip)
     if approvedTV == ip { approvedTV = nil }
+  }
+
+  /// Whether the device at `ip` may hold the phone and TV link: permitted for this session, and
+  /// the TV the user approved last when there is one. An earlier TV stays permitted for input it
+  /// is no longer sent, but it does not get the link back.
+  static func mayLink(ip: String) -> Bool {
+    guard DSUServerBridge.sessionApprovalMode(), DSUServerBridge.isClientPermitted(ip) else { return false }
+    return approvedTV.map { $0 == ip } ?? true
   }
 
   /// The controller screen re-applies the user's stored target whenever it appears (also on the

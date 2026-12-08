@@ -15,6 +15,7 @@ struct DSUAdvert: Equatable {
     static let name = "name"
     static let deviceType = "dt"
     static let role = "role"
+    static let controlPort = "ctl"
   }
 
   private static let controllerRole = "controller"
@@ -26,6 +27,10 @@ struct DSUAdvert: Equatable {
   let deviceType: String
   /// Whether the phone is on its controller screen and wants to be a pad.
   let isController: Bool
+  /// The TCP port of the phone and TV link (`PhoneLinkServer`), the record's `ctl` key. The phone
+  /// publishes it apart from its identity (`DSUServerBridge.setControlPort`), once its listener is
+  /// up; a third-party DSU server has none.
+  var controlPort: Int?
 
   func txtRecord() -> [String: String] {
     var record = [
@@ -50,6 +55,7 @@ struct DSUAdvert: Equatable {
     return DSUAdvert(pid: pid,
                      name: name,
                      deviceType: string(Key.deviceType) ?? "",
-                     isController: string(Key.role) == controllerRole)
+                     isController: string(Key.role) == controllerRole,
+                     controlPort: string(Key.controlPort).flatMap(Int.init).flatMap { (1 ... 65535).contains($0) ? $0 : nil })
   }
 }

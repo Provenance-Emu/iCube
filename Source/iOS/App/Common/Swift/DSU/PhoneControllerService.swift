@@ -51,7 +51,11 @@ struct LiveDSUConfigWriter: DSUConfigWriting {
 /// left behind by a crash is removed at the next launch, before any phone is confirmed again.
 @MainActor
 final class PhoneControllerService: ObservableObject {
-  static let shared = PhoneControllerService(writer: LiveDSUConfigWriter())
+  static let shared = PhoneControllerService(writer: LiveDSUConfigWriter(),
+                                             link: {
+                                               PhoneLinkRouter.shared.start()
+                                               PhoneLinkClient.shared.sync($0)
+                                             })
 
   /// pid -> the row this service added (description, address, port).
   static let ownedEntriesKey = "dsu_phone_controller_entries"
@@ -67,6 +71,11 @@ final class PhoneControllerService: ObservableObject {
   private let writer: DSUConfigWriting
   private let defaults: UserDefaults
   private let now: () -> Date
+  /// Told which phones to keep a link with (`PhoneLinkClient.sync`) whenever that list changes.
+  private let link: @MainActor ([PhoneLinkTarget]) -> Void
+  private var linkTargets: [PhoneLinkTarget] = []
+  /// Between `stop()` and the next `start()`: nothing is linked, whatever a late browse result says.
+  private var isStopped = false
   private var state = PhoneConnectorState()
   private var servers: [DSUDiscoveredServer] = []
   private var didRemoveEntriesLeftByAnEarlierLaunch = false
@@ -76,10 +85,12 @@ final class PhoneControllerService: ObservableObject {
   private var tick: Timer?
 
   /// Side-effect free: nothing is read from or written to the core until `start()`.
-  init(writer: DSUConfigWriting, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
+  init(writer: DSUConfigWriting, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
+       link: @escaping @MainActor ([PhoneLinkTarget]) -> Void = { _ in }) {
     self.writer = writer
     self.defaults = defaults
     self.now = now
+    self.link = link
     state.owned = Self.ownedEntries(in: defaults)
   }
 
@@ -88,6 +99,7 @@ final class PhoneControllerService: ObservableObject {
   /// Scene became active. Browsing restarts from an empty list, so phones already connected get a
   /// fresh grace to be found again instead of being dropped and re-added.
   func start() {
+    isStopped = false
     Self.log.notice("Phone controller service started (browsing for phones)")
     removeEntriesLeftByAnEarlierLaunch()
     let stamp = now()
@@ -122,6 +134,8 @@ final class PhoneControllerService: ObservableObject {
     tick = nil
     browser?.stop()
     pendingPrompt = nil
+    isStopped = true
+    setLinkTargets([])
   }
 
   /// Once per launch: the rows an earlier launch added are removed, so every phone is confirmed again.
@@ -182,6 +196,24 @@ final class PhoneControllerService: ObservableObject {
     let actions = PhoneControllerConnector.actions(servers: phones.map(Self.storable), entries: writer.entries(),
                                                    state: state, now: stamp)
     apply(actions, phones: phones)
+    // A browse result that arrives after `stop()` must not link phones again.
+    setLinkTargets(isStopped ? [] : Self.linkTargets(phones: phones, owned: state.owned))
+  }
+
+  /// The phones to link with: advertising now with a `ctl` port, and added by this service, which
+  /// only happens after the user allowed them on the TV. The phone still refuses the connection
+  /// until its own user approves this TV.
+  static func linkTargets(phones: [DSUDiscoveredServer], owned: [String: DSUEntry]) -> [PhoneLinkTarget] {
+    phones.compactMap { phone in
+      guard let advert = phone.advert, let port = advert.controlPort, owned[advert.pid] != nil else { return nil }
+      return PhoneLinkTarget(pid: advert.pid, host: phone.address, port: port)
+    }
+  }
+
+  private func setLinkTargets(_ targets: [PhoneLinkTarget]) {
+    guard targets != linkTargets else { return }
+    linkTargets = targets
+    link(targets)
   }
 
   // MARK: Executor
@@ -290,7 +322,8 @@ final class PhoneControllerService: ObservableObject {
       .filter { !$0.isEmpty }.joined(separator: " ")
     var copy = server
     copy.advert = DSUAdvert(pid: advert.pid, name: cleaned.isEmpty ? "iPhone" : cleaned,
-                            deviceType: advert.deviceType, isController: advert.isController)
+                            deviceType: advert.deviceType, isController: advert.isController,
+                            controlPort: advert.controlPort)
     return copy
   }
 }
