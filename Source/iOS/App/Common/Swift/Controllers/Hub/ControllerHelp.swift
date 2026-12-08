@@ -57,7 +57,7 @@ enum PlayerScreenHelp {
     case .motion:
       return onTouchscreen
         ? L("Shake, Pointer, Tilt and Swing move the Wii Remote through the air. On the Touchscreen the app drives the pointer: set it under Pointer & Motion.")
-        : L("Shake, Pointer, Tilt and Swing move the Wii Remote through the air. Bind each direction to a stick or a button to act it out.")
+        : L("Shake, Pointer, Tilt and Swing move the Wii Remote through the air. Shake, Tilt and Swing rows can follow the controller's own motion or a button; bind each Pointer direction to a stick or a button.")
     }
   }
 

@@ -158,6 +158,11 @@ enum PlayerScreenModelBuilder {
         let title = ControlCategory.title(for: row)
         let isArmed = state.armedControlID == row.id
         let isEnabled = state.canCapture && (!state.isCapturing || isArmed)
+        if let gesture = MotionGesture.gesture(for: row) {
+          return motionRow(
+            row, gesture: gesture, title: title, isArmed: isArmed, isEnabled: isEnabled, family: family, state: state,
+            actions: actions)
+        }
         return MenuItem(
           id: captureRowID(row), title: title,
           role: .custom(AnyView(CaptureRowView(
@@ -171,6 +176,47 @@ enum PlayerScreenModelBuilder {
       sections.append(MenuSection(id: "buttons-\(category.id)", header: category.title, items: [help] + captureRows))
     }
     return sections
+  }
+
+  /// A Shake, Tilt or Swing row: a picker of what drives it, not a capture (`MotionGesture`). The
+  /// same id as a capture row, so an armed "Press a button…" locks the screen to it the same way.
+  /// A device without an accelerometer gets no gesture choice, and the row says why.
+  private static func motionRow(
+    _ row: RemapControlRow, gesture: MotionGesture, title: String, isArmed: Bool, isEnabled: Bool, family: DeviceFamily,
+    state: PlayerScreenState, actions: PlayerScreenActions
+  ) -> MenuItem {
+    let selected = MotionRowChoice.selected(row: row, gesture: gesture, accelerometer: state.accelerometer, isArmed: isArmed)
+    let options = MotionRowChoice.options(selected: selected, hasAccelerometer: state.accelerometer != nil)
+    let label = { (choice: MotionRowChoice) -> String in
+      switch choice {
+      case .gesture: return gesture.title
+      case .button: return L("Press a button…")
+      case .current: return BindingDisplay.text(for: row.expression, family: family)
+      case .unbound: return L("Not bound")
+      }
+    }
+    return MenuItem(
+      id: captureRowID(row), title: title,
+      subtitle: state.canCapture && state.accelerometer == nil ? MotionGesture.unavailableReason : nil,
+      role: .picker(
+        options: options.map { (label($0), AnyHashable($0)) },
+        selection: Binding(
+          get: { AnyHashable(selected) },
+          set: { picked in
+            guard let choice = picked.base as? MotionRowChoice, choice != selected else { return }
+            switch choice {
+            case .gesture:
+              if let accelerometer = state.accelerometer { actions.setBinding(row, gesture.expression(accelerometer)) }
+            case .button:
+              actions.toggleCapture(row)
+            case .current:
+              // Only reachable from an armed capture: cancel it and keep the binding.
+              if isArmed { actions.toggleCapture(row) }
+            case .unbound:
+              actions.clearBinding(row)
+            }
+          })),
+      isEnabled: isEnabled, isCompactOnTV: true)
   }
 
   static func helpID(_ category: ControlCategory) -> String { "help-\(category.id)" }

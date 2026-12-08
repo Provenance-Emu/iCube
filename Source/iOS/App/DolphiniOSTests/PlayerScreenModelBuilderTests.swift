@@ -43,7 +43,8 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
       expressionDestination: { _ in AnyView(EmptyView()) },
       advancedMotionDestination: { AnyView(EmptyView()) },
       stickFeelDestination: { AnyView(EmptyView()) },
-      setPointerSourceOverride: { recorder.calls.append("pointer-source:\($0?.rawValue ?? "auto")") })
+      setPointerSourceOverride: { recorder.calls.append("pointer-source:\($0?.rawValue ?? "auto")") },
+      setBinding: { recorder.calls.append("bind:\($0.id)=\($1)") })
   }
 
   private func pad(_ qualifier: String, _ name: String, gyro: Bool = false) -> ConnectedPadState {
@@ -545,6 +546,71 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
     XCTAssertNil(model.item(id: "buttons-hint"))
     XCTAssertEqual(model.item(id: "control-gcPad-0-0")?.isEnabled, true)
     XCTAssertEqual(model.item(id: "device")?.badge, "Pad C")
+  }
+
+  // MARK: Motion rows (Shake, Tilt, Swing): a picker, not a capture
+
+  private static let accelInputs = ["Accel Left", "Accel Right", "Accel Forward", "Accel Back", "Accel Up", "Accel Down"]
+
+  /// Wii Remote 1 on a connected pad with its Shake (group 2), Pointer (3) and Tilt (4) rows.
+  private func motionScreen(_ qualifier: String, name: String, inputs: [String], shake: String = "") -> PlayerScreenState {
+    var screen = state(.wiiRemote, device: qualifier, pads: [pad(qualifier, name)])
+    screen.controls = [
+      RemapControlRow(owner: .wiimote, groupId: 2, index: 0, name: "X", expression: shake),
+      RemapControlRow(owner: .wiimote, groupId: 3, index: 0, name: "Up", expression: ""),
+      RemapControlRow(owner: .wiimote, groupId: 4, index: 0, name: "Forward", expression: ""),
+      RemapControlRow(owner: .wiimote, groupId: 4, index: 4, name: "Modifier", expression: ""),
+    ]
+    screen.accelerometer = MotionGesture.Accelerometer(inputs: inputs)
+    return screen
+  }
+
+  func test_motionRows_arePickers_pointerAndModifierStayCaptureRows() {
+    let model = make(motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs))
+    XCTAssertEqual(optionTitles(model.item(id: "control-wiimote-2-0")), ["Shake the controller", "Press a button…", "Not bound"])
+    XCTAssertEqual(optionTitles(model.item(id: "control-wiimote-4-0")), ["Tilt the controller", "Press a button…", "Not bound"])
+    XCTAssertNil(model.item(id: "control-wiimote-2-0")?.subtitle)
+    for id in ["control-wiimote-3-0", "control-wiimote-4-4"] {
+      guard case .custom = model.item(id: id)?.role else { return XCTFail("\(id) is a capture row") }
+    }
+  }
+
+  func test_motionRow_gestureWritesItsExpression_buttonArmsCapture_notBoundClears() {
+    let recorder = Recorder()
+    let screen = motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs, shake: "`R Shoulder`")
+    let item = { self.make(screen, recorder).item(id: "control-wiimote-2-0") }
+    XCTAssertEqual(optionTitles(item()), ["Shake the controller", "Press a button…", "R1", "Not bound"])
+
+    select(AnyHashable(MotionRowChoice.gesture), on: item())
+    select(AnyHashable(MotionRowChoice.button), on: item())
+    select(AnyHashable(MotionRowChoice.unbound), on: item())
+    select(AnyHashable(MotionRowChoice.current), on: item())
+
+    let shake = MotionGesture.Accelerometer(inputs: Self.accelInputs).map(MotionGesture.shake.expression) ?? ""
+    XCTAssertEqual(recorder.calls, ["bind:wiimote-2-0=\(shake)", "capture:wiimote-2-0", "clear:wiimote-2-0"],
+                   "picking what the row already holds writes nothing")
+  }
+
+  /// A pad without motion sensors: no gesture choice, and the row says why.
+  func test_motionRow_withoutAnAccelerometer_offersAButtonOnly_andSaysWhy() {
+    let model = make(motionScreen(Self.xbox, name: "Xbox Wireless Controller", inputs: ["Button A"]))
+    XCTAssertEqual(optionTitles(model.item(id: "control-wiimote-2-0")), ["Press a button…", "Not bound"])
+    XCTAssertEqual(model.item(id: "control-wiimote-2-0")?.subtitle, MotionGesture.unavailableReason)
+    XCTAssertEqual(model.item(id: "control-wiimote-4-0")?.subtitle, MotionGesture.unavailableReason)
+    XCTAssertNil(model.item(id: "control-wiimote-3-0")?.subtitle, "a Pointer row is not a gesture row")
+  }
+
+  /// An armed "Press a button…" locks the screen to the motion row, as a capture row's does.
+  func test_armedMotionRow_isTheOnlyEnabledRow_andShowsPressAButton() {
+    var screen = motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs)
+    screen.armedControlID = "wiimote-2-0"
+    let recorder = Recorder()
+    let model = make(screen, recorder)
+    XCTAssertEqual(model.focusableIDs, ["control-wiimote-2-0"])
+    guard case .picker(_, let selection) = model.item(id: "control-wiimote-2-0")?.role else { return XCTFail("not a picker") }
+    XCTAssertEqual(selection.wrappedValue, AnyHashable(MotionRowChoice.button))
+    selection.wrappedValue = AnyHashable(MotionRowChoice.button)
+    XCTAssertEqual(recorder.calls, [], "picking it again does not cancel the capture")
   }
 
   // MARK: Profile and Wii rows
