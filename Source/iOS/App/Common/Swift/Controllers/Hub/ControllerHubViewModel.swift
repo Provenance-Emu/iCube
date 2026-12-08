@@ -89,6 +89,7 @@ struct LiveControllerHubReader: ControllerHubReading {
         isCharging: battery?.batteryState == .charging,
         playerLabel: controller.playerIndex == .indexUnset ? nil : "P\(controller.playerIndex.rawValue + 1)",
         hasGyro: controller.motion?.hasRotationRate == true,
+        hasAccelerometer: controller.motion != nil,
         hasLight: controller.light != nil,
         hasTouchpad: controller.supportsTouchpad,
         isMenuRemote: controller.isMenuRemote)

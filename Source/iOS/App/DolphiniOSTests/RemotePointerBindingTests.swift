@@ -5,8 +5,9 @@ import XCTest
 
 @testable import iCube
 
-/// The Siri Remote pointer: `GyroPointerIntegrator` (pure) and `RemotePointerBinding` (bind,
-/// unbind, recenter and the per-sample writes, through a recording writer).
+/// The Siri Remote pointer: `GyroPointerIntegrator` (pure) and `RemotePointerBinding` (activation,
+/// recenter and the per-sample writes, through a recording writer). The binding itself is
+/// `SourceBindingReconciler`'s.
 final class GyroPointerIntegratorTests: XCTestCase {
   private func integrate(
     _ integrator: inout GyroPointerIntegrator, h: Double = 0, v: Double = 0, dt: TimeInterval = 0.01,
@@ -92,8 +93,6 @@ final class RemotePointerBindingTests: XCTestCase {
   private final class RecordingWriter: RemotePointerWriting {
     var calls: [String] = []
     var lastIR: [TCButtonType: Float] = [:]
-    func bind(wiimote: Int) { calls.append("bind \(wiimote)") }
-    func unbind(wiimote: Int) { calls.append("unbind \(wiimote)") }
     func writeIR(_ writes: [TCButtonType: Float]) {
       calls.append("ir")
       lastIR = writes
@@ -108,45 +107,32 @@ final class RemotePointerBindingTests: XCTestCase {
     return snapshot
   }
 
-  func test_remoteSource_bindsWiiRemote1_andCentresTheCursor() {
+  func test_activating_centresTheCursor() {
     let writer = RecordingWriter()
     let binding = RemotePointerBinding(writer: writer)
-    binding.apply(source: .remoteGyro)
+    binding.setActive(true)
     XCTAssertTrue(binding.isActive)
-    XCTAssertEqual(writer.calls, ["bind 1", "unbind 2", "unbind 3", "unbind 4", "ir"])
+    XCTAssertEqual(writer.calls, ["ir"])
     XCTAssertEqual(writer.lastIR, GyroPointerMath.irCursorWrites(horizontal: 0, vertical: 0))
   }
 
-  /// Any other source removes the binding (the bridge removes only its own exact expressions).
-  /// A stashed pad mapping restored onto Wii Remotes 2-4 may still carry the rows; they always lose them.
-  func test_everyApply_clearsTheBindingFromWiiRemotes2Through4() {
-    for source in [PointerSource.remoteGyro, .padGyro(padName: "DS"), .none] {
-      let writer = RecordingWriter()
-      RemotePointerBinding(writer: writer).apply(source: source)
-      XCTAssertEqual(writer.calls.filter { $0.hasPrefix("unbind ") && $0 != "unbind 1" }, ["unbind 2", "unbind 3", "unbind 4"], "\(source)")
-    }
+  func test_stayingInactive_writesNothing() {
+    let writer = RecordingWriter()
+    RemotePointerBinding(writer: writer).setActive(false)
+    XCTAssertTrue(writer.calls.isEmpty)
   }
 
-  func test_otherSources_unbind() {
-    for source in [PointerSource.padGyro(padName: "DS"), .padTouchpad(padName: "DS"), .none] {
-      let writer = RecordingWriter()
-      RemotePointerBinding(writer: writer).apply(source: source)
-      XCTAssertEqual(writer.calls, ["unbind 1", "unbind 2", "unbind 3", "unbind 4"], "\(source)")
-    }
-  }
-
-  /// Applying the same source again rewrites the binding (a profile load may have cleared it) but
-  /// keeps the cursor where it is.
-  func test_reapplying_rebindsWithoutRecentring() {
+  /// Every reconcile says "active" again; the cursor stays where it is.
+  func test_activatingAgain_doesNotRecentre() {
     let writer = RecordingWriter()
     let binding = RemotePointerBinding(writer: writer)
-    binding.apply(source: .remoteGyro)
+    binding.setActive(true)
     binding.handleRotation(x: 0, y: 0, z: 0, at: 1, settings: settings)
     binding.handleRotation(x: 1, y: 0, z: 0, at: 1.05, settings: settings)
     let before = binding.integrator
     writer.calls.removeAll()
-    binding.apply(source: .remoteGyro)
-    XCTAssertEqual(writer.calls, ["bind 1", "unbind 2", "unbind 3", "unbind 4"])
+    binding.setActive(true)
+    XCTAssertTrue(writer.calls.isEmpty)
     XCTAssertEqual(binding.integrator, before)
   }
 
@@ -156,13 +142,13 @@ final class RemotePointerBindingTests: XCTestCase {
     binding.handleRotation(x: 1, y: 0, z: 0, at: 1, settings: settings)
     XCTAssertTrue(writer.calls.isEmpty, "inactive: the remote's motion goes nowhere")
 
-    binding.apply(source: .remoteGyro)
+    binding.setActive(true)
     binding.handleRotation(x: 0, y: 0, z: 0, at: 1, settings: settings)
     binding.handleRotation(x: 1, y: 0, z: 0, at: 1.05, settings: settings)
     XCTAssertEqual(binding.integrator.vertical, 0.05 * GyroPointerIntegrator.unitsPerRadian, accuracy: 1e-9)
     XCTAssertEqual(writer.lastIR, binding.integrator.irWrites)
 
-    binding.apply(source: .none)
+    binding.setActive(false)
     XCTAssertFalse(binding.isActive)
     XCTAssertEqual(binding.integrator, GyroPointerIntegrator(), "switching off recentres")
   }
@@ -171,7 +157,7 @@ final class RemotePointerBindingTests: XCTestCase {
   func test_recenter() {
     let writer = RecordingWriter()
     let binding = RemotePointerBinding(writer: writer)
-    binding.apply(source: .remoteGyro)
+    binding.setActive(true)
     binding.handleRotation(x: 0, y: 0, z: 0, at: 1, settings: settings)
     binding.handleRotation(x: 0, y: 0, z: -1, at: 1.05, settings: settings)
     XCTAssertGreaterThan(binding.integrator.horizontal, 0)

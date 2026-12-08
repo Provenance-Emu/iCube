@@ -137,6 +137,9 @@ struct ConnectedPadState: Equatable {
   /// backend expose its `Gyro …` inputs (MFiController.mm:189-198), so only then can it drive the
   /// Wii pointer. Defaulted so existing memberwise inits compile.
   var hasGyro: Bool = false
+  /// The pad reports motion at all (`GCController.motion != nil`): the MFi backend exposes its
+  /// `Accel …` inputs, so it can tilt and shake.
+  var hasAccelerometer = false
   /// The pad has an LED light bar (`GCController.light`).
   var hasLight: Bool = false
   /// The pad has a touchpad (`GCController.supportsTouchpad`: DualSense, DualShock 4).

@@ -509,9 +509,9 @@ final class ControllerManager: NSObject, ObservableObject {
     let clearedRemoteSlots = assignmentService.reconcile(
       ControllerStateStore.shared.snapshot(), pinned: pinnedSlots, autoAssign: autoAssign)
     for slot in clearedRemoteSlots { unpin(slot.system, player: slot.playerZeroBased) }
-    // After every assign and profile load the pass may have made: a load clears the remote pointer's
-    // IR binding, and binding it first would keep `assign` from loading a pad's default profile.
-    Self.refreshRemotePointer()
+    // After every assign and profile load the pass may have made: a load puts the profile's own
+    // rows back over the source bindings.
+    PlayerSourcesLive.refreshOnMain()
 
     syncPlayerIndices()
     NotificationCenter.default.post(name: Self.assignmentsChanged, object: nil)
@@ -526,16 +526,35 @@ final class ControllerManager: NSObject, ObservableObject {
     let clearedRemoteSlots = assignmentService.prepareForBoot(state, pinned: pinnedSlots)
     TVControllerMappingBridge.repairSavedTouchscreenTriforceBindings()
     for slot in clearedRemoteSlots { unpin(slot.system, player: slot.playerZeroBased) }
-    Self.refreshRemotePointer()
+    PlayerSourcesLive.refreshOnMain()
   }
 
-  /// `RemotePointerBinding.refresh()`, now when on the main thread (every caller today), else queued
-  /// there: the binding reads main-actor state.
-  private static func refreshRemotePointer() {
-    if Thread.isMainThread {
-      MainActor.assumeIsolated { RemotePointerBinding.shared.refresh() }
-    } else {
-      DispatchQueue.main.async { MainActor.assumeIsolated { RemotePointerBinding.shared.refresh() } }
+  /// Makes a phone its own player or attaches it to one (input routing redesign; the TV's player
+  /// screen and the phone link both call it). Remembered per phone `pid`.
+  ///
+  /// - `.attached(toWiimote:)`: the phone gives up the Wii Remote it holds, if any, and feeds that
+  ///   player's pointer and motion (which roles: `PlayerSourcesLive.setSourceChoice`).
+  /// - `.player(wiimote:)`: the phone takes that Wii Remote, or the first free one for nil.
+  func setPhoneRole(_ role: PhoneRole, pid: String) {
+    PhoneRoleStore().setRole(role, pid: pid)
+    let connected = TVControllerMappingBridge.allQualifiedDevices() as [String]
+    guard let phone = ControllerStateStore.phoneDevices(connected: connected).first(where: { $0.pid == pid }) else {
+      return
+    }
+    let held = (1 ... 4).first { defaultDeviceQualifier(forWiimote: $0) == phone.qualifier }
+    switch role {
+    case .attached:
+      if let held { clearDefaultDevice(forWiimote: held) }
+      reconcile(autoAssign: false)
+    case .player(let wiimote):
+      if let wiimote, wiimote != held {
+        if let held { clearDefaultDevice(forWiimote: held) }
+        assignmentService.assign(qualifier: phone.qualifier, toPlayer: wiimote - 1, system: .wii)
+        pin(.wii, player: wiimote - 1)
+        reconcile(autoAssign: false)
+      } else {
+        reconcile(autoAssign: held == nil)
+      }
     }
   }
 
