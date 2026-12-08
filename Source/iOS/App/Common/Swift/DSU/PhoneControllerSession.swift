@@ -148,6 +148,8 @@ enum PhoneControllerSession {
       DSUServerBridge.stop()
       if !DSUServerBridge.start(onPort: port) { startDSUServerIfNeeded() }
     }
+    // The link listener publishes its port (`ctl`) in the same Bonjour record once it is up.
+    PhoneLinkServer.shared.start()
     log.notice("Phone controller session began; DSU server running: \(DSUServerBridge.isRunning(), privacy: .public)")
     Presentation.shared.isActive = true
   }
@@ -156,6 +158,8 @@ enum PhoneControllerSession {
   /// the user's settings come back.
   static func end(defaults: UserDefaults = .standard, pointerMode: PointerModeAccess = .live) {
     let snapshot = Snapshot.load(from: defaults)
+    PhoneLinkServer.shared.stop()
+    DSUServerBridge.setButtonsMuted(false)
     if stopsServerOnEnd(snapshot: snapshot) {
       DSUServerBridge.stop()
       log.notice("Phone controller session ended; DSU server stopped")
@@ -218,6 +222,7 @@ enum PhoneControllerSession {
   static func block(address: String) {
     let ip = bareIP(address)
     DSUServerBridge.setSessionClient(ip, allowed: false)
+    PhoneLinkServer.shared.dropPeer(ip: ip)
     if approvedTV == ip { approvedTV = nil }
   }
 

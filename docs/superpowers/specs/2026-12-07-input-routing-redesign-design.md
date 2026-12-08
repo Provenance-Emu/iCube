@@ -269,3 +269,54 @@ sizes, dead-zone and smoothing constants for the Siri Remote touch pointer.
 - Nunchuk motion defaults to Off; Mirror buttons defaults to on when attached.
 - No on-TV text editing of profiles.
 - A source feeds one player at a time.
+
+## Link protocol (project 2, as built)
+
+Code: `Source/iOS/App/Common/Swift/DSU/PhoneLinkProtocol.swift` (messages and framing),
+`PhoneLinkServer.swift` (phone), `PhoneLinkClient.swift` (TV).
+
+**Transport.** TCP over IPv4. The phone listens on a port the system picks and publishes it as
+`ctl=<port>` in its `_dolphin-dsu._udp` TXT record, beside the keys it already had. The TV
+connects to that port at the phone's DSU address once the user has allowed the phone on the TV.
+The phone keeps a connection only when it comes from the address its own user approved for DSU
+input in this session; any other is closed with nothing sent, and the TV tries again every two
+seconds. One TV is linked at a time.
+
+**Framing.** One JSON object per line, UTF-8, ending in `\n`. A line longer than 16 KiB closes
+the connection. Every object carries `v` (protocol version, now `1`) and `t` (type). All other
+keys are optional. A reader ignores a type or key it does not know, and drops a value it cannot
+read while keeping the rest of the message. A higher `v` is read the same way (later versions
+only add); an object with no integer `v` of 1 or more is dropped.
+
+**Order.** Each side sends `hello` first. The phone follows with `phoneState`; the TV, once it
+has the phone's `hello`, with `tvSettings` and the phone's `role` if it has one. The TV closes
+the connection if the `hello` carries a `pid` other than the one in the Bonjour record.
+
+| `t` | Direction | Keys |
+|---|---|---|
+| `hello` | both | `app` (version string), `name` (device name), `pid` (phone only: its Bonjour `pid`), `caps` (phone only: array of `buttons`, `gyro`, `accel`, `touch`) |
+| `phoneState` | phone to TV | `layout` (`appleVirtual`, `gc`, `wii`, `pointer`), `ext` (`classic` or empty), `sideways` (bool), `pointer` (`gyro`, `touchFollow`, `touchDrag`), `mirror` (bool) |
+| `setPhone` | TV to phone | any `phoneState` key; only the keys to change |
+| `role` | TV to phone | `player` (1 to 4), `mode` (`attached` or `player`), `feeds` (array of `buttons`, `pointer`, `remoteMotion`, `nunchukMotion`) |
+| `setRole` | phone to TV | the `role` keys; a key left out leaves that part to the TV |
+| `tvSettings` | TV to phone | `sens` (pointer sensitivity, a multiplier), `invertX`, `invertY` (bool), `game` (the running game's title, empty when none) |
+| `setTV` | phone to TV | `sens`, `invertX`, `invertY`; `recenter` (`true` recenters the pointer now); only the keys to change |
+
+`layout`, `ext` and `sideways` use the same values as the TXT record's keys of those names. The
+TV answers every `setTV` with a fresh `tvSettings` to all linked phones. `sens` outside the TV's
+own range (0.5 to 3) is brought into it.
+
+**TV settings behind `setTV`.** `sens` is `motion_gyro_pointer_sensitivity`, `invertX` is
+`motion_invert_roll`, `invertY` is `motion_invert_pitch` (`MotionSettings`), the same values the
+player screen's Pointer & Motion rows edit. `recenter` posts `DOLRecenterPointer`.
+
+**What project 1 calls.** `PhoneLinkClient.shared`:
+
+- `phones` (published): the linked phones by `pid`, each with its name, capabilities and last
+  `phoneState`. `mirror` there decides whether the reconciler writes the button expressions.
+- `roleRequests` (a publisher) and `requestedRoles` (published, by `pid`): each `setRole`. The
+  store applies it and answers with `sendRole(_:to:)`.
+- `sendRole(_:to:)`: tells a phone what it is. Call it whenever a phone's assignment changes; it
+  is kept and sent again when the phone links again.
+- `changePhone(_:on:)`: sends `setPhone`.
+- `broadcastSettings()`: call after the TV changes one of the three settings itself.

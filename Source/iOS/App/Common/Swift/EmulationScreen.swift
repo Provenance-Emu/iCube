@@ -1106,6 +1106,8 @@ struct EmulationScreen: View {
       #if canImport(ActivityKit)
       GameActivityManager.start(gameId: game.gameID, title: game.title, subtitle: game.makerLong, isPaused: TVEmulationBridge.isPaused())
       #endif
+      // A linked phone shows what is being played.
+      PhoneLinkClient.shared.setGameTitle(game.title)
       // Start elapsed timer
       timer?.invalidate()
       timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
@@ -1185,6 +1187,7 @@ struct EmulationScreen: View {
       #if canImport(ActivityKit)
       GameActivityManager.end()
       #endif
+      PhoneLinkClient.shared.setGameTitle(nil)
       timer?.invalidate()
       timer = nil
       elapsedSeconds = 0

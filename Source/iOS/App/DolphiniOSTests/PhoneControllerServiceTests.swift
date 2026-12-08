@@ -319,4 +319,55 @@ final class PhoneControllerServiceTests: XCTestCase {
     service.refresh(servers: [])
     XCTAssertTrue(writer.rows.isEmpty, "the sanitized row is still the one the service owns")
   }
+
+  // MARK: Phone and TV link
+
+  private func linkedPhone(pid: String, address: String = "192.168.1.20", controlPort: Int?) -> DSUDiscoveredServer {
+    DSUDiscoveredServer(name: pid, address: address, port: 26760,
+                        advert: DSUAdvert(pid: pid, name: pid, deviceType: "iPhone", isController: true,
+                                          controlPort: controlPort))
+  }
+
+  func test_link_waitsForTheUsersAllow_andFollowsTheControlPort() {
+    var synced: [[PhoneLinkTarget]] = []
+    let service = PhoneControllerService(writer: FakeDSUConfigWriter(), defaults: defaults,
+                                         now: { [unowned self] in self.clock }, link: { synced.append($0) })
+
+    service.refresh(servers: [linkedPhone(pid: "P1", controlPort: 5000)])
+    XCTAssertEqual(synced, [], "asked about, not allowed yet")
+
+    service.respond(pid: "P1", allow: true)
+    XCTAssertEqual(synced, [[PhoneLinkTarget(pid: "P1", host: "192.168.1.20", port: 5000)]])
+
+    // The phone's listener came back on another port.
+    service.refresh(servers: [linkedPhone(pid: "P1", controlPort: 5001)])
+    XCTAssertEqual(synced.last, [PhoneLinkTarget(pid: "P1", host: "192.168.1.20", port: 5001)])
+
+    // Nothing changed: the client is not told again.
+    service.refresh(servers: [linkedPhone(pid: "P1", controlPort: 5001)])
+    XCTAssertEqual(synced.count, 2)
+
+    service.respond(pid: "P1", allow: false)
+    XCTAssertEqual(synced.last, [])
+  }
+
+  func test_link_leavesOutAPhoneWithoutAControlPort() {
+    var synced: [[PhoneLinkTarget]] = []
+    let service = PhoneControllerService(writer: FakeDSUConfigWriter(), defaults: defaults,
+                                         now: { [unowned self] in self.clock }, link: { synced.append($0) })
+    service.respond(pid: "OLD", allow: true)
+    service.refresh(servers: [linkedPhone(pid: "OLD", controlPort: nil)])
+    XCTAssertEqual(synced, [], "an older build of the app, or a third-party DSU server")
+  }
+
+  func test_stop_dropsTheLinks() {
+    var synced: [[PhoneLinkTarget]] = []
+    let service = PhoneControllerService(writer: FakeDSUConfigWriter(), defaults: defaults,
+                                         now: { [unowned self] in self.clock }, link: { synced.append($0) })
+    service.respond(pid: "P1", allow: true)
+    service.refresh(servers: [linkedPhone(pid: "P1", controlPort: 5000)])
+    XCTAssertEqual(synced.count, 1)
+    service.stop()
+    XCTAssertEqual(synced.last, [])
+  }
 }

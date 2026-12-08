@@ -81,6 +81,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// published at once, even before a layout is chosen.
 + (void)setIdentity:(NSDictionary<NSString*, NSString*>*)identity;
 
+/// The TCP port of the phone and TV link, the Bonjour TXT record's `ctl` key (see `DSUAdvert`).
+/// 0 takes the key out. Kept apart from the identity keys, so `setIdentity:` leaves it alone.
++ (void)setControlPort:(NSInteger)port;
+
+/// While on, packets carry motion and touch only: buttons, sticks and triggers are sent at rest,
+/// whatever the pad setters hold. For a phone that feeds another player's pointer and motion.
++ (void)setButtonsMuted:(BOOL)muted;
++ (BOOL)buttonsMuted;
+
 /// The Bonjour service name for a device name: at most 63 UTF-8 bytes, cut on a character boundary.
 + (NSString*)bonjourServiceNameForDeviceName:(NSString*)name
     NS_SWIFT_NAME(bonjourServiceName(forDeviceName:));

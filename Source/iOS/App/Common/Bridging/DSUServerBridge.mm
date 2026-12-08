@@ -71,6 +71,9 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
 
   // A send asked for off the main queue is already on its way there.
   std::atomic<bool> _sendQueued;
+
+  // Packets carry motion and touch only (see setButtonsMuted:).
+  std::atomic<bool> _buttonsMuted;
 }
 
 + (instancetype)shared
@@ -320,6 +323,34 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
   {
     [s->_service setTXTRecordData:[NSNetService dataFromTXTRecordDictionary:s->_txt]];
   }
+}
+
++ (void)setControlPort:(NSInteger)port
+{
+  DSUServerBridge* s = [self shared];
+  NSMutableDictionary* txt = [NSMutableDictionary dictionaryWithDictionary:s->_txt ?: @{}];
+  if (port > 0 && port <= 65535)
+    txt[@"ctl"] =
+        [[NSString stringWithFormat:@"%ld", (long)port] dataUsingEncoding:NSUTF8StringEncoding];
+  else
+    [txt removeObjectForKey:@"ctl"];
+  if ([txt isEqualToDictionary:s->_txt ?: @{}])
+    return;
+  s->_txt = [txt copy];
+  if (s->_service)
+  {
+    [s->_service setTXTRecordData:[NSNetService dataFromTXTRecordDictionary:s->_txt]];
+  }
+}
+
++ (void)setButtonsMuted:(BOOL)muted
+{
+  [self shared]->_buttonsMuted.store(muted);
+}
+
++ (BOOL)buttonsMuted
+{
+  return [self shared]->_buttonsMuted.load();
 }
 
 + (NSString*)bonjourServiceNameForDeviceName:(NSString*)name
@@ -976,6 +1007,32 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
   size_t header_and_type_size = sizeof(pd.m_message.header) + sizeof(pd.m_message.message_type);
   memcpy((uint8_t*)&pd.m_message + header_and_type_size,
          (const uint8_t*)&_pad + header_and_type_size, sizeof(pd.m_message) - header_and_type_size);
+  if (_buttonsMuted.load())
+  {
+    // Motion and touch points go out as they are; everything a button, stick or trigger feeds is
+    // sent at rest. The pad state itself is untouched, so unmuting sends what is held now.
+    auto& m = pd.m_message;
+    m.button_states1 = 0;
+    m.button_states2 = 0;
+    m.button_ps = 0;
+    m.button_touch = 0;
+    m.left_stick_x = 128;
+    m.left_stick_y_inverted = 128;
+    m.right_stick_x = 128;
+    m.right_stick_y_inverted = 128;
+    m.button_dpad_left_analog = 0;
+    m.button_dpad_down_analog = 0;
+    m.button_dpad_right_analog = 0;
+    m.button_dpad_up_analog = 0;
+    m.button_square_analog = 0;
+    m.button_cross_analog = 0;
+    m.button_circle_analog = 0;
+    m.button_triangle_analog = 0;
+    m.button_r1_analog = 0;
+    m.button_l1_analog = 0;
+    m.trigger_r2 = 0;
+    m.trigger_l2 = 0;
+  }
   pd.Finish();
   ssize_t sent = sendto(_sock, &pd.m_message, sizeof(pd.m_message), 0, (const struct sockaddr*)dst,
                         sizeof(*dst));
