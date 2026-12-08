@@ -35,9 +35,9 @@ protocol ControllerHubReading {
   func rumbleDestination() -> RumbleDestination
   func connectTakesPlayer1() -> Bool
   func touchOverlayProgrammatic() -> Bool
-  /// Wii Remote 1's pointer source, from its bound device and `pads`. nil leaves the pointer rows
-  /// without a source (test readers that predate it).
-  func pointerSource(wiimote1Qualifier: String, pads: [ConnectedPadState]) -> PointerSourceModel?
+  /// Every Wii Remote's sources, from the bound devices (1-based; "" while off) and `pads`. nil
+  /// leaves the Inputs rows out (test readers that predate it).
+  func playerSources(slotDevices: [Int: String], pads: [ConnectedPadState]) -> PlayerSourcesSnapshot?
   /// Phones advertising as a controller now (tvOS; always empty on iOS, which does not browse for them).
   func advertisingPhones() -> [HubPhone]
   /// Fires when the advertising phones change, so the hub reloads.
@@ -47,7 +47,7 @@ protocol ControllerHubReading {
 extension ControllerHubReading {
   func advertisingPhones() -> [HubPhone] { [] }
   var phoneChanges: AnyPublisher<Void, Never> { Empty().eraseToAnyPublisher() }
-  func pointerSource(wiimote1Qualifier: String, pads: [ConnectedPadState]) -> PointerSourceModel? { nil }
+  func playerSources(slotDevices: [Int: String], pads: [ConnectedPadState]) -> PlayerSourcesSnapshot? { nil }
 }
 
 struct LiveControllerHubReader: ControllerHubReading {
@@ -100,8 +100,8 @@ struct LiveControllerHubReader: ControllerHubReading {
     return pads
   }
 
-  func pointerSource(wiimote1Qualifier: String, pads: [ConnectedPadState]) -> PointerSourceModel? {
-    PointerSourceLive.model(wiimote1Qualifier: wiimote1Qualifier, pads: pads)
+  func playerSources(slotDevices: [Int: String], pads: [ConnectedPadState]) -> PlayerSourcesSnapshot? {
+    PlayerSourcesLive.snapshot(slotDevices: slotDevices, pads: pads)
   }
 
   func advertisingPhones() -> [HubPhone] {
@@ -235,6 +235,15 @@ final class ControllerHubViewModel {
       player.isPinned = reader.isPinned(slot)
       return player
     }
+    let wiiRemotes = players.filter { $0.kind == .wiiRemote }
+    var inputs: [Int: PlayerInputsModel] = [:]
+    if !wiiRemotes.isEmpty, let sources = reader.playerSources(
+      slotDevices: Dictionary(wiiRemotes.map { ($0.port, $0.deviceQualifier) }) { first, _ in first }, pads: pads) {
+      for player in wiiRemotes {
+        inputs[player.port] = PlayerInputsModel.make(
+          snapshot: sources, wiimote: player.port, hasNunchuk: player.wiiExtension == WiimoteSlotOptions.nunchukExtension)
+      }
+    }
     state = ControllerHubState(
       system: system,
       players: players,
@@ -248,8 +257,7 @@ final class ControllerHubViewModel {
       dsuServerCount: reader.dsuServerCount(),
       pointerMode: reader.pointerMode(),
       pointerIsThisGameOnly: reader.pointerIsThisGameOnly(),
-      pointerSource: system == .gamecube ? nil : reader.pointerSource(
-        wiimote1Qualifier: players.first { $0.kind == .wiiRemote && $0.port == 1 }?.deviceQualifier ?? "", pads: pads),
+      inputs: inputs,
       phones: reader.advertisingPhones(),
       backgroundInput: reader.backgroundInput(),
       rumbleDestination: reader.rumbleDestination(),
@@ -365,8 +373,12 @@ final class ControllerHubViewModel {
         AnyView(EmptyView())
         #endif
       },
-      setPointerSourceOverride: { [weak self] kind in
-        self?.writer.setPointerSourceOverride(kind)
+      setSourceChoice: { [weak self] wiimote, role, choice in
+        self?.writer.setSourceChoice(choice, role: role, wiimote: wiimote)
+        self?.reload()
+      },
+      setPhoneRole: { [weak self] pid, role in
+        self?.writer.setPhoneRole(role, pid: pid)
         self?.reload()
       },
       connectPhone: { [weak self] pid in
