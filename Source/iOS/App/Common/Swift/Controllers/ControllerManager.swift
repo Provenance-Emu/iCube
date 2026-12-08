@@ -150,7 +150,7 @@ final class ControllerManager: NSObject, ObservableObject {
   // MARK: Observing / Publishers
 
   private var observers: [NSObjectProtocol] = []
-  /// The DSU devices the core listed when the routing last ran for a device change.
+  /// The DSU devices the core listed when the routing last ran.
   private var knownDSUDevices: Set<String> = []
   private var cancellables = Set<AnyCancellable>()
   private let controllerConnectedSubject = PassthroughSubject<GCController, Never>()
@@ -344,9 +344,7 @@ final class ControllerManager: NSObject, ObservableObject {
     // set of DSU devices reconciles: reconciling can itself refresh the core's device list.
     let onDevicesChanged = NotificationCenter.default.addObserver(forName: .TVControllerDevicesChanged, object: nil, queue: .main) { [weak self] _ in
       guard let self = self else { return }
-      let phones = Set((TVControllerMappingBridge.allQualifiedDevices() as [String]).filter { $0.hasPrefix(SourceDevice.dsuClientPrefix) })
-      guard phones != self.knownDSUDevices else { return }
-      self.knownDSUDevices = phones
+      guard self.connectedDSUDevices() != self.knownDSUDevices else { return }
       self.reconcile()
     }
     // Hardware Menu presses that arrive on the UIPress path (tvOS Siri Remote)
@@ -513,6 +511,10 @@ final class ControllerManager: NSObject, ObservableObject {
   /// the engine after every explicit choice is what made a GameCube assignment also rewrite the
   /// Wii Remotes (and vice versa) and put a connected pad straight back onto a slot the user had
   /// just given to the touchscreen.
+  private func connectedDSUDevices() -> Set<String> {
+    Set((TVControllerMappingBridge.allQualifiedDevices() as [String]).filter { $0.hasPrefix(SourceDevice.dsuClientPrefix) })
+  }
+
   func reconcile(autoAssign: Bool = true) {
     // Re-entrancy guard. Connect used to run auto-assign, which called
     // reconcile, which assigned, which called reconcile again — so one connect
@@ -521,6 +523,9 @@ final class ControllerManager: NSObject, ObservableObject {
     guard !isReconciling else { return }
     isReconciling = true
     defer { isReconciling = false }
+    // Every pass records the phones it routed, whatever started it: a phone the launch pass placed
+    // must still be seen to drop.
+    knownDSUDevices = connectedDSUDevices()
 
     let clearedRemoteSlots = assignmentService.reconcile(
       ControllerStateStore.shared.snapshot(), pinned: pinnedSlots, autoAssign: autoAssign)
