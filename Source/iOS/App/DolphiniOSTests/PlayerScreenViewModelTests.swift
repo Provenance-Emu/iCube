@@ -634,6 +634,17 @@ final class PlayerScreenViewModelTests: XCTestCase {
     XCTAssertNil(model.prompt)
   }
 
+  /// The Apple TV text view asks by itself, then resets without the player screen's prompt.
+  @MainActor
+  func test_resetToDefaultProfile_loadsWithoutAPrompt() {
+    let (reader, io) = boundGameCube()
+    let model = make(reader, io)
+    model.reload()
+    XCTAssertTrue(model.resetToDefaultProfile())
+    XCTAssertEqual(io.writes, ["load:Physical Controller"])
+    XCTAssertNil(model.prompt)
+  }
+
   @MainActor
   func test_reset_cancelLoadsNothing() {
     let (reader, io) = boundGameCube()

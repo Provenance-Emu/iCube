@@ -115,13 +115,12 @@ enum PlayerScreenModelBuilder {
 
   private static func profileSection(state: PlayerScreenState, actions: PlayerScreenActions, platform: PlatformKind) -> MenuSection {
     var items = profileItems(state: state, actions: actions)
-    // The mapping as an `.ini`, for players who edit, paste or share profiles as text. iOS only: it
-    // needs a keyboard and Files.
-    if platform == .ios {
-      items.append(MenuItem(
-        id: "profile-text", title: L("Edit as Text…"), subtitle: PlayerScreenHelp.editAsText, icon: "curlybraces",
-        role: .destination(actions.profileTextDestination())))
-    }
+    // The mapping as an `.ini`. iOS edits, pastes and shares it (a keyboard and Files); Apple TV
+    // reads it, and trades profiles with a computer through the Wi-Fi upload page.
+    items.append(MenuItem(
+      id: "profile-text", title: platform == .ios ? L("Edit as Text…") : L("View as Text…"),
+      subtitle: platform == .ios ? PlayerScreenHelp.editAsText : PlayerScreenHelp.viewAsText, icon: "curlybraces",
+      role: .destination(actions.profileTextDestination())))
     return MenuSection(id: "profile", header: L("Profile"), items: items)
   }
 

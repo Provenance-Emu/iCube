@@ -394,15 +394,19 @@ final class PlayerScreenViewModel {
       stickFeelDestination: { AnyView(AnalogStickSettingsView()) },
       setPointerSourceOverride: { [weak self] kind in self?.write { $0.setPointerSourceOverride(kind) } },
       toggleMotionAxes: { [weak self] in self?.state.showsMotionAxes.toggle() },
-      profileTextDestination: { [weak self, slot] in Self.profileTextDestination(slot: slot) { self?.profileTextApplied() } },
+      profileTextDestination: { [weak self] in self?.profileTextDestination() ?? AnyView(EmptyView()) },
       setBinding: { [weak self] row, expression in self?.bind(expression, to: row) })
   }
 
-  private static func profileTextDestination(slot: PlayerSlot, onApplied: @escaping () -> Void) -> AnyView {
+  /// The port's mapping as an `.ini`: the editor on iOS, the read-only view on Apple TV.
+  private func profileTextDestination() -> AnyView {
     #if os(iOS)
-    AnyView(ProfileTextEditorView(slot: slot, onApplied: onApplied))
+    return AnyView(ProfileTextEditorView(slot: slot, onApplied: { [weak self] in self?.profileTextApplied() }))
     #else
-    AnyView(EmptyView())
+    return AnyView(ProfileTextViewerView(
+      slot: slot,
+      loadDestination: { [weak self] in self?.actions.profileListDestination() ?? AnyView(EmptyView()) },
+      onReset: { [weak self] in self?.resetToDefaultProfile() ?? false }))
     #endif
   }
 
@@ -476,6 +480,16 @@ final class PlayerScreenViewModel {
     let qualifier = state.player.deviceQualifier
     guard !qualifier.isEmpty, let name = io.defaultProfileName(forQualifier: qualifier, slot: slot) else { return }
     prompt = .confirmReset(profile: name)
+  }
+
+  /// The reset itself, for a host that asked already (the Apple TV text view). False when the port
+  /// has no device to take a default from.
+  @discardableResult
+  func resetToDefaultProfile() -> Bool {
+    let qualifier = state.player.deviceQualifier
+    guard !qualifier.isEmpty, let name = io.defaultProfileName(forQualifier: qualifier, slot: slot) else { return false }
+    loadProfile(name)
+    return true
   }
 
   /// Prefilled so a pad user can save with A without typing; never a device-default name.

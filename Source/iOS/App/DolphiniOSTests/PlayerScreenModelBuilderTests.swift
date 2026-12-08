@@ -792,11 +792,17 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
 
   // MARK: Edit as Text
 
-  /// The mapping as an `.ini` is a Profile row on iOS; tvOS has no keyboard or Files for it.
-  func test_profile_editAsText_isARowOnIOSOnly() {
+  /// The mapping as an `.ini` is the last Profile row: the editor on iOS, the read-only view on Apple TV.
+  func test_profile_text_isEditedOnIOSAndViewedOnTV() {
     let model = make(boundGameCube)
     XCTAssertEqual(ids(model, section: "profile").last, "profile-text")
+    XCTAssertEqual(model.item(id: "profile-text")?.title, L("Edit as Text…"))
     guard case .destination? = model.item(id: "profile-text")?.role else { return XCTFail("must push") }
-    XCTAssertNil(make(boundGameCube, platform: .tvos).item(id: "profile-text"))
+
+    let tv = make(boundGameCube, platform: .tvos)
+    XCTAssertEqual(ids(tv, section: "profile").last, "profile-text")
+    XCTAssertEqual(tv.item(id: "profile-text")?.title, L("View as Text…"))
+    XCTAssertEqual(tv.item(id: "profile-text")?.subtitle, PlayerScreenHelp.viewAsText)
+    guard case .destination? = tv.item(id: "profile-text")?.role else { return XCTFail("must push") }
   }
 }

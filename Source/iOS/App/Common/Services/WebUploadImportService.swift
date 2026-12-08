@@ -18,10 +18,18 @@ final class WebUploadImportService: NSObject, UIApplicationDelegate {
   /// NAND import notices for the next upload summary (started, keys received, or refused).
   private var nandNotices: [String] = []
   private var nandImportInProgress = false
+  /// One line per controller profile uploaded since the last summary.
+  private var profileNotices: [String] = []
 
   /// Where a NAND backup waits while it imports, and where an uploaded keys.bin waits for it. Outside the library
   /// folder, so the rescan that follows an upload never lists them as games.
   var nandStagingRoot = FileManager.default.temporaryDirectory.appendingPathComponent("NANDImport", isDirectory: true)
+  /// The user's profile directory (`Config/Profiles`), where an uploaded controller profile goes.
+  var profilesRoot: () -> URL? = {
+    DolphinPaths.userDirectoryURL()?.appendingPathComponent("Config", isDirectory: true)
+      .appendingPathComponent("Profiles", isDirectory: true)
+  }
+
   /// The NAND is in use while a game runs.
   var isEmulationRunning: () -> Bool = { TVEmulationBridge.isRunning() }
   /// Runs the importer; the default hops to the main thread because it presents the progress alert.
@@ -45,6 +53,7 @@ final class WebUploadImportService: NSObject, UIApplicationDelegate {
   /// orphan rescan doesn't copy and reject it again, and is reported in the upload summary.
   func processUpload(atPath path: String, libraryFolder: String) {
     if handleNandUpload(atPath: path) { return }
+    if handleProfileUpload(atPath: path) { return }
 
     if ZipImportHelper.isArchivePath(path) {
       guard let result = ZipImportHelper.processArchiveInPlace(atPath: path, libraryFolder: libraryFolder) else {
@@ -66,6 +75,18 @@ final class WebUploadImportService: NSObject, UIApplicationDelegate {
     if DiscPatchImportRouter.adoptUpload(atPath: path) { return }
 
     LibraryAddedDateStore.record(path: path)
+  }
+
+  /// Moves an uploaded controller profile (`.ini`) into the user's profile directory, where Load Profile…
+  /// lists it: how an Apple TV, with no Files, gets a profile written on a computer. Any other `.ini`
+  /// returns false and takes the normal upload handling untouched.
+  private func handleProfileUpload(atPath path: String) -> Bool {
+    guard let root = profilesRoot(),
+          let result = ProfileTransfer.installUpload(at: URL(fileURLWithPath: path), profilesRoot: root) else { return false }
+    lock.lock()
+    profileNotices.append(ProfileTransfer.notice(for: result))
+    lock.unlock()
+    return true
   }
 
   /// Routes a BootMii NAND backup (and its keys.bin) to the NAND importer instead of the library. Anything
@@ -194,6 +215,8 @@ final class WebUploadImportService: NSObject, UIApplicationDelegate {
     let packs = installedPackMessages
     let nand = nandNotices
     nandNotices = []
+    let profiles = profileNotices
+    profileNotices = []
     archivesProcessed = 0
     gamesImported = 0
     rejectedArchives = []
@@ -211,7 +234,7 @@ final class WebUploadImportService: NSObject, UIApplicationDelegate {
     let failedText = ZipImportHelper.rejectedSnackbarText(count: leftInPlace.count,
                                                           name: leftInPlace.first?.name,
                                                           movedAside: false)
-    let lines = [extracted].compactMap { $0 } + packs + [rejectedText, failedText].compactMap { $0 } + nand
+    let lines = [extracted].compactMap { $0 } + packs + [rejectedText, failedText].compactMap { $0 } + nand + profiles
     return lines.isEmpty ? nil : lines.joined(separator: "\n")
   }
 }

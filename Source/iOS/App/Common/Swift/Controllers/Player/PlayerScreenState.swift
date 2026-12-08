@@ -192,7 +192,7 @@ struct PlayerScreenActions {
   var setPointerSourceOverride: (PointerSource.Kind?) -> Void = { _ in }
   /// Opens or closes Pointer & Motion's "Motion Axes".
   var toggleMotionAxes: () -> Void = {}
-  /// Pushes the profile text editor (iOS): the port's mapping as an `.ini`, to edit, import or export.
+  /// Pushes the port's mapping as an `.ini`: the editor on iOS, the read-only view on Apple TV.
   var profileTextDestination: () -> AnyView = { AnyView(EmptyView()) }
   /// Writes an expression to a control without a capture: a motion row's gesture.
   var setBinding: (RemapControlRow, String) -> Void = { _, _ in }
