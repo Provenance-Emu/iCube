@@ -66,10 +66,10 @@ struct LiveControllerHubReader: ControllerHubReading {
   func boundQualifier(forWiimote index: Int) -> String {
     let bound = DOLConfigBridge.wiimoteSource(for: index) != 0 ? TVControllerMappingBridge.defaultDevice(forWiimote: index) as String : ""
     #if DEBUG
-    // The stand-in pad replaces nothing real: only an empty slot or the touchscreen (idle on tvOS).
+    // The stand-in device replaces nothing real: only an empty slot or the touchscreen (idle on tvOS).
     if index == 1, bound.isEmpty || DeviceFamily.from(qualifier: bound) == .touchscreen,
        let fake = FakePointerCapabilities.current {
-      return fake.padQualifier
+      return fake.slotQualifier
     }
     #endif
     return bound

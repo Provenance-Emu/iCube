@@ -28,7 +28,7 @@ enum PlayerSourcesLive {
   /// this is true at runtime.
   static func remoteHasMotion() -> Bool {
     #if DEBUG
-    if let fake = FakePointerCapabilities.current { return fake == .remoteMotion }
+    if let fake = FakePointerCapabilities.current { return fake.siriRemoteHasMotion }
     #endif
     return GCController.controllers().contains { $0.isMenuRemote && $0.motion?.hasRotationRate == true }
   }
@@ -48,16 +48,15 @@ enum PlayerSourcesLive {
   /// reports it.
   static func snapshot(slotDevices: [Int: String], pads: [ConnectedPadState]) -> PlayerSourcesSnapshot {
     let remotes = Set(pads.filter(\.isMenuRemote).map(\.qualifier))
-    var connected = (TVControllerMappingBridge.allQualifiedDevices() as [String]).filter { !remotes.contains($0) }
-    let phones = ControllerStateStore.phoneDevices(connected: connected)
-    let roles = PhoneRoleStore().roles()
-    #if DEBUG
-    // The stand-in pads are not in the core's list.
-    if FakePointerCapabilities.current != nil {
-      connected += pads.filter { !$0.isMenuRemote }.map(\.qualifier).filter { !connected.contains($0) }
-    }
-    #endif
-    let absoluteTouch = Set(phones.map(\.qualifier).filter(hasAbsoluteTouch))
+    // The stand-in devices of the debug fake are not in the core's list.
+    let standIn = standInDevices(pads: pads)
+    let real = (TVControllerMappingBridge.allQualifiedDevices() as [String]).filter { !remotes.contains($0) }
+    let connected = real + standIn.qualifiers.filter { !real.contains($0) }
+    let realPhones = ControllerStateStore.phoneDevices(connected: real)
+    let phones = realPhones + (standIn.phone.map { [$0.device] } ?? [])
+    var roles = PhoneRoleStore().roles()
+    if let phone = standIn.phone { roles[phone.device.pid] = phone.role }
+    let absoluteTouch = Set(realPhones.map(\.qualifier).filter(hasAbsoluteTouch)).union(standIn.phone.map { [$0.device.qualifier] } ?? [])
     let gamePads = pads.filter { !$0.isMenuRemote }.map {
       PadSensors(
         qualifier: $0.qualifier, name: $0.name, hasGyro: $0.hasGyro, hasAccelerometer: $0.hasAccelerometer,
@@ -78,6 +77,17 @@ enum PlayerSourcesLive {
     return PlayerSourcesSnapshot(
       input: input, phones: phones, phoneRoles: roles,
       unmirroredPhones: Set(phones.map(\.pid).filter { !roleStore.mirrorsButtons(pid: $0) }), report: lastReport)
+  }
+
+  /// `-ICubeFakePointerCapabilities` (DEBUG): the stand-in pads' and phone's qualifiers, and the phone.
+  private static func standInDevices(pads: [ConnectedPadState]) -> (qualifiers: [String], phone: (device: PhoneDevice, role: PhoneRole)?) {
+    #if DEBUG
+    if let fake = FakePointerCapabilities.current {
+      let phone = fake.phone
+      return (pads.filter { !$0.isMenuRemote }.map(\.qualifier) + (phone.map { [$0.device.qualifier] } ?? []), phone)
+    }
+    #endif
+    return ([], nil)
   }
 
   /// The core's device for this phone has the absolute touch inputs (a core built since project 1).
