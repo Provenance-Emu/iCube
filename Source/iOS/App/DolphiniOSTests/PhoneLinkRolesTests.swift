@@ -1,8 +1,8 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-@testable import iCube
 import XCTest
+@testable import iCube
 
 final class PhoneLinkRolesTests: XCTestCase {
   private let pad = SourceDevice(id: "MFi/0/Pad", kind: .pad, name: "Pad", capabilities: .plainPad)
