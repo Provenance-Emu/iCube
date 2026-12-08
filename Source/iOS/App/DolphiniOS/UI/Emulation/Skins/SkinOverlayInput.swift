@@ -101,8 +101,6 @@ struct SkinOverlayInput {
     }
   }
 
-  private static let upSuffix = "Up"
-
   private let items: [LayoutItem]
   private let controls: [Control?]
   private let padKind: TouchOverlayPadKind
@@ -178,21 +176,13 @@ struct SkinOverlayInput {
       }
       return kinds.isEmpty && actions.isEmpty ? nil : .buttons(kinds: kinds, actions: actions)
     case .directional(let up, _, _, _):
-      if let prefix = thumbstickPrefix(ofUp: up) {
+      if let prefix = SkinInputMap.stickPrefix(ofUp: up) {
         guard case .stick(let baseId)? = SkinInputMap.stick(prefix: prefix, padKind: padKind) else { return nil }
         return .stick(baseId: baseId)
       }
       guard case .dpad(let baseId) = SkinInputMap.dpad(padKind: padKind) else { return nil }
       return .dpad(baseId: baseId)
     }
-  }
-
-  /// `leftThumbstick` for `leftThumbstickUp`; nil for any other name (a d-pad's `up`).
-  private static func thumbstickPrefix(ofUp up: String) -> String? {
-    guard up.lowercased().hasSuffix(upSuffix.lowercased()) else { return nil }
-    let prefix = String(up.dropLast(upSuffix.count))
-    let sticks = [SkinInputName.leftThumbstick, SkinInputName.rightThumbstick].map { $0.lowercased() }
-    return sticks.contains(prefix.lowercased()) ? prefix : nil
   }
 
   // MARK: Hit testing

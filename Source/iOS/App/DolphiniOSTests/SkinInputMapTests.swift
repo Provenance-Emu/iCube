@@ -42,6 +42,13 @@ final class SkinInputMapTests: XCTestCase {
     XCTAssertEqual(SkinInputMap.stick(prefix: "leftThumbstick", padKind: .wiiRemote), .stick(baseId: 202), "Nunchuk")
     XCTAssertEqual(SkinInputMap.stick(prefix: "rightThumbstick", padKind: .wiiClassic), .stick(baseId: 318))
     XCTAssertNil(SkinInputMap.stick(prefix: "rightThumbstick", padKind: .wiiRemote))
+    XCTAssertEqual(SkinInputMap.stickPrefix(ofUp: "leftThumbstickUp"), "leftThumbstick")
+    XCTAssertEqual(SkinInputMap.stickPrefix(ofUp: "RightThumbstickUp"), "rightThumbstick")
+    XCTAssertEqual(SkinInputMap.stickPrefix(ofUp: "analogStickUp"), "leftThumbstick", "Delta N64 main stick")
+    XCTAssertEqual(SkinInputMap.stickPrefix(ofUp: "cUp"), "rightThumbstick", "N64 C buttons drive the C-stick")
+    XCTAssertEqual(SkinInputMap.stickPrefix(ofUp: "c-up"), "rightThumbstick")
+    XCTAssertEqual(SkinInputMap.stickPrefix(ofUp: "c▲"), "rightThumbstick")
+    XCTAssertNil(SkinInputMap.stickPrefix(ofUp: "up"))
     XCTAssertEqual(SkinInputMap.dpad(padKind: .gameCube), .dpad(baseId: 6))
     XCTAssertEqual(SkinInputMap.dpad(padKind: .wiiClassic), .dpad(baseId: 309))
   }

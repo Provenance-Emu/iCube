@@ -197,6 +197,20 @@ final class SkinOverlayInputTests: XCTestCase {
     XCTAssertEqual(stick.travel, 40, accuracy: 0.001)
   }
 
+  /// Delta N64 skins (installed from the store's N64 shelf) name their sticks `analogStick*` and `c*`. Both are
+  /// sticks on the GameCube pad, so they keep their knob art instead of turning into the d-pad.
+  func testN64AnalogStickAndCStickItemsAreSticks() throws {
+    let sut = input([
+      item(.directional(up: "analogStickUp", down: "analogStickDown", left: "analogStickLeft", right: "analogStickRight"),
+           CGRect(x: 29, y: 128, width: 158, height: 158), thumbstick: SkinThumbstick(name: "thumbstick.png", width: 130, height: 130)),
+      item(.directional(up: "cUp", down: "cDown", left: "cLeft", right: "cRight"),
+           CGRect(x: 263, y: 330, width: 93, height: 93), thumbstick: SkinThumbstick(name: "cstick.png", width: 75, height: 75)),
+    ])
+    XCTAssertEqual(sut.sticks.map(\.baseId), [ID.gcMainStick, ID.gcCStick])
+    XCTAssertEqual(sut.sticks.map(\.knobName), ["thumbstick.png", "cstick.png"])
+    XCTAssertTrue(sut.hits(at: CGPoint(x: 108, y: 140), previous: []).isEmpty, "not the d-pad")
+  }
+
   func testStickTheCurrentPadLacksIsIgnored() {
     let right = item(.directional(up: "rightThumbstickUp", down: "rightThumbstickDown", left: "rightThumbstickLeft", right: "rightThumbstickRight"),
                      CGRect(x: 200, y: 600, width: 140, height: 140))
