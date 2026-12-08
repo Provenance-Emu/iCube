@@ -681,17 +681,24 @@ private struct TouchAreaOverlay: View {
   private static let gripLength: CGFloat = 44
 
   @AppStorage(DSUTouchAreaSizes.storageKey) private var storage = ""
-  /// The size while an edge is being dragged; stored when the drag ends.
-  @State private var draggedSize: CGSize?
-  /// The size the drag started from.
-  @State private var dragBase: CGSize?
+  /// The edge being dragged and how far. Gesture state, so a drag the system cancels (a call, an
+  /// alert, the app going away) leaves nothing behind: the area is back at its stored size.
+  @GestureState private var activeDrag: ActiveDrag?
+
+  private struct ActiveDrag: Equatable {
+    let edge: DSUTouchAreaGeometry.Edge
+    let travel: CGFloat
+  }
 
   var body: some View {
     GeometryReader { geometry in
       let container = geometry.size
       let isLandscape = DSUTouchAreaGeometry.isLandscape(container)
       let stored = DSUTouchAreaSizes(storage: storage).size(layout: layout, landscape: isLandscape)
-      let size = draggedSize ?? DSUTouchAreaGeometry.size(stored: stored, in: container)
+      let storedSize = DSUTouchAreaGeometry.size(stored: stored, in: container)
+      let size = activeDrag.map {
+        DSUTouchAreaGeometry.resized(storedSize, dragging: $0.edge, by: $0.travel, in: container)
+      } ?? storedSize
       let alignment: Alignment = isLandscape ? .center : .top
       let topPadding: CGFloat = isLandscape ? 0 : DSUTouchAreaGeometry.portraitTopInset
       let areaWidth = size.width
@@ -734,8 +741,8 @@ private struct TouchAreaOverlay: View {
           .allowsHitTesting(!isResizing)
 
         if isResizing {
-          resizeHandle(.trailing, size: size, container: container)
-          resizeHandle(.bottom, size: size, container: container)
+          resizeHandle(.trailing, size: size, base: storedSize, container: container)
+          resizeHandle(.bottom, size: size, base: storedSize, container: container)
           Button(L("Done")) { isResizing = false }
             .buttonStyle(.borderedProminent)
         }
@@ -747,7 +754,9 @@ private struct TouchAreaOverlay: View {
     }
   }
 
-  private func resizeHandle(_ edge: DSUTouchAreaGeometry.Edge, size: CGSize, container: CGSize) -> some View {
+  /// `size` is the area as drawn now, `base` the stored size a drag is measured from.
+  private func resizeHandle(_ edge: DSUTouchAreaGeometry.Edge, size: CGSize, base: CGSize,
+                            container: CGSize) -> some View {
     let isTrailing = edge == .trailing
     let thickness = Self.handleThickness
     return Color.clear
@@ -762,21 +771,16 @@ private struct TouchAreaOverlay: View {
                 y: isTrailing ? size.height / 2 : size.height - thickness / 2)
       .gesture(
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
-          .onChanged { drag in
-            let base = dragBase ?? size
-            dragBase = base
-            let travel = isTrailing ? drag.translation.width : drag.translation.height
-            draggedSize = DSUTouchAreaGeometry.resized(base, dragging: edge, by: travel, in: container)
+          .updating($activeDrag) { drag, state, _ in
+            state = ActiveDrag(edge: edge, travel: isTrailing ? drag.translation.width : drag.translation.height)
           }
-          .onEnded { _ in
-            if let final = draggedSize {
-              var sizes = DSUTouchAreaSizes(storage: storage)
-              sizes.set(DSUTouchAreaGeometry.fraction(of: final, in: container), layout: layout,
-                        landscape: DSUTouchAreaGeometry.isLandscape(container))
-              storage = sizes.storage
-            }
-            draggedSize = nil
-            dragBase = nil
+          .onEnded { drag in
+            let travel = isTrailing ? drag.translation.width : drag.translation.height
+            let final = DSUTouchAreaGeometry.resized(base, dragging: edge, by: travel, in: container)
+            var sizes = DSUTouchAreaSizes(storage: storage)
+            sizes.set(DSUTouchAreaGeometry.fraction(of: final, in: container), layout: layout,
+                      landscape: DSUTouchAreaGeometry.isLandscape(container))
+            storage = sizes.storage
           }
       )
       .accessibilityLabel(isTrailing ? L("Touch area right edge") : L("Touch area bottom edge"))
