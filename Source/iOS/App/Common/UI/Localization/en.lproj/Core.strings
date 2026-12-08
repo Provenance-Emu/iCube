@@ -6233,3 +6233,55 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Scan to Open on Your Phone" = "Scan to Open on Your Phone";
 
 "QR code for the link" = "QR code for the link";
+
+"Remote options: buttons, motion and the Apple TV's pointer settings" = "Remote options: buttons, motion and the Apple TV's pointer settings";
+
+"Pointer Only" = "Pointer Only";
+
+"Touch area right edge" = "Touch area right edge";
+
+"Touch area bottom edge" = "Touch area bottom edge";
+
+"Drag to resize the touch area" = "Drag to resize the touch area";
+
+"Not linked to an Apple TV. Allow this iPhone on the Apple TV, then allow the Apple TV here." = "Not linked to an Apple TV. Allow this iPhone on the Apple TV, then allow the Apple TV here.";
+
+"Remote Options" = "Remote Options";
+
+"Mirror Buttons" = "Mirror Buttons";
+
+"Motion Moves" = "Motion Moves";
+
+"Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only." = "Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only.";
+
+"Playing" = "Playing";
+
+"Pointer Sensitivity" = "Pointer Sensitivity";
+
+"Invert Left and Right" = "Invert Left and Right";
+
+"Invert Up and Down" = "Invert Up and Down";
+
+"Apple TV" = "Apple TV";
+
+"These are the Apple TV's own pointer settings. Changing them here changes them there." = "These are the Apple TV's own pointer settings. Changing them here changes them there.";
+
+"Reset Touch Area Size" = "Reset Touch Area Size";
+
+"Show the touch area with Touch, then drag its right or bottom edge to resize it. The size is kept for each layout, upright and sideways." = "Show the touch area with Touch, then drag its right or bottom edge to resize it. The size is kept for each layout, upright and sideways.";
+
+"Linked to Apple TV" = "Linked to Apple TV";
+
+"Linked to %@" = "Linked to %@";
+
+"Player %d · %@" = "Player %d · %@";
+
+"buttons" = "buttons";
+
+"pointer" = "pointer";
+
+"motion" = "motion";
+
+"Nunchuk motion" = "Nunchuk motion";
+
+"attached" = "attached";
