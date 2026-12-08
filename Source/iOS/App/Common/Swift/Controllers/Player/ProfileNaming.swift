@@ -8,9 +8,9 @@ import Foundation
 /// Reset, because `loadProfile:` and `LoadTouchscreenProfile` search the user directory first (TVControllerMappingBridge.mm:432-433,
 /// EmulationCoordinator.mm:1548-1563).
 enum ProfileNaming {
-  /// What `BridgeControllerConfigWriter.defaultProfileName(forQualifier:)` returns
-  /// (BridgeControllerConfigWriter.swift:60-68); a test ties the two together.
-  static let builtInNames = ["Physical Controller", "Touchscreen", "DSU"]
+  /// Every name `DefaultPadProfile` can pick for a first bind or a Reset; a test ties the two
+  /// together.
+  static let builtInNames = DefaultPadProfile.allNames
 
   /// Trimmed; a "/" would make a sub-path of the profile directory, so it becomes "-".
   static func sanitized(_ raw: String) -> String {

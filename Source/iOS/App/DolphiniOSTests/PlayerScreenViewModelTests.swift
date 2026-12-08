@@ -411,6 +411,31 @@ final class PlayerScreenViewModelTests: XCTestCase {
     XCTAssertEqual(io.writes, ["expression:gcPad-0-0="])
   }
 
+  /// A motion row's gesture: written like a capture's binding, and the profile reads as edited.
+  @MainActor
+  func test_bind_writesTheExpression_andMarksTheProfileEdited() {
+    let (reader, io) = boundGameCube()
+    let memory = PlayerProfileMemory()
+    memory.remember("Mine", for: "gc-1", qualifier: Self.xbox)
+    let model = make(reader, io, memory: memory)
+    model.reload()
+    model.bind("`Accel Up` > 15", to: model.state.controls[0])
+    XCTAssertEqual(io.writes, ["expression:gcPad-0-0=`Accel Up` > 15"])
+    XCTAssertTrue(model.state.profileEdited)
+  }
+
+  /// The state carries the bound device's accelerometer, read from its input names.
+  @MainActor
+  func test_reload_readsTheDevicesAccelerometer() {
+    let (reader, io) = boundGameCube()
+    let model = make(reader, io)
+    model.reload()
+    XCTAssertNil(model.state.accelerometer, "the fake pad lists buttons only")
+    io.deviceInputs += ["Accel Left", "Accel Right", "Accel Forward", "Accel Back", "Accel Up", "Accel Down"]
+    model.reload()
+    XCTAssertEqual(model.state.accelerometer?.input(.up), "`Accel Up`")
+  }
+
   /// The port changed device under an armed capture (not a disconnect): the capture cancels and
   /// the binding is kept.
   @MainActor
@@ -605,6 +630,17 @@ final class PlayerScreenViewModelTests: XCTestCase {
     XCTAssertEqual(model.prompt, .confirmReset(profile: "Physical Controller"))
     XCTAssertEqual(io.writes, [], "nothing until confirmed")
     model.confirmPrompt()
+    XCTAssertEqual(io.writes, ["load:Physical Controller"])
+    XCTAssertNil(model.prompt)
+  }
+
+  /// The Apple TV text view asks by itself, then resets without the player screen's prompt.
+  @MainActor
+  func test_resetToDefaultProfile_loadsWithoutAPrompt() {
+    let (reader, io) = boundGameCube()
+    let model = make(reader, io)
+    model.reload()
+    XCTAssertTrue(model.resetToDefaultProfile())
     XCTAssertEqual(io.writes, ["load:Physical Controller"])
     XCTAssertNil(model.prompt)
   }

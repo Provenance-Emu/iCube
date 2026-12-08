@@ -45,7 +45,8 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
       stickFeelDestination: { AnyView(EmptyView()) },
       setSourceChoice: { role, _ in recorder.calls.append("source:\(role.rawValue)") },
       setPhoneRole: { pid, _ in recorder.calls.append("phone-role:\(pid)") },
-      setMirrorsButtons: { recorder.calls.append("mirror:\($0):\($1)") })
+      setMirrorsButtons: { recorder.calls.append("mirror:\($0):\($1)") },
+      setBinding: { recorder.calls.append("bind:\($0.id)=\($1)") })
   }
 
   private func pad(_ qualifier: String, _ name: String, gyro: Bool = false) -> ConnectedPadState {
@@ -589,6 +590,119 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
     XCTAssertEqual(model.item(id: "device")?.badge, "Pad C")
   }
 
+  // MARK: Motion rows (Shake, Tilt, Swing): a choice list, not a capture
+
+  private static let accelInputs = ["Accel Left", "Accel Right", "Accel Forward", "Accel Back", "Accel Up", "Accel Down"]
+
+  /// Wii Remote 1 on a connected pad with its Shake (group 2), Pointer (3) and Tilt (4) rows.
+  private func motionScreen(_ qualifier: String, name: String, inputs: [String], shake: String = "") -> PlayerScreenState {
+    var screen = state(.wiiRemote, device: qualifier, pads: [pad(qualifier, name)])
+    screen.controls = [
+      RemapControlRow(owner: .wiimote, groupId: 2, index: 0, name: "X", expression: shake),
+      RemapControlRow(owner: .wiimote, groupId: 3, index: 0, name: "Up", expression: ""),
+      RemapControlRow(owner: .wiimote, groupId: 4, index: 0, name: "Forward", expression: ""),
+      RemapControlRow(owner: .wiimote, groupId: 4, index: 4, name: "Modifier", expression: ""),
+    ]
+    screen.accelerometer = MotionGesture.Accelerometer(inputs: inputs)
+    return screen
+  }
+
+  private static let shakeRow = RemapControlRow(owner: .wiimote, groupId: 2, index: 0, name: "X", expression: "")
+
+  /// The list a motion row pushes, for the screen's own row of that id.
+  private func choices(_ screen: PlayerScreenState, _ recorder: Recorder = Recorder(), id: String = "wiimote-2-0", onPick: @escaping () -> Void = {}) -> MenuModel {
+    guard let row = screen.controls.first(where: { $0.id == id }), let gesture = MotionGesture.gesture(for: row) else {
+      XCTFail("no motion row \(id)")
+      return MenuModel()
+    }
+    return PlayerScreenModelBuilder.motionChoices(
+      row, gesture: gesture, family: DeviceFamily.from(qualifier: screen.player.deviceQualifier), state: screen,
+      actions: actions(recorder), onPick: onPick)
+  }
+
+  private func choiceTitles(_ model: MenuModel) -> [String] { model.sections.flatMap(\.items).map(\.title) }
+
+  private func pick(_ choice: MotionRowChoice, in model: MenuModel) {
+    run(model.item(id: PlayerScreenModelBuilder.motionChoiceID(Self.shakeRow, choice)))
+  }
+
+  /// A motion row pushes its choices. It is never a `.picker`: a pad's left/right steps a picker,
+  /// and a step onto "Press a button…" would arm a capture nobody selected.
+  func test_motionRows_pushTheirChoices_pointerAndModifierStayCaptureRows() {
+    let screen = motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs)
+    for platform in [PlatformKind.ios, .tvos] {
+      let model = make(screen, platform: platform)
+      for id in ["control-wiimote-2-0", "control-wiimote-4-0"] {
+        guard case .destination = model.item(id: id)?.role else { return XCTFail("\(id) pushes its choices") }
+        XCTAssertFalse(model.adjustsWithLeftRight(focusID: id), "left/right must not change \(id)")
+        XCTAssertEqual(model.item(id: id)?.badge, "Not bound")
+        XCTAssertNil(model.item(id: id)?.subtitle)
+      }
+      for id in ["control-wiimote-3-0", "control-wiimote-4-4"] {
+        guard case .custom = model.item(id: id)?.role else { return XCTFail("\(id) is a capture row") }
+      }
+    }
+    XCTAssertEqual(choiceTitles(choices(screen)), ["Shake the controller", "Press a button…", "Not bound"])
+    XCTAssertEqual(choiceTitles(choices(screen, id: "wiimote-4-0")), ["Tilt the controller", "Press a button…", "Not bound"])
+  }
+
+  /// Every choice is an action row, so nothing happens until one is selected; the current one is
+  /// checked and takes focus.
+  func test_motionChoices_actOnlyWhenSelected() {
+    let recorder = Recorder()
+    let screen = motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs, shake: "`R Shoulder`")
+    let model = choices(screen, recorder)
+    XCTAssertEqual(choiceTitles(model), ["Shake the controller", "Press a button…", "R1", "Not bound"])
+    for item in model.sections.flatMap(\.items) {
+      guard case .action = item.role else { return XCTFail("\(item.id) must be an action row") }
+    }
+    XCTAssertEqual(model.focusRequest, PlayerScreenModelBuilder.motionChoiceID(Self.shakeRow, .current))
+    XCTAssertEqual(model.item(id: PlayerScreenModelBuilder.motionChoiceID(Self.shakeRow, .current))?.icon, "checkmark")
+    XCTAssertEqual(recorder.calls, [], "building and focusing the list arms and writes nothing")
+  }
+
+  func test_motionChoices_gestureWritesItsExpression_buttonArmsCapture_notBoundClears() {
+    let recorder = Recorder()
+    var closed = 0
+    let screen = motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs, shake: "`R Shoulder`")
+    let model = choices(screen, recorder) { closed += 1 }
+
+    pick(.gesture, in: model)
+    pick(.button, in: model)
+    pick(.unbound, in: model)
+    pick(.current, in: model)
+
+    let shake = MotionGesture.Accelerometer(inputs: Self.accelInputs).map(MotionGesture.shake.expression) ?? ""
+    XCTAssertEqual(recorder.calls, ["bind:wiimote-2-0=\(shake)", "capture:wiimote-2-0", "clear:wiimote-2-0"],
+                   "picking what the row already holds writes nothing")
+    XCTAssertEqual(closed, 4, "every pick closes the list")
+  }
+
+  /// A pad without motion sensors: no gesture choice, and the row says why.
+  func test_motionRow_withoutAnAccelerometer_offersAButtonOnly_andSaysWhy() {
+    let screen = motionScreen(Self.xbox, name: "Xbox Wireless Controller", inputs: ["Button A"])
+    let model = make(screen)
+    XCTAssertEqual(choiceTitles(choices(screen)), ["Press a button…", "Not bound"])
+    XCTAssertEqual(choices(screen).sections.first?.footer, MotionGesture.unavailableReason)
+    XCTAssertEqual(model.item(id: "control-wiimote-2-0")?.subtitle, MotionGesture.unavailableReason)
+    XCTAssertEqual(model.item(id: "control-wiimote-4-0")?.subtitle, MotionGesture.unavailableReason)
+    XCTAssertNil(model.item(id: "control-wiimote-3-0")?.subtitle, "a Pointer row is not a gesture row")
+  }
+
+  /// An armed "Press a button…" locks the screen to the motion row, as a capture row's does, and
+  /// activating the row again cancels the capture, keeping what the row held.
+  func test_armedMotionRow_isTheOnlyEnabledRow_andActivatingItCancels() {
+    var screen = motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs, shake: "`R Shoulder`")
+    screen.armedControlID = "wiimote-2-0"
+    let recorder = Recorder()
+    let model = make(screen, recorder)
+    XCTAssertEqual(model.focusableIDs, ["control-wiimote-2-0"])
+    XCTAssertEqual(model.item(id: "control-wiimote-2-0")?.badge, "Press a button…")
+    XCTAssertEqual(recorder.calls, [])
+    run(model.item(id: "control-wiimote-2-0"))
+    XCTAssertEqual(recorder.calls, ["capture:wiimote-2-0"], "the view model's toggle on the armed row ends the capture")
+  }
+
   // MARK: Profile and Wii rows
 
   func test_profileName_customThenEdited() {
@@ -768,11 +882,17 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
 
   // MARK: Edit as Text
 
-  /// The mapping as an `.ini` is a Profile row on iOS; tvOS has no keyboard or Files for it.
-  func test_profile_editAsText_isARowOnIOSOnly() {
+  /// The mapping as an `.ini` is the last Profile row: the editor on iOS, the read-only view on Apple TV.
+  func test_profile_text_isEditedOnIOSAndViewedOnTV() {
     let model = make(boundGameCube)
     XCTAssertEqual(ids(model, section: "profile").last, "profile-text")
+    XCTAssertEqual(model.item(id: "profile-text")?.title, L("Edit as Text…"))
     guard case .destination? = model.item(id: "profile-text")?.role else { return XCTFail("must push") }
-    XCTAssertNil(make(boundGameCube, platform: .tvos).item(id: "profile-text"))
+
+    let tv = make(boundGameCube, platform: .tvos)
+    XCTAssertEqual(ids(tv, section: "profile").last, "profile-text")
+    XCTAssertEqual(tv.item(id: "profile-text")?.title, L("View as Text…"))
+    XCTAssertEqual(tv.item(id: "profile-text")?.subtitle, PlayerScreenHelp.viewAsText)
+    guard case .destination? = tv.item(id: "profile-text")?.role else { return XCTFail("must push") }
   }
 }

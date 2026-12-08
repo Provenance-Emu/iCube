@@ -61,7 +61,7 @@ struct PlayerDeviceChangeNote {
       // A pad that got its own mapping back (the assignment's mapping stash) keeps the name it
       // had on this port; otherwise its default profile was loaded.
       let restoredName = choice == .touchscreen ? nil : memory.storedName(for: slot.playerID, qualifier: qualifier)
-      if let name = restoredName ?? io.defaultProfileName(forQualifier: qualifier) {
+      if let name = restoredName ?? io.defaultProfileName(forQualifier: qualifier, slot: slot) {
         memory.remember(name, for: slot.playerID, qualifier: qualifier)
       }
     } else if !reloadedDefault, let entryBefore {

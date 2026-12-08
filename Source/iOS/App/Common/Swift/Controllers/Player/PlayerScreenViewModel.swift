@@ -290,7 +290,8 @@ final class PlayerScreenViewModel {
       isPinned: player.isPinned,
       isSensorBarOnTop: io.isSensorBarOnTop(),
       inputs: readInputs(player: player, pads: pads),
-      showsMotionAxes: state.showsMotionAxes)
+      showsMotionAxes: state.showsMotionAxes,
+      accelerometer: MotionGesture.Accelerometer(inputs: io.inputNames(forQualifier: player.deviceQualifier)))
   }
 
   /// The port's Inputs rows, from every Wii Remote's bound device (a source feeds one player).
@@ -406,14 +407,19 @@ final class PlayerScreenViewModel {
       setPhoneRole: { [weak self] pid, role in self?.write { $0.setPhoneRole(role, pid: pid) } },
       setMirrorsButtons: { [weak self] pid, enabled in self?.write { $0.setMirrorsButtons(enabled, pid: pid) } },
       toggleMotionAxes: { [weak self] in self?.state.showsMotionAxes.toggle() },
-      profileTextDestination: { [weak self, slot] in Self.profileTextDestination(slot: slot) { self?.profileTextApplied() } })
+      profileTextDestination: { [weak self] in self?.profileTextDestination() ?? AnyView(EmptyView()) },
+      setBinding: { [weak self] row, expression in self?.bind(expression, to: row) })
   }
 
-  private static func profileTextDestination(slot: PlayerSlot, onApplied: @escaping () -> Void) -> AnyView {
+  /// The port's mapping as an `.ini`: the editor on iOS, the read-only view on Apple TV.
+  private func profileTextDestination() -> AnyView {
     #if os(iOS)
-    AnyView(ProfileTextEditorView(slot: slot, onApplied: onApplied))
+    return AnyView(ProfileTextEditorView(slot: slot, onApplied: { [weak self] in self?.profileTextApplied() }))
     #else
-    AnyView(EmptyView())
+    return AnyView(ProfileTextViewerView(
+      slot: slot,
+      loadDestination: { [weak self] in self?.actions.profileListDestination() ?? AnyView(EmptyView()) },
+      onReset: { [weak self] in self?.resetToDefaultProfile() ?? false }))
     #endif
   }
 
@@ -485,8 +491,18 @@ final class PlayerScreenViewModel {
   /// Asks before loading the device's default profile over this port's mapping.
   func requestReset() {
     let qualifier = state.player.deviceQualifier
-    guard !qualifier.isEmpty, let name = io.defaultProfileName(forQualifier: qualifier) else { return }
+    guard !qualifier.isEmpty, let name = io.defaultProfileName(forQualifier: qualifier, slot: slot) else { return }
     prompt = .confirmReset(profile: name)
+  }
+
+  /// The reset itself, for a host that asked already (the Apple TV text view). False when the port
+  /// has no device to take a default from.
+  @discardableResult
+  func resetToDefaultProfile() -> Bool {
+    let qualifier = state.player.deviceQualifier
+    guard !qualifier.isEmpty, let name = io.defaultProfileName(forQualifier: qualifier, slot: slot) else { return false }
+    loadProfile(name)
+    return true
   }
 
   /// Prefilled so a pad user can save with A without typing; never a device-default name.
@@ -653,13 +669,19 @@ final class PlayerScreenViewModel {
 
   /// Long-press or swipe Clear. Never races a capture armed on a different row.
   func clear(_ row: RemapControlRow) {
+    bind("", to: row)
+  }
+
+  /// Writes `expression` to `row` without a capture: Clear (""), and a motion row's gesture
+  /// (`MotionGesture.expression`). Ends a capture armed on that row; never races one armed on another.
+  func bind(_ expression: String, to row: RemapControlRow) {
     // A port that cannot capture (No Device, Touchscreen, a disconnected pad) cannot rebind either,
     // so unbinding there would strand the control. `CaptureRowView` offers no Clear then; this is
     // the other half.
     guard state.canCapture else { return }
     if let capture, capture.row.id != row.id { return }
     endCapture()
-    io.setExpression("", for: row, port: slot.port)
+    io.setExpression(expression, for: row, port: slot.port)
     memory.markEdited(slot.playerID, qualifier: state.player.deviceQualifier)
     reload()
   }
@@ -669,7 +691,7 @@ final class PlayerScreenViewModel {
   /// be read (no bundled DSU profile ships yet).
   func defaultExpression(for row: RemapControlRow) -> String? {
     let qualifier = state.player.deviceQualifier
-    guard !qualifier.isEmpty, let profile = io.defaultProfileName(forQualifier: qualifier) else { return nil }
+    guard !qualifier.isEmpty, let profile = io.defaultProfileName(forQualifier: qualifier, slot: slot) else { return nil }
     return io.expression(inProfile: profile, for: row, port: slot.port)
   }
 
