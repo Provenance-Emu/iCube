@@ -706,10 +706,10 @@ private struct TouchAreaOverlay: View {
 
       ZStack {
         // Obvious, high-contrast touch area box
-        RoundedRectangle(cornerRadius: 10)
+        RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue)
           .fill(Color.black.opacity(0.25))
           .overlay(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue)
               .stroke(Color(.dolphinTint), lineWidth: 3)
               .overlay(
                 ZStack {
