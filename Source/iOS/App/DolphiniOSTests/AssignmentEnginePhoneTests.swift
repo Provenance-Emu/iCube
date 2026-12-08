@@ -134,6 +134,14 @@ final class AssignmentEnginePhoneTests: XCTestCase {
     XCTAssertEqual(decision.assignments, [wiiSlot(joe.qualifier, 0)])
   }
 
+  func testAPhoneWhosePlayersWiiRemoteIsSwitchedOffIsPlacedAfresh() {
+    let off = state(
+      wii: [xbox, "", "", ""], inactive: [1], connected: [xbox, joe.qualifier], roles: [joe.pid: .attached(toWiimote: 1)])
+    let decision = engine.decide(from: off)
+    XCTAssertEqual(decision.attachments, [])
+    XCTAssertEqual(decision.assignments, [wiiSlot(joe.qualifier, 1)], "the remembered attachment no longer stands")
+  }
+
   func testAPhoneBumpedFromItsPlayerIsPlacedAfresh() {
     // Both remember Wii Remote 1 (Joe was away when Ann took it): the lowest pid keeps it.
     let both = state(

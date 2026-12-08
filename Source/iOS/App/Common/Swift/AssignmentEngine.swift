@@ -159,12 +159,17 @@ final class AssignmentEngine {
     // phone yet, unless the user made it a player: then it takes the Wii Remote they chose while
     // that one is free. Failing all that it takes the first free Wii Remote, as every DSU device
     // does.
-    func slotDevices() -> [Int: String] {
-      Dictionary(uniqueKeysWithValues: wiiSlots.enumerated().map { ($0.offset + 1, $0.element) })
-    }
     let motionless = Set(state.motionlessQualifiers)
     let switchedOff = Set(state.wiimoteAssignments.filter { !$0.isActive }.map { $0.portOneBased - 1 })
     let newlyBound = Set(out.filter { $0.system == .wii }.map(\.playerZeroBased))
+    // A switched-off Wii Remote has no player to attach to, as `PlayerSourcesLive.snapshot` reads
+    // it ("" while off). Without this a phone that remembers such a player stood as attached here,
+    // so it got no Wii Remote, while the resolver dropped the attachment: it fed no one.
+    func slotDevices() -> [Int: String] {
+      Dictionary(uniqueKeysWithValues: wiiSlots.enumerated().map { index, device in
+        (index + 1, switchedOff.contains(index) && !newlyBound.contains(index) ? "" : device)
+      })
+    }
     let unplacedPhones = unplaced.compactMap { phones[$0] }
     let standing = PhoneAttachments.effective(
       phones: unplacedPhones, roles: state.phoneRoles, slotDevices: slotDevices(), connected: connected)
