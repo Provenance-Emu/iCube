@@ -234,6 +234,35 @@ final class PhoneLinkLoopbackTests: XCTestCase {
     await waitUntil("the phone notices") { !server.isLinked }
   }
 
+  func test_aLostListener_comesBack_andPublishesItsPortAgain() async {
+    var published: [Int?] = []
+    let lossy = PhoneLinkServer(hello: { .init(app: "9.9", name: "Test iPhone", pid: "PHONE", capabilities: []) },
+                                isPeerApproved: { _ in true }, publishPort: { published.append($0) })
+    defer { lossy.stop() }
+    lossy.start()
+    await waitUntil("the listener has a port") { lossy.port != nil }
+    lossy.listenerLost()
+    XCTAssertNil(lossy.port)
+    XCTAssertEqual(published.last ?? 0, nil, "ctl leaves the record while the listener is down")
+    await waitUntil("the listener is back") { lossy.port != nil }
+    XCTAssertEqual(published.last ?? nil, lossy.port)
+  }
+
+  func test_aStoppedListener_staysDown() async {
+    server.start()
+    await waitUntil("the listener has a port") { server.port != nil }
+    server.listenerLost()
+    server.stop()
+    try? await Task.sleep(nanoseconds: 1_300_000_000)
+    XCTAssertNil(server.port)
+  }
+
+  func test_theRestartDelay_doubles_upToTheLongest() {
+    XCTAssertEqual(PhoneLinkServer.restartDelay(after: 1), 2)
+    XCTAssertEqual(PhoneLinkServer.restartDelay(after: 16), 30)
+    XCTAssertEqual(PhoneLinkServer.restartDelay(after: 30), 30)
+  }
+
   func test_stop_takesThePortDown() async {
     var published: [Int?] = []
     let server = PhoneLinkServer(hello: { .init() }, isPeerApproved: { _ in false }, publishPort: { published.append($0) })

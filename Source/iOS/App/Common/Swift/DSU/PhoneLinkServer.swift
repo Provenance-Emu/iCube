@@ -48,6 +48,13 @@ final class PhoneLinkServer: ObservableObject {
   private let isPeerApproved: @MainActor (String) -> Bool
   private let publishPort: @MainActor (Int?) -> Void
   private var listener: NWListener?
+  /// `start()` was called and `stop()` was not: a listener that fails is started again.
+  private var wanted = false
+  private var restart: Timer?
+  private var restartDelay = PhoneLinkServer.firstRestartDelay
+  /// A failed listener is started again after 1 s, then 2, 4, up to 30.
+  nonisolated static let firstRestartDelay: TimeInterval = 1
+  nonisolated static let longestRestartDelay: TimeInterval = 30
   private var channel: PhoneLinkChannel?
   /// The linked TV's address, for what applies to that receiver alone.
   private(set) var peerIP: String?
@@ -65,14 +72,24 @@ final class PhoneLinkServer: ObservableObject {
 
   // MARK: Lifecycle
 
-  /// Starts listening on a port the system picks. Does nothing while already listening.
+  /// Starts listening on a port the system picks. Does nothing while already listening. Until
+  /// `stop()`, a listener the network takes down is started again, on a new port the Bonjour
+  /// record then carries.
   func start() {
-    guard listener == nil else { return }
+    wanted = true
+    listen()
+  }
+
+  private func listen() {
+    restart?.invalidate()
+    restart = nil
+    guard wanted, listener == nil else { return }
     let listener: NWListener
     do {
       listener = try NWListener(using: PhoneLinkChannel.parameters())
     } catch {
       Self.log.error("Phone link listener failed to start: \(error.localizedDescription, privacy: .public)")
+      scheduleRestart()
       return
     }
     // `stop()` clears both handlers before it cancels, so a late callback is never another listener's.
@@ -97,6 +114,35 @@ final class PhoneLinkServer: ObservableObject {
 
   /// Stops listening, drops the TV and takes `ctl` out of the Bonjour record.
   func stop() {
+    wanted = false
+    restart?.invalidate()
+    restart = nil
+    restartDelay = Self.firstRestartDelay
+    tearDown()
+  }
+
+  /// The listener failed or was cancelled under us: it is taken down, the TV dropped and `ctl`
+  /// withdrawn, and a new one is started after the backoff.
+  func listenerLost() {
+    tearDown()
+    scheduleRestart()
+  }
+
+  private func scheduleRestart() {
+    guard wanted else { return }
+    restart?.invalidate()
+    let delay = restartDelay
+    restartDelay = Self.restartDelay(after: delay)
+    restart = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated { self?.listen() }
+    }
+  }
+
+  nonisolated static func restartDelay(after delay: TimeInterval) -> TimeInterval {
+    min(max(delay, firstRestartDelay) * 2, longestRestartDelay)
+  }
+
+  private func tearDown() {
     listener?.stateUpdateHandler = nil
     listener?.newConnectionHandler = nil
     listener?.cancel()
@@ -142,13 +188,20 @@ final class PhoneLinkServer: ObservableObject {
   private func listenerChanged(_ state: NWListener.State, port: NWEndpoint.Port?) {
     switch state {
     case .ready:
+      restartDelay = Self.firstRestartDelay
       setPort(port.map { Int($0.rawValue) })
       Self.log.notice("Phone link listening on port \(self.port ?? 0, privacy: .public)")
     case .failed(let error):
       Self.log.error("Phone link listener failed: \(error.localizedDescription, privacy: .public)")
-      stop()
-    case .cancelled:
+      listenerLost()
+    case .waiting(let error):
+      // No network to listen on; the listener goes back to ready by itself. Nobody can reach the
+      // port meanwhile, so the record does not carry it.
+      Self.log.notice("Phone link listener waiting: \(error.localizedDescription, privacy: .public)")
       setPort(nil)
+    case .cancelled:
+      // `stop()` clears this handler first, so this cancel was not ours.
+      listenerLost()
     default:
       break
     }
