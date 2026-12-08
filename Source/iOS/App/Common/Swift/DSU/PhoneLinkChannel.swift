@@ -14,6 +14,7 @@ final class PhoneLinkChannel {
 
   private let connection: NWConnection
   private var framer = PhoneLinkFramer()
+  private var limiter = PhoneLinkRateLimiter()
   private var closed = false
 
   init(_ connection: NWConnection) {
@@ -104,6 +105,11 @@ final class PhoneLinkChannel {
           for line in lines {
             // A handler may close the channel; the rest of the batch is then dropped.
             guard !self.closed else { return }
+            // Every line counts, read or not: a flood of lines nobody understands is still a flood.
+            guard self.limiter.allow(at: ProcessInfo.processInfo.systemUptime) else {
+              self.close()
+              return
+            }
             if let message = PhoneLinkMessage.decode(line) { self.onMessage?(message) }
           }
         }

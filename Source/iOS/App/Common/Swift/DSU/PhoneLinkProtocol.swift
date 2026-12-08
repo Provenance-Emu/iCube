@@ -294,3 +294,33 @@ struct PhoneLinkFramer {
     return lines
   }
 }
+
+/// How many lines a peer may send in a stretch of time. The link's own traffic is a few lines when
+/// something changes; a peer far past that is broken or hostile, and its connection is closed.
+struct PhoneLinkRateLimiter {
+  /// Lines per window: far above anything the remote screen or the TV sends, a slider included.
+  static let defaultLimit = 120
+  static let defaultWindow: TimeInterval = 1
+
+  let limit: Int
+  let window: TimeInterval
+  private var windowStart: TimeInterval?
+  private var count = 0
+
+  init(limit: Int = PhoneLinkRateLimiter.defaultLimit, window: TimeInterval = PhoneLinkRateLimiter.defaultWindow) {
+    self.limit = limit
+    self.window = window
+  }
+
+  /// Counts one line at `now` (any steadily rising clock, in seconds). False once the window's
+  /// share is used up.
+  mutating func allow(at now: TimeInterval) -> Bool {
+    if let start = windowStart, now - start < window, now >= start {
+      count += 1
+    } else {
+      windowStart = now
+      count = 1
+    }
+    return count <= limit
+  }
+}

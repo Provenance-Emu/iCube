@@ -164,4 +164,15 @@ final class PhoneLinkProtocolTests: XCTestCase {
     XCTAssertEqual(PhoneLinkMessage.decode(line(#"{"v":1,"t":"setRole","player":4}"#)),
                    .setRole(.init(player: 4, attachment: nil, feeds: nil)))
   }
+
+  // MARK: Rate limit
+
+  func test_theRateLimiter_allowsItsShare_thenRefusesUntilTheNextWindow() {
+    var limiter = PhoneLinkRateLimiter(limit: 3, window: 1)
+    XCTAssertTrue(limiter.allow(at: 10))
+    XCTAssertTrue(limiter.allow(at: 10.2))
+    XCTAssertTrue(limiter.allow(at: 10.9))
+    XCTAssertFalse(limiter.allow(at: 10.95))
+    XCTAssertTrue(limiter.allow(at: 11.1), "a new window")
+  }
 }
