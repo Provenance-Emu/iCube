@@ -908,7 +908,7 @@ let project = Project(
         // One package, two products: EmulatorContentClient and RomMClient (clients/swift and
         // clients/romm-swift there). The RomM client used to be a vendored snapshot under
         // Externals/RomMClient, kept only until the server repo published it as a product.
-        .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.8")),
+        .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.9")),
         .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.6")),
         .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("2.0.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.4")),
@@ -928,9 +928,9 @@ let project = Project(
         // database bytes: see databases.lock.json and the "Fetch Lookup Databases" phase. Its
         // SQLite.swift and ZIPFoundation come from Provenance-Emu/PVDependencies, like SkinKit's.
         .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.4")),
-        .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .exact("1.2.1")),
+        .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .exact("1.2.2")),
         // Keep the transitive SQLite and ZIPFoundation binaries on the symbol-bearing release.
-        .remote(url: "https://github.com/Provenance-Emu/PVDependencies.git", requirement: .exact("1.0.1")),
+        .remote(url: "https://github.com/Provenance-Emu/PVDependencies.git", requirement: .exact("1.0.2")),
         // Home screen game list widgets, shared with Provenance and iFly. 0.x: a minor may break.
         .remote(url: "https://github.com/Provenance-Emu/PVWidgets.git", requirement: .exact("0.1.5")),
         // Keep this wrapper local: Xcode rejects PLzmaSDK unsafe build flags
