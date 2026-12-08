@@ -25,9 +25,12 @@ import Foundation
 /// so the service's mutation sequence stays deterministic and unit-testable.
 final class ControllerAssignmentService {
   private let writer: ControllerConfigWriting
+  /// Where an attach decision is remembered, per phone.
+  private let phoneRoles: PhoneRoleStore
 
-  init(writer: ControllerConfigWriting) {
+  init(writer: ControllerConfigWriting, phoneRoles: PhoneRoleStore = PhoneRoleStore()) {
     self.writer = writer
+    self.phoneRoles = phoneRoles
   }
 
   /// Atomically assign a physical/DSU device qualifier to a player:
@@ -92,8 +95,11 @@ final class ControllerAssignmentService {
     activate(system: system, port: port)
   }
 
-  /// Applies one `AssignmentEngine` decision, in order.
+  /// Applies one `AssignmentEngine` decision, in order, and remembers the phones it attached.
   func apply(_ decision: AssignmentDecision) {
+    for attachment in decision.attachments {
+      phoneRoles.setRole(.attached(toWiimote: attachment.wiimote), pid: attachment.pid)
+    }
     for assignment in decision.assignments {
       if let qualifier = assignment.qualifier {
         assign(qualifier: qualifier, toPlayer: assignment.playerZeroBased, system: assignment.system)

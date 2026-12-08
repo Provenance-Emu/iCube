@@ -54,6 +54,17 @@ private final class FakeWriter: ControllerConfigWriting {
 }
 
 final class ControllerAssignmentServiceTests: XCTestCase {
+  func test_applyRemembersThePhonesTheEngineAttached() throws {
+    let suite = "ControllerAssignmentServiceTests.attachments"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let roles = PhoneRoleStore(defaults: defaults)
+    let fake = FakeWriter()
+    let svc = ControllerAssignmentService(writer: fake, phoneRoles: roles)
+    svc.apply(AssignmentDecision(assignments: [], attachments: [PhoneAttachment(pid: "pid-joe", wiimote: 2)]))
+    XCTAssertEqual(roles.roles(), ["pid-joe": .attached(toWiimote: 2)])
+  }
+
   func test_assignPhysical_GCPort2_activatesBindsProfilesSaves() {
     let fake = FakeWriter()
     let svc = ControllerAssignmentService(writer: fake)
