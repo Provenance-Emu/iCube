@@ -8,6 +8,10 @@ import SwiftUI
 /// TV is linked, the TV's own pointer settings.
 struct DSUPhoneRemoteSheet: View {
   let layout: DSUControllerLayout
+  /// The layout showing has a touch area to resize.
+  let canResizeTouchArea: Bool
+  /// Puts the remote screen's touch area in its resize mode.
+  let resizeTouchArea: () -> Void
 
   @ObservedObject private var link = PhoneLinkServer.shared
   @AppStorage(PhoneRemoteSettings.mirrorButtonsKey) private var mirrorButtons = true
@@ -94,8 +98,12 @@ struct DSUPhoneRemoteSheet: View {
 
   @ViewBuilder
   private var touchAreaSection: some View {
-    if layout != .pointerOnly {
+    if canResizeTouchArea {
       Section {
+        Button(L("Resize Touch Area")) {
+          resizeTouchArea()
+          dismiss()
+        }
         Button(L("Reset Touch Area Size")) {
           var sizes = DSUTouchAreaSizes(storage: touchAreaStorage)
           sizes.reset(layout: layout.rawValue)
@@ -103,7 +111,7 @@ struct DSUPhoneRemoteSheet: View {
         }
         .disabled(!DSUTouchAreaSizes(storage: touchAreaStorage).hasSize(layout: layout.rawValue))
       } footer: {
-        Text(L("Show the touch area with Touch, then drag its right or bottom edge to resize it. The size is kept for each layout, upright and sideways."))
+        Text(L("While resizing, drag the touch area's right or bottom edge, then tap Done. The size is kept for each layout, upright and sideways."))
       }
     }
   }

@@ -65,6 +65,8 @@ struct DSUControllerView: View {
   /// The phone and TV link: what the TV says this phone is, and the TV settings it may change.
   @ObservedObject private var link = PhoneLinkServer.shared
   @State private var showRemoteOptions = false
+  /// The touch area shows its resize strips and sends no touches. Off, the strips are not there.
+  @State private var resizingTouchArea = false
   @AppStorage(PhoneRemoteSettings.mirrorButtonsKey) private var mirrorButtons: Bool = true
   @AppStorage(PhoneRemoteSettings.motionTargetKey) private var motionTargetRaw: String = PhoneRemoteSettings.MotionTarget.remote.rawValue
 
@@ -116,7 +118,7 @@ struct DSUControllerView: View {
 
         // Touch area overlay (for layouts that support touch)
         if shouldShowTouchArea {
-          TouchAreaOverlay(layout: layoutRaw)
+          TouchAreaOverlay(layout: layoutRaw, isResizing: $resizingTouchArea)
         }
 
         // Tooltip overlay
@@ -290,7 +292,12 @@ struct DSUControllerView: View {
       .navigationBarTitleDisplayMode(.inline)
       .navigationDestination(isPresented: $showStickFeel) { AnalogStickSettingsView().clearingSettingsPaneBack() }
       .sheet(isPresented: $showLayoutSheet) { LayoutPickerSheet(selectedRaw: $layoutRaw) }
-      .sheet(isPresented: $showRemoteOptions) { DSUPhoneRemoteSheet(layout: layout) }
+      .sheet(isPresented: $showRemoteOptions) {
+        DSUPhoneRemoteSheet(layout: layout, canResizeTouchArea: layout == .appleVirtual || layout == .wiiRemote) {
+          showTouchArea = true
+          resizingTouchArea = true
+        }
+      }
       .onChange(of: layoutRaw) { reconfigureVirtualControllerIfNeeded() }
       .onChange(of: restrictClient) { _, newVal in DSUServerBridge.setRestrictToClient(newVal.isEmpty ? nil : newVal) }
       .onAppear {
@@ -666,6 +673,9 @@ private final class TouchControllerHostViewController: UIViewController {
 private struct TouchAreaOverlay: View {
   /// The layout the size is kept for (`DSUControllerLayout` raw value).
   let layout: String
+  /// Resizing is a mode of its own (Remote Options, Resize Touch Area). Only then are the strips
+  /// on the area's edges there to take a touch; in play every touch on the area is the game's.
+  @Binding var isResizing: Bool
 
   private static let handleThickness: CGFloat = 28
   private static let gripLength: CGFloat = 44
@@ -719,14 +729,18 @@ private struct TouchAreaOverlay: View {
           )
           .shadow(color: .black.opacity(0.6), radius: 8, x: 0, y: 2)
 
-        // Multi-touch capture layer (supports 2 touches)
+        // Multi-touch capture layer (supports 2 touches). Nothing is sent while resizing.
         TouchPadCapture()
+          .allowsHitTesting(!isResizing)
 
-        // Drag the right or bottom edge to resize. The strips sit on top of the capture layer,
-        // so a drag that starts on one never reaches the receiver as a touch.
-        resizeHandle(.trailing, size: size, container: container)
-        resizeHandle(.bottom, size: size, container: container)
+        if isResizing {
+          resizeHandle(.trailing, size: size, container: container)
+          resizeHandle(.bottom, size: size, container: container)
+          Button(L("Done")) { isResizing = false }
+            .buttonStyle(.borderedProminent)
+        }
       }
+      .onDisappear { isResizing = false }
       .frame(width: areaWidth, height: touchAreaHeight)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
       .padding(.top, topPadding)

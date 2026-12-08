@@ -6302,7 +6302,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "Reset Touch Area Size" = "Reset Touch Area Size";
 
-"Show the touch area with Touch, then drag its right or bottom edge to resize it. The size is kept for each layout, upright and sideways." = "Show the touch area with Touch, then drag its right or bottom edge to resize it. The size is kept for each layout, upright and sideways.";
+"While resizing, drag the touch area's right or bottom edge, then tap Done. The size is kept for each layout, upright and sideways." = "While resizing, drag the touch area's right or bottom edge, then tap Done. The size is kept for each layout, upright and sideways.";
+
+"Resize Touch Area" = "Resize Touch Area";
 
 "Linked to Apple TV" = "Linked to Apple TV";
 
