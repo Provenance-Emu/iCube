@@ -155,4 +155,13 @@ final class PhoneLinkProtocolTests: XCTestCase {
     var whole = PhoneLinkFramer()
     XCTAssertNil(whole.append(chunk + Data("xx\n".utf8)))
   }
+
+  func test_aPlayerOutsideOneToFour_isDropped_andTheRestOfTheRoleKept() {
+    for bad in ["0", "5", "-1", "99999", "2.5"] {
+      let decoded = PhoneLinkMessage.decode(line(#"{"v":1,"t":"role","player":\#(bad),"mode":"attached"}"#))
+      XCTAssertEqual(decoded, .role(.init(player: nil, attachment: .attached, feeds: nil)), bad)
+    }
+    XCTAssertEqual(PhoneLinkMessage.decode(line(#"{"v":1,"t":"setRole","player":4}"#)),
+                   .setRole(.init(player: 4, attachment: nil, feeds: nil)))
+  }
 }

@@ -219,6 +219,9 @@ extension PhoneLinkMessage {
           capabilities: strings(object[Key.capabilities])?.compactMap(Capability.init(rawValue:)) ?? [])
   }
 
+  /// The players a role may name.
+  static let playerRange = 1 ... 4
+
   private static func phoneState(_ object: [String: Any]) -> PhoneState {
     PhoneState(layout: (object[Key.layout] as? String).flatMap(Layout.init(rawValue:)),
                ext: object[Key.ext] as? String,
@@ -228,7 +231,8 @@ extension PhoneLinkMessage {
   }
 
   private static func role(_ object: [String: Any]) -> Role {
-    Role(player: integer(object[Key.player]),
+    // A number that is not a player is dropped like any other value that cannot be read.
+    Role(player: integer(object[Key.player]).flatMap { playerRange.contains($0) ? $0 : nil },
          attachment: (object[Key.attachment] as? String).flatMap(Attachment.init(rawValue:)),
          feeds: strings(object[Key.feeds])?.compactMap(Feed.init(rawValue:)))
   }
