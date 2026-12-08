@@ -15,6 +15,8 @@ final class ProfileTransferTests: XCTestCase {
 
   private static let gameCube = "[Profile]\nDevice = MFi/0/Xbox Wireless Controller\nButtons/A = `Button A`\nMain Stick/Up = `L Stick Y+`\nC-Stick/Up = `R Stick Y+`\n"
   private static let wiiRemote = "[Profile]\nButtons/A = `Button A`\nButtons/- = `Options`\nButtons/+ = `Menu`\nIMUIR/Enabled = False\n"
+  private static let wiimoteNew = "[Wiimote1]\nDevice = MFi/0/Pad\nButtons/A = `Button A`\nIR/Up = `Cursor Y-`\n[Wiimote2]\nButtons/A = `Button B`\n"
+  private static let gcPadNew = "[GCPad1]\nDevice = MFi/0/Pad\nMain Stick/Up = `L Stick Y+`\n[GCPad2]\nMain Stick/Up = `L Stick Y+`\n"
   private static let gameSettings = "[Core]\nCPUThread = True\n[Video_Settings]\nSafeTextureCacheColorSamples = 0\n"
 
   override func setUpWithError() throws {
@@ -51,9 +53,17 @@ final class ProfileTransferTests: XCTestCase {
     XCTAssertNil(ProfileTransfer.kind(ofText: ""))
   }
 
-  /// A pasted profile without its header is still one.
-  func test_kind_needsNoHeader() {
-    XCTAssertEqual(ProfileTransfer.kind(ofText: "Main Stick/Up = `L Stick Y+`\n"), .gameCube)
+  /// Dolphin's own config of every port is not a profile: loaded as one, it would be a mess of
+  /// four ports' bindings. Neither is a fragment with no `[Profile]` section.
+  func test_read_tellsDolphinsPortConfigFromAProfile() {
+    XCTAssertEqual(ProfileTransfer.read(Self.gameCube), .profile(.gameCube))
+    XCTAssertEqual(ProfileTransfer.read(Self.wiimoteNew), .controllerConfig)
+    XCTAssertEqual(ProfileTransfer.read(Self.gcPadNew), .controllerConfig)
+    XCTAssertEqual(ProfileTransfer.read("Main Stick/Up = `L Stick Y+`\n"), .controllerConfig, "no [Profile] section")
+    XCTAssertEqual(ProfileTransfer.read(Self.gameCube + "[GCPad2]\nButtons/A = `Button B`\n"), .controllerConfig)
+    XCTAssertEqual(ProfileTransfer.read(Self.gameSettings), .unrelated)
+    XCTAssertNil(ProfileTransfer.kind(ofText: Self.wiimoteNew))
+    XCTAssertNil(ProfileTransfer.kind(ofText: Self.wiimoteNew, folderName: "Wiimote"), "the folder does not make it one")
   }
 
   /// A profile that only names a device has no telling key: the folder it was dropped in decides.
@@ -136,6 +146,17 @@ final class ProfileTransferTests: XCTestCase {
     XCTAssertTrue(exists(huge))
   }
 
+  func test_installUpload_refusesDolphinsPortConfig_andLeavesIt() throws {
+    for (name, text) in [("WiimoteNew.ini", Self.wiimoteNew), ("GCPadNew.ini", Self.gcPadNew)] {
+      let url = try upload(text, named: name)
+      let result = ProfileTransfer.installUpload(at: url, profilesRoot: profiles)
+      XCTAssertEqual(result, .notAProfile(fileName: name))
+      XCTAssertTrue(exists(url), "nothing is deleted")
+      XCTAssertTrue(ProfileTransfer.notice(for: .notAProfile(fileName: name)).contains(name))
+    }
+    XCTAssertFalse(exists(profiles), "nothing was installed")
+  }
+
   func test_installUpload_takesTheKindFromTheFolderWhenTheKeysDoNotSay() throws {
     let url = try upload("[Profile]\nDevice = MFi/0/Pad\n", named: "Bare.ini", folder: "Profiles/Wiimote")
     XCTAssertEqual(ProfileTransfer.installUpload(at: url, profilesRoot: profiles), .added(name: "Bare", kind: .wiiRemote))
@@ -169,6 +190,16 @@ final class ProfileTransferTests: XCTestCase {
     XCTAssertFalse(exists(url))
     XCTAssertTrue(service.consumeSummary(defaultUploadCount: 1)?.contains("Racing") ?? false)
     XCTAssertNil(service.consumeSummary(defaultUploadCount: 1), "said once")
+  }
+
+  func test_uploadService_saysWhyAPortConfigWasNotAdded() throws {
+    let service = WebUploadImportService()
+    service.profilesRoot = { [profiles] in profiles }
+    let url = try upload(Self.wiimoteNew, named: "WiimoteNew.ini")
+    service.processUpload(atPath: url.path, libraryFolder: library.path)
+
+    XCTAssertFalse(exists(profiles))
+    XCTAssertTrue(service.consumeSummary(defaultUploadCount: 1)?.contains("WiimoteNew.ini") ?? false)
   }
 
   func test_uploadService_leavesAGameSettingsFileInTheLibrary() throws {

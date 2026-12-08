@@ -6,7 +6,7 @@ import Foundation
 /// Controller profiles in and out of the app through the Wi-Fi upload page, which is how an Apple TV
 /// (no Files, no keyboard) gets a profile someone wrote on a computer, and gives one back.
 ///
-/// - In: a `.ini` uploaded anywhere under the games folder that reads as a controller profile is
+/// - In: a `.ini` uploaded anywhere under the games folder that is one `[Profile]` section is
 ///   moved into the user's profile directory (`Config/Profiles/GCPad` or `.../Wiimote`), where
 ///   Load Profile… lists it. It never replaces a profile: a taken name gets a number.
 /// - Out: a port's mapping is written to `Profiles/GCPad` or `Profiles/Wiimote` inside the games
@@ -29,6 +29,10 @@ enum ProfileTransfer {
     case alreadyPresent(name: String)
     /// A profile, but it could not be moved into place. The upload is left where it landed.
     case failed(name: String)
+    /// Controller bindings, but not one profile: no `[Profile]` section, or other sections beside
+    /// it. Dolphin's own `GCPadNew.ini` and `WiimoteNew.ini` are this (a section per port). The
+    /// upload is left where it landed.
+    case notAProfile(fileName: String)
   }
 
   /// A profile is a few kilobytes; anything far larger is not one.
@@ -48,28 +52,57 @@ enum ProfileTransfer {
     "Extension", "Buttons/Home", "Buttons/1", "Buttons/2", "Buttons/-", "Buttons/+",
   ]
 
-  /// Which controller the text is a profile of, or nil when it is not a controller profile (a game's
-  /// settings `.ini`, say). `folderName` is the folder the file was uploaded into: it settles a
-  /// profile with a `[Profile]` section but none of the telling keys (one that only names a device).
-  static func kind(ofText text: String, folderName: String? = nil) -> Kind? {
+  /// What a text is, as far as importing it goes.
+  enum Reading: Equatable {
+    /// One `[Profile]` section and nothing else: a profile of this controller.
+    case profile(Kind)
+    /// It has a controller's keys but is not one profile: they sit outside a `[Profile]` section
+    /// (a pasted fragment), or in other sections (`[GCPad1]`, `[Wiimote1]`: Dolphin's own config
+    /// of every port, which loaded as one profile would take the last port's bindings for all).
+    case controllerConfig
+    /// Nothing to do with controllers (a game's settings `.ini`, say).
+    case unrelated
+  }
+
+  /// Reads `text`. `folderName` is the folder the file was uploaded into: it settles a profile
+  /// whose `[Profile]` section has none of the telling keys (one that only names a device).
+  static func read(_ text: String, folderName: String? = nil) -> Reading {
     var gameCube = 0
     var wiiRemote = 0
     var hasProfileSection = false
+    var hasOtherSection = false
+    var keysOutsideProfile = 0
+    var section: String?
     for line in ProfileTextDocument.lines(of: text) {
       switch line.content {
       case .section(let name):
-        if name == ProfileTextDocument.sectionName { hasProfileSection = true }
+        section = name
+        if name == ProfileTextDocument.sectionName { hasProfileSection = true } else { hasOtherSection = true }
       case .entry(let key, _, _, _, _):
-        if gameCubePrefixes.contains(where: key.hasPrefix) { gameCube += 1 }
-        if wiiRemotePrefixes.contains(where: key.hasPrefix) { wiiRemote += 1 }
+        let isGameCube = gameCubePrefixes.contains(where: key.hasPrefix)
+        let isWiiRemote = wiiRemotePrefixes.contains(where: key.hasPrefix)
+        if isGameCube { gameCube += 1 }
+        if isWiiRemote { wiiRemote += 1 }
+        if isGameCube || isWiiRemote, section != ProfileTextDocument.sectionName { keysOutsideProfile += 1 }
       case .blank, .comment, .malformed:
         break
       }
     }
-    if gameCube > wiiRemote { return .gameCube }
-    if wiiRemote > gameCube { return .wiiRemote }
-    guard hasProfileSection, let folderName else { return nil }
-    return [Kind.gameCube, .wiiRemote].first { $0.folderName.caseInsensitiveCompare(folderName) == .orderedSame }
+    guard hasProfileSection, !hasOtherSection, keysOutsideProfile == 0 else {
+      return gameCube + wiiRemote > 0 ? .controllerConfig : .unrelated
+    }
+    if gameCube > wiiRemote { return .profile(.gameCube) }
+    if wiiRemote > gameCube { return .profile(.wiiRemote) }
+    let byFolder = folderName.flatMap { folder in
+      [Kind.gameCube, .wiiRemote].first { $0.folderName.caseInsensitiveCompare(folder) == .orderedSame }
+    }
+    return byFolder.map(Reading.profile) ?? .unrelated
+  }
+
+  /// Which controller the text is a profile of, or nil when it is not one profile (`read`).
+  static func kind(ofText text: String, folderName: String? = nil) -> Kind? {
+    if case .profile(let kind) = read(text, folderName: folderName) { return kind }
+    return nil
   }
 
   /// The name an uploaded profile is installed under. A name the app's own default profiles use
@@ -93,16 +126,21 @@ enum ProfileTransfer {
 
   // MARK: In
 
-  /// Installs an uploaded file as a user profile. nil when the file is not a controller profile:
-  /// it is then left alone for the rest of the upload handling.
+  /// Installs an uploaded file as a user profile. nil when the file has nothing to do with
+  /// controllers: it is then left alone for the rest of the upload handling.
   static func installUpload(at url: URL, profilesRoot: URL, fileManager: FileManager = .default) -> ImportResult? {
     guard url.pathExtension.caseInsensitiveCompare(fileExtension) == .orderedSame,
           let size = (try? fileManager.attributesOfItem(atPath: url.path))?[.size] as? NSNumber,
           size.intValue <= maximumBytes,
           let data = try? Data(contentsOf: url),
-          let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1),
-          let kind = kind(ofText: text, folderName: url.deletingLastPathComponent().lastPathComponent)
+          let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
     else { return nil }
+    let kind: Kind
+    switch read(text, folderName: url.deletingLastPathComponent().lastPathComponent) {
+    case .profile(let found): kind = found
+    case .controllerConfig: return .notAProfile(fileName: url.lastPathComponent)
+    case .unrelated: return nil
+    }
 
     let directory = profilesRoot.appendingPathComponent(kind.folderName, isDirectory: true)
     let existing = profileNames(in: directory, fileManager: fileManager)
@@ -140,6 +178,10 @@ enum ProfileTransfer {
       return String(format: L("Controller profile “%@” is already on this device."), name)
     case .failed(let name):
       return String(format: L("Controller profile “%@” couldn't be added."), name)
+    case .notAProfile(let fileName):
+      return String(
+        format: L("“%@” is not a controller profile, so it was not added. A profile is one [Profile] section; Dolphin's GCPadNew.ini and WiimoteNew.ini hold every port. Save a profile from Dolphin's controller settings and upload that."),
+        fileName)
     }
   }
 

@@ -6315,3 +6315,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "This player's mapping as a Dolphin .ini, to read, save for a computer or replace with an uploaded profile." = "This player's mapping as a Dolphin .ini, to read, save for a computer or replace with an uploaded profile.";
 
 "Controller profiles (.ini) dropped there are added to each player's Load Profile. Profiles saved from a player's View as Text are in the Profiles folder." = "Controller profiles (.ini) dropped there are added to each player's Load Profile. Profiles saved from a player's View as Text are in the Profiles folder.";
+
+"“%@” is not a controller profile, so it was not added. A profile is one [Profile] section; Dolphin's GCPadNew.ini and WiimoteNew.ini hold every port. Save a profile from Dolphin's controller settings and upload that." = "“%@” is not a controller profile, so it was not added. A profile is one [Profile] section; Dolphin's GCPadNew.ini and WiimoteNew.ini hold every port. Save a profile from Dolphin's controller settings and upload that.";
