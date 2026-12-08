@@ -138,7 +138,7 @@ final class DSUPointerOnlyPadView: UIView {
 
   private func endAiming(_ touches: Set<UITouch>) {
     guard let touch = aimingTouch, touches.contains(touch) else { return }
-    tracker.ended(at: touch.location(in: self), in: bounds.size)
+    if let position = tracker.ended(at: touch.location(in: self), in: bounds.size) { send(position) }
     aimingTouch = nil
   }
 }
@@ -146,6 +146,8 @@ final class DSUPointerOnlyPadView: UIView {
 /// A round button that holds its Wii button down for as long as a finger is on it.
 private final class PointerOnlyButton: UIControl {
   private static let controller = 0
+  /// How long a VoiceOver activation holds the button, long enough for a game to read it.
+  private static let activationHold: TimeInterval = 0.15
   private let button: TCButtonType
   private let label = UILabel()
   private var isDown = false
@@ -181,6 +183,13 @@ private final class PointerOnlyButton: UIControl {
 
   /// Not `release`: that selector is the Objective-C runtime's own.
   @objc func letGo() { setDown(false) }
+
+  /// VoiceOver's double tap: a short press, since it sends no touch down and up.
+  override func accessibilityActivate() -> Bool {
+    setDown(true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.activationHold) { [weak self] in self?.setDown(false) }
+    return true
+  }
 
   private func setDown(_ down: Bool) {
     backgroundColor = UIColor.white.withAlphaComponent(down ? 0.45 : 0.15)

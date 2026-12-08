@@ -46,7 +46,7 @@ struct DSUPhoneRemoteSheet: View {
     } header: {
       Text(PhoneRemoteSettings.statusLine(role: link.role, tvName: link.peerName))
     } footer: {
-      Text(L("Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only."))
+      Text(L("Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only. It applies once the Apple TV has attached this iPhone to a player."))
     }
   }
 

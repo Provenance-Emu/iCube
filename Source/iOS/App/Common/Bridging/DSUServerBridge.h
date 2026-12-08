@@ -85,10 +85,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// 0 takes the key out. Kept apart from the identity keys, so `setIdentity:` leaves it alone.
 + (void)setControlPort:(NSInteger)port;
 
-/// While on, packets carry motion and touch only: buttons, sticks and triggers are sent at rest,
-/// whatever the pad setters hold. For a phone that feeds another player's pointer and motion.
-+ (void)setButtonsMuted:(BOOL)muted;
-+ (BOOL)buttonsMuted;
+/// Packets to the receiver at `addr` (an IPv4 address, a port is ignored) carry motion and touch
+/// only: buttons, sticks and triggers are sent at rest, whatever the pad setters hold. Every other
+/// receiver gets them as held. `nil` mutes nobody. For a phone that feeds another player's pointer
+/// and motion.
++ (void)setButtonsMutedForClient:(nullable NSString*)addr
+    NS_SWIFT_NAME(setButtonsMuted(forClient:));
++ (nullable NSString*)buttonsMutedClient;
 
 /// The Bonjour service name for a device name: at most 63 UTF-8 bytes, cut on a character boundary.
 + (NSString*)bonjourServiceNameForDeviceName:(NSString*)name

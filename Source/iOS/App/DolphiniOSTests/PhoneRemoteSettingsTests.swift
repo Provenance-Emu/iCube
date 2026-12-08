@@ -53,11 +53,14 @@ final class PhoneRemoteSettingsTests: XCTestCase {
 
   // MARK: Buttons
 
-  func test_buttonsAreMuted_onlyWhileLinkedWithMirrorOff_andNeverForAPlayer() {
+  func test_buttonsAreMuted_onlyWhileLinkedWithMirrorOff_andAttachedToAPlayer() {
     let attached = PhoneLinkMessage.Role(player: 1, attachment: .attached, feeds: [.pointer])
     let player = PhoneLinkMessage.Role(player: 2, attachment: .player, feeds: nil)
     XCTAssertTrue(PhoneRemoteSettings.buttonsMuted(linked: true, mirrorButtons: false, role: attached))
-    XCTAssertTrue(PhoneRemoteSettings.buttonsMuted(linked: true, mirrorButtons: false, role: nil))
+    // The TV has not said what the phone is: it may be a player's only controller.
+    XCTAssertFalse(PhoneRemoteSettings.buttonsMuted(linked: true, mirrorButtons: false, role: nil))
+    XCTAssertFalse(PhoneRemoteSettings.buttonsMuted(linked: true, mirrorButtons: false,
+                                                    role: .init(player: 1, attachment: nil, feeds: [.pointer])))
     XCTAssertFalse(PhoneRemoteSettings.buttonsMuted(linked: true, mirrorButtons: true, role: attached))
     XCTAssertFalse(PhoneRemoteSettings.buttonsMuted(linked: false, mirrorButtons: false, role: nil))
     XCTAssertFalse(PhoneRemoteSettings.buttonsMuted(linked: true, mirrorButtons: false, role: player))

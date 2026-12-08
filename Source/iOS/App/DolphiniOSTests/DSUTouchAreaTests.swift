@@ -116,12 +116,13 @@ final class DSUTouchAreaTests: XCTestCase {
     tracker.style = .drag
     XCTAssertNil(tracker.began(at: CGPoint(x: 50, y: 50), in: surface))
     XCTAssertEqual(tracker.moved(to: CGPoint(x: 150, y: 50), in: surface), .init(x: 0.5, y: 0))
-    tracker.ended(at: CGPoint(x: 150, y: 50), in: surface)
-    XCTAssertEqual(tracker.resting, .init(x: 0.5, y: 0))
+    // The finger lifts past the last move: that final position is sent and kept.
+    XCTAssertEqual(tracker.ended(at: CGPoint(x: 170, y: 50), in: surface), .init(x: 0.6, y: 0))
+    XCTAssertEqual(tracker.resting, .init(x: 0.6, y: 0))
 
     // The next drag starts from where the last one left the pointer.
     XCTAssertNil(tracker.began(at: CGPoint(x: 300, y: 700), in: surface))
-    XCTAssertEqual(tracker.moved(to: CGPoint(x: 300, y: 500), in: surface), .init(x: 0.5, y: -0.5))
+    XCTAssertEqual(tracker.moved(to: CGPoint(x: 300, y: 500), in: surface), .init(x: 0.6, y: -0.5))
     XCTAssertEqual(tracker.moved(to: CGPoint(x: 900, y: 500), in: surface), .init(x: 1, y: -0.5))
   }
 
@@ -130,7 +131,7 @@ final class DSUTouchAreaTests: XCTestCase {
     tracker.style = .gyro
     XCTAssertNil(tracker.began(at: CGPoint(x: 10, y: 10), in: surface))
     XCTAssertNil(tracker.moved(to: CGPoint(x: 90, y: 90), in: surface))
-    tracker.ended(at: CGPoint(x: 90, y: 90), in: surface)
+    XCTAssertNil(tracker.ended(at: CGPoint(x: 90, y: 90), in: surface))
     XCTAssertEqual(tracker.resting, .center)
   }
 

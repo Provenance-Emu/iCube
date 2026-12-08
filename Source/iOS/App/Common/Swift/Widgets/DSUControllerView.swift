@@ -170,7 +170,7 @@ struct DSUControllerView: View {
       .onDisappear {
         sessionOpen = false
         // Buttons are only ever muted for the TV this screen is linked to.
-        DSUServerBridge.setButtonsMuted(false)
+        DSUServerBridge.setButtonsMuted(forClient: nil)
         KeepAwake.release(.dsuController)
         // Restore default orientation allowances when not using app-level lock
         if !lockLayout {
@@ -385,8 +385,9 @@ struct DSUControllerView: View {
   private func syncLink() {
     link.update(state: PhoneRemoteSettings.phoneState(layout: layout, pointer: PointerModeController.shared.mode,
                                                       mirrorButtons: mirrorButtons))
-    DSUServerBridge.setButtonsMuted(
-      PhoneRemoteSettings.buttonsMuted(linked: link.isLinked, mirrorButtons: mirrorButtons, role: link.role))
+    let muted = PhoneRemoteSettings.buttonsMuted(linked: link.isLinked, mirrorButtons: mirrorButtons, role: link.role)
+    // For the linked TV alone: another receiver the user sends to keeps its buttons.
+    DSUServerBridge.setButtonsMuted(forClient: muted ? link.peerIP : nil)
   }
 
   private func requestMotionTarget() {

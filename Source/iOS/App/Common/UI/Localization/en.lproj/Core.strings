@@ -6252,7 +6252,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "Motion Moves" = "Motion Moves";
 
-"Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only." = "Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only.";
+"Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only. It applies once the Apple TV has attached this iPhone to a player." = "Mirror Buttons lets the buttons on this screen act for the player this iPhone is attached to. Off, the iPhone sends motion and the pointer only. It applies once the Apple TV has attached this iPhone to a player.";
 
 "Playing" = "Playing";
 

@@ -96,10 +96,10 @@ enum PhoneRemoteSettings {
   // MARK: Buttons
 
   /// Whether the DSU server sends buttons at rest, leaving motion and the pointer. Only while a TV
-  /// is linked with Mirror buttons off; never when the TV says the phone is a player of its own,
-  /// whose buttons are the only ones that player has.
+  /// is linked with Mirror buttons off and has said the phone is attached to a player. Until the
+  /// TV says so the phone may be a player of its own, whose buttons are the only ones it has.
   static func buttonsMuted(linked: Bool, mirrorButtons: Bool, role: PhoneLinkMessage.Role?) -> Bool {
-    linked && !mirrorButtons && role?.attachment != .player
+    linked && !mirrorButtons && role?.attachment == .attached
   }
 
   // MARK: Role

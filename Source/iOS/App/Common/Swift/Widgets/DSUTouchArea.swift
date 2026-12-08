@@ -163,10 +163,21 @@ struct PointerSurfaceTracker {
     }
   }
 
-  /// The finger lifted at `point`: a drag keeps the pointer where it ended.
-  mutating func ended(at point: CGPoint, in size: CGSize) {
-    if style == .drag, let position = dragged(to: point, in: size) { resting = position }
-    dragStart = nil
+  /// The finger lifted at `point`: a drag keeps the pointer where it ended. The position to send,
+  /// if any, so what the receiver last saw is where the next drag starts.
+  @discardableResult
+  mutating func ended(at point: CGPoint, in size: CGSize) -> Position? {
+    defer { dragStart = nil }
+    switch style {
+    case .gyro:
+      return nil
+    case .follow:
+      return Self.position(of: point, in: size)
+    case .drag:
+      guard let position = dragged(to: point, in: size) else { return nil }
+      resting = position
+      return position
+    }
   }
 
   /// Back to the middle, for a recenter or a change of style.

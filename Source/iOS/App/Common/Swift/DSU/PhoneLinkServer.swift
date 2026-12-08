@@ -11,8 +11,9 @@ import os
 ///
 /// Trust model: the link takes no decision of its own. A connection is kept only when it comes
 /// from the address the DSU approval flow already approved (`isPeerApproved`); any other is
-/// closed with nothing sent, and the TV tries again later. One TV is linked at a time: an approved
-/// connection replaces the one before it.
+/// closed with nothing sent, and the TV tries again later. One TV is linked at a time: the one the
+/// session sends to. Approving another TV closes the earlier one's connection (`dropPeer`), and
+/// the earlier one is refused from then on.
 @MainActor
 final class PhoneLinkServer: ObservableObject {
   #if os(iOS)
@@ -23,7 +24,7 @@ final class PhoneLinkServer: ObservableObject {
                              name: ICubeDeviceName.current(), pid: ContinuityManager.shared.identity.id,
                              capabilities: PhoneLinkMessage.Capability.allCases)
     },
-    isPeerApproved: { DSUServerBridge.sessionApprovalMode() && DSUServerBridge.isClientPermitted($0) },
+    isPeerApproved: { PhoneControllerSession.mayLink(ip: $0) },
     publishPort: { DSUServerBridge.setControlPort($0 ?? 0) })
   #endif
 
@@ -48,7 +49,8 @@ final class PhoneLinkServer: ObservableObject {
   private let publishPort: @MainActor (Int?) -> Void
   private var listener: NWListener?
   private var channel: PhoneLinkChannel?
-  private var peerIP: String?
+  /// The linked TV's address, for what applies to that receiver alone.
+  private(set) var peerIP: String?
   /// The connection is up, so the remote screen's setup has been sent and later changes follow.
   private var channelReady = false
   private var state = PhoneLinkMessage.PhoneState()

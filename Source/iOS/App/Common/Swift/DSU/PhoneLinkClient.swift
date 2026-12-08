@@ -55,6 +55,9 @@ struct PhoneLinkTVSettingsStore {
 ///
 /// Role changes are not applied here. `roleRequests` and `requestedRoles` hold what a phone asked
 /// for; the per-player source store answers with `sendRole(_:to:)`.
+///
+/// The TV's own changes to the motion settings reach linked phones without a call: the store's
+/// defaults are watched, and a changed value is sent on.
 @MainActor
 final class PhoneLinkClient: ObservableObject {
   static let shared = PhoneLinkClient(
@@ -94,8 +97,6 @@ final class PhoneLinkClient: ObservableObject {
     var target: PhoneLinkTarget
     var channel: PhoneLinkChannel?
     var retry: Timer?
-    /// The role last sent, so a phone that links again is told at once.
-    var role: PhoneLinkMessage.Role?
     init(target: PhoneLinkTarget) { self.target = target }
   }
 
@@ -103,13 +104,26 @@ final class PhoneLinkClient: ObservableObject {
   private let settings: PhoneLinkTVSettingsStore
   private let retryInterval: TimeInterval
   private var links: [String: Link] = [:]
+  /// What each phone is for the TV, by `pid`. Kept apart from the connections, which come and go
+  /// with the phone's Bonjour record and the TV's scene; only `sendRole(nil, to:)` forgets one.
+  private var roles: [String: PhoneLinkMessage.Role] = [:]
   private var gameTitle: String?
+  /// The settings last sent, so a defaults change that is not one of theirs sends nothing.
+  private var lastSentSettings: PhoneLinkMessage.TVSettings?
+  private var settingsObserver: AnyCancellable?
 
   init(hello: @escaping @MainActor () -> PhoneLinkMessage.Hello, settings: PhoneLinkTVSettingsStore,
        retryInterval: TimeInterval = PhoneLinkClient.retryInterval) {
     self.hello = hello
     self.settings = settings
     self.retryInterval = retryInterval
+    // The TV's own screens write these defaults too (the player screen's Pointer & Motion rows).
+    settingsObserver = NotificationCenter.default
+      .publisher(for: UserDefaults.didChangeNotification, object: settings.defaults)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in
+        MainActor.assumeIsolated { self?.settingsMayHaveChanged() }
+      }
   }
 
   // MARK: Which phones
@@ -138,11 +152,13 @@ final class PhoneLinkClient: ObservableObject {
 
   // MARK: Sending
 
-  /// Tells a phone what it is for the TV. Kept, so a phone that is not linked now is told when it links.
-  func sendRole(_ role: PhoneLinkMessage.Role, to pid: String) {
-    guard let link = links[pid] else { return }
-    link.role = role
-    if phones[pid] != nil { link.channel?.send(.role(role)) }
+  /// Tells a phone what it is for the TV. Kept until replaced, so a phone that is not linked now,
+  /// or not even found yet, is told when it links, and again each time it links. `nil` forgets the
+  /// role (the phone was unassigned or its approval withdrawn): nothing is sent then or later.
+  func sendRole(_ role: PhoneLinkMessage.Role?, to pid: String) {
+    roles[pid] = role
+    guard let role, phones[pid] != nil else { return }
+    links[pid]?.channel?.send(.role(role))
   }
 
   /// Asks a phone to change its remote screen. Returns false when it is not linked.
@@ -162,8 +178,16 @@ final class PhoneLinkClient: ObservableObject {
 
   /// Sends the TV's settings to every linked phone. Call after changing them on the TV.
   func broadcastSettings() {
-    let message = PhoneLinkMessage.tvSettings(settings.current(game: gameTitle))
+    let current = settings.current(game: gameTitle)
+    lastSentSettings = current
+    let message = PhoneLinkMessage.tvSettings(current)
     for pid in phones.keys { links[pid]?.channel?.send(message) }
+  }
+
+  /// Some default changed. Phones are told only when it was one of the settings they show.
+  private func settingsMayHaveChanged() {
+    guard !phones.isEmpty, settings.current(game: gameTitle) != lastSentSettings else { return }
+    broadcastSettings()
   }
 
   // MARK: Connections
@@ -225,9 +249,10 @@ final class PhoneLinkClient: ObservableObject {
   private func received(_ message: PhoneLinkMessage, from pid: String) {
     guard let link = links[pid] else { return }
     if case .hello(let hello) = message {
-      // Another device answering at this address is not the phone the user allowed.
-      if let theirs = hello.pid, theirs != pid {
-        Self.log.error("Phone link: the device at the phone's address is another one; closing")
+      // Another device answering at this address, or one that does not say who it is, is not the
+      // phone the user allowed: it is told nothing and may change nothing.
+      guard hello.pid == pid else {
+        Self.log.error("Phone link: the device at the phone's address is not that phone; closing")
         let channel = link.channel
         channel?.close()
         return
@@ -238,8 +263,10 @@ final class PhoneLinkClient: ObservableObject {
       phone.capabilities = hello.capabilities
       phones[pid] = phone
       Self.log.notice("Phone link: phone linked")
-      link.channel?.send(.tvSettings(settings.current(game: gameTitle)))
-      if let role = link.role { link.channel?.send(.role(role)) }
+      let current = settings.current(game: gameTitle)
+      lastSentSettings = current
+      link.channel?.send(.tvSettings(current))
+      if let role = roles[pid] { link.channel?.send(.role(role)) }
       return
     }
     // Nothing counts before the hello.

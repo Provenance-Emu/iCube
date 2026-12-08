@@ -73,7 +73,8 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
   std::atomic<bool> _sendQueued;
 
   // Packets carry motion and touch only (see setButtonsMuted:).
-  std::atomic<bool> _buttonsMuted;
+  // The IPv4 address (network order) whose packets carry no buttons; 0 is nobody.
+  std::atomic<uint32_t> _buttonsMutedAddress;
 }
 
 + (instancetype)shared
@@ -343,14 +344,24 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
   }
 }
 
-+ (void)setButtonsMuted:(BOOL)muted
++ (void)setButtonsMutedForClient:(NSString*)addr
 {
-  [self shared]->_buttonsMuted.store(muted);
+  struct in_addr parsed;
+  parsed.s_addr = 0;
+  if (addr.length > 0 && inet_pton(AF_INET, [self bareIP:addr].UTF8String, &parsed) != 1)
+    parsed.s_addr = 0;
+  [self shared]->_buttonsMutedAddress.store(parsed.s_addr);
 }
 
-+ (BOOL)buttonsMuted
++ (NSString*)buttonsMutedClient
 {
-  return [self shared]->_buttonsMuted.load();
+  struct in_addr muted;
+  muted.s_addr = [self shared]->_buttonsMutedAddress.load();
+  if (muted.s_addr == 0)
+    return nil;
+  char buf[INET_ADDRSTRLEN] = {0};
+  const char* ip = inet_ntop(AF_INET, &muted, buf, sizeof(buf));
+  return ip ? [NSString stringWithUTF8String:ip] : nil;
 }
 
 + (NSString*)bonjourServiceNameForDeviceName:(NSString*)name
@@ -1007,8 +1018,10 @@ using ProtoFromServer = ciface::DualShockUDPClient::Proto::Message<
   size_t header_and_type_size = sizeof(pd.m_message.header) + sizeof(pd.m_message.message_type);
   memcpy((uint8_t*)&pd.m_message + header_and_type_size,
          (const uint8_t*)&_pad + header_and_type_size, sizeof(pd.m_message) - header_and_type_size);
-  if (_buttonsMuted.load())
+  const uint32_t mutedAddress = _buttonsMutedAddress.load();
+  if (mutedAddress != 0 && dst->sin_addr.s_addr == mutedAddress)
   {
+    // Only the receiver that asked for it: any other destination gets the buttons as held.
     // Motion and touch points go out as they are; everything a button, stick or trigger feeds is
     // sent at rest. The pad state itself is untouched, so unmuting sends what is held now.
     auto& m = pd.m_message;

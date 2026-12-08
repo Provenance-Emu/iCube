@@ -290,7 +290,8 @@ only add); an object with no integer `v` of 1 or more is dropped.
 
 **Order.** Each side sends `hello` first. The phone follows with `phoneState`; the TV, once it
 has the phone's `hello`, with `tvSettings` and the phone's `role` if it has one. The TV closes
-the connection if the `hello` carries a `pid` other than the one in the Bonjour record.
+the connection unless the `hello` carries the `pid` of the Bonjour record; a `hello` with no
+`pid` is refused too. The phone keeps the link for one TV, the one it approved last.
 
 | `t` | Direction | Keys |
 |---|---|---|

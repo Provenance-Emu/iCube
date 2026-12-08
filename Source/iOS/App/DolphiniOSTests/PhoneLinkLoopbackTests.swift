@@ -160,6 +160,63 @@ final class PhoneLinkLoopbackTests: XCTestCase {
     await waitUntil("the role arrives") { server.role == role }
   }
 
+  func test_aRoleSentBeforeThePhoneIsFound_isDeliveredWhenItLinks() async {
+    let role = PhoneLinkMessage.Role(player: 3, attachment: .attached, feeds: [.pointer])
+    client.sendRole(role, to: "PHONE")
+    approved = true
+    await connect()
+    await waitUntil("the role arrives") { server.role == role }
+  }
+
+  func test_aRole_isSentAgain_afterThePhoneWasDroppedAndFoundAgain() async {
+    approved = true
+    await connect()
+    let role = PhoneLinkMessage.Role(player: 1, attachment: .attached, feeds: [.pointer, .remoteMotion])
+    client.sendRole(role, to: "PHONE")
+    await waitUntil("the role arrives") { server.role == role }
+
+    client.sync([])
+    await waitUntil("the phone notices") { !server.isLinked && server.role == nil }
+    await connect()
+    await waitUntil("the role arrives again") { server.role == role }
+  }
+
+  func test_aForgottenRole_isNotSentAgain() async {
+    approved = true
+    await connect()
+    client.sendRole(PhoneLinkMessage.Role(player: 1, attachment: .attached, feeds: nil), to: "PHONE")
+    await waitUntil("the role arrives") { server.role != nil }
+
+    client.sendRole(nil, to: "PHONE")
+    client.sync([])
+    await waitUntil("the phone notices") { !server.isLinked }
+    await connect()
+    try? await Task.sleep(nanoseconds: 300_000_000)
+    XCTAssertNil(server.role)
+  }
+
+  func test_aSettingChangedOnTheTV_reachesThePhone() async {
+    approved = true
+    await connect()
+    await waitUntil("the settings arrive") { server.tvSettings != nil }
+    MotionSettings.setInvertPitch(!MotionSettings.invertPitch(in: defaults), in: defaults)
+    let expected = MotionSettings.invertPitch(in: defaults)
+    await waitUntil("the change arrives") { server.tvSettings?.invertY == expected }
+  }
+
+  func test_aPhoneThatDoesNotSayWhoItIs_isNotLinked() async {
+    approved = true
+    let anonymous = PhoneLinkServer(hello: { .init(app: "9.9", name: "Test iPhone", pid: nil, capabilities: [.touch]) },
+                                    isPeerApproved: { $0 == Self.loopback }, publishPort: { _ in })
+    defer { anonymous.stop() }
+    anonymous.start()
+    await waitUntil("the listener has a port") { anonymous.port != nil }
+    client.sync([PhoneLinkTarget(pid: "PHONE", host: Self.loopback, port: anonymous.port ?? 0)])
+    try? await Task.sleep(nanoseconds: 500_000_000)
+    XCTAssertTrue(client.phones.isEmpty)
+    XCTAssertNil(anonymous.tvSettings, "it is told nothing")
+  }
+
   func test_anotherDeviceAtThePhonesAddress_isNotLinked() async {
     approved = true
     server.start()

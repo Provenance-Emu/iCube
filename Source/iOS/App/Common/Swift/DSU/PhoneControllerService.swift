@@ -71,6 +71,8 @@ final class PhoneControllerService: ObservableObject {
   /// Told which phones to keep a link with (`PhoneLinkClient.sync`) whenever that list changes.
   private let link: @MainActor ([PhoneLinkTarget]) -> Void
   private var linkTargets: [PhoneLinkTarget] = []
+  /// Between `stop()` and the next `start()`: nothing is linked, whatever a late browse result says.
+  private var isStopped = false
   private var state = PhoneConnectorState()
   private var servers: [DSUDiscoveredServer] = []
   private var didRemoveEntriesLeftByAnEarlierLaunch = false
@@ -94,6 +96,7 @@ final class PhoneControllerService: ObservableObject {
   /// Scene became active. Browsing restarts from an empty list, so phones already connected get a
   /// fresh grace to be found again instead of being dropped and re-added.
   func start() {
+    isStopped = false
     Self.log.notice("Phone controller service started (browsing for phones)")
     removeEntriesLeftByAnEarlierLaunch()
     let stamp = now()
@@ -128,6 +131,7 @@ final class PhoneControllerService: ObservableObject {
     tick = nil
     browser?.stop()
     pendingPrompt = nil
+    isStopped = true
     setLinkTargets([])
   }
 
@@ -189,7 +193,8 @@ final class PhoneControllerService: ObservableObject {
     let actions = PhoneControllerConnector.actions(servers: phones.map(Self.storable), entries: writer.entries(),
                                                    state: state, now: stamp)
     apply(actions, phones: phones)
-    setLinkTargets(Self.linkTargets(phones: phones, owned: state.owned))
+    // A browse result that arrives after `stop()` must not link phones again.
+    setLinkTargets(isStopped ? [] : Self.linkTargets(phones: phones, owned: state.owned))
   }
 
   /// The phones to link with: advertising now with a `ctl` port, and added by this service, which
