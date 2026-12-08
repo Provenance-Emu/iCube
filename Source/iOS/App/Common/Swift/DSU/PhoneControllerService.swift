@@ -52,7 +52,10 @@ struct LiveDSUConfigWriter: DSUConfigWriting {
 @MainActor
 final class PhoneControllerService: ObservableObject {
   static let shared = PhoneControllerService(writer: LiveDSUConfigWriter(),
-                                             link: { PhoneLinkClient.shared.sync($0) })
+                                             link: {
+                                               PhoneLinkRouter.shared.start()
+                                               PhoneLinkClient.shared.sync($0)
+                                             })
 
   /// pid -> the row this service added (description, address, port).
   static let ownedEntriesKey = "dsu_phone_controller_entries"
