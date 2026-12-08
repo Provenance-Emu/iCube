@@ -185,7 +185,9 @@ enum PlayerScreenModelBuilder {
     state: PlayerScreenState, actions: PlayerScreenActions
   ) -> MenuItem {
     let selected = MotionRowChoice.selected(row: row, gesture: gesture, accelerometer: state.accelerometer, isArmed: isArmed)
-    let options = MotionRowChoice.options(selected: selected, hasAccelerometer: state.accelerometer != nil)
+    // What the row holds whatever is armed: under an armed capture, picking it cancels the capture.
+    let held = MotionRowChoice.selected(row: row, gesture: gesture, accelerometer: state.accelerometer, isArmed: false)
+    let options = MotionRowChoice.options(selected: selected, hasAccelerometer: state.accelerometer != nil, held: held)
     let label = { (choice: MotionRowChoice) -> String in
       switch choice {
       case .gesture: return gesture.title
@@ -203,14 +205,16 @@ enum PlayerScreenModelBuilder {
           get: { AnyHashable(selected) },
           set: { picked in
             guard let choice = picked.base as? MotionRowChoice, choice != selected else { return }
+            // Back to what the row had: the capture ends and nothing is written.
+            if isArmed, choice == held { return actions.toggleCapture(row) }
             switch choice {
             case .gesture:
               if let accelerometer = state.accelerometer { actions.setBinding(row, gesture.expression(accelerometer)) }
             case .button:
               actions.toggleCapture(row)
             case .current:
-              // Only reachable from an armed capture: cancel it and keep the binding.
-              if isArmed { actions.toggleCapture(row) }
+              // Listed only as what the row holds: unarmed it is the selection, armed it cancelled above.
+              break
             case .unbound:
               actions.clearBinding(row)
             }

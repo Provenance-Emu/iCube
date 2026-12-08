@@ -130,5 +130,9 @@ final class MotionGestureTests: XCTestCase {
     XCTAssertEqual(MotionRowChoice.options(selected: .current, hasAccelerometer: true), [.gesture, .button, .current, .unbound])
     XCTAssertEqual(MotionRowChoice.options(selected: .unbound, hasAccelerometer: false), [.button, .unbound])
     XCTAssertEqual(MotionRowChoice.options(selected: .current, hasAccelerometer: false), [.button, .current, .unbound])
+    XCTAssertEqual(
+      MotionRowChoice.options(selected: .button, hasAccelerometer: true, held: .current), [.gesture, .button, .current, .unbound],
+      "an armed capture keeps the binding it would replace on offer")
+    XCTAssertEqual(MotionRowChoice.options(selected: .button, hasAccelerometer: true, held: .gesture), [.gesture, .button, .unbound])
   }
 }

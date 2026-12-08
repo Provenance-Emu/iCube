@@ -130,10 +130,12 @@ enum MotionRowChoice: Hashable {
   case unbound
 
   /// The choices in picker order. The gesture needs the accelerometer; "current" is listed only
-  /// while the row holds something that is neither the gesture nor nothing.
-  static func options(selected: MotionRowChoice, hasAccelerometer: Bool) -> [MotionRowChoice] {
+  /// while the row holds something that is neither the gesture nor nothing. `held` is what the row
+  /// holds under an armed capture (`selected` is then the button choice), so the binding the
+  /// capture would replace stays listed and picking it cancels the capture.
+  static func options(selected: MotionRowChoice, hasAccelerometer: Bool, held: MotionRowChoice? = nil) -> [MotionRowChoice] {
     var options: [MotionRowChoice] = hasAccelerometer ? [.gesture, .button] : [.button]
-    if selected == .current { options.append(.current) }
+    if selected == .current || held == .current { options.append(.current) }
     return options + [.unbound]
   }
 

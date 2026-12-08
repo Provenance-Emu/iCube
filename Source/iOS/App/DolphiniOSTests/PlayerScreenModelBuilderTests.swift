@@ -613,6 +613,27 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
     XCTAssertEqual(recorder.calls, [], "picking it again does not cancel the capture")
   }
 
+  /// Under an armed capture the binding it would replace stays listed, and picking it cancels the
+  /// capture (the view model's toggle on the armed row) without writing anything.
+  func test_armedMotionRow_pickingWhatItHeld_cancelsTheCapture() {
+    var screen = motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs, shake: "`R Shoulder`")
+    screen.armedControlID = "wiimote-2-0"
+    let recorder = Recorder()
+    let item = make(screen, recorder).item(id: "control-wiimote-2-0")
+    XCTAssertEqual(optionTitles(item), ["Shake the controller", "Press a button…", "R1", "Not bound"])
+    select(AnyHashable(MotionRowChoice.current), on: item)
+    XCTAssertEqual(recorder.calls, ["capture:wiimote-2-0"])
+  }
+
+  /// The same for a row that held nothing: Not bound cancels, it does not clear.
+  func test_armedMotionRow_thatWasUnbound_notBoundCancelsTheCapture() {
+    var screen = motionScreen(Self.dualSense, name: "DualSense", inputs: Self.accelInputs)
+    screen.armedControlID = "wiimote-2-0"
+    let recorder = Recorder()
+    select(AnyHashable(MotionRowChoice.unbound), on: make(screen, recorder).item(id: "control-wiimote-2-0"))
+    XCTAssertEqual(recorder.calls, ["capture:wiimote-2-0"])
+  }
+
   // MARK: Profile and Wii rows
 
   func test_profileName_customThenEdited() {
