@@ -66,6 +66,12 @@ final class PhoneRemoteSettingsTests: XCTestCase {
     XCTAssertFalse(PhoneRemoteSettings.buttonsMuted(linked: true, mirrorButtons: false, role: player))
   }
 
+  func test_mirrorButtons_isTheTVsValueWhileItHasSetOne() {
+    XCTAssertTrue(PhoneRemoteSettings.mirrorButtons(stored: true, setByTV: nil))
+    XCTAssertFalse(PhoneRemoteSettings.mirrorButtons(stored: true, setByTV: false))
+    XCTAssertTrue(PhoneRemoteSettings.mirrorButtons(stored: false, setByTV: true))
+  }
+
   // MARK: Role
 
   func test_roleRequest_asksForThePointerAndTheChosenMotion_andKeepsThePlayer() {

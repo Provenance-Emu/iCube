@@ -353,6 +353,11 @@ struct DSUControllerView: View {
     PhoneRemoteSettings.MotionTarget(rawValue: motionTargetRaw) ?? .remote
   }
 
+  /// Mirror Buttons for now: the linked TV's value while it has set one, else the stored choice.
+  private var effectiveMirrorButtons: Bool {
+    PhoneRemoteSettings.mirrorButtons(stored: mirrorButtons, setByTV: link.tvMirrorButtons)
+  }
+
   /// The status line: what the TV says this phone is while one is linked, else the receiver.
   private var statusText: String {
     if link.isLinked { return PhoneRemoteSettings.statusLine(role: link.role, tvName: link.peerName) }
@@ -367,6 +372,7 @@ struct DSUControllerView: View {
       .onAppear { syncLink() }
       .onChange(of: layoutRaw) { syncLink() }
       .onChange(of: mirrorButtons) { syncLink() }
+      .onChange(of: link.tvMirrorButtons) { syncLink() }
       .onChange(of: link.isLinked) { _, linked in
         syncLink()
         // Remote is what the TV assumes; only another choice needs saying.
@@ -384,8 +390,9 @@ struct DSUControllerView: View {
   /// Tells the TV how this screen is set up, and mutes or unmutes the buttons to match.
   private func syncLink() {
     link.update(state: PhoneRemoteSettings.phoneState(layout: layout, pointer: PointerModeController.shared.mode,
-                                                      mirrorButtons: mirrorButtons))
-    let muted = PhoneRemoteSettings.buttonsMuted(linked: link.isLinked, mirrorButtons: mirrorButtons, role: link.role)
+                                                      mirrorButtons: effectiveMirrorButtons))
+    let muted = PhoneRemoteSettings.buttonsMuted(linked: link.isLinked, mirrorButtons: effectiveMirrorButtons,
+                                                 role: link.role)
     // For the linked TV alone: another receiver the user sends to keeps its buttons.
     DSUServerBridge.setButtonsMuted(forClient: muted ? link.peerIP : nil)
   }
@@ -395,10 +402,11 @@ struct DSUControllerView: View {
   }
 
   /// The TV changed this screen (`setPhone`). Each change reaches `syncLink` through its own observer.
+  /// Mirror Buttons is not written here: the link keeps the TV's value for as long as it lasts
+  /// (`PhoneLinkServer.tvMirrorButtons`), and the phone's stored choice is left as it was.
   private func applyPhoneRequest(_ patch: PhoneLinkMessage.PhoneState) {
     if let requested = PhoneRemoteSettings.layout(requestedBy: patch, current: layout) { layoutRaw = requested.rawValue }
     if let pointer = patch.pointer { PointerModeController.shared.set(PhoneRemoteSettings.pointerMode(pointer)) }
-    if let mirror = patch.mirrorButtons { mirrorButtons = mirror }
   }
 
   private func startVirtualController() {

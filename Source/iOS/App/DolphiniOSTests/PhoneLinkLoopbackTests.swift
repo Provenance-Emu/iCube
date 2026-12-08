@@ -136,6 +136,27 @@ final class PhoneLinkLoopbackTests: XCTestCase {
     XCTAssertFalse(client.changePhone(.init(pointer: .gyro), on: "ANOTHER"))
   }
 
+  func test_mirrorButtonsSetByTheTV_lastsOnlyAsLongAsTheLink() async {
+    approved = true
+    await connect()
+    XCTAssertNil(server.tvMirrorButtons)
+    client.changePhone(.init(mirrorButtons: false), on: "PHONE")
+    await waitUntil("the TV's value arrives") { server.tvMirrorButtons == false }
+
+    client.sync([])
+    await waitUntil("the phone notices") { !server.isLinked }
+    XCTAssertNil(server.tvMirrorButtons, "the phone is back to its own choice")
+  }
+
+  func test_theUsersOwnMirrorButtonsChoice_replacesTheTVs() async {
+    approved = true
+    await connect()
+    client.changePhone(.init(mirrorButtons: false), on: "PHONE")
+    await waitUntil("the TV's value arrives") { server.tvMirrorButtons == false }
+    server.forgetTVMirrorButtons()
+    XCTAssertNil(server.tvMirrorButtons)
+  }
+
   func test_withdrawnApproval_unlinksBothEnds() async {
     approved = true
     await connect()

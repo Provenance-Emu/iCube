@@ -37,7 +37,14 @@ struct DSUPhoneRemoteSheet: View {
 
   private var phoneSection: some View {
     Section {
-      Toggle(L("Mirror Buttons"), isOn: $mirrorButtons)
+      // Shows the TV's value while it has set one; a change here is the user's own and replaces it.
+      Toggle(L("Mirror Buttons"), isOn: Binding(
+        get: { PhoneRemoteSettings.mirrorButtons(stored: mirrorButtons, setByTV: link.tvMirrorButtons) },
+        set: {
+          mirrorButtons = $0
+          link.forgetTVMirrorButtons()
+        }
+      ))
       Picker(L("Motion Moves"), selection: $motionTargetRaw) {
         ForEach(PhoneRemoteSettings.MotionTarget.allCases) { target in
           Text(target.title).tag(target.rawValue)

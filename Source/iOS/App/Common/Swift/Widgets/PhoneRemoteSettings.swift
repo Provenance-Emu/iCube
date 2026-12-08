@@ -95,6 +95,12 @@ enum PhoneRemoteSettings {
 
   // MARK: Buttons
 
+  /// Mirror Buttons as it applies now: what the linked TV set for this link, else the phone's own
+  /// stored choice.
+  static func mirrorButtons(stored: Bool, setByTV: Bool?) -> Bool {
+    setByTV ?? stored
+  }
+
   /// Whether the DSU server sends buttons at rest, leaving motion and the pointer. Only while a TV
   /// is linked with Mirror buttons off and has said the phone is attached to a player. Until the
   /// TV says so the phone may be a player of its own, whose buttons are the only ones it has.

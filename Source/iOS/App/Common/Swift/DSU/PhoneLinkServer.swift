@@ -36,6 +36,10 @@ final class PhoneLinkServer: ObservableObject {
   @Published private(set) var role: PhoneLinkMessage.Role?
   /// The TV's settings as it last reported them, with this phone's own changes applied at once.
   @Published private(set) var tvSettings: PhoneLinkMessage.TVSettings?
+  /// Mirror Buttons as the linked TV set it (`setPhone`). It holds for this link only: `nil` again
+  /// when the link ends or the phone's user chooses for themselves, so it never reaches the
+  /// phone's stored setting.
+  @Published private(set) var tvMirrorButtons: Bool?
   /// The port the listener is on. `nil` while it is stopped or not ready.
   @Published private(set) var port: Int?
 
@@ -166,6 +170,11 @@ final class PhoneLinkServer: ObservableObject {
     if channelReady { channel?.send(.phoneState(state)) }
   }
 
+  /// The phone's user set Mirror Buttons themselves: their choice replaces the TV's.
+  func forgetTVMirrorButtons() {
+    if tvMirrorButtons != nil { tvMirrorButtons = nil }
+  }
+
   /// Asks the TV for a role. Returns false when no TV is linked.
   @discardableResult
   func requestRole(_ request: PhoneLinkMessage.Role) -> Bool {
@@ -257,6 +266,7 @@ final class PhoneLinkServer: ObservableObject {
     case .tvSettings(let settings):
       tvSettings = (tvSettings ?? PhoneLinkMessage.TVSettings()).merging(settings)
     case .setPhone(let patch):
+      if let mirror = patch.mirrorButtons, mirror != tvMirrorButtons { tvMirrorButtons = mirror }
       phoneRequests.send(patch)
     case .phoneState, .setRole, .setTV:
       // The phone's own messages; a TV does not send them.
@@ -280,5 +290,6 @@ final class PhoneLinkServer: ObservableObject {
     if peerName != nil { peerName = nil }
     if role != nil { role = nil }
     if tvSettings != nil { tvSettings = nil }
+    if tvMirrorButtons != nil { tvMirrorButtons = nil }
   }
 }
