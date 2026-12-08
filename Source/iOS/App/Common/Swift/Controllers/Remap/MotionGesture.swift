@@ -53,7 +53,7 @@ enum MotionGesture: Equatable {
     }
   }
 
-  /// The picker's name for the gesture.
+  /// The choice list's name for the gesture.
   var title: String {
     switch self {
     case .shake: return L("Shake the controller")
@@ -119,7 +119,7 @@ enum MotionGesture: Equatable {
   static let unavailableReason = L("This controller has no motion sensors. Bind a button instead.")
 }
 
-/// What a motion row's picker offers, and which of them the row's expression is.
+/// What a motion row's choice list offers, and which of them the row's expression is.
 enum MotionRowChoice: Hashable {
   /// The row follows the controller's own motion (`MotionGesture.expression`).
   case gesture
@@ -129,13 +129,11 @@ enum MotionRowChoice: Hashable {
   case current
   case unbound
 
-  /// The choices in picker order. The gesture needs the accelerometer; "current" is listed only
-  /// while the row holds something that is neither the gesture nor nothing. `held` is what the row
-  /// holds under an armed capture (`selected` is then the button choice), so the binding the
-  /// capture would replace stays listed and picking it cancels the capture.
-  static func options(selected: MotionRowChoice, hasAccelerometer: Bool, held: MotionRowChoice? = nil) -> [MotionRowChoice] {
+  /// The choices in list order. The gesture needs the accelerometer; "current" is listed only
+  /// while the row holds something that is neither the gesture nor nothing.
+  static func options(selected: MotionRowChoice, hasAccelerometer: Bool) -> [MotionRowChoice] {
     var options: [MotionRowChoice] = hasAccelerometer ? [.gesture, .button] : [.button]
-    if selected == .current || held == .current { options.append(.current) }
+    if selected == .current { options.append(.current) }
     return options + [.unbound]
   }
 
