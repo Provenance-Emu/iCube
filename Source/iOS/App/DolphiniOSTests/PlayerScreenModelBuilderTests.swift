@@ -43,7 +43,9 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
       expressionDestination: { _ in AnyView(EmptyView()) },
       advancedMotionDestination: { AnyView(EmptyView()) },
       stickFeelDestination: { AnyView(EmptyView()) },
-      setPointerSourceOverride: { recorder.calls.append("pointer-source:\($0?.rawValue ?? "auto")") })
+      setSourceChoice: { role, _ in recorder.calls.append("source:\(role.rawValue)") },
+      setPhoneRole: { pid, _ in recorder.calls.append("phone-role:\(pid)") },
+      setMirrorsButtons: { recorder.calls.append("mirror:\($0):\($1)") })
   }
 
   private func pad(_ qualifier: String, _ name: String, gyro: Bool = false) -> ConnectedPadState {
@@ -225,37 +227,71 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
     let model = make(
       state(.wiiRemote, device: Self.dualSense, pads: [pad(Self.dualSense, "DualSense", gyro: true)]), platform: .tvos)
     XCTAssertEqual(ids(model, section: "pointer"), ["pointer-motion"])
-    XCTAssertEqual(model.item(id: "pointer-motion")?.subtitle, "Pointer: DualSense gyro")
+    XCTAssertEqual(model.item(id: "pointer-motion")?.title, "Aim with Controller Motion")
   }
 
   func test_tvOS_touchscreenWithoutASource_hasNoPointerAndMotion() {
     XCTAssertFalse(sectionIDs(make(state(.wiiRemote, device: Self.touch), platform: .tvos)).contains("pointer"))
   }
 
-  private func pointerSource(_ player1: PointerPlayer1, remoteHasMotion: Bool = false, platform: PlatformKind) -> PointerSourceModel {
-    PointerSourceModel.make(
-      player1: player1, remoteHasMotion: remoteHasMotion, platform: platform, preferredMode: .touchFollow, userOverride: nil,
-      deviceModel: "Apple TV")
+  private func fixture(_ device: String, gyro: Bool = false, platform: PlatformKind = .tvos) -> InputsFixture {
+    var fixture = InputsFixture()
+    fixture.platform = platform
+    fixture.slotDevices = [1: device]
+    fixture.pads = [PadSensors(qualifier: device, name: gyro ? "DualSense" : "Xbox", hasGyro: gyro, hasAccelerometer: gyro)]
+    fixture.connectedPads = [device]
+    return fixture
   }
 
-  /// Wii Remote 1 on a plain pad (tvOS): Pointer Source names the Siri Remote and lets the user pick.
-  func test_wiiRemote1_plainPad_tvOS_showsThePointerSource() {
+  /// A plain pad on tvOS: Inputs says the Siri Remote aims and lets the user pick; Pointer & Motion
+  /// holds what the remote's pointer reads.
+  func test_plainPad_tvOS_inputsNameTheSiriRemote() {
     let recorder = Recorder()
     var screen = state(.wiiRemote, device: Self.xbox, pads: [pad(Self.xbox, "Xbox")])
-    screen.pointerSource = pointerSource(.pad(name: "Xbox", capabilities: PadCapabilities()), remoteHasMotion: true, platform: .tvos)
+    var setup = fixture(Self.xbox)
+    setup.siriRemote = true
+    setup.siriRemoteHasGyro = true
+    screen.inputs = setup.model()
     let model = make(screen, recorder, platform: .tvos)
+    XCTAssertEqual(ids(model, section: "inputs"), ["inputs-buttons", "inputs-pointer", "inputs-remoteMotion"])
+    XCTAssertEqual(model.item(id: "inputs-buttons")?.badge, "Xbox")
+    XCTAssertEqual(model.item(id: "inputs-pointer")?.subtitle, "Siri Remote")
+    XCTAssertEqual(model.item(id: "inputs-remoteMotion")?.badge, "None")
     XCTAssertEqual(
       ids(model, section: "pointer"),
-      ["pointer-source", "pointer-recenter", "pointer-sensitivity", "pointer-invert-x", "pointer-invert-y"],
+      ["pointer-recenter", "pointer-sensitivity", "pointer-invert-x", "pointer-invert-y"],
       "the remote pointer is relative: recenter, sensitivity and the axes' signs, which are unverified on hardware")
-    XCTAssertEqual(model.item(id: "pointer-source")?.subtitle, "Pointer: Siri Remote")
     XCTAssertNil(model.item(id: "pointer-motion"), "no pad gyro, no motion switch")
-    guard case .cycle(_, let selection)? = model.item(id: "pointer-source")?.role else { return XCTFail("cycle") }
-    selection.wrappedValue = AnyHashable("remoteGyro")
-    XCTAssertEqual(recorder.calls, ["pointer-source:remoteGyro"])
+    guard case .cycle(_, let selection)? = model.item(id: "inputs-pointer")?.role else { return XCTFail("cycle") }
+    selection.wrappedValue = AnyHashable(SourceChoice.off)
+    XCTAssertEqual(recorder.calls, ["source:pointer"])
   }
 
-  func test_wiiRemote1_gyroPad_editsEachAxisInThePortProfileOnBothPlatforms() {
+  /// An attached phone: its roles, its role row, and Mirror Buttons. With a Nunchuk, Nunchuk motion too.
+  func test_plainPad_withAnAttachedPhone_tvOS() {
+    let recorder = Recorder()
+    var screen = state(.wiiRemote, device: Self.xbox, pads: [pad(Self.xbox, "Xbox")])
+    var setup = fixture(Self.xbox)
+    setup.phones = [InputsFixture.joe]
+    setup.attached = [InputsFixture.joe.qualifier: 1]
+    setup.phoneStyles = [InputsFixture.joe.qualifier: .touchFollow]
+    screen.inputs = setup.model(hasNunchuk: true)
+    let model = make(screen, recorder, platform: .tvos)
+    XCTAssertEqual(
+      ids(model, section: "inputs"),
+      ["inputs-buttons", "inputs-pointer", "inputs-remoteMotion", "inputs-nunchukMotion", "inputs-phone-pid-joe", "inputs-mirror-pid-joe"])
+    XCTAssertEqual(model.item(id: "inputs-pointer")?.subtitle, "Joe's iPhone · Touch – Follow")
+    XCTAssertEqual(model.item(id: "inputs-remoteMotion")?.subtitle, "Joe's iPhone")
+    XCTAssertFalse(sectionIDs(model).contains("pointer"), "the phone's pointer has no settings on the TV")
+    guard case .toggle(let mirror)? = model.item(id: "inputs-mirror-pid-joe")?.role else { return XCTFail("toggle") }
+    XCTAssertTrue(mirror.wrappedValue)
+    mirror.wrappedValue = false
+    guard case .cycle(_, let role)? = model.item(id: "inputs-phone-pid-joe")?.role else { return XCTFail("cycle") }
+    role.wrappedValue = AnyHashable(PhoneRole.player(wiimote: nil))
+    XCTAssertEqual(recorder.calls, ["mirror:pid-joe:false", "phone-role:pid-joe"])
+  }
+
+  func test_gyroPad_editsEachAxisInThePortProfileOnBothPlatforms() {
     var screen = state(.wiiRemote, device: Self.dualSense, pads: [pad(Self.dualSense, "DualSense", gyro: true)])
     let group = AdvancedSettingGroups.imuPointGroup
     let axes = ["Invert X", "Invert Y"].enumerated().map { index, name in
@@ -269,9 +305,15 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
 
     for platform in [PlatformKind.ios, .tvos] {
       let recorder = Recorder()
-      screen.pointerSource = pointerSource(.pad(name: "DualSense", capabilities: PadCapabilities(hasGyro: true)), platform: platform)
+      // With the Inputs model and without (a reader that predates it), a gyro pad reads the same.
+      for inputs in [fixture(Self.dualSense, gyro: true, platform: platform).model(), nil] {
+        screen.inputs = inputs
+        screen.motionPointerEnabled = false
+        XCTAssertEqual(ids(make(screen, platform: platform), section: "pointer"), ["pointer-motion"])
+        screen.motionPointerEnabled = true
+        XCTAssertEqual(ids(make(screen, platform: platform), section: "pointer"), ["pointer-motion"] + axes.map(\.id))
+      }
       let model = make(screen, recorder, platform: platform)
-      XCTAssertEqual(ids(model, section: "pointer"), ["pointer-source", "pointer-motion"] + axes.map(\.id))
       XCTAssertEqual(model.sections.flatMap(\.items).filter { $0.id == axes[0].id }.count, 1)
       guard case .toggle(let x)? = model.item(id: axes[0].id)?.role,
             case .toggle(let y)? = model.item(id: axes[1].id)?.role
@@ -281,32 +323,32 @@ final class PlayerScreenModelBuilderTests: XCTestCase {
       x.wrappedValue = true
       y.wrappedValue = false
       XCTAssertEqual(recorder.calls, ["setting:\(axes[0].id)=1.0", "setting:\(axes[1].id)=0.0"])
-
-      screen.pointerSource = nil
-      XCTAssertEqual(ids(make(screen, platform: platform), section: "pointer"), ["pointer-motion"])
-      screen.motionPointerEnabled = true
-      XCTAssertEqual(ids(make(screen, platform: platform), section: "pointer"), ["pointer-motion"] + axes.map(\.id))
-      screen.motionPointerEnabled = false
     }
   }
 
-  /// A plain pad on iOS has no pointer (plan call 4); the section says so instead of vanishing.
-  func test_wiiRemote1_plainPad_iOS_saysThereIsNoPointer() {
+  /// A plain pad on iOS has no pointer; Inputs says so and what would give one.
+  func test_plainPad_iOS_saysThereIsNoPointer() {
     var screen = state(.wiiRemote, device: Self.xbox, pads: [pad(Self.xbox, "Xbox")])
-    screen.pointerSource = pointerSource(.pad(name: "Xbox", capabilities: PadCapabilities()), platform: .ios)
+    screen.inputs = fixture(Self.xbox, platform: .ios).model()
     let model = make(screen)
-    XCTAssertEqual(ids(model, section: "pointer"), ["pointer-source"])
-    XCTAssertEqual(model.item(id: "pointer-source")?.badge, "No pointer")
-    XCTAssertEqual(model.item(id: "pointer-source")?.subtitle, "Connect a controller with motion.")
+    XCTAssertFalse(sectionIDs(model).contains("pointer"))
+    XCTAssertEqual(model.item(id: "inputs-pointer")?.badge, "No pointer")
+    XCTAssertEqual(model.item(id: "inputs-pointer")?.subtitle, "Connect a controller with motion.")
   }
 
-  /// The iOS touchscreen keeps its rows; the mode row also says which source it gives.
+  /// The iOS touchscreen keeps its rows and gets no Inputs section; the mode row says which source it gives.
   func test_touchscreen_modeRow_namesTheSource() {
     var screen = state(.wiiRemote, device: Self.touch)
-    screen.pointerSource = PointerSourceModel.make(
-      player1: .touchscreen, remoteHasMotion: false, platform: .ios, preferredMode: .gyro, userOverride: nil, deviceModel: "iPad")
+    var setup = InputsFixture()
+    setup.platform = .ios
+    setup.slotDevices = [1: Self.touch]
+    setup.connectedPads = []
+    setup.touchscreenStyle = .gyro
+    screen.inputs = setup.model()
     screen.pointerMotion.pointerIsThisGameOnly = true
-    XCTAssertEqual(make(screen).item(id: "pointer-mode")?.subtitle, "Pointer: iPad gyro · This game only")
+    let model = make(screen)
+    XCTAssertEqual(model.item(id: "pointer-mode")?.subtitle, "Pointer: iPad gyro · This game only")
+    XCTAssertFalse(sectionIDs(model).contains("inputs"))
   }
 
   func test_wiiPort_gyroPad_iOS_getsOnlyTheMotionPointerToggle() {

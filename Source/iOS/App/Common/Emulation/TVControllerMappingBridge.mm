@@ -188,19 +188,32 @@ static BOOL ControllerHasAnyBoundControl(const ControllerEmu::EmulatedController
 
 // The IR pointer's four direction controls (`IR/Up`, `Down`, `Left`, `Right`).
 static constexpr int kIRDirectionCount = 4;
-// The Siri Remote pointer (tvOS): the same IR axes, qualified with the Wii Remote 1 touchscreen
-// device (`iOS/4`, always enumerated and idle on tvOS), so a pad-bound slot reads them too. The app
-// writes them from the remote's motion (`RemotePointerBinding`).
-static constexpr const char* kRemotePointerIRExpressions[kIRDirectionCount] = {
-    "`iOS/4/Touchscreen:Axis 112`", "`iOS/4/Touchscreen:Axis 113`", "`iOS/4/Touchscreen:Axis 114`",
-    "`iOS/4/Touchscreen:Axis 115`"};
 
-static bool IsRemotePointerExpression(const std::string& expression)
+// An expression that reads only other devices, each named in it (`` `DSUClient/0/Joe's
+// iPhone:Accel Up` ``, the Siri Remote pointer's `` `iOS/4/Touchscreen:Axis 112` ``): every
+// backticked input carries a device qualifier, and none of them is `own_device`. The app writes
+// such rows for a player's other sources (`SourceBindingReconciler`). An input that names the
+// slot's own device in full binds it as a bare one does.
+static bool ExpressionReadsOnlyOtherDevices(const std::string& expression,
+                                            const std::string& own_device)
 {
-  for (const char* remote : kRemotePointerIRExpressions)
-    if (expression == remote)
-      return true;
-  return false;
+  bool found = false;
+  size_t pos = 0;
+  while ((pos = expression.find('`', pos)) != std::string::npos)
+  {
+    const size_t end = expression.find('`', pos + 1);
+    if (end == std::string::npos)
+      return false;
+    const std::string_view input(expression.data() + pos + 1, end - pos - 1);
+    const size_t colon = input.find(':');
+    if (colon == std::string_view::npos ||
+        input.substr(0, colon).find('/') == std::string_view::npos ||
+        input.substr(0, colon) == own_device)
+      return false;
+    found = true;
+    pos = end + 1;
+  }
+  return found;
 }
 
 // Takes the state lock, unlike `ControllerHasAnyBoundControl`: `BoundCount` walks the parsed
@@ -210,13 +223,14 @@ static BOOL ControllerMappingBindsDevice(const ControllerEmu::EmulatedController
   if (!controller)
     return NO;
   const auto lock = ControllerEmu::EmulatedController::GetStateLock();
-  // The Siri Remote pointer's IR rows bind the touchscreen device, not the slot's own: counting
-  // them would make `ControllerAssignmentService.assign` keep a mapping that binds nothing on a
-  // newly bound pad instead of loading its default profile.
+  const std::string own_device = controller->GetDefaultDevice().ToString();
+  // Rows the app wrote for another source (a phone's motion, the Siri Remote pointer) bind that
+  // device, not the slot's own: counting them would make `ControllerAssignmentService.assign` keep
+  // a mapping that binds nothing on a newly bound pad instead of loading its default profile.
   for (const auto& group : controller->groups)
     for (const auto& control : group->controls)
       if (control->control_ref && control->control_ref->BoundCount() > 0 &&
-          !IsRemotePointerExpression(control->control_ref->GetExpression()))
+          !ExpressionReadsOnlyOtherDevices(control->control_ref->GetExpression(), own_device))
         return YES;
   return NO;
 }
@@ -360,89 +374,69 @@ static bool RepairTouchscreenIRPointer(int idx)
   return (imu_changed || ir_changed) ? YES : NO;
 }
 
-// The Wii Remote's IR direction group, or nullptr for an out-of-range slot or a group without its
-// four direction controls.
-static ControllerEmu::ControlGroup* WiimoteIRGroup(int idx)
+// One group of a Wii Remote's mapping the app writes source rows into: the remote's own
+// (`WiimoteEmu::WiimoteGroup`) or its Nunchuk's (`NunchukGroup`). nullptr for an out-of-range slot.
+static ControllerEmu::ControlGroup* WiimoteSourceGroup(int idx, bool nunchuk, NSInteger groupId)
 {
   auto* cfg = Wiimote::GetConfig();
   if (!cfg || idx < 0 || idx >= cfg->GetControllerCount())
     return nullptr;
-  auto* ir = Wiimote::GetWiimoteGroup(idx, WiimoteEmu::WiimoteGroup::Point);
-  if (!ir || ir->controls.size() < static_cast<size_t>(kIRDirectionCount))
-    return nullptr;
-  return ir;
+  if (nunchuk)
+    return Wiimote::GetNunchukGroup(idx, static_cast<WiimoteEmu::NunchukGroup>(groupId));
+  return Wiimote::GetWiimoteGroup(idx, static_cast<WiimoteEmu::WiimoteGroup>(groupId));
 }
 
-// Whether every IR direction's expression is `expressions[i]`. Takes the state lock.
-static bool WiimoteIRExpressionsEqual(ControllerEmu::ControlGroup* ir,
-                                      const char* const* expressions)
++ (NSDictionary<NSString*, NSArray*>*)wiimoteSourceRowsForWiimote:(NSInteger)indexOneBased
+                                                          nunchuk:(BOOL)nunchuk
+                                                            group:(NSInteger)groupId
 {
+  NSMutableDictionary<NSString*, NSArray*>* result = [NSMutableDictionary dictionary];
+  auto* group = WiimoteSourceGroup(static_cast<int>(indexOneBased - 1), nunchuk, groupId);
+  if (!group)
+    return result;
   const auto lock = ControllerEmu::EmulatedController::GetStateLock();
-  for (int i = 0; i < kIRDirectionCount; ++i)
+  for (const auto& control : group->controls)
   {
-    const auto& ref = ir->controls[i]->control_ref;
-    if (!ref || ref->GetExpression() != expressions[i])
-      return false;
+    if (!control->control_ref)
+      continue;
+    NSString* name = [NSString stringWithUTF8String:control->name.c_str()];
+    NSString* expression =
+        [NSString stringWithUTF8String:control->control_ref->GetExpression().c_str()];
+    if (name && expression)
+      result[name] = @[ expression, @(control->control_ref->BoundCount() > 0) ];
   }
-  return true;
+  return result;
 }
 
-// Some IR direction binds an input other than through the remote pointer's expressions: the user's
-// own pointer (a stick, the touchscreen's `Axis 112`, which reads the same axes anyway). The remote
-// pointer never replaces it. Takes the state lock.
-static bool WiimoteIRHasOwnBinding(ControllerEmu::ControlGroup* ir)
++ (void)setWiimoteSourceRows:(NSDictionary<NSString*, NSString*>*)expressions
+                  forWiimote:(NSInteger)indexOneBased
+                     nunchuk:(BOOL)nunchuk
+                       group:(NSInteger)groupId
 {
-  const auto lock = ControllerEmu::EmulatedController::GetStateLock();
-  for (int i = 0; i < kIRDirectionCount; ++i)
-  {
-    const auto& ref = ir->controls[i]->control_ref;
-    if (ref && ref->BoundCount() > 0 && !IsRemotePointerExpression(ref->GetExpression()))
-      return true;
-  }
-  return false;
-}
-
-// Writes the four IR expressions, re-resolves the controller and saves.
-static void SetWiimoteIRExpressions(int idx, ControllerEmu::ControlGroup* ir,
-                                    const char* const* expressions)
-{
+  const int idx = static_cast<int>(indexOneBased - 1);
+  auto* group = WiimoteSourceGroup(idx, nunchuk, groupId);
+  if (!group)
+    return;
   {
     const auto lock = ControllerEmu::EmulatedController::GetStateLock();
-    for (int i = 0; i < kIRDirectionCount; ++i)
-      ir->SetControlExpression(i, expressions[i]);
+    for (size_t i = 0; i < group->controls.size(); ++i)
+    {
+      NSString* name = [NSString stringWithUTF8String:group->controls[i]->name.c_str()];
+      NSString* expression = name ? expressions[name] : nil;
+      if (expression)
+        group->SetControlExpression(static_cast<int>(i), std::string(expression.UTF8String));
+    }
   }
   Wiimote::GetConfig()->GetController(idx)->UpdateReferences(g_controller_interface);
-  Wiimote::GetConfig()->SaveConfig();
+  DOLDebugLog(@"[iCube][Input] Wiimote%d: %lu source row(s) written to %sgroup %ld", idx + 1,
+              static_cast<unsigned long>(expressions.count), nunchuk ? "Nunchuk " : "",
+              static_cast<long>(groupId));
 }
 
-+ (BOOL)bindRemotePointerForWiimote:(NSInteger)indexOneBased
++ (void)saveWiimoteMappings
 {
-  const int idx = static_cast<int>(indexOneBased - 1);
-  auto* ir = WiimoteIRGroup(idx);
-  if (!ir || WiimoteIRExpressionsEqual(ir, kRemotePointerIRExpressions) ||
-      WiimoteIRHasOwnBinding(ir))
-    return NO;
-  SetWiimoteIRExpressions(idx, ir, kRemotePointerIRExpressions);
-  DOLDebugLog(@"[iCube][Input] Wiimote%d: IR pointer bound to the Siri Remote", idx + 1);
-  return YES;
-}
-
-+ (BOOL)unbindRemotePointerForWiimote:(NSInteger)indexOneBased
-{
-  const int idx = static_cast<int>(indexOneBased - 1);
-  auto* ir = WiimoteIRGroup(idx);
-  if (!ir || !WiimoteIRExpressionsEqual(ir, kRemotePointerIRExpressions))
-    return NO;
-  static constexpr const char* kEmpty[kIRDirectionCount] = {"", "", "", ""};
-  SetWiimoteIRExpressions(idx, ir, kEmpty);
-  DOLDebugLog(@"[iCube][Input] Wiimote%d: Siri Remote pointer binding removed", idx + 1);
-  return YES;
-}
-
-+ (BOOL)wiimoteHasRemotePointerBinding:(NSInteger)indexOneBased
-{
-  auto* ir = WiimoteIRGroup(static_cast<int>(indexOneBased - 1));
-  return ir && WiimoteIRExpressionsEqual(ir, kRemotePointerIRExpressions) ? YES : NO;
+  if (auto* cfg = Wiimote::GetConfig())
+    cfg->SaveConfig();
 }
 
 // The Microphone line of the bundled Data/Sys/Profiles/GCPad/Touchscreen.ini (ButtonType.h

@@ -289,9 +289,18 @@ final class PlayerScreenViewModel {
       },
       isPinned: player.isPinned,
       isSensorBarOnTop: io.isSensorBarOnTop(),
-      pointerSource: slot == PlayerSlot(kind: .wiiRemote, port: 1)
-        ? reader.pointerSource(wiimote1Qualifier: player.deviceQualifier, pads: pads) : nil,
+      inputs: readInputs(player: player, pads: pads),
       showsMotionAxes: state.showsMotionAxes)
+  }
+
+  /// The port's Inputs rows, from every Wii Remote's bound device (a source feeds one player).
+  private func readInputs(player: PlayerState, pads: [ConnectedPadState]) -> PlayerInputsModel? {
+    guard slot.kind == .wiiRemote else { return nil }
+    var slotDevices: [Int: String] = [:]
+    for wiimote in PlayerSourcesResolver.slots { slotDevices[wiimote] = reader.boundQualifier(forWiimote: wiimote) }
+    guard let sources = reader.playerSources(slotDevices: slotDevices, pads: pads) else { return nil }
+    return PlayerInputsModel.make(
+      snapshot: sources, wiimote: slot.port, hasNunchuk: player.wiiExtension == WiimoteSlotOptions.nunchukExtension)
   }
 
   /// The same reads, in the same shape, as `ControllerHubViewModel.reload()` makes for this port.
@@ -391,7 +400,11 @@ final class PlayerScreenViewModel {
       },
       advancedMotionDestination: { AnyView(EnhancedMotionControlsView()) },
       stickFeelDestination: { AnyView(AnalogStickSettingsView()) },
-      setPointerSourceOverride: { [weak self] kind in self?.write { $0.setPointerSourceOverride(kind) } },
+      setSourceChoice: { [weak self, slot] role, choice in
+        self?.write { $0.setSourceChoice(choice, role: role, wiimote: slot.port) }
+      },
+      setPhoneRole: { [weak self] pid, role in self?.write { $0.setPhoneRole(role, pid: pid) } },
+      setMirrorsButtons: { [weak self] pid, enabled in self?.write { $0.setMirrorsButtons(enabled, pid: pid) } },
       toggleMotionAxes: { [weak self] in self?.state.showsMotionAxes.toggle() },
       profileTextDestination: { [weak self, slot] in Self.profileTextDestination(slot: slot) { self?.profileTextApplied() } })
   }

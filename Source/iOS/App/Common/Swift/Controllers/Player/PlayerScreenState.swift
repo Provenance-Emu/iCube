@@ -116,8 +116,8 @@ struct PlayerScreenState: Equatable {
   var isPinned = false
   /// SYSCONF's sensor bar is at the top: how the core applies the pointer's Vertical Offset.
   var isSensorBarOnTop = false
-  /// Wii Remote 1's pointer source and its choices; nil on every other port.
-  var pointerSource: PointerSourceModel?
+  /// The Wii Remote's Inputs rows; nil on a GameCube port or while the port has no device.
+  var inputs: PlayerInputsModel?
   /// "Motion Axes" is open in Pointer & Motion: the six per-axis flips. UI state, kept across reloads.
   var showsMotionAxes = false
 
@@ -185,8 +185,12 @@ struct PlayerScreenActions {
   var advancedMotionDestination: () -> AnyView
   /// Pushes On-Screen Stick Feel, for a port bound to the touchscreen.
   var stickFeelDestination: () -> AnyView
-  /// Wii Remote 1's Pointer Source: nil is Automatic.
-  var setPointerSourceOverride: (PointerSource.Kind?) -> Void = { _ in }
+  /// This Wii Remote's source for one role.
+  var setSourceChoice: (InputRole, SourceChoice) -> Void = { _, _ in }
+  /// A phone (its pid) becomes its own player or attaches to one.
+  var setPhoneRole: (String, PhoneRole) -> Void = { _, _ in }
+  /// Mirror buttons for an attached phone (its pid).
+  var setMirrorsButtons: (String, Bool) -> Void = { _, _ in }
   /// Opens or closes Pointer & Motion's "Motion Axes".
   var toggleMotionAxes: () -> Void = {}
   /// Pushes the profile text editor (iOS): the port's mapping as an `.ini`, to edit, import or export.
