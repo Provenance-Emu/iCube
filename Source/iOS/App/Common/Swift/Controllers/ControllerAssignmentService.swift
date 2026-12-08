@@ -28,9 +28,17 @@ final class ControllerAssignmentService {
   /// Where an attach decision is remembered, per phone.
   private let phoneRoles: PhoneRoleStore
 
-  init(writer: ControllerConfigWriting, phoneRoles: PhoneRoleStore = PhoneRoleStore()) {
+  /// Removes the source bindings the app wrote on a 1-based Wii Remote
+  /// (`SourceBindingReconciler.retire`), so a stash holds only the device's own mapping.
+  private let retireSourceBindings: (Int) -> Void
+
+  init(
+    writer: ControllerConfigWriting, phoneRoles: PhoneRoleStore = PhoneRoleStore(),
+    retireSourceBindings: @escaping (Int) -> Void = { _ in }
+  ) {
     self.writer = writer
     self.phoneRoles = phoneRoles
+    self.retireSourceBindings = retireSourceBindings
   }
 
   /// Atomically assign a physical/DSU device qualifier to a player:
@@ -211,6 +219,7 @@ final class ControllerAssignmentService {
   /// empty slot.
   private func stashMapping(of qualifier: String, player port: Int, system: EmulatedSystem) {
     guard AssignmentEngine.isPhysical(qualifier) else { return }
+    if system == .wii { retireSourceBindings(port + 1) }
     writer.stashMapping(forQualifier: qualifier, system: system, port: port)
   }
 }

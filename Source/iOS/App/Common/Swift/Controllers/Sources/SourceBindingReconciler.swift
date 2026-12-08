@@ -120,6 +120,18 @@ struct SourceBindingReconciler {
     return report
   }
 
+  /// Removes everything the app wrote on one Wii Remote, putting back what was there. Run before
+  /// the slot's mapping is stashed for its device, so a stash holds only the base mapping: a row of
+  /// the app's in a stash would come back later with no record left to remove it by.
+  func retire(wiimote: Int) {
+    var ledger = store.load()
+    var report = SourceBindingReport()
+    reconcile(
+      wiimote: wiimote, plan: .empty, ownDevice: "", known: Self.knownExpressions(in: ledger), ledger: &ledger,
+      report: &report)
+    store.save(ledger)
+  }
+
   /// `SourceRow.key` to written expression to what it replaced.
   private static func knownExpressions(in ledger: SourceBindingLedger) -> [String: [String: String]] {
     var known: [String: [String: String]] = [:]
@@ -160,7 +172,9 @@ struct SourceBindingReconciler {
           if wanted != current { writes[row] = wanted }
           ledger[wiimote, row] = SourceBindingLedger.Entry(written: wanted, previous: entry.previous)
         } else if current == wanted {
-          ledger[wiimote, row] = SourceBindingLedger.Entry(written: wanted, previous: "")
+          // Already there and not known to be the app's: the user's own binding. It does what is
+          // wanted, and it is not the app's to remove later.
+          ledger[wiimote, row] = nil
         } else if current.isEmpty || !state.bindsInput || SourceBindingPlan.isProfileDefault(current, row: row, ownDevice: ownDevice) {
           writes[row] = wanted
           ledger[wiimote, row] = SourceBindingLedger.Entry(written: wanted, previous: current)

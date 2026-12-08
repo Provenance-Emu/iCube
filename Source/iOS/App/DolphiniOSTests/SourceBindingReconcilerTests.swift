@@ -132,7 +132,51 @@ final class SourceBindingPlanTests: XCTestCase {
     let plan = SourceBindingPlan.plan(sources: nunchuk, devices: [dualSenseDevice])
     XCTAssertEqual(plan.rows[nunchukUp], .set("`\(dualSense):Accel Up`"))
     XCTAssertEqual(plan.rows[accelUp], .set(""))
-    XCTAssertEqual(plan.rows[gyroPitchUp], .set(""))
+    XCTAssertNil(plan.rows[gyroPitchUp], "the pad's gyro still aims: the IMU pointer reads these rows")
+
+    let touchpad = sources([.buttons: (dualSense, nil), .pointer: (dualSense, .touchDrag), .nunchukMotion: (dualSense, nil)])
+    let cleared = SourceBindingPlan.plan(sources: touchpad, devices: [dualSenseDevice])
+    XCTAssertEqual(cleared.rows[gyroPitchUp], .set(""))
+  }
+
+  func testRemoteMotionOffKeepsTheGyroTheOwnPadAimsWith() {
+    let aiming = sources([.buttons: (dualSense, nil), .pointer: (dualSense, .gyro)])
+    let plan = SourceBindingPlan.plan(sources: aiming, devices: [dualSenseDevice], choices: [.remoteMotion: .off])
+    XCTAssertEqual(plan.rows[accelUp], .set(""))
+    XCTAssertNil(plan.rows[gyroPitchUp])
+    XCTAssertNil(plan.imuPointer)
+  }
+
+  func testTheOwnTouchpadPickedOverTheGyroTurnsTheIMUPointerOff() {
+    let touchpad = sources([.buttons: (dualSense, nil), .pointer: (dualSense, .touchDrag), .remoteMotion: (dualSense, nil)])
+    let plan = SourceBindingPlan.plan(sources: touchpad, devices: [dualSenseDevice])
+    XCTAssertEqual(plan.rows, [:])
+    XCTAssertEqual(plan.imuPointer, false)
+  }
+
+  func testPointerOffStopsAnAttachedPhonesGyroFromAiming() {
+    let motionOnly = sources([.buttons: (xbox, nil), .remoteMotion: (phone, nil)])
+    let plan = SourceBindingPlan.plan(sources: motionOnly, devices: [xboxDevice, phoneDevice], choices: [.pointer: .off])
+    XCTAssertEqual(plan.rows[gyroPitchUp], .set("`\(phone):Gyro Pitch Up`"), "Remote motion stays")
+    XCTAssertEqual(plan.imuPointer, false)
+  }
+
+  func testAnAccelerometerOnlyPadGetsNoGyroExpressions() {
+    let tilt = "MFi/3/Tilt Pad"
+    let tiltDevice = SourceDevice(
+      id: tilt, kind: .pad, name: "Tilt Pad", capabilities: .init(buttons: true, gyro: false, accelerometer: true, touchSurface: .none))
+    let spare = sources([.buttons: (xbox, nil), .remoteMotion: (tilt, nil)])
+    let plan = SourceBindingPlan.plan(sources: spare, devices: [xboxDevice, tiltDevice])
+    XCTAssertEqual(plan.rows[accelUp], .set("`\(tilt):Accel Up`"))
+    XCTAssertEqual(plan.rows[gyroPitchUp], .set(""), "no input to name: cleared, never `device:`")
+  }
+
+  func testADeviceWhoseNameHoldsABacktickIsNeverWritten() {
+    let odd = "DSUClient/0/Joe`s iPhone"
+    let oddDevice = SourceDevice(id: odd, kind: .phone, name: "Joe`s iPhone", capabilities: .phone)
+    let attached = sources([.buttons: (xbox, nil), .pointer: (odd, .touchFollow), .remoteMotion: (odd, nil)])
+    let plan = SourceBindingPlan.plan(sources: attached, devices: [xboxDevice, oddDevice], mirroredPhones: [odd])
+    XCTAssertEqual(plan.rows, [:])
   }
 
   func testAChosenOffClearsTheOwnPadsSensorsAndPointer() {
@@ -175,13 +219,15 @@ final class SourceBindingPlanTests: XCTestCase {
 final class SourceBindingReconcilerTests: XCTestCase {
   private var mapping = FakeMapping()
   private var reconciler: SourceBindingReconciler!
+  private var store: SourceBindingLedgerStore!
   private var suite = ""
 
   override func setUpWithError() throws {
     suite = "SourceBindingReconcilerTests-\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     mapping = FakeMapping()
-    reconciler = SourceBindingReconciler(writer: mapping, store: SourceBindingLedgerStore(defaults: defaults))
+    store = SourceBindingLedgerStore(defaults: defaults)
+    reconciler = SourceBindingReconciler(writer: mapping, store: store)
   }
 
   override func tearDown() {
@@ -271,12 +317,28 @@ final class SourceBindingReconcilerTests: XCTestCase {
     XCTAssertEqual(mapping.writeCount, 1)
   }
 
-  func testARowAlreadyHoldingTheWantedExpressionIsAdopted() {
-    mapping[1, accelUp] = phoneAccelUp // the ledger was lost (a reinstall kept the INI)
+  func testARowTheUserBoundToTheWantedInputStaysTheUsers() {
+    mapping[1, accelUp] = phoneAccelUp // bound by hand, before the phone was ever a source
     reconciler.reconcile(plans: [1: plan([accelUp: .set(phoneAccelUp)])], slotDevices: [1: xbox])
     XCTAssertEqual(mapping.writeCount, 0)
     reconciler.reconcile(plans: [:], slotDevices: [1: xbox])
-    XCTAssertEqual(mapping[1, accelUp], "")
+    XCTAssertEqual(mapping[1, accelUp], phoneAccelUp, "not the app's to remove")
+  }
+
+  func testRetiringASlotPutsItsBaseMappingBackBeforeAStash() {
+    loadPadProfile(mapping, wiimote: 1)
+    mapping[1, buttonA] = "`Button A`"
+    mapping.ownInputs = ["Button A"]
+    let mirror = "`\(phone):Cross`"
+    reconciler.reconcile(plans: [1: plan([accelUp: .set(phoneAccelUp), buttonA: .mirror(mirror)], imuPointer: false)], slotDevices: [1: xbox])
+    XCTAssertEqual(mapping[1, buttonA], "(`Button A`) | \(mirror)")
+
+    reconciler.retire(wiimote: 1)
+
+    XCTAssertEqual(mapping[1, buttonA], "`Button A`")
+    XCTAssertEqual(mapping[1, accelUp], "`Accel Up`")
+    XCTAssertEqual(mapping.imuPointer[1], true)
+    XCTAssertTrue(store.load().isEmpty)
   }
 
   func testAMappingRestoredOnAnotherWiiRemoteLosesTheAppsRows() {

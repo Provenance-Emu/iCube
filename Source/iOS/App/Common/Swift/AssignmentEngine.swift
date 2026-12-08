@@ -154,26 +154,22 @@ final class AssignmentEngine {
 
     // A phone the TV knows (`state.phones`; none on an iPhone or iPad, where nothing changes) is a
     // player or is attached to one. A remembered attachment stands while its player's device is
-    // connected. Otherwise the phone attaches to the lowest player whose device has no motion
-    // sensors and no phone yet, unless the user made it a player; failing that it takes the first
-    // free Wii Remote, as every DSU device does.
+    // connected and no other phone has it (the lowest `pid` keeps a player two phones remember).
+    // Otherwise the phone attaches to the lowest player whose device has no motion sensors and no
+    // phone yet, unless the user made it a player: then it takes the Wii Remote they chose while
+    // that one is free. Failing all that it takes the first free Wii Remote, as every DSU device
+    // does.
     func slotDevices() -> [Int: String] {
       Dictionary(uniqueKeysWithValues: wiiSlots.enumerated().map { ($0.offset + 1, $0.element) })
     }
     let motionless = Set(state.motionlessQualifiers)
     let switchedOff = Set(state.wiimoteAssignments.filter { !$0.isActive }.map { $0.portOneBased - 1 })
     let newlyBound = Set(out.filter { $0.system == .wii }.map(\.playerZeroBased))
-    var slotsWithPhone = Set<Int>()
-    var undecided: [PhoneDevice] = []
-    for qualifier in unplaced {
-      guard let phone = phones[qualifier] else { continue }
-      if case .attached(let wiimote) = state.phoneRoles[phone.pid],
-         PhoneAttachments.isValid(wiimote: wiimote, phone: qualifier, slotDevices: slotDevices(), connected: connected) {
-        slotsWithPhone.insert(wiimote - 1)
-      } else {
-        undecided.append(phone)
-      }
-    }
+    let unplacedPhones = unplaced.compactMap { phones[$0] }
+    let standing = PhoneAttachments.effective(
+      phones: unplacedPhones, roles: state.phoneRoles, slotDevices: slotDevices(), connected: connected)
+    var slotsWithPhone = Set(standing.values.map { $0 - 1 })
+    let undecided = unplacedPhones.filter { standing[$0.qualifier] == nil }
     var attachments: [PhoneAttachment] = []
     for phone in undecided {
       let isPlayerByChoice: Bool
@@ -186,6 +182,10 @@ final class AssignmentEngine {
       if let target {
         slotsWithPhone.insert(target)
         attachments.append(PhoneAttachment(pid: phone.pid, wiimote: target + 1))
+      } else if case .player(let chosen?) = state.phoneRoles[phone.pid], chosen >= firstWiimoteSlot,
+                Self.firstFreeSlot(in: Array(wiiSlots.prefix(chosen)), connected: connected, startingAt: chosen, pinned: pinnedWii) != nil {
+        wiiSlots[chosen - 1] = phone.qualifier
+        out.append(ControllerAssignment(qualifier: phone.qualifier, playerZeroBased: chosen - 1, system: .wii))
       } else if !takeFreeSlot(phone.qualifier) {
         break
       }

@@ -155,14 +155,17 @@ enum PhoneAttachments {
     return connected.contains(target)
   }
 
-  /// Phone qualifier to the 1-based Wii Remote it is attached to.
+  /// Phone qualifier to the 1-based Wii Remote it is attached to. One phone per player: when two
+  /// remember the same one, the lowest `pid` has it and the other is placed afresh.
   static func effective(
     phones: [PhoneDevice], roles: [String: PhoneRole], slotDevices: [Int: String], connected: Set<String>
   ) -> [String: Int] {
     var out: [String: Int] = [:]
-    for phone in phones {
-      guard case .attached(let wiimote) = roles[phone.pid],
+    var taken = Set<Int>()
+    for phone in phones.sorted(by: { $0.pid < $1.pid }) {
+      guard case .attached(let wiimote) = roles[phone.pid], !taken.contains(wiimote),
             isValid(wiimote: wiimote, phone: phone.qualifier, slotDevices: slotDevices, connected: connected) else { continue }
+      taken.insert(wiimote)
       out[phone.qualifier] = wiimote
     }
     return out

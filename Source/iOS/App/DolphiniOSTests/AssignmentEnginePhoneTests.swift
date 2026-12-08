@@ -134,6 +134,28 @@ final class AssignmentEnginePhoneTests: XCTestCase {
     XCTAssertEqual(decision.assignments, [wiiSlot(joe.qualifier, 0)])
   }
 
+  func testAPhoneBumpedFromItsPlayerIsPlacedAfresh() {
+    // Both remember Wii Remote 1 (Joe was away when Ann took it): the lowest pid keeps it.
+    let both = state(
+      wii: [xbox, xbox2, "", ""], connected: [xbox, xbox2, joe.qualifier, ann.qualifier], phones: [joe, ann],
+      roles: [joe.pid: .attached(toWiimote: 1), ann.pid: .attached(toWiimote: 1)])
+    let decision = engine.decide(from: both)
+    XCTAssertEqual(decision.attachments, [PhoneAttachment(pid: joe.pid, wiimote: 2)], "pid-ann sorts first and keeps Wii Remote 1")
+    XCTAssertEqual(decision.assignments, [])
+  }
+
+  func testAPhoneTakesTheWiiRemoteTheUserChoseForIt() {
+    let chosen = state(wii: [dualSense, "", "", ""], connected: [dualSense, joe.qualifier], roles: [joe.pid: .player(wiimote: 3)])
+    XCTAssertEqual(engine.decide(from: chosen).assignments, [wiiSlot(joe.qualifier, 2)])
+
+    let taken = state(
+      wii: [dualSense, "", xbox, ""], connected: [dualSense, xbox, joe.qualifier], roles: [joe.pid: .player(wiimote: 3)])
+    XCTAssertEqual(engine.decide(from: taken).assignments, [wiiSlot(joe.qualifier, 1)], "taken: the first free one")
+
+    let pinned = engine.decide(from: chosen, pinned: [PinnedSlot(system: .wii, playerZeroBased: 2)])
+    XCTAssertEqual(pinned.assignments, [wiiSlot(joe.qualifier, 1)])
+  }
+
   func testAPinnedSlotIsNotTakenByAPhonePlayer() {
     let pinned = state(wii: [dualSense, "", "", ""], connected: [dualSense, joe.qualifier])
     let decision = engine.decide(from: pinned, pinned: [PinnedSlot(system: .wii, playerZeroBased: 1)])

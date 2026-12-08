@@ -88,6 +88,10 @@ enum SourceBindingPlan {
   /// `` `MFi/0/DualSense:Gyro Pitch Up` ``.
   static func expression(device: String, input: String) -> String { "`\(device):\(input)`" }
 
+  /// A device whose name holds a backtick cannot be named in an expression: the backtick would end
+  /// the control. Nothing is written for such a device.
+  static func isExpressible(_ device: String) -> Bool { !device.contains("`") }
+
   /// Wii Remote 1's touchscreen device, always enumerated and idle on tvOS: the app writes the Siri
   /// Remote's pointer into its IR axes (`RemotePointerBinding`).
   static let siriRemotePointerDevice = "iOS/4/Touchscreen"
@@ -120,10 +124,14 @@ enum SourceBindingPlan {
     // The MFi backend calls it "Accel Back"; the DSU client "Accel Backward".
     let isDSU = device.id.hasPrefix(SourceDevice.dsuClientPrefix)
     var accelerometer: [String: String] = [:]
-    for control in accelerometerControls {
-      accelerometer[control] = "Accel " + (control == "Backward" && !isDSU ? "Back" : control)
+    if device.capabilities.accelerometer {
+      for control in accelerometerControls {
+        accelerometer[control] = "Accel " + (control == "Backward" && !isDSU ? "Back" : control)
+      }
     }
-    let gyroscope = Dictionary(uniqueKeysWithValues: gyroscopeControls.map { ($0, "Gyro " + $0) })
+    // A pad with an accelerometer only has no gyro inputs to name: those rows are cleared.
+    let gyroscope = device.capabilities.gyro
+      ? Dictionary(uniqueKeysWithValues: gyroscopeControls.map { ($0, "Gyro " + $0) }) : [:]
     return (accelerometer, gyroscope)
   }
 
@@ -161,48 +169,63 @@ enum SourceBindingPlan {
   ) -> SlotBindingPlan {
     guard let ownID = sources[.buttons].source else { return .empty }
     func device(_ id: String?) -> SourceDevice? { id.flatMap { id in devices.first { $0.id == id } } }
+    /// Another device, as the app can name it in an expression.
+    func foreign(_ id: String?) -> SourceDevice? {
+      device(id).flatMap { $0.id == ownID || isExpressible($0.id) ? $0 : nil }
+    }
+    func binding(_ source: SourceDevice, _ input: String?) -> SourceRowWrite {
+      .set(input.map { expression(device: source.id, input: $0) } ?? "")
+    }
     let own = device(ownID)
+    let ownIsPadOrPhone = own?.kind == .pad || own?.kind == .phone
+    let pointer = sources[.pointer]
     var plan = SlotBindingPlan()
 
     // Remote motion.
     let motionSource = sources[.remoteMotion].source
     let nunchukSource = sources[.nunchukMotion].source
     if let motionSource {
-      if motionSource != ownID, let source = device(motionSource), let inputs = motionInputs(for: source) {
+      if motionSource != ownID, let source = foreign(motionSource), let inputs = motionInputs(for: source) {
         for row in remoteMotionRows {
-          let input = (row.group == imuAccelerometerGroup ? inputs.accelerometer : inputs.gyroscope)[row.control] ?? ""
-          plan.rows[row] = .set(expression(device: source.id, input: input))
+          let input = (row.group == imuAccelerometerGroup ? inputs.accelerometer : inputs.gyroscope)[row.control]
+          plan.rows[row] = binding(source, input)
         }
       }
-    } else if own?.kind == .pad || own?.kind == .phone, own?.capabilities.hasMotion == true,
+    } else if ownIsPadOrPhone, own?.capabilities.hasMotion == true,
               choices[.remoteMotion] == .off || nunchukSource == ownID {
       // The pad's own profile binds these: Off, or its sensors going to the Nunchuk, clears them.
-      for row in remoteMotionRows { plan.rows[row] = .set("") }
+      // The gyroscope rows stay while the pad's own gyro aims: the IMU pointer reads them.
+      let ownGyroAims = pointer.source == ownID && pointer.pointerStyle == .gyro
+      for row in remoteMotionRows where !(ownGyroAims && row.group == imuGyroscopeGroup) {
+        plan.rows[row] = .set("")
+      }
     }
 
     // Nunchuk motion: accelerometer only, from any device, the slot's own included.
-    if let source = device(nunchukSource), let inputs = motionInputs(for: source) {
-      for row in nunchukMotionRows {
-        plan.rows[row] = .set(expression(device: source.id, input: inputs.accelerometer[row.control] ?? ""))
-      }
+    if let source = foreign(nunchukSource), let inputs = motionInputs(for: source) {
+      for row in nunchukMotionRows { plan.rows[row] = binding(source, inputs.accelerometer[row.control]) }
     }
 
     // Pointer.
-    if let pointerSource = sources[.pointer].source, let source = device(pointerSource) {
+    if let pointerSource = pointer.source, let source = foreign(pointerSource) {
       if let expressions = pointerExpressions(for: source) {
         for (row, expression) in zip(pointerRows, expressions) { plan.rows[row] = .set(expression) }
         // A phone's cursor is the pointer: the IMU pointer would fight it.
         if source.kind == .phone { plan.imuPointer = false }
-      } else if pointerSource != ownID, sources[.pointer].pointerStyle == .gyro, motionSource == pointerSource {
+      } else if pointerSource != ownID, pointer.pointerStyle == .gyro, motionSource == pointerSource {
         // Another device's gyro aims through the IMU pointer, which reads the rows written above.
         plan.imuPointer = true
+      } else if pointerSource == ownID, pointer.pointerStyle == .touchDrag, own?.capabilities.gyro == true {
+        // The touchpad was picked over the pad's gyro: the gyro must not aim too.
+        plan.imuPointer = false
       }
-    } else if choices[.pointer] == .off, own?.kind == .pad || own?.kind == .phone, own?.capabilities.gyro == true {
+    } else if choices[.pointer] == .off {
+      // Whatever feeds the gyroscope rows (the pad, an attached phone's motion) must not aim.
       plan.imuPointer = false
     }
 
     // Mirror buttons: one phone's on-screen buttons act for the player it is attached to.
-    if let phone = mirroredPhones.sorted().first(where: { $0 != ownID }) {
+    if let phone = mirroredPhones.sorted().first(where: { $0 != ownID && isExpressible($0) }) {
       for button in mirroredButtons { plan.rows[button.row] = .mirror(expression(device: phone, input: button.input)) }
     }
     return plan

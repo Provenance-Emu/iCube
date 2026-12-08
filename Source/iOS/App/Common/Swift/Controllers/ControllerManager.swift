@@ -48,7 +48,9 @@ final class ControllerManager: NSObject, ObservableObject {
   /// Single source of truth for controller assignment: activates the port,
   /// binds the device, applies the default profile, and saves — atomically.
   /// reconcile()/change-notification stay in this manager's wrappers, not the service.
-  private let assignmentService = ControllerAssignmentService(writer: BridgeControllerConfigWriter())
+  private let assignmentService = ControllerAssignmentService(
+    writer: BridgeControllerConfigWriter(),
+    retireSourceBindings: { SourceBindingReconciler(writer: LiveSourceBindingWriter()).retire(wiimote: $0) })
 
   /// Slots the user assigned explicitly (setup / remap UI). Persisted so a pad that connects at
   /// the next launch cannot take over a slot the user gave to the touchscreen or another pad.
@@ -543,9 +545,15 @@ final class ControllerManager: NSObject, ObservableObject {
     }
     let held = (1 ... 4).first { defaultDeviceQualifier(forWiimote: $0) == phone.qualifier }
     switch role {
-    case .attached:
+    case .attached(let target):
+      // One phone per player: a phone already attached there becomes its own player.
+      let store = PhoneRoleStore()
+      for (other, otherRole) in store.roles() where other != pid && otherRole == .attached(toWiimote: target) {
+        store.setRole(.player(wiimote: nil), pid: other)
+      }
       if let held { clearDefaultDevice(forWiimote: held) }
-      reconcile(autoAssign: false)
+      // Auto-assign places a phone this one displaced; this one's attachment stands.
+      reconcile(autoAssign: true)
     case .player(let wiimote):
       if let wiimote, wiimote != held {
         if let held { clearDefaultDevice(forWiimote: held) }

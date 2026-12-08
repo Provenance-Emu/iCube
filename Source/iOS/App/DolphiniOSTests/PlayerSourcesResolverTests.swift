@@ -237,6 +237,40 @@ final class PlayerSourcesResolverTests: XCTestCase {
     XCTAssertEqual(sources(spare)[.remoteMotion].source, Self.dualSense.id)
   }
 
+  // MARK: A gyro pointer and Remote motion share a device
+
+  func testAutomaticRemoteMotionFollowsASparePadsGyroPointer() {
+    // Own pad with an accelerometer but no gyro; the spare DualSense is picked to aim.
+    let tilt = SourceDevice(
+      id: "MFi/4/Tilt Pad", kind: .pad, name: "Tilt Pad", capabilities: SourceDevice.Capabilities(buttons: true, accelerometer: true))
+    let spare = input(own: tilt, others: [Self.dualSense], choices: [.pointer: .source(id: Self.dualSense.id, style: .gyro)])
+    XCTAssertEqual(sources(spare)[.pointer], RoleAssignment(role: .pointer, source: Self.dualSense.id, pointerStyle: .gyro))
+    XCTAssertEqual(sources(spare)[.remoteMotion].source, Self.dualSense.id, "the IMU pointer reads the Remote motion rows")
+  }
+
+  func testAChosenRemoteMotionRulesOutAnotherDevicesGyroPointer() {
+    let choices: [InputRole: SourceChoice] = [
+      .pointer: .source(id: Self.dualSense.id, style: .gyro), .remoteMotion: .source(id: Self.phone.id, style: nil),
+    ]
+    var phoneMotion = input(own: Self.xbox, others: [Self.dualSense], attached: [Self.phone], choices: choices)
+    XCTAssertEqual(sources(phoneMotion)[.remoteMotion].source, Self.phone.id, "the chosen motion stands")
+    XCTAssertEqual(sources(phoneMotion)[.pointer].source, Self.phone.id, "the spare pad's gyro cannot aim: the next in order")
+    let offered = PlayerSourcesResolver.options(for: .pointer, slot: 1, input: phoneMotion)
+    XCTAssertFalse(offered.contains { $0.source == Self.dualSense.id && $0.pointerStyle == .gyro })
+    XCTAssertTrue(offered.contains { $0.source == Self.dualSense.id && $0.pointerStyle == .touchDrag }, "its touchpad still can")
+    XCTAssertEqual(PlayerSourcesResolver.honouredChoice(for: .pointer, slot: 1, input: phoneMotion), .automatic)
+
+    phoneMotion.choices = [1: [.pointer: .source(id: Self.dualSense.id, style: .gyro), .remoteMotion: .off]]
+    XCTAssertNil(sources(phoneMotion)[.remoteMotion].source)
+    XCTAssertNotEqual(sources(phoneMotion)[.pointer].source, Self.dualSense.id)
+  }
+
+  func testRemoteMotionOffLeavesTheOwnPadsGyroPointer() {
+    let off = input(own: Self.dualSense, choices: [.remoteMotion: .off])
+    XCTAssertEqual(sources(off)[.pointer], RoleAssignment(role: .pointer, source: Self.dualSense.id, pointerStyle: .gyro))
+    XCTAssertNil(sources(off)[.remoteMotion].source)
+  }
+
   // MARK: Choices
 
   func testOffAndOwnDeviceChoices() {
@@ -384,5 +418,15 @@ final class SourceStoresTests: XCTestCase {
     XCTAssertEqual(
       PhoneAttachments.effective(phones: [phone], roles: ["p": .player(wiimote: nil)], slotDevices: [1: pad], connected: [pad, phone.qualifier]),
       [:])
+  }
+
+  func testTwoPhonesThatRememberOnePlayerTheLowestPidHasIt() {
+    let first = PhoneDevice(pid: "a", qualifier: "DSUClient/0/Ann's iPhone", name: "Ann's iPhone")
+    let second = PhoneDevice(pid: "b", qualifier: "DSUClient/0/Joe's iPhone", name: "Joe's iPhone")
+    let pad = "MFi/0/Xbox"
+    let attached = PhoneAttachments.effective(
+      phones: [second, first], roles: ["a": .attached(toWiimote: 1), "b": .attached(toWiimote: 1)], slotDevices: [1: pad],
+      connected: [pad, first.qualifier, second.qualifier])
+    XCTAssertEqual(attached, [first.qualifier: 1])
   }
 }

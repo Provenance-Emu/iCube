@@ -27,6 +27,11 @@ struct SourceOption: Equatable {
 /// a device nobody holds (the Siri Remote, a spare pad) goes to the lowest slot that chose it, else
 /// to the lowest slot whose automatic order reaches it. One device's sensors feed Remote motion or
 /// Nunchuk motion, not both: a chosen Nunchuk motion wins.
+///
+/// A pad's or phone's gyro aims through the core's IMU pointer, which reads the Wii Remote's own
+/// gyroscope rows: the rows Remote motion is written to. So a gyro pointer and Remote motion come
+/// from one device. An automatic Remote motion follows a gyro pointer on another device; a Remote
+/// motion the user chose stands, and a gyro pointer it rules out is neither offered nor resolved.
 enum PlayerSourcesResolver {
   static let slots = 1 ... 4
 
@@ -69,8 +74,10 @@ enum PlayerSourcesResolver {
     var owners = fixedOwners(input)
     claimChosenFloatingDevices(input, owners: &owners)
     for lower in slots where lower < slot { _ = resolve(slot: lower, input: input, owners: &owners) }
+    let motion = role == .pointer ? chosenRemoteMotion(slot: slot, own: own, input: input, owners: owners) : .free
     return candidates(for: role, slot: slot, input: input)
       .filter { owners[$0.device.id] == nil || owners[$0.device.id] == slot }
+      .filter { role != .pointer || gyroPointer($0, own: own, worksWith: motion) }
       .map { candidate in
         let id = candidate.device.id == own.id ? SourceDevice.ownDeviceID : candidate.device.id
         return SourceOption(
@@ -139,9 +146,11 @@ enum PlayerSourcesResolver {
     var result = PlayerSources.empty(slot: slot)
     result.assignments[.buttons] = RoleAssignment(role: .buttons, source: own.id, pointerStyle: nil)
 
+    let motion = chosenRemoteMotion(slot: slot, own: own, input: input, owners: owners)
     func pick(_ role: InputRole, excluding excluded: String? = nil) -> Candidate? {
       let available = candidates(for: role, slot: slot, input: input).filter {
         ($0.device.id != excluded) && (owners[$0.device.id] == nil || owners[$0.device.id] == slot)
+          && (role != .pointer || gyroPointer($0, own: own, worksWith: motion))
       }
       let choice = input.choices[slot]?[role] ?? .automatic
       // The on-screen controls aim with their own mode row.
@@ -162,8 +171,13 @@ enum PlayerSourcesResolver {
 
     // Nunchuk motion first: when chosen it takes that device's sensors from Remote motion.
     let nunchuk = pick(.nunchukMotion)
-    let remote = pick(.remoteMotion, excluding: nunchuk?.device.id)
+    var remote = pick(.remoteMotion, excluding: nunchuk?.device.id)
     let pointer = pick(.pointer)
+    // An automatic Remote motion follows another device's gyro pointer (see the type's comment).
+    if let pointer, motion == .free, aimsThroughIMU(pointer), pointer.device.id != own.id,
+       pointer.device.id != nunchuk?.device.id, remote?.device.id != pointer.device.id {
+      remote = Candidate(device: pointer.device, style: nil)
+    }
     for (role, candidate) in [(InputRole.nunchukMotion, nunchuk), (.remoteMotion, remote), (.pointer, pointer)] {
       guard let candidate else { continue }
       owners[candidate.device.id] = slot
@@ -171,6 +185,46 @@ enum PlayerSourcesResolver {
         role: role, source: candidate.device.id, pointerStyle: role == .pointer ? candidate.style : nil)
     }
     return result
+  }
+
+  /// What the user's Remote motion choice leaves a gyro pointer to work with.
+  private enum ChosenMotion: Equatable {
+    /// Automatic (or a choice this setup cannot honour): Remote motion goes where the pointer needs.
+    case free
+    /// Off: the gyroscope rows stay only for the slot's own pad.
+    case off
+    /// A device the user picked.
+    case device(String)
+  }
+
+  private static func chosenRemoteMotion(slot: Int, own: SourceDevice, input: Input, owners: [String: Int]) -> ChosenMotion {
+    guard let choice = input.choices[slot]?[.remoteMotion] else { return .free }
+    switch choice {
+    case .automatic: return .free
+    case .off: return .off
+    case .source:
+      let chosen = candidates(for: .remoteMotion, slot: slot, input: input).first {
+        (owners[$0.device.id] == nil || owners[$0.device.id] == slot)
+          && matches(choice, source: $0.device.id, style: nil, own: own, devices: input.devices)
+      }
+      return chosen.map { .device($0.device.id) } ?? .free
+    }
+  }
+
+  /// The candidate aims with a pad's or phone's gyro, through the core's IMU pointer. The Siri
+  /// Remote's gyro is integrated by the app and a touch surface writes the pointer itself.
+  private static func aimsThroughIMU(_ candidate: Candidate) -> Bool {
+    candidate.style == .gyro && (candidate.device.kind == .pad || candidate.device.kind == .phone)
+  }
+
+  /// Whether a pointer candidate can aim given the chosen Remote motion.
+  private static func gyroPointer(_ candidate: Candidate, own: SourceDevice, worksWith motion: ChosenMotion) -> Bool {
+    guard aimsThroughIMU(candidate) else { return true }
+    switch motion {
+    case .free: return true
+    case .off: return candidate.device.id == own.id
+    case .device(let id): return candidate.device.id == id
+    }
   }
 
   /// A stored choice against one candidate. A phone aims however the phone says, so its stored style

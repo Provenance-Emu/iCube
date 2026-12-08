@@ -179,6 +179,20 @@ final class ControllerAssignmentServiceTests: XCTestCase {
     ])
   }
 
+  /// A Wii Remote's stash holds only the pad's own mapping: the source bindings the app wrote on
+  /// the slot are removed first. A GameCube port has none.
+  func test_stash_ofAWiiRemote_retiresTheAppsSourceBindingsFirst() {
+    let fake = FakeWriter()
+    fake.deviceByPort[1] = "MFi/0/Gamepad"
+    let svc = ControllerAssignmentService(writer: fake, retireSourceBindings: { fake.calls.append("retire=\($0)") })
+    svc.assign(qualifier: "MFi/1/Other", toPlayer: 1, system: .wii)
+    XCTAssertEqual(Array(fake.calls.prefix(2)), ["retire=2", "stash=MFi/0/Gamepad@1"])
+
+    fake.calls = []
+    svc.assign(qualifier: "MFi/1/Other", toPlayer: 1, system: .gamecube)
+    XCTAssertFalse(fake.calls.contains { $0.hasPrefix("retire") })
+  }
+
   /// Re-binding the device the slot already has stashes nothing and restores nothing: the slot holds
   /// that device's live mapping, newer than any stash.
   func test_assign_theDeviceTheSlotAlreadyHas_neitherStashesNorRestores() {

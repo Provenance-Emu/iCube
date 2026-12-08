@@ -189,11 +189,13 @@ static BOOL ControllerHasAnyBoundControl(const ControllerEmu::EmulatedController
 // The IR pointer's four direction controls (`IR/Up`, `Down`, `Left`, `Right`).
 static constexpr int kIRDirectionCount = 4;
 
-// An expression that reads only devices named in it (`` `DSUClient/0/Joe's iPhone:Accel Up` ``, the
-// Siri Remote pointer's `` `iOS/4/Touchscreen:Axis 112` ``): every backticked input carries a
-// device qualifier. The app writes such rows for a player's other sources
-// (`SourceBindingReconciler`).
-static bool ExpressionReadsOnlyNamedDevices(const std::string& expression)
+// An expression that reads only other devices, each named in it (`` `DSUClient/0/Joe's
+// iPhone:Accel Up` ``, the Siri Remote pointer's `` `iOS/4/Touchscreen:Axis 112` ``): every
+// backticked input carries a device qualifier, and none of them is `own_device`. The app writes
+// such rows for a player's other sources (`SourceBindingReconciler`). An input that names the
+// slot's own device in full binds it as a bare one does.
+static bool ExpressionReadsOnlyOtherDevices(const std::string& expression,
+                                            const std::string& own_device)
 {
   bool found = false;
   size_t pos = 0;
@@ -205,7 +207,8 @@ static bool ExpressionReadsOnlyNamedDevices(const std::string& expression)
     const std::string_view input(expression.data() + pos + 1, end - pos - 1);
     const size_t colon = input.find(':');
     if (colon == std::string_view::npos ||
-        input.substr(0, colon).find('/') == std::string_view::npos)
+        input.substr(0, colon).find('/') == std::string_view::npos ||
+        input.substr(0, colon) == own_device)
       return false;
     found = true;
     pos = end + 1;
@@ -220,13 +223,14 @@ static BOOL ControllerMappingBindsDevice(const ControllerEmu::EmulatedController
   if (!controller)
     return NO;
   const auto lock = ControllerEmu::EmulatedController::GetStateLock();
+  const std::string own_device = controller->GetDefaultDevice().ToString();
   // Rows the app wrote for another source (a phone's motion, the Siri Remote pointer) bind that
   // device, not the slot's own: counting them would make `ControllerAssignmentService.assign` keep
   // a mapping that binds nothing on a newly bound pad instead of loading its default profile.
   for (const auto& group : controller->groups)
     for (const auto& control : group->controls)
       if (control->control_ref && control->control_ref->BoundCount() > 0 &&
-          !ExpressionReadsOnlyNamedDevices(control->control_ref->GetExpression()))
+          !ExpressionReadsOnlyOtherDevices(control->control_ref->GetExpression(), own_device))
         return YES;
   return NO;
 }
