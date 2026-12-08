@@ -150,6 +150,8 @@ final class ControllerManager: NSObject, ObservableObject {
   // MARK: Observing / Publishers
 
   private var observers: [NSObjectProtocol] = []
+  /// The DSU devices the core listed when the routing last ran.
+  private var knownDSUDevices: Set<String> = []
   private var cancellables = Set<AnyCancellable>()
   private let controllerConnectedSubject = PassthroughSubject<GCController, Never>()
   private let controllerDisconnectedSubject = PassthroughSubject<GCController?, Never>()
@@ -333,6 +335,16 @@ final class ControllerManager: NSObject, ObservableObject {
       guard let self = self else { return }
       self.refreshInputHandlers()
       self.updateWiimoteEmulationForExternalControllers()
+      // The core's device list is valid from here on: follow it for phones (below).
+      TVControllerMappingBridge.beginPostingDevicesChangedNotifications()
+      self.reconcile()
+    }
+    // A phone (a DSU device) that appears or drops fires no GCController notification, so nothing
+    // placed it or retired the rows that read it until some unrelated event. Only a change in the
+    // set of DSU devices reconciles: reconciling can itself refresh the core's device list.
+    let onDevicesChanged = NotificationCenter.default.addObserver(forName: .TVControllerDevicesChanged, object: nil, queue: .main) { [weak self] _ in
+      guard let self = self else { return }
+      guard self.connectedDSUDevices() != self.knownDSUDevices else { return }
       self.reconcile()
     }
     // Hardware Menu presses that arrive on the UIPress path (tvOS Siri Remote)
@@ -345,7 +357,7 @@ final class ControllerManager: NSObject, ObservableObject {
       forName: PauseGestureTracker.requestPauseMenuNotification, object: nil, queue: .main) { _ in
         MainActor.assumeIsolated { PauseGestureTracker.shared.requestPauseMenu(reason: "uipress-menu") }
       }
-    observers.append(contentsOf: [onConnect, onDisconnect, onEmulationStart, onPauseRequest])
+    observers.append(contentsOf: [onConnect, onDisconnect, onEmulationStart, onDevicesChanged, onPauseRequest])
 
     // Fast-forward toggled bridge -> publisher
     NotificationCenter.default.publisher(for: Notification.Name("DOLFastForwardToggled"))
@@ -485,6 +497,11 @@ final class ControllerManager: NSObject, ObservableObject {
 
   // MARK: Reconcile
 
+  /// The DSU devices (phones) the core lists now.
+  private func connectedDSUDevices() -> Set<String> {
+    Set((TVControllerMappingBridge.allQualifiedDevices() as [String]).filter { $0.hasPrefix(SourceDevice.dsuClientPrefix) })
+  }
+
   /// The one place controller assignment is decided and applied.
   ///
   /// Sequence: snapshot, let `AssignmentEngine` decide, apply every decision through
@@ -507,6 +524,9 @@ final class ControllerManager: NSObject, ObservableObject {
     guard !isReconciling else { return }
     isReconciling = true
     defer { isReconciling = false }
+    // Every pass records the phones it routed, whatever started it: a phone the launch pass placed
+    // must still be seen to drop.
+    knownDSUDevices = connectedDSUDevices()
 
     let clearedRemoteSlots = assignmentService.reconcile(
       ControllerStateStore.shared.snapshot(), pinned: pinnedSlots, autoAssign: autoAssign)
