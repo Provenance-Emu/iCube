@@ -179,7 +179,8 @@ private final class PointerOnlyButton: UIControl {
 
   @objc private func press() { setDown(true) }
 
-  /// Not `release`: that selector is the Objective-C runtime's own. @objc func letGo() { setDown(false) }
+  /// Not `release`: that selector is the Objective-C runtime's own.
+  @objc func letGo() { setDown(false) }
 
   private func setDown(_ down: Bool) {
     backgroundColor = UIColor.white.withAlphaComponent(down ? 0.45 : 0.15)
