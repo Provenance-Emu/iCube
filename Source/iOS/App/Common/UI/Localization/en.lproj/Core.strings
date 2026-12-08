@@ -6319,3 +6319,50 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "motion" = "motion";
 
 "attached" = "attached";
+"Pause when − is on that button" = "Pause when − is on that button";
+
+"Hold View / Share / − for half a second, then let go" = "Hold View / Share / − for half a second, then let go";
+
+"Shake the controller" = "Shake the controller";
+
+"Tilt the controller" = "Tilt the controller";
+
+"Swing the controller" = "Swing the controller";
+
+"This controller has no motion sensors. Bind a button instead." = "This controller has no motion sensors. Bind a button instead.";
+
+"Not bound" = "Not bound";
+
+"Shake, Pointer, Tilt and Swing move the Wii Remote through the air. Shake, Tilt and Swing rows can follow the controller's own motion or a button; bind each Pointer direction to a stick or a button." = "Shake, Pointer, Tilt and Swing move the Wii Remote through the air. Shake, Tilt and Swing rows can follow the controller's own motion or a button; bind each Pointer direction to a stick or a button.";
+
+"Imported Profile" = "Imported Profile";
+
+"GameCube controller profile “%@” added. Load it from a player's Load Profile." = "GameCube controller profile “%@” added. Load it from a player's Load Profile.";
+
+"Wii Remote profile “%@” added. Load it from a player's Load Profile." = "Wii Remote profile “%@” added. Load it from a player's Load Profile.";
+
+"Controller profile “%@” is already on this device." = "Controller profile “%@” is already on this device.";
+
+"Controller profile “%@” couldn't be added." = "Controller profile “%@” couldn't be added.";
+
+"View as Text" = "View as Text";
+
+"View as Text…" = "View as Text…";
+
+"Saved as “%1$@” in the %2$@ folder. Download it from the Wi-Fi upload page in Add Games." = "Saved as “%1$@” in the %2$@ folder. Download it from the Wi-Fi upload page in Add Games.";
+
+"The profile could not be saved." = "The profile could not be saved.";
+
+"Choose a device for this player first." = "Choose a device for this player first.";
+
+"To add a profile, drop its .ini on the Wi-Fi upload page in Add Games, then load it here." = "To add a profile, drop its .ini on the Wi-Fi upload page in Add Games, then load it here.";
+
+"Save to Profiles Folder" = "Save to Profiles Folder";
+
+"Writes this text as an .ini you can download from the Wi-Fi upload page." = "Writes this text as an .ini you can download from the Wi-Fi upload page.";
+
+"This player's mapping as a Dolphin .ini, to read, save for a computer or replace with an uploaded profile." = "This player's mapping as a Dolphin .ini, to read, save for a computer or replace with an uploaded profile.";
+
+"Controller profiles (.ini) dropped there are added to each player's Load Profile. Profiles saved from a player's View as Text are in the Profiles folder." = "Controller profiles (.ini) dropped there are added to each player's Load Profile. Profiles saved from a player's View as Text are in the Profiles folder.";
+
+"“%@” is not a controller profile, so it was not added. A profile is one [Profile] section; Dolphin's GCPadNew.ini and WiimoteNew.ini hold every port. Save a profile from Dolphin's controller settings and upload that." = "“%@” is not a controller profile, so it was not added. A profile is one [Profile] section; Dolphin's GCPadNew.ini and WiimoteNew.ini hold every port. Save a profile from Dolphin's controller settings and upload that.";

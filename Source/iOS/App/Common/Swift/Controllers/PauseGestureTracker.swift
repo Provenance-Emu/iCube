@@ -102,6 +102,17 @@ final class PauseGestureTracker {
   /// Press-down time of the current Options press, nil while it is up.
   private var optionsPressStart: TimeInterval?
 
+  /// Whether the current Options press is on a pad whose port binds Options to the game (Wii "-"
+  /// in the per-family profiles). Set at press-down by `optionsButtonChanged`.
+  private var optionsPressIsGameOwned = false
+
+  /// A press of Options that the game also reads is the game's while it is a tap. A hold of
+  /// `quickMenuHoldDuration` or more still opens the menu (the quick menu on tvOS, the pause menu on
+  /// iOS), so the pad never loses its way to pause.
+  static func optionsTapBelongsToGame(start: TimeInterval, now: TimeInterval, gameOwned: Bool) -> Bool {
+    gameOwned && now - start < quickMenuHoldDuration
+  }
+
   /// `EmuEventVC`'s UIPress route for the same Siri Remote Menu press.
   static let uipressMenuReason = "uipress-menu"
 
@@ -223,15 +234,21 @@ final class PauseGestureTracker {
     // An Options hold belongs to the quick menu (`optionsButtonChanged`), not the pause menu.
     if reason == Self.optionsReason, Self.optionsHoldFired(start: start, now: now) { return }
     #endif
+    if reason == Self.optionsReason,
+       Self.optionsTapBelongsToGame(start: start, now: now, gameOwned: optionsPressIsGameOwned) { return }
     requestPauseMenu(reason: reason)
   }
 
   /// Call on every `buttonOptions` press/release. Releasing after a hold of at least
   /// `quickMenuHoldDuration` (and before the exit hold) opens the quick menu; a shorter press is left to
   /// `menuButtonChanged`.
-  func optionsButtonChanged(pressed: Bool, overlayOwned: Bool = false) {
+  ///
+  /// `gameOwned` (read at press-down only): the pad's port binds Options to a game control, so a tap
+  /// is left to the game (`optionsTapBelongsToGame`).
+  func optionsButtonChanged(pressed: Bool, overlayOwned: Bool = false, gameOwned: Bool = false) {
     let now = Date().timeIntervalSinceReferenceDate
     guard !pressed else {
+      optionsPressIsGameOwned = gameOwned
       optionsPressStart = overlayOwned ? nil : now
       return
     }

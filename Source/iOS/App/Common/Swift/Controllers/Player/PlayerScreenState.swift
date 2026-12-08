@@ -120,6 +120,9 @@ struct PlayerScreenState: Equatable {
   var inputs: PlayerInputsModel?
   /// "Motion Axes" is open in Pointer & Motion: the six per-axis flips. UI state, kept across reloads.
   var showsMotionAxes = false
+  /// The bound device's accelerometer inputs, nil when it has none (or no device is connected):
+  /// what a motion row's "Shake / Tilt / Swing the controller" binds.
+  var accelerometer: MotionGesture.Accelerometer?
 
   static func empty(_ player: PlayerState) -> PlayerScreenState {
     PlayerScreenState(
@@ -193,6 +196,8 @@ struct PlayerScreenActions {
   var setMirrorsButtons: (String, Bool) -> Void = { _, _ in }
   /// Opens or closes Pointer & Motion's "Motion Axes".
   var toggleMotionAxes: () -> Void = {}
-  /// Pushes the profile text editor (iOS): the port's mapping as an `.ini`, to edit, import or export.
+  /// Pushes the port's mapping as an `.ini`: the editor on iOS, the read-only view on Apple TV.
   var profileTextDestination: () -> AnyView = { AnyView(EmptyView()) }
+  /// Writes an expression to a control without a capture: a motion row's gesture.
+  var setBinding: (RemapControlRow, String) -> Void = { _, _ in }
 }

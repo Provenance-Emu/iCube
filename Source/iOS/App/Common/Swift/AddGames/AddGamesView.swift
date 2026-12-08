@@ -102,6 +102,12 @@ struct AddGamesView: View {
         .foregroundStyle(ICubeDesign.color(.textSecondary))
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
+
+      Text(L("Controller profiles (.ini) dropped there are added to each player's Load Profile. Profiles saved from a player's View as Text are in the Profiles folder."))
+        .icubeText(.detail)
+        .foregroundStyle(ICubeDesign.color(.textSecondary))
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
     .padding(ICubeDesign.Spacing.l.rawValue)
     .frame(maxWidth: .infinity)

@@ -19,6 +19,9 @@ enum ControllerHelp {
   static func lines(platform: PlatformKind) -> [ControllerHelpLine] {
     var lines = [
       ControllerHelpLine(id: "pause", action: L("Pause"), how: L("View / Share / − button, or Home on Xbox and PlayStation pads")),
+      ControllerHelpLine(
+        id: "pause-hold", action: L("Pause when − is on that button"),
+        how: L("Hold View / Share / − for half a second, then let go")),
       ControllerHelpLine(id: "pause-chord", action: L("Pause on any pad"), how: L("Hold all four shoulder buttons, then press Menu")),
       ControllerHelpLine(id: "fast-forward", action: L("Fast-forward"), how: L("Hold all four shoulder buttons")),
       ControllerHelpLine(id: "start", action: L("Start / +"), how: L("Menu / Options / + button")),
@@ -54,7 +57,7 @@ enum PlayerScreenHelp {
     case .motion:
       return onTouchscreen
         ? L("Shake, Pointer, Tilt and Swing move the Wii Remote through the air. On the Touchscreen the app drives the pointer: set it under Pointer & Motion.")
-        : L("Shake, Pointer, Tilt and Swing move the Wii Remote through the air. Bind each direction to a stick or a button to act it out.")
+        : L("Shake, Pointer, Tilt and Swing move the Wii Remote through the air. Shake, Tilt and Swing rows can follow the controller's own motion or a button; bind each Pointer direction to a stick or a button.")
     }
   }
 
@@ -68,6 +71,7 @@ enum PlayerScreenHelp {
   static var resetProfile: String { L("Loads the built-in profile for the bound controller.") }
   static var clearAll: String { L("Unbinds every control, to capture each one from scratch.") }
   static var editAsText: String { L("This player's mapping as a Dolphin .ini: edit, import or export it, with problems flagged per line.") }
+  static var viewAsText: String { L("This player's mapping as a Dolphin .ini, to read, save for a computer or replace with an uploaded profile.") }
   static var rawBindings: String {
     L("Each control's Dolphin expression. Select one to edit it, combine inputs, or bind an output such as Rumble.")
   }

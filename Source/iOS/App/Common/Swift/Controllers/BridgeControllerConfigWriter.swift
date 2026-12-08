@@ -65,14 +65,13 @@ final class BridgeControllerConfigWriter: ControllerConfigWriting {
 
   // MARK: Profile
 
-  func defaultProfileName(forQualifier qualifier: String) -> String? {
-    // The device-default profile picked when a device is bound to a port.
-    if qualifier.hasPrefix("DSUClient/") { return "DSU" }
-    if qualifier.hasPrefix("iOS/") { return "Touchscreen" }
-    // Every other real hardware device (MFi and any generic/HID source) gets the
-    // physical-controller profile, which wires Rumble/Motor so game rumble reaches
-    // the device's motors.
-    return "Physical Controller"
+  func defaultProfileName(forQualifier qualifier: String, system: EmulatedSystem) -> String? {
+    // The device-default profile picked when a device is bound to a port: by the pad's family and
+    // by what the core lists for it right now (motion sensors, both centre buttons). Every pad
+    // profile wires Rumble/Motor so game rumble reaches the device's motors.
+    DefaultPadProfile.name(
+      forQualifier: qualifier, system: system,
+      inputs: TVControllerMappingBridge.inputs(forQualifiedDevice: qualifier) as [String])
   }
 
   func loadProfile(_ name: String, system: EmulatedSystem, port: Int, restoreDevice: Bool) {

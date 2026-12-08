@@ -155,13 +155,12 @@ enum PlayerScreenModelBuilder {
 
   private static func profileSection(state: PlayerScreenState, actions: PlayerScreenActions, platform: PlatformKind) -> MenuSection {
     var items = profileItems(state: state, actions: actions)
-    // The mapping as an `.ini`, for players who edit, paste or share profiles as text. iOS only: it
-    // needs a keyboard and Files.
-    if platform == .ios {
-      items.append(MenuItem(
-        id: "profile-text", title: L("Edit as Text…"), subtitle: PlayerScreenHelp.editAsText, icon: "curlybraces",
-        role: .destination(actions.profileTextDestination())))
-    }
+    // The mapping as an `.ini`. iOS edits, pastes and shares it (a keyboard and Files); Apple TV
+    // reads it, and trades profiles with a computer through the Wi-Fi upload page.
+    items.append(MenuItem(
+      id: "profile-text", title: platform == .ios ? L("Edit as Text…") : L("View as Text…"),
+      subtitle: platform == .ios ? PlayerScreenHelp.editAsText : PlayerScreenHelp.viewAsText, icon: "curlybraces",
+      role: .destination(actions.profileTextDestination())))
     return MenuSection(id: "profile", header: L("Profile"), items: items)
   }
 
@@ -198,6 +197,11 @@ enum PlayerScreenModelBuilder {
         let title = ControlCategory.title(for: row)
         let isArmed = state.armedControlID == row.id
         let isEnabled = state.canCapture && (!state.isCapturing || isArmed)
+        if let gesture = MotionGesture.gesture(for: row) {
+          return motionRow(
+            row, gesture: gesture, title: title, isArmed: isArmed, isEnabled: isEnabled, family: family, state: state,
+            actions: actions)
+        }
         return MenuItem(
           id: captureRowID(row), title: title,
           role: .custom(AnyView(CaptureRowView(
@@ -211,6 +215,82 @@ enum PlayerScreenModelBuilder {
       sections.append(MenuSection(id: "buttons-\(category.id)", header: category.title, items: [help] + captureRows))
     }
     return sections
+  }
+
+  /// A Shake, Tilt or Swing row: it opens the list of what can drive it (`motionChoices`), not a
+  /// capture. Never a `.picker`: a pad's left/right steps a picker through its options, and stepping
+  /// onto "Press a button…" would arm a capture (which then binds the very d-pad press), as stepping
+  /// onto "Not bound" would clear the row. A choice is made only by selecting its row.
+  ///
+  /// The same id as a capture row, so an armed "Press a button…" locks the screen to it the same
+  /// way; activating the armed row cancels the capture, as a capture row's does. A device without
+  /// an accelerometer gets no gesture choice, and the row says why.
+  private static func motionRow(
+    _ row: RemapControlRow, gesture: MotionGesture, title: String, isArmed: Bool, isEnabled: Bool, family: DeviceFamily,
+    state: PlayerScreenState, actions: PlayerScreenActions
+  ) -> MenuItem {
+    let selected = MotionRowChoice.selected(row: row, gesture: gesture, accelerometer: state.accelerometer, isArmed: isArmed)
+    let subtitle = state.canCapture && state.accelerometer == nil ? MotionGesture.unavailableReason : nil
+    let badge = motionChoiceTitle(selected, row: row, gesture: gesture, family: family)
+    if isArmed {
+      return MenuItem(
+        id: captureRowID(row), title: title, subtitle: subtitle, role: .action { actions.toggleCapture(row) },
+        badge: badge, isEnabled: isEnabled)
+    }
+    return MenuItem(
+      id: captureRowID(row), title: title, subtitle: subtitle,
+      role: .destination(AnyView(MotionChoiceListView(title: title) { onPick in
+        motionChoices(row, gesture: gesture, family: family, state: state, actions: actions, onPick: onPick)
+      })),
+      badge: badge, isEnabled: isEnabled, showsChevron: true)
+  }
+
+  private static func motionChoiceTitle(
+    _ choice: MotionRowChoice, row: RemapControlRow, gesture: MotionGesture, family: DeviceFamily
+  ) -> String {
+    switch choice {
+    case .gesture: return gesture.title
+    case .button: return L("Press a button…")
+    case .current: return BindingDisplay.text(for: row.expression, family: family)
+    case .unbound: return L("Not bound")
+    }
+  }
+
+  static func motionChoiceID(_ row: RemapControlRow, _ choice: MotionRowChoice) -> String { "\(captureRowID(row))#\(choice)" }
+
+  /// A motion row's choices, one row each, the current one checked and focused. Selecting a row is
+  /// the only thing that acts: the gesture writes its expression, "Press a button…" arms the usual
+  /// capture, "Not bound" clears, and what the row already holds changes nothing. `onPick` then
+  /// closes the list.
+  static func motionChoices(
+    _ row: RemapControlRow, gesture: MotionGesture, family: DeviceFamily, state: PlayerScreenState,
+    actions: PlayerScreenActions, onPick: @escaping () -> Void
+  ) -> MenuModel {
+    let selected = MotionRowChoice.selected(row: row, gesture: gesture, accelerometer: state.accelerometer, isArmed: false)
+    let options = MotionRowChoice.options(selected: selected, hasAccelerometer: state.accelerometer != nil)
+    let items = options.map { choice in
+      MenuItem(
+        id: motionChoiceID(row, choice), title: motionChoiceTitle(choice, row: row, gesture: gesture, family: family),
+        icon: choice == selected ? "checkmark" : nil,
+        role: .action {
+          if choice != selected {
+            switch choice {
+            case .gesture:
+              if let accelerometer = state.accelerometer { actions.setBinding(row, gesture.expression(accelerometer)) }
+            case .button:
+              actions.toggleCapture(row)
+            case .unbound:
+              actions.clearBinding(row)
+            case .current:
+              break
+            }
+          }
+          onPick()
+        })
+    }
+    return MenuModel(
+      sections: [MenuSection(id: "motion-choices", footer: state.accelerometer == nil ? MotionGesture.unavailableReason : nil, items: items)],
+      focusRequest: motionChoiceID(row, selected))
   }
 
   static func helpID(_ category: ControlCategory) -> String { "help-\(category.id)" }

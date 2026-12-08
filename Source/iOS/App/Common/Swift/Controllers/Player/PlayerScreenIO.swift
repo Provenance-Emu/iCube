@@ -18,8 +18,9 @@ protocol PlayerScreenIO {
   /// The user's own saved profiles for the slot's controller type (never a bundled one): what
   /// `deleteProfile` can remove.
   func userProfileNames(for slot: PlayerSlot) -> [String]
-  /// The profile a device gets when first bound ("Physical Controller", "Touchscreen", "DSU").
-  func defaultProfileName(forQualifier qualifier: String) -> String?
+  /// The profile a device gets when first bound to `slot` ("Xbox Controller", "Touchscreen",
+  /// "DSU", …): `DefaultPadProfile`.
+  func defaultProfileName(forQualifier qualifier: String, slot: PlayerSlot) -> String?
   /// The expression `profile` gives `row` ("" when it leaves it unbound), nil when the profile
   /// cannot be read. Reads the file; changes nothing.
   func expression(inProfile profile: String, for row: RemapControlRow, port: Int) -> String?
@@ -136,8 +137,9 @@ struct LivePlayerScreenIO: PlayerScreenIO {
       : TVControllerMappingBridge.userProfiles(forWiimote: slot.port) as [String]
   }
 
-  func defaultProfileName(forQualifier qualifier: String) -> String? {
-    BridgeControllerConfigWriter().defaultProfileName(forQualifier: qualifier)
+  func defaultProfileName(forQualifier qualifier: String, slot: PlayerSlot) -> String? {
+    BridgeControllerConfigWriter().defaultProfileName(
+      forQualifier: qualifier, system: slot.kind == .gameCube ? .gamecube : .wii)
   }
 
   func expression(inProfile profile: String, for row: RemapControlRow, port: Int) -> String? {
