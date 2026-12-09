@@ -16,11 +16,10 @@ Key namespaces (do not confuse these -- see `compare_with_upstream` below):
   never auto-translated from device keys -- a scenario that wants a
   non-default oracle run must set `oracle_overrides` explicitly.
 
-Booting via the API is a follow-up (`POST /api/debug/boot` -- needs an
-`EmulationCoordinator` library lookup). Until then, `run_scenario`,
-`compare_with_upstream`, and `bisect_settings` all assume the game is
-already booted and paused at frame 0 on the device; they pass a no-op
-`boot` callback into the scenario helpers.
+`run_scenario`, `compare_with_upstream`, and `bisect_settings` do not boot
+the game themselves: they assume it is already booted and paused at frame 0
+on the device (the `boot` and `pause` tools), and pass a no-op `boot`
+callback into the scenario helpers.
 """
 from __future__ import annotations
 import asyncio, time
@@ -30,14 +29,16 @@ from fastmcp.utilities.types import Image
 from .config import load_config
 from .device import Device
 from .events import collect_events
+from . import pgo as _pgo
 from .scenario import Scenario, run_on_device, compare_with_upstream as _compare, bisect_settings as _bisect
 
 mcp = FastMCP("icube", instructions=(
     "Drive an iCube device over its debug API (port 8723 via `iproxy 8723 8723`). "
     "Read render_state to learn what is actually running, not just configured. "
     "run_scenario, compare_with_upstream, and bisect_settings all require the "
-    "game to already be booted and paused at frame 0 on the device -- there is "
-    "no MCP boot route yet."))
+    "game to already be booted and paused at frame 0 on the device: use `boot` "
+    "then `pause`, they do not boot it themselves. The pgo_* tools record PGO "
+    "profiles and need a core built with DOL_PGO=generate (pgo_status says)."))
 
 
 def _device(base: str) -> Device:
@@ -184,7 +185,7 @@ def watch_events(kinds: list[str] | None = None, seconds: int = 10, device: str 
 def run_scenario(game_id: str, frames: int, settings_overrides: dict | None = None, device: str = "127.0.0.1:8723") -> Image:
     """Pause, advance `frames`, screenshot. `settings_overrides` are DEVICE keys
     (camelCase, e.g. gfxHackFastMath). The game must already be booted and
-    paused at frame 0 on the device -- there is no MCP boot route yet.
+    paused at frame 0 on the device (`boot`, then `pause`).
 
     `frames` may exceed the device's 600-frame-per-call cap (DebugAPIRoutes.swift)
     -- this tool posts frame-advance in chunks of at most 600 frames internally.
@@ -198,7 +199,7 @@ def compare_with_upstream(game_id: str, frames: int, settings_overrides: dict | 
     """Run the same scenario on the device and on /Applications/Dolphin.app (the
     upstream oracle); return SSIM score, verdict (pass/fail/indeterminate), and
     image paths. The game must already be booted and paused at frame 0 on the
-    device -- there is no MCP boot route yet.
+    device (`boot`, then `pause`).
 
     `frames` may exceed the device's 600-frame-per-call cap -- frame-advance is
     posted in chunks of at most 600 frames internally.
@@ -211,7 +212,7 @@ def compare_with_upstream(game_id: str, frames: int, settings_overrides: dict | 
     Dolphin `-C` keys (`Graphics.Settings.*` / `Dolphin.Core.*`), which this
     tool does not currently expose as a parameter.
 
-    Until `POST /api/debug/boot` exists, this tool cannot restart the game
+    This tool does not call `boot` itself yet, so it cannot restart the game
     from a known origin, so its internal determinism guard (comparing two
     back-to-back device runs before trusting the upstream comparison) will
     usually report `verdict: "indeterminate"` -- the second run starts from
@@ -225,10 +226,77 @@ def bisect_settings(game_id: str, frames: int, keys: list[str], upstream_png: st
     """Flip each boolean DEVICE settings key (camelCase, e.g. gfxHackFastMath),
     re-run the scenario, and score the result against a saved upstream PNG
     file. The game must already be booted and paused at frame 0 on the
-    device -- there is no MCP boot route yet; boot and pause it by hand first.
+    device (`boot`, then `pause`).
     A key absent from GET /api/settings is reported with `note: "unknown key"`
     rather than being silently skipped like a non-boolean value."""
     return _bisect(_device(device), Scenario(game_id, frames), keys, lambda g: None, Path(upstream_png).read_bytes())
+
+
+@mcp.tool()
+def boot(game_id: str, no_jit: bool = True, device: str = "127.0.0.1:8723") -> dict:
+    """Boot a library title by game ID (e.g. GZLE01). The library must be on screen: `stop` a
+    running game first. Returns once requested; poll `health` until core_state is running."""
+    return _device(device).post("/api/debug/boot", {"gameID": game_id, "noJIT": no_jit})
+
+
+@mcp.tool()
+def stop(device: str = "127.0.0.1:8723") -> dict:
+    """Quit the running game back to the library. Poll `health` until core_state is uninitialized."""
+    return _device(device).post("/api/debug/stop")
+
+
+@mcp.tool()
+def pgo_status(device: str = "127.0.0.1:8723") -> dict:
+    """Whether the core is instrumented, the current capture name, and the .profraw files on the device."""
+    return _device(device).get("/api/debug/pgo")
+
+
+@mcp.tool()
+def pgo_presets() -> dict:
+    """The capture presets: name -> DEVICE settings applied before the boot."""
+    return _pgo.PRESETS
+
+
+@mcp.tool()
+def pgo_begin(name: str, game_id: str | None = None, preset: str = "current",
+              settings_overrides: dict | None = None, slot: int | None = None,
+              device: str = "127.0.0.1:8723") -> dict:
+    """Start a named PGO capture and return; somebody (or `pgo_end` after a wait) finishes it.
+
+    With `game_id`: stops the running game, applies `preset` (see pgo_presets) plus
+    `settings_overrides` (DEVICE keys), boots the game, loads save-state `slot` if given, then
+    zeroes the counters so launch and boot stay out of the profile. Without `game_id`: zeroes the
+    counters for the game already running. Flushes go to <name>-*.profraw until `pgo_end`.
+    """
+    return _pgo.begin(_device(device), name, game_id, preset, settings_overrides, slot)
+
+
+@mcp.tool()
+def pgo_end(out_dir: str | None = None, stop_game: bool = True, device: str = "127.0.0.1:8723") -> dict:
+    """Finish the capture: flush, download its .profraw files to `out_dir` (default
+    build-pgo/profraw in the repo), stop the game, restore the settings `pgo_begin` changed."""
+    return _pgo.end(_device(device), out_dir or _pgo.DEFAULT_OUT, stop_game)
+
+
+@mcp.tool()
+def pgo_capture(game_id: str, seconds: int, preset: str = "current", name: str | None = None,
+                settings_overrides: dict | None = None, slot: int | None = None,
+                out_dir: str | None = None, device: str = "127.0.0.1:8723") -> dict:
+    """One unattended capture: pgo_begin, run `seconds` (at most 1800), pgo_end.
+
+    Nobody plays, so the profile is whatever the game does alone: pass a save-state `slot` to
+    start inside gameplay. This call blocks for the whole run; if your client times tool calls
+    out sooner, use pgo_begin and pgo_end instead. `name` defaults to <game_id>-<preset>.
+    """
+    return _pgo.capture(_device(device), name or f"{game_id}-{preset}", game_id, seconds, preset,
+                        settings_overrides, slot, out_dir or _pgo.DEFAULT_OUT)
+
+
+@mcp.tool()
+def pgo_merge(profraw_dir: str | None = None) -> dict:
+    """Merge downloaded .profraw files into pgo/icube.profdata (`Tools/pgo/pgo.sh merge`), which
+    every later core build uses. Fails if the profile lacks the interpreter's hot code."""
+    return _pgo.merge(profraw_dir or _pgo.DEFAULT_OUT)
 
 
 def main():
