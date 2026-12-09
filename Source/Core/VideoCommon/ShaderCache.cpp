@@ -81,7 +81,8 @@ void ShaderCache::InitializeShaderCache()
 void ShaderCache::Reload()
 {
   WaitForAsyncCompiler();
-  ClosePipelineUIDCache();
+  // iCube: the UID cache file stays open. It is keyed on the game alone, nothing here reopened
+  // it, and every pipeline first seen after a reload was missing from the next boot's precompile.
   ClearCaches();
 
   if (!CompileSharedPipelines())
@@ -120,21 +121,7 @@ void ShaderCache::OnCompilationModeChanged()
     m_gx_noted_pipeline_uids.clear();
   }
 
-  // Unlike CompileMissingPipelines, skip what is already compiling: this runs mid-game, with
-  // work still in the queue.
-  for (auto& it : m_gx_pipeline_cache)
-  {
-    if (!it.second.first && !it.second.second)
-      QueuePipelineCompile(it.first, COMPILE_PRIORITY_SHADERCACHE_PIPELINE);
-  }
-  if (g_ActiveConfig.UsingUberShaders())
-  {
-    for (auto& it : m_gx_uber_pipeline_cache)
-    {
-      if (!it.second.first && !it.second.second)
-        QueueUberPipelineCompile(it.first, COMPILE_PRIORITY_UBERSHADER_PIPELINE);
-    }
-  }
+  CompileMissingPipelines();
 
   if (g_ActiveConfig.bWaitForShadersBeforeStarting)
     WaitForAsyncCompiler();
@@ -472,15 +459,25 @@ void ShaderCache::ClearCaches()
 void ShaderCache::CompileMissingPipelines()
 {
   // Queue all uids with a null pipeline for compilation.
-  for (auto& it : m_gx_pipeline_cache)
+  // iCube: only the kind the current mode draws with, and nothing that is already compiling.
+  // Exclusive ubershaders never draw with a specialized pipeline, and now that the mode records
+  // their UIDs, building them at every boot would be wasted work. OnCompilationModeChanged runs
+  // this mid-game, with work still in the queue, and builds the other kind when the mode changes.
+  if (g_ActiveConfig.iShaderCompilationMode != ShaderCompilationMode::SynchronousUberShaders)
   {
-    if (!it.second.first)
-      QueuePipelineCompile(it.first, COMPILE_PRIORITY_SHADERCACHE_PIPELINE);
+    for (auto& it : m_gx_pipeline_cache)
+    {
+      if (!it.second.first && !it.second.second)
+        QueuePipelineCompile(it.first, COMPILE_PRIORITY_SHADERCACHE_PIPELINE);
+    }
   }
-  for (auto& it : m_gx_uber_pipeline_cache)
+  if (g_ActiveConfig.UsingUberShaders())
   {
-    if (!it.second.first)
-      QueueUberPipelineCompile(it.first, COMPILE_PRIORITY_UBERSHADER_PIPELINE);
+    for (auto& it : m_gx_uber_pipeline_cache)
+    {
+      if (!it.second.first && !it.second.second)
+        QueueUberPipelineCompile(it.first, COMPILE_PRIORITY_UBERSHADER_PIPELINE);
+    }
   }
 }
 
