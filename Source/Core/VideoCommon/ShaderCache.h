@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -59,12 +60,22 @@ public:
   // Reloads/recreates all shaders and pipelines.
   void Reload();
 
+  // iCube: called when the shader compilation mode or "compile before starting" changes while a
+  // game runs. Neither is part of the host config, so nothing else queues the pipelines the new
+  // mode draws with: ubershaders are otherwise queued at boot only.
+  void OnCompilationModeChanged();
+
   // Retrieves all pending shaders/pipelines from the async compiler.
   void RetrieveAsyncShaders();
 
   // Accesses ShaderGen shader caches
   const AbstractPipeline* GetPipelineForUid(const GXPipelineUid& uid);
   const AbstractPipeline* GetUberPipelineForUid(const GXUberPipelineUid& uid);
+
+  // iCube: exclusive ubershaders never ask for a specialized pipeline, so nothing was written to
+  // the UID cache and the game started cold in every other mode. This records the UID without
+  // compiling anything.
+  void NoteGXPipelineUid(const GXPipelineUid& uid);
 
   // Accesses ShaderGen shader caches asynchronously.
   // The optional will be empty if this pipeline is now background compiling.
@@ -229,6 +240,9 @@ private:
   std::map<GXUberPipelineUid, std::pair<std::unique_ptr<AbstractPipeline>, bool>>
       m_gx_uber_pipeline_cache;
   File::IOFile m_gx_pipeline_uid_cache_file;
+  // UIDs recorded by NoteGXPipelineUid. They stay out of m_gx_pipeline_cache until they are
+  // queued: an entry there with no pipeline and no pending flag reads as "failed to compile".
+  std::set<GXPipelineUid> m_gx_noted_pipeline_uids;
   Common::LinearDiskCache<SerializedGXPipelineUid, u8> m_gx_pipeline_disk_cache;
   Common::LinearDiskCache<SerializedGXUberPipelineUid, u8> m_gx_uber_pipeline_disk_cache;
 

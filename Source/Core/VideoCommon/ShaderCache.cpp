@@ -102,6 +102,54 @@ void ShaderCache::Reload()
   m_async_shader_compiler->ResizeWorkerThreads(g_ActiveConfig.GetShaderCompilerThreads());
 }
 
+void ShaderCache::OnCompilationModeChanged()
+{
+  m_async_shader_compiler->ResizeWorkerThreads(g_ActiveConfig.GetShaderPrecompilerThreads());
+
+  // A no-op for the ubershaders that are already in the map.
+  if (g_ActiveConfig.UsingUberShaders())
+    QueueUberShaderPipelines();
+
+  if (g_ActiveConfig.iShaderCompilationMode != ShaderCompilationMode::SynchronousUberShaders)
+  {
+    for (const GXPipelineUid& uid : m_gx_noted_pipeline_uids)
+    {
+      if (!m_gx_pipeline_cache.contains(uid))
+        QueuePipelineCompile(uid, COMPILE_PRIORITY_SHADERCACHE_PIPELINE);
+    }
+    m_gx_noted_pipeline_uids.clear();
+  }
+
+  // Unlike CompileMissingPipelines, skip what is already compiling: this runs mid-game, with
+  // work still in the queue.
+  for (auto& it : m_gx_pipeline_cache)
+  {
+    if (!it.second.first && !it.second.second)
+      QueuePipelineCompile(it.first, COMPILE_PRIORITY_SHADERCACHE_PIPELINE);
+  }
+  if (g_ActiveConfig.UsingUberShaders())
+  {
+    for (auto& it : m_gx_uber_pipeline_cache)
+    {
+      if (!it.second.first && !it.second.second)
+        QueueUberPipelineCompile(it.first, COMPILE_PRIORITY_UBERSHADER_PIPELINE);
+    }
+  }
+
+  if (g_ActiveConfig.bWaitForShadersBeforeStarting)
+    WaitForAsyncCompiler();
+  m_async_shader_compiler->ResizeWorkerThreads(g_ActiveConfig.GetShaderCompilerThreads());
+}
+
+void ShaderCache::NoteGXPipelineUid(const GXPipelineUid& uid)
+{
+  if (!g_ActiveConfig.bShaderCache || m_gx_pipeline_cache.contains(uid))
+    return;
+
+  if (m_gx_noted_pipeline_uids.insert(uid).second)
+    AppendGXPipelineUID(uid);
+}
+
 void ShaderCache::RetrieveAsyncShaders()
 {
   m_async_shader_compiler->RetrieveWorkItems();

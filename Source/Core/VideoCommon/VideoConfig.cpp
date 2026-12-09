@@ -324,6 +324,8 @@ void CheckForConfigChanges()
 #endif
   const auto old_post_processing_shader = g_ActiveConfig.sPostProcessingShader;
   const auto old_hdr = g_ActiveConfig.bHDR;
+  const ShaderCompilationMode old_shader_compilation_mode = g_ActiveConfig.iShaderCompilationMode;
+  const bool old_wait_for_shaders = g_ActiveConfig.bWaitForShadersBeforeStarting;
 
   UpdateActiveConfig();
   g_vertex_manager->OnConfigChange();
@@ -383,8 +385,14 @@ void CheckForConfigChanges()
   if (old_hdr != g_ActiveConfig.bHDR)
     changed_bits |= CONFIG_CHANGE_BIT_HDR;
 
+  // iCube: not a host config change, so it has no bit and reloads nothing; see
+  // ShaderCache::OnCompilationModeChanged.
+  const bool shader_compilation_changed =
+      old_shader_compilation_mode != g_ActiveConfig.iShaderCompilationMode ||
+      (!old_wait_for_shaders && g_ActiveConfig.bWaitForShadersBeforeStarting);
+
   // No changes?
-  if (changed_bits == 0)
+  if (changed_bits == 0 && !shader_compilation_changed)
     return;
 
   float old_scale = g_framebuffer_manager->GetEFBScale();
@@ -413,6 +421,13 @@ void CheckForConfigChanges()
     g_shader_cache->SetHostConfig(new_host_config);
     g_shader_cache->Reload();
     g_framebuffer_manager->RecompileShaders();
+  }
+
+  // After a reload, so the ubershaders are built for the new host config.
+  if (shader_compilation_changed)
+  {
+    g_vertex_manager->InvalidatePipelineObject();
+    g_shader_cache->OnCompilationModeChanged();
   }
 
   // Viewport and scissor rect have to be reset since they will be scaled differently.
