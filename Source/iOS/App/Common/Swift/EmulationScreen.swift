@@ -845,11 +845,33 @@ struct EmulationScreen: View {
       iosScreen
       #endif
     }
+    .overlay { BootStallOverlay(hidden: bootStallOverlayHidden, onQuit: quitStalledBoot) }
     .onReceive(performanceControls.$state) { syncPerformanceMirrors($0) }
     .onChange(of: showPerfOverlay) { _, visible in
       if visible { refreshPerfOverlayState() }
       else { performanceControls.stopRefreshing() }
     }
+  }
+
+  /// The capsule sits above the whole screen, so it gives way to the menus and prompts it would cover.
+  private var bootStallOverlayHidden: Bool {
+    #if os(tvOS)
+    showPauseMenu
+    #else
+    topBarChildPresented
+    #endif
+  }
+
+  /// The boot-stall overlay's Quit. The game never drew a frame, so there is nothing to save, and
+  /// the exit watchdog offers to close iCube if the stuck core never stops.
+  private func quitStalledBoot() {
+    ExitWatchdog.shared.arm()
+    let queued = TVEmulationBridge.stopWithoutSavingForUser(
+      expectedSessionIdentifier: TVEmulationBridge.currentSessionIdentifier())
+    NSLog("[UserStop] stalled boot quit: queued=%d", queued ? 1 : 0)
+    #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
+    if queued { GameActivityManager.end() }
+    #endif
   }
 
   #if os(tvOS)
@@ -1685,7 +1707,10 @@ struct EmulationScreen: View {
           if let failure = quitSaveFailure {
             Button(L("Retry")) { retryTopBarQuit(failure) }
             Button(L("Quit Without Saving"), role: .destructive) {
-              if TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier) {
+              ExitWatchdog.shared.arm()
+              let queued = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier)
+              NSLog("[UserStop] top bar quit without saving: queued=%d", queued ? 1 : 0)
+              if queued {
                 finishQuitFromTopBar()
               } else { cancelTopBarQuitFailure() }
             }
@@ -2249,6 +2274,7 @@ struct EmulationScreen: View {
   private func runTopBarQuit(_ operation: UserQuitSaveFailure, expectedGameID: String? = nil,
                              expectedSessionIdentifier: UInt64? = nil) {
     guard !quitRequestInFlight else { return }
+    ExitWatchdog.shared.arm()
     let expected = expectedGameID ?? TVEmulationBridge.currentGameID()
     let session = expectedSessionIdentifier ?? TVEmulationBridge.currentSessionIdentifier()
     quitExpectedGameID = expected
@@ -2270,6 +2296,8 @@ struct EmulationScreen: View {
       switch outcome {
       case .stopped: finishQuitFromTopBar()
       case .failed(let failure):
+        // The prompt hands the decision back to the user; each of its ways out arms again.
+        ExitWatchdog.shared.disarm()
         if session == TVEmulationBridge.currentSessionIdentifier() { quitSaveFailure = failure }
         else { cancelTopBarQuitFailure() }
       }

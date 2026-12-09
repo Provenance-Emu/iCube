@@ -46,6 +46,7 @@
 #include "VideoCommon/AsyncRequests.h"
 #include "VideoCommon/FrameDumper.h"
 #include "VideoCommon/FramebufferManager.h"
+#include "VideoCommon/PerformanceMetrics.h"
 #include "VideoCommon/PostProcessing.h"
 #include "VideoCommon/Present.h"
 #include "WiimoteEmu/WiimoteEmu.h"
@@ -112,6 +113,8 @@ static bool StateOperationAllowed(Core::System& system, const char* operation)
 static std::atomic<uint64_t> s_stateSessionIdentifier{1};
 // A Starting notification can arrive after a stop was queued for this same boot.
 static std::atomic<uint64_t> s_coreTeardownGeneration{0};
+// Session whose boot reached Running (DOLEmulationDidStartNotification); 0 before any did.
+static std::atomic<uint64_t> s_startedSessionIdentifier{0};
 static uint64_t CurrentStateSessionIdentifier()
 {
   static const auto hook = Core::AddOnStateChangedCallback([](Core::State state) {
@@ -202,23 +205,37 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 {
   const uint64_t generation = s_coreTeardownGeneration.load();
   if (session != CurrentStateSessionIdentifier())
+  {
+    NSLog(@"[UserStop] refused: session %llu is not current %llu", session,
+          CurrentStateSessionIdentifier());
     return NO;
+  }
   return [self queueStopForCoreGeneration:generation];
 }
 
 + (BOOL)queueStopForCoreGeneration:(uint64_t)generation
 {
   auto& system = Core::System::GetInstance();
-  if (Core::GetState(system) == Core::State::Stopping)
+  const Core::State state = Core::GetState(system);
+  NSLog(@"[UserStop] queue stop: core state %d, generation %llu", static_cast<int>(state),
+        generation);
+  if (state == Core::State::Stopping)
     return YES;
   if (![self isRunning])
+  {
+    NSLog(@"[UserStop] refused: core not running");
     return NO;
+  }
   [BootWatchdog clear];
   // The released core can stop during Starting. Its generic WMUserStop handler only
   // admits raw Running (which includes paused). Dispatch the session-checked job directly.
   // Another launch may already have requested admission while the outgoing core is live.
   Core::QueueHostJob([generation](Core::System& running_system) {
-    if (generation == s_coreTeardownGeneration.load())
+    const bool current = generation == s_coreTeardownGeneration.load();
+    NSLog(@"[UserStop] stop job ran: core state %d, %s",
+          static_cast<int>(Core::GetState(running_system)),
+          current ? "stopping" : "skipped (generation moved on)");
+    if (current)
       Core::Stop(running_system);
   });
   return YES;
@@ -226,10 +243,26 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (BOOL)stopWithoutSavingForUserExpectedSessionIdentifier:(uint64_t)session
 {
-  const Core::CPUThreadGuard guard(Core::System::GetInstance());
-  if (session != CurrentStateSessionIdentifier())
-    return NO;
+  // No CPUThreadGuard: this runs on the UI thread, and the guard waits for the CPU thread with no
+  // limit. A game wedged mid-boot never lets it through, so leaving would hang the app. The session
+  // check is atomic and the queued stop re-checks its teardown generation.
+  NSLog(@"[UserStop] quit without saving: session %llu", session);
   return [self requestStopForSession:session];
+}
+
++ (uint64_t)presentedFrameCount
+{
+  return PerformanceMetrics::GetTotalPresentCount();
+}
+
++ (void)markCurrentSessionStarted
+{
+  s_startedSessionIdentifier.store(CurrentStateSessionIdentifier());
+}
+
++ (BOOL)hasSessionStarted:(uint64_t)session
+{
+  return session != 0 && s_startedSessionIdentifier.load() == session;
 }
 
 + (BOOL)stopForUserWithSavedStatePath:(NSString*)savedStatePath
@@ -295,6 +328,13 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
             expectedSessionIdentifier:(uint64_t)session
 {
   auto& system = Core::System::GetInstance();
+  // A plain Quit of a game that never reached Running has nothing worth resuming, and saving it
+  // would need the CPU thread a stuck boot never releases.
+  if (savedStatePath.length == 0 && ![self hasSessionStarted:session])
+  {
+    NSLog(@"[UserStop] quit before the game started: skipping the resume save");
+    return [self requestStopForSession:session];
+  }
   NSString* autoPath = nil;
   std::future<bool> completion;
   {
@@ -311,8 +351,10 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
             State::SaveAsWithResult(system, std::string(autoPath.fileSystemRepresentation));
     }
   }  // The CPU is free while the worker commits or a confirmed snapshot is copied.
+  // Only a plain Quit writes the resume state (Save & Quit already saved). Plain Quit promises
+  // nothing is kept, so a failed resume save is logged and the game still quits.
   if (completion.valid() && !completion.get())
-    return NO;
+    NSLog(@"[UserStop] resume-state save failed, quitting anyway: %@", autoPath);
   NSString* temporary = nil;
   if (autoPath.length > 0 && savedStatePath.length > 0 &&
       ![savedStatePath isEqualToString:autoPath])

@@ -761,6 +761,9 @@ static void EmuThread(Core::System& system, std::unique_ptr<BootParameters> boot
 
 // Set or get the running state
 
+// iCube: how long a host pause waits for the CPU thread to reach its idle point.
+static constexpr std::chrono::milliseconds PAUSE_IDLE_TIMEOUT{2000};
+
 void SetState(Core::System& system, State state, bool report_state_change,
               bool override_achievement_restrictions)
 {
@@ -780,7 +783,9 @@ void SetState(Core::System& system, State state, bool report_state_change,
 #endif  // USE_RETRO_ACHIEVEMENTS
       // NOTE: GetState() will return State::Paused immediately, even before anything has
       //   stopped (including the CPU).
-      system.GetCPU().SetStepping(true);  // Break
+      // iCube: bounded. The host pauses from the UI thread (pause menu, quit); a CPU thread
+      // wedged in a half-finished boot must not freeze the app or the host queue behind it.
+      system.GetCPU().SetStepping(true, PAUSE_IDLE_TIMEOUT);  // Break
       Wiimote::Pause();
       ResetRumble();
 #ifdef USE_RETRO_ACHIEVEMENTS

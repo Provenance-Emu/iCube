@@ -6366,3 +6366,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Controller profiles (.ini) dropped there are added to each player's Load Profile. Profiles saved from a player's View as Text are in the Profiles folder." = "Controller profiles (.ini) dropped there are added to each player's Load Profile. Profiles saved from a player's View as Text are in the Profiles folder.";
 
 "“%@” is not a controller profile, so it was not added. A profile is one [Profile] section; Dolphin's GCPadNew.ini and WiimoteNew.ini hold every port. Save a profile from Dolphin's controller settings and upload that." = "“%@” is not a controller profile, so it was not added. A profile is one [Profile] section; Dolphin's GCPadNew.ini and WiimoteNew.ini hold every port. Save a profile from Dolphin's controller settings and upload that.";
+"Game Not Responding" = "Game Not Responding";
+"The game didn't stop. Close iCube to get back to your library. Nothing more will be saved." = "The game didn't stop. Close iCube to get back to your library. Nothing more will be saved.";
+"Keep Waiting" = "Keep Waiting";
+"Close iCube" = "Close iCube";
+"Still starting…" = "Still starting…";
+"Open the menu to quit." = "Open the menu to quit.";

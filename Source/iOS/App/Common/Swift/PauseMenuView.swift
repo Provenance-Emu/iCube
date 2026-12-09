@@ -1157,6 +1157,7 @@ internal struct PauseMenuView: View {
   private func runQuit(_ operation: UserQuitSaveFailure, expectedGameID: String, expectedSessionIdentifier: UInt64? = nil) {
     guard !quitRequestInFlight else { return }
     quitRequestInFlight = true
+    ExitWatchdog.shared.arm()
     quitExpectedGameID = expectedGameID
     let session = expectedSessionIdentifier ?? TVEmulationBridge.currentSessionIdentifier()
     quitExpectedSessionIdentifier = session
@@ -1175,13 +1176,17 @@ internal struct PauseMenuView: View {
       switch outcome {
       case .stopped: break // The coordinator dismisses the screen after teardown.
       case .failed(let failure):
+        // The prompt hands the decision back to the user; each of its ways out arms again.
+        ExitWatchdog.shared.disarm()
         if session == TVEmulationBridge.currentSessionIdentifier() { quitSaveFailure = failure }
       }
     }
   }
 
   private func quitWithoutSaving() {
-    _ = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier)
+    ExitWatchdog.shared.arm()
+    let queued = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier)
+    NSLog("[UserStop] pause menu quit without saving: queued=%d", queued ? 1 : 0)
   }
 
   /// Confirm overlay shown for `showExitDialog` -- Cancel first, matching the
