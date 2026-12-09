@@ -33,7 +33,11 @@ static pthread_once_t s_write_file_once = PTHREAD_ONCE_INIT;
 
 static void ICubePGOResolveWriteFile(void)
 {
-  s_write_file = (icube_llvm_write_file_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_write_file");
+  // The core exports icube_pgo_write_file (Source/iOS/Library/PGOExports.c): the runtime's own
+  // symbol is hidden inside the dylib. The second lookup is for a core built before that.
+  s_write_file = (icube_llvm_write_file_fn)dlsym(RTLD_DEFAULT, "icube_pgo_write_file");
+  if (!s_write_file)
+    s_write_file = (icube_llvm_write_file_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_write_file");
 }
 
 static icube_llvm_write_file_fn ICubePGOWriteFileFn(void)
@@ -47,7 +51,9 @@ void ICubePGOSetPath(const char* path)
   if (!path)
     return;
   icube_llvm_set_filename_fn set_filename =
-      (icube_llvm_set_filename_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_set_filename");
+      (icube_llvm_set_filename_fn)dlsym(RTLD_DEFAULT, "icube_pgo_set_filename");
+  if (!set_filename)
+    set_filename = (icube_llvm_set_filename_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_set_filename");
   if (set_filename)
     set_filename(path);
 }

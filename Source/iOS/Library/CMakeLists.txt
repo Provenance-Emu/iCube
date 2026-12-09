@@ -8,6 +8,11 @@ set_target_properties(dolphin PROPERTIES
   LINK_FLAGS "-Wl,-all_load"
 )
 
+# An instrumented core (DOL_PGO=generate) exports the two calls the app flushes the profile with.
+if(CMAKE_SHARED_LINKER_FLAGS MATCHES "-fprofile-generate")
+  target_sources(dolphin PRIVATE PGOExports.c)
+endif()
+
 # dsymutil runs after linking. Keep the native object produced from LTO bitcode
 # so the debug map still points to Dolphin's optimized code when it runs.
 if(APPLE)
