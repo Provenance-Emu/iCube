@@ -34,7 +34,7 @@ enum DebugPGORoutes {
 
   /// A capture or file name: one path component of letters, digits, dot, dash and underscore.
   static func isValidName(_ name: String) -> Bool {
-    guard (1...64).contains(name.count), !name.hasPrefix(".") else { return false }
+    guard (1 ... 64).contains(name.count), !name.hasPrefix(".") else { return false }
     return name.unicodeScalars.allSatisfy {
       CharacterSet.alphanumerics.contains($0) || $0 == "." || $0 == "-" || $0 == "_"
     } && name.allSatisfy(\.isASCII)
