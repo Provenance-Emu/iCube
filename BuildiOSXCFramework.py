@@ -496,8 +496,9 @@ class DolphinBuilder:
                 pass
 
         # Additional linker optimizations
-        # Use -noall_load to avoid force-loading every static lib member (conflicts with LTO/bitcode archives)
-        linker_flags = f"-Wl,-dead_strip -Wl,-noall_load {pgo_ldflags} {lto_cflags}".strip()
+        # No -noall_load: it has been the linker's default for years, and Xcode 27.1's ld rejects it
+        # ("unknown options: -noall_load"), which fails the dylib link and every link-based configure check.
+        linker_flags = f"-Wl,-dead_strip {pgo_ldflags} {lto_cflags}".strip()
 
         # Configure CMake command
         cmake_cmd = [
