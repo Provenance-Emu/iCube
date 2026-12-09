@@ -81,7 +81,8 @@ void ShaderCache::InitializeShaderCache()
 void ShaderCache::Reload()
 {
   WaitForAsyncCompiler();
-  ClosePipelineUIDCache();
+  // iCube: the UID cache file stays open. It is keyed on the game alone, nothing here reopened
+  // it, and every pipeline first seen after a reload was missing from the next boot's precompile.
   ClearCaches();
 
   if (!CompileSharedPipelines())
@@ -100,6 +101,40 @@ void ShaderCache::Reload()
   if (g_ActiveConfig.bWaitForShadersBeforeStarting)
     WaitForAsyncCompiler();
   m_async_shader_compiler->ResizeWorkerThreads(g_ActiveConfig.GetShaderCompilerThreads());
+}
+
+void ShaderCache::OnCompilationModeChanged()
+{
+  m_async_shader_compiler->ResizeWorkerThreads(g_ActiveConfig.GetShaderPrecompilerThreads());
+
+  // A no-op for the ubershaders that are already in the map.
+  if (g_ActiveConfig.UsingUberShaders())
+    QueueUberShaderPipelines();
+
+  if (g_ActiveConfig.iShaderCompilationMode != ShaderCompilationMode::SynchronousUberShaders)
+  {
+    for (const GXPipelineUid& uid : m_gx_noted_pipeline_uids)
+    {
+      if (!m_gx_pipeline_cache.contains(uid))
+        QueuePipelineCompile(uid, COMPILE_PRIORITY_SHADERCACHE_PIPELINE);
+    }
+    m_gx_noted_pipeline_uids.clear();
+  }
+
+  CompileMissingPipelines();
+
+  if (g_ActiveConfig.bWaitForShadersBeforeStarting)
+    WaitForAsyncCompiler();
+  m_async_shader_compiler->ResizeWorkerThreads(g_ActiveConfig.GetShaderCompilerThreads());
+}
+
+void ShaderCache::NoteGXPipelineUid(const GXPipelineUid& uid)
+{
+  if (!g_ActiveConfig.bShaderCache || m_gx_pipeline_cache.contains(uid))
+    return;
+
+  if (m_gx_noted_pipeline_uids.insert(uid).second)
+    AppendGXPipelineUID(uid);
 }
 
 void ShaderCache::RetrieveAsyncShaders()
@@ -424,15 +459,25 @@ void ShaderCache::ClearCaches()
 void ShaderCache::CompileMissingPipelines()
 {
   // Queue all uids with a null pipeline for compilation.
-  for (auto& it : m_gx_pipeline_cache)
+  // iCube: only the kind the current mode draws with, and nothing that is already compiling.
+  // Exclusive ubershaders never draw with a specialized pipeline, and now that the mode records
+  // their UIDs, building them at every boot would be wasted work. OnCompilationModeChanged runs
+  // this mid-game, with work still in the queue, and builds the other kind when the mode changes.
+  if (g_ActiveConfig.iShaderCompilationMode != ShaderCompilationMode::SynchronousUberShaders)
   {
-    if (!it.second.first)
-      QueuePipelineCompile(it.first, COMPILE_PRIORITY_SHADERCACHE_PIPELINE);
+    for (auto& it : m_gx_pipeline_cache)
+    {
+      if (!it.second.first && !it.second.second)
+        QueuePipelineCompile(it.first, COMPILE_PRIORITY_SHADERCACHE_PIPELINE);
+    }
   }
-  for (auto& it : m_gx_uber_pipeline_cache)
+  if (g_ActiveConfig.UsingUberShaders())
   {
-    if (!it.second.first)
-      QueueUberPipelineCompile(it.first, COMPILE_PRIORITY_UBERSHADER_PIPELINE);
+    for (auto& it : m_gx_uber_pipeline_cache)
+    {
+      if (!it.second.first && !it.second.second)
+        QueueUberPipelineCompile(it.first, COMPILE_PRIORITY_UBERSHADER_PIPELINE);
+    }
   }
 }
 

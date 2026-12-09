@@ -22,9 +22,14 @@ extern "C" {
 // No-op when the core is not instrumented.
 void ICubePGOSetPath(const char* path);
 
-// Flush accumulated counters to disk. Returns 0 on success, negative when the core is not
+// Flush accumulated counters to disk, then zero them: the file holds the running total, so the
+// next flush adds only what ran since. Returns 0 on success, negative when the core is not
 // instrumented (i.e. a normal shipping build) or the write failed.
 int ICubePGOFlush(void);
+
+// Zero the counters without writing, so a capture leaves out what ran before it (launch, the
+// library, a game's boot). Returns 0, or negative when the core is not instrumented.
+int ICubePGOReset(void);
 
 // True when the linked core was built with PGO instrumentation (the runtime symbols resolved).
 int ICubePGOAvailable(void);

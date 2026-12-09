@@ -162,7 +162,32 @@ bool AsyncShaderCompiler::ResizeWorkerThreads(u32 num_worker_threads)
     return true;
 
   StopWorkerThreads();
-  return StartWorkerThreads(num_worker_threads);
+  const bool result = StartWorkerThreads(num_worker_threads);
+
+  // iCube: a resize can now happen with work still queued (ShaderCache::OnCompilationModeChanged).
+  // With no workers left nothing would ever take it, and HasPendingWork() would stay true.
+  if (!HasWorkerThreads())
+    CompilePendingWorkSynchronously();
+
+  return result;
+}
+
+void AsyncShaderCompiler::CompilePendingWorkSynchronously()
+{
+  std::multimap<u32, WorkItemPtr> pending_work;
+  {
+    std::lock_guard guard(m_pending_work_lock);
+    m_pending_work.swap(pending_work);
+  }
+
+  for (auto& [priority, item] : pending_work)
+  {
+    if (item->Compile())
+    {
+      std::lock_guard guard(m_completed_work_lock);
+      m_completed_work.push_back(std::move(item));
+    }
+  }
 }
 
 bool AsyncShaderCompiler::HasWorkerThreads() const
@@ -229,7 +254,10 @@ void AsyncShaderCompiler::WorkerThreadRun()
   std::unique_lock pending_lock(m_pending_work_lock);
   while (!m_exit_flag.IsSet())
   {
-    m_worker_thread_wake.wait(pending_lock);
+    // iCube: only sleep when there is nothing to do. A worker started by a resize inherits the
+    // queue, and no notification is coming for the items already in it.
+    if (m_pending_work.empty())
+      m_worker_thread_wake.wait(pending_lock);
 
     while (!m_pending_work.empty() && !m_exit_flag.IsSet())
     {

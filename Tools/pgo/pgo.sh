@@ -166,7 +166,7 @@ cmd_record() {
   app="$(find "$WORK/DerivedData/Build/Products" -maxdepth 2 -name 'iCube.app' -path "*$CONFIG-iphoneos*" | head -n 1)"
   [ -d "$app" ] || die "built app not found under $WORK/DerivedData/Build/Products"
   local core="$app/Frameworks/PVlibDolphin-ios.framework/PVlibDolphin-ios"
-  nm -gU "$core" 2>/dev/null | grep -q '___llvm_profile_write_file' \
+  nm -gU "$core" 2>/dev/null | grep -q '_icube_pgo_write_file' \
     || die "the embedded core is NOT instrumented ($core). Stale framework copy? Try: Tools/pgo/pgo.sh clean"
   local bundle
   bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"

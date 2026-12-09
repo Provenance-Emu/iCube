@@ -70,6 +70,7 @@ protected:
 private:
   void WorkerThreadEntryPoint(void* param);
   void WorkerThreadRun();
+  void CompilePendingWorkSynchronously();
 
   Common::Flag m_exit_flag;
   Common::Event m_init_event;

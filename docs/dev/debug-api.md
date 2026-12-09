@@ -131,6 +131,20 @@ key. `"PerGame"` is the user-editable Local GameSettings INI layer;
 | `POST` | `/api/bench/sweep` | `{"key": K, "values": [...], "slot": N=1, "seconds": S=15}` | `{started, key, values, slot, seconds}` — kicks off an async sweep: one benchmark per value. Hot-swappable keys are set live and re-measured after a save-state reload. Boot-time keys (read once in core init, e.g. the CIR flags) get a real stop → boot → load-state cycle per value, so a game must already be running; expect minutes, and poll the result route |
 | `GET` | `/api/bench/sweep/result` | — | `{status: "running"}` \| `{status: "no-result"}` \| `{status: "done", result: {key, hotSwappable, warning?, runs: [{value, applied, rebooted, observedValue?, error?, result?}]}}` — a run with a non-nil `error` (setKey failed, reboot never reached `running`, too few samples) must not be used for an A/B delta; each `result.settings` is the snapshot taken right before sampling |
 
+## PGO capture
+
+Only on a core built with `DOL_PGO=generate` (`docs/PGO.md`); the `POST` routes answer `409`
+otherwise, except `clear`. Profiles are `<capture>-<hash>.profraw` in `Documents/Software/pgo`.
+
+| Method | Path | Body | Response `data` |
+|---|---|---|---|
+| `GET` | `/api/debug/pgo` | — | `{available, capture, directory, files: [{name, bytes, modified}]}` |
+| `POST` | `/api/debug/pgo/capture` | `{"name": N, "reset": Bool = true}`; name is 1-64 letters, digits, `.`, `-`, `_` | same as `GET`. Later flushes write `<name>-*.profraw`; `reset` zeroes the counters first, so what ran before (launch, the library, a boot) stays out |
+| `POST` | `/api/debug/pgo/flush` | — | same as `GET`. Adds the counters to the capture's file, then zeroes them. Also runs when a game stops and when the app goes to the background |
+| `POST` | `/api/debug/pgo/reset` | — | same as `GET`. Zeroes the counters without writing |
+| `POST` | `/api/debug/pgo/clear` | — | same as `GET` plus `removed: [name]`. Deletes every `.profraw` on the device |
+| `GET` | `/api/debug/pgo/file?name=F` | — | **raw bytes** of one file from `files`; `404` if absent |
+
 ## WebSocket: `/ws/events`
 
 `GET /ws/events` upgrades to a WebSocket (RFC 6455, text frames only, no
@@ -144,6 +158,7 @@ object with `t` (unix ms) and `kind`:
 {"t": 1732999999000, "kind": "perf.sample", "fps": 59.9, "vps": 60.0, "frame_ms": 16.4}
 {"t": 1732999999000, "kind": "log.line", "level": "WARN", "msg": "..."}
 {"t": 1732999999000, "kind": "core.state", "state": "uninitialized" | "starting" | "running" | "paused" | "stopping"}
+{"t": 1732999999000, "kind": "pgo.flushed", "capture": "GZLE01-hybrid", "files": [{"name": "...", "bytes": 0, "modified": 0}]}
 ```
 
 - `settings.changed` — fired on every resolved-value change detected after a

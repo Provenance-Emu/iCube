@@ -46,6 +46,19 @@ true`, so `uv sync` installs it and `uv run icube-debug-mcp` works directly
 The equivalent `uv run python -m icube_debug.server` form still works too
 if you prefer it.
 
+## PGO captures
+
+On an app whose core was built with `DOL_PGO=generate` (`docs/PGO.md`), the `pgo_*` tools record
+profiles: `pgo_status`, `pgo_presets`, `pgo_begin`, `pgo_end`, `pgo_capture`, `pgo_merge`.
+`pgo_capture` blocks for the whole run (up to 30 minutes); if your MCP client times tool calls out
+sooner, call `pgo_begin`, wait, then `pgo_end`. The same functions run from a shell:
+
+```bash
+uv run python -m icube_debug.pgo capture --game GZLE01 --seconds 120 --preset hybrid
+```
+
+`boot` and `stop` wrap `POST /api/debug/boot` and `/api/debug/stop`.
+
 ## Device settings keys vs. oracle keys — do not mix these up
 
 The tools in this server read/write two entirely different key namespaces,

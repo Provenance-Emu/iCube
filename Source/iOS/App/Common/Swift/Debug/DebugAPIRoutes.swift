@@ -34,6 +34,7 @@
 //   GET  /api/logs                   -> query {"tail":N=200} -> last N log lines
 //   GET  /api/debug/mem              -> query {"addr":"0x..","len":N=64} -> raw guest RAM as hex
 //   GET  /api/debug/memarena         -> arena mode + alias matrix of the real RAM views
+//   *    /api/debug/pgo...           -> PGO capture on an instrumented core: see DebugPGORoutes.swift
 //   POST /api/debug/motion/pose      (DEBUG, iOS) body {"orientation":O?,"recline":deg?,"turn":deg?,
 //                                    "roll":deg?,"userAccel":[x,y,z]?,"recenter":Bool?,"irMode":0|1|2?}
 //                                    -> feed a phone pose through TCDeviceMotion's real sample
@@ -130,6 +131,8 @@ final class DebugAPIRoutes {
 
   func registerRoutes(on server: NativeWebServer) {
     guard !registered else { return }
+
+    DebugPGORoutes.register(on: server)
 
     // GET /api/perf/live — perf getters are any-thread-safe, no MainActor hop.
     server.addCustomHandler(forMethod: "GET", path: "/api/perf/live") { _, _, _, _ in

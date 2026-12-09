@@ -24,6 +24,24 @@ Tools/pgo/pgo.sh clean      # drop the instrumented build dirs
    `MicroOpHandlers`). The previous profile is kept as `icube.profdata.prev`.
 5. Rebuilds the optimized core (`PGO_NO_REBUILD=1` skips this).
 
+## Captures over the debug API
+With the instrumented app running and `iproxy 8723 8723` up, a script or an agent can record
+without touching the phone or `devicectl`. A capture sets a preset's settings, boots a game, zeroes
+the counters once it runs, waits, flushes, and downloads the `.profraw` to `build-pgo/profraw`:
+
+```bash
+cd Tools/mcp
+uv run python -m icube_debug.pgo presets
+uv run python -m icube_debug.pgo capture --game GZLE01 --seconds 120 --preset hybrid --slot 1
+uv run python -m icube_debug.pgo merge
+```
+
+The presets are shader compilation modes and the cached interpreter (`icube_debug/pgo.py`); the
+settings they change are put back afterwards. Nobody plays during an unattended capture, so give a
+save-state `--slot` that starts inside gameplay. The MCP server has the same thing as `pgo_begin`,
+`pgo_end`, `pgo_capture`, `pgo_merge` (`Tools/mcp/README.md`); `pgo_begin` without a game marks the
+start of a capture you play by hand. Routes: `docs/dev/debug-api.md`.
+
 ## Automatic use
 `BuildiOSXCFramework.py` (`resolve_pgo()`) uses `pgo/icube.profdata` whenever it exists: Xcode's
 "Build Dolphin Core" phase, manual runs and CI alike. `DOL_PGO=off` opts a build out;

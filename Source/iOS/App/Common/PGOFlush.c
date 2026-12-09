@@ -22,23 +22,34 @@
 // symbol ___llvm_profile_write_file; dlsym("__llvm_profile_write_file") looks it up correctly.
 typedef int (*icube_llvm_write_file_fn)(void);
 typedef void (*icube_llvm_set_filename_fn)(const char*);
+typedef void (*icube_llvm_reset_fn)(void);
 
-// Resolve __llvm_profile_write_file once per process. dlsym(RTLD_DEFAULT, ...) for a symbol that
+// Resolve the runtime's entry points once per process. dlsym(RTLD_DEFAULT, ...) for a symbol that
 // is absent (every shipping build) walks the export trie of every loaded image before returning
 // NULL, and ICubePGOFlush runs on the main thread at every background entry and at exit. MetricKit
 // CPU reports then landed on this lookup (ICUBE-CM). The loaded images, and so the answer, do not
 // change after launch, so cache it.
 static icube_llvm_write_file_fn s_write_file;
-static pthread_once_t s_write_file_once = PTHREAD_ONCE_INIT;
+static icube_llvm_reset_fn s_reset_counters;
+static pthread_once_t s_resolve_once = PTHREAD_ONCE_INIT;
 
-static void ICubePGOResolveWriteFile(void)
+static void ICubePGOResolve(void)
 {
-  s_write_file = (icube_llvm_write_file_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_write_file");
+  // The core exports icube_pgo_* (Source/iOS/Library/PGOExports.c): the runtime's own symbols are
+  // hidden inside the dylib. The second lookup is for a core built before that.
+  s_write_file = (icube_llvm_write_file_fn)dlsym(RTLD_DEFAULT, "icube_pgo_write_file");
+  if (!s_write_file)
+    s_write_file = (icube_llvm_write_file_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_write_file");
+  if (!s_write_file)
+    return;  // not instrumented: skip the other lookup
+  s_reset_counters = (icube_llvm_reset_fn)dlsym(RTLD_DEFAULT, "icube_pgo_reset_counters");
+  if (!s_reset_counters)
+    s_reset_counters = (icube_llvm_reset_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_reset_counters");
 }
 
 static icube_llvm_write_file_fn ICubePGOWriteFileFn(void)
 {
-  pthread_once(&s_write_file_once, ICubePGOResolveWriteFile);
+  pthread_once(&s_resolve_once, ICubePGOResolve);
   return s_write_file;
 }
 
@@ -47,7 +58,9 @@ void ICubePGOSetPath(const char* path)
   if (!path)
     return;
   icube_llvm_set_filename_fn set_filename =
-      (icube_llvm_set_filename_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_set_filename");
+      (icube_llvm_set_filename_fn)dlsym(RTLD_DEFAULT, "icube_pgo_set_filename");
+  if (!set_filename)
+    set_filename = (icube_llvm_set_filename_fn)dlsym(RTLD_DEFAULT, "__llvm_profile_set_filename");
   if (set_filename)
     set_filename(path);
 }
@@ -57,7 +70,21 @@ int ICubePGOFlush(void)
   icube_llvm_write_file_fn write_file = ICubePGOWriteFileFn();
   if (!write_file)
     return -1;  // not an instrumented build
-  return write_file();
+  const int result = write_file();
+  // With a %m path the runtime adds the file's counters to the ones in memory before it writes.
+  // A second flush in the same process would then count everything up to the first one twice,
+  // so start again from zero once the file holds the total.
+  if (result == 0 && s_reset_counters)
+    s_reset_counters();
+  return result;
+}
+
+int ICubePGOReset(void)
+{
+  if (!ICubePGOWriteFileFn() || !s_reset_counters)
+    return -1;
+  s_reset_counters();
+  return 0;
 }
 
 int ICubePGOAvailable(void)

@@ -7,7 +7,8 @@ TOOL_NAMES = [
     "snapshot_save", "snapshot_list", "snapshot_diff", "pause", "resume",
     "frame_advance", "savestate", "loadstate", "screenshot", "render_state",
     "logs", "build_info", "watch_events", "run_scenario", "compare_with_upstream",
-    "bisect_settings",
+    "bisect_settings", "boot", "stop", "pgo_status", "pgo_presets", "pgo_begin", "pgo_end",
+    "pgo_capture", "pgo_merge",
 ]
 
 
