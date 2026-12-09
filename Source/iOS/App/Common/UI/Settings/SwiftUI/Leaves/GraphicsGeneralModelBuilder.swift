@@ -59,7 +59,7 @@ enum GraphicsGeneralModelBuilder {
                         L("Hybrid Ubershaders (default) draw new materials with a generic shader while the exact one compiles in the background, so nothing stutters on first sight. Specialized has the lowest GPU cost but can hitch when a shader is new. Exclusive Ubershaders always use the generic shader and measured about 5% slower. A change made during a game takes effect straight away."),
                         set: { apply(.shaderType($0)) }),
       SettingsRow.toggle("compile-before-start", L("Compile shaders before starting"), state.compileBeforeStart,
-                         L("Before the game starts, builds the shaders it has already used on this device, so they don't hitch again. The load is longer when there are many. Shaders the game hasn't shown yet still compile during play; Hybrid Ubershaders hide that. Recommended ON."),
+                         L("Before the game starts, builds the shaders it is known to have used on this device, which cuts hitching on later runs. The load is longer when there are many. Shaders the game hasn't shown yet still compile during play; Hybrid Ubershaders hide that. Recommended ON."),
                          set: { apply(.compileBeforeStart($0)) }),
     ]))
 

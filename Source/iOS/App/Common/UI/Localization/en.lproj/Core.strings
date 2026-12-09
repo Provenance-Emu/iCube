@@ -4307,7 +4307,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Playing %@" = "Playing %@";
 "Post-Processing Shader" = "Post-Processing Shader";
 "Post-processing" = "Post-processing";
-"Before the game starts, builds the shaders it has already used on this device, so they don't hitch again. The load is longer when there are many. Shaders the game hasn't shown yet still compile during play; Hybrid Ubershaders hide that. Recommended ON." = "Before the game starts, builds the shaders it has already used on this device, so they don't hitch again. The load is longer when there are many. Shaders the game hasn't shown yet still compile during play; Hybrid Ubershaders hide that. Recommended ON.";
+"Before the game starts, builds the shaders it is known to have used on this device, which cuts hitching on later runs. The load is longer when there are many. Shaders the game hasn't shown yet still compile during play; Hybrid Ubershaders hide that. Recommended ON." = "Before the game starts, builds the shaders it is known to have used on this device, which cuts hitching on later runs. The load is longer when there are many. Shaders the game hasn't shown yet still compile during play; Hybrid Ubershaders hide that. Recommended ON.";
 "Precompiler Threads" = "Precompiler Threads";
 "Prefer Vertex Shader for Line/Point Expansion" = "Prefer Vertex Shader for Line/Point Expansion";
 "Preparing cache" = "Preparing cache";
