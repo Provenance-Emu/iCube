@@ -615,6 +615,7 @@ class DolphinBuilder:
             f"-DCMAKE_CXX_FLAGS={cxx_flags}",
             f"-DCMAKE_EXE_LINKER_FLAGS={linker_flags}",
             f"-DCMAKE_SHARED_LINKER_FLAGS={linker_flags}",
+            f"-DDOLPHIN_PGO_GENERATE={'ON' if pgo_mode == 'generate' else 'OFF'}",
             "-DENABLE_VISIBILITY=ON",
             "-DENABLE_BITCODE=OFF",
             "-DENABLE_ARC=ON",
