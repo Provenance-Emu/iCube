@@ -20,8 +20,13 @@ ROOT := $(shell git rev-parse --show-toplevel)
 # With a plain .env (or none), RELEASE_RUNNER is empty and ordinary exported
 # ASC_API_KEY_* variables work, so a flaky 1Password never blocks a release.
 ENV_HAS_OP_REFS := $(shell test -f .env && grep -qE '^[A-Za-z_][A-Za-z0-9_]*=op://' .env && echo 1)
+# The same references exported in the shell (no .env) need `op run` too; it
+# resolves op:// values it finds in the inherited environment.
+SHELL_HAS_OP_REFS := $(if $(filter op://%,$(ASC_API_KEY_ID) $(ASC_API_ISSUER_ID) $(ASC_API_KEY_PATH) $(ASC_API_KEY_CONTENT)),1)
 ifeq ($(ENV_HAS_OP_REFS),1)
 RELEASE_RUNNER := op run --env-file=.env --
+else ifeq ($(SHELL_HAS_OP_REFS),1)
+RELEASE_RUNNER := op run --
 else
 RELEASE_RUNNER :=
 endif

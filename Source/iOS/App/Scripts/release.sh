@@ -173,6 +173,15 @@ resolve_asc_key() {
         ASC_API_ISSUER_ID="<issuer id>"
         return 0
     fi
+    # An `op://` value is a 1Password REFERENCE nobody resolved (exported in the
+    # shell, or .env missing so make skipped `op run`). xcodebuild would only
+    # reject it at upload, after the archive, as "No Accounts with App Store
+    # Connect Access".
+    local _v
+    for _v in ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY_PATH ASC_API_KEY_CONTENT; do
+        [[ "${!_v:-}" != op://* ]] \
+            || err "$_v is an unresolved 1Password reference (${!_v}); run under 'op run --' (make does this when .env or the shell holds op:// refs)"
+    done
     [[ -n "${ASC_API_KEY_ID:-}" ]]    || err "ASC_API_KEY_ID is not set (App Store Connect API key ID)"
     [[ -n "${ASC_API_ISSUER_ID:-}" ]] || err "ASC_API_ISSUER_ID is not set (App Store Connect issuer ID)"
 
@@ -251,7 +260,11 @@ archive_and_upload() {
         "$archive/Products/Applications/$binary"
 
     log "Uploading $platform to App Store Connect…"
-    run lockf -k -t 10800 /tmp/provenance-emu-release-signing.lock xcodebuild -exportArchive \
+    # /usr/bin first: the IPA step runs /usr/bin/rsync (openrsync), which spawns
+    # its server side as `rsync` from PATH. Homebrew's rsync 3.x there rejects
+    # openrsync's --extended-attributes and the export dies as "Copy failed".
+    run env PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH" \
+        lockf -k -t 10800 /tmp/provenance-emu-release-signing.lock xcodebuild -exportArchive \
         -archivePath "$archive" \
         -exportPath "$export_path" \
         -exportOptionsPlist "$EXPORT_OPTIONS" \
