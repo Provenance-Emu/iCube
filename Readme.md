@@ -36,7 +36,7 @@ Quick start:
 ```sh
 git submodule update --init --recursive
 brew install cmake ninja tuist bartycrouch
-cd Source/iOS/App && tuist generate
+cd Source/iOS/App && make generate   # downloads the pinned Dolphin core, then tuist generate
 open iCube.xcworkspace
 ```
 

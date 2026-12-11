@@ -179,7 +179,7 @@ All commands run from `Source/iOS/App`.
 
 ## Traps
 
-- **Tracked xcframework slices.** Local builds rewrite the tracked `build/xcframework/` slices. Run `git checkout -- build/xcframework` before every commit, and never stage them.
+- **Core slices are not tracked (since 2026-12-11).** `build/xcframework/` is ignored build output, filled by `make core` from the release pinned in `Tools/core/core-pin.json`. A local core build stays there and `make core` keeps it with a warning; `make core CORE_ARGS=--force` restores the pin. Older notes telling you to `git checkout -- build/xcframework` predate this.
 - **Core.strings.** Builds add an `"IR Sensitivity" = "IR Sensitivity";` line to Core.strings (en and ja), because that key is missing on develop. Commit it once as its own fix, or leave it unstaged.
 - **Builds.** Run one `xcodebuild` at a time, and never `pkill xcodebuild`. Watch for `pgrep -f xcodebuild` matching its own command line.
 - **Git worktrees of this repo.** It is a submodule of Provenance, so after `git worktree add`, run `git config --file <gitdir>/worktrees/<name>/config.worktree core.worktree <abs path>`. Then check that `git rev-parse --show-toplevel` is the worktree before committing; otherwise `git add` stages thousands of deletions.

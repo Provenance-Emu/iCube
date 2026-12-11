@@ -21,7 +21,10 @@ ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / 'Source/iOS/App'
 STATE = ROOT / 'build/dev-loop'
 DEV_BUNDLE = 'com.joemattiello.iCube-debug'
-CORE_PATHS = ['Source/Core', 'Source/iOS/Library', 'CMake', 'CMakeLists.txt', 'Source/CMakeLists.txt', 'Source/iOS/CMakeLists.txt', 'BuildiOSXCFramework.py', 'Externals']
+# The core's build inputs: one list, shared with Tools/core/fetch_core.py (CI freshness check).
+sys.path.insert(0, str(ROOT / 'Tools/core'))
+from fetch_core import CORE_SOURCE_PATHS  # noqa: E402
+CORE_PATHS = list(CORE_SOURCE_PATHS)
 SUITES = {
     'settings': ('tvos', 'TVSettingsInteractionAuditTests.swift', 'TVSettingsInteractionAuditTests'),
     'library': ('tvos', 'TVLibraryEditingAuditTests.swift', 'TVLibraryEditingAuditTests'),

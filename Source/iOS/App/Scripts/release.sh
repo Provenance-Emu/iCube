@@ -103,6 +103,9 @@ should_mac() {
     [[ "$PLATFORM" == "mac" ]] && return 0
     [[ "$PLATFORM" == "all" ]] || return 1
     [[ -d "$MAC_CORE_SLICE" ]] && return 0
+    # A dry run on a checkout with no core yet: the real run would unpack the pinned release,
+    # which has the Catalyst slice.
+    if $DRY_RUN && [[ ! -e "$REPO_ROOT/build/xcframework/PVlibDolphin.xcframework" ]]; then return 0; fi
     warn "Skipping the Mac: no Catalyst core slice. Build it with:  python3 BuildiOSXCFramework.py -p MAC_CATALYST"
     return 1
 }
@@ -121,10 +124,16 @@ missing() { if $DRY_RUN; then warn "$*"; else err "$*"; fi; }
 command -v tuist >/dev/null 2>&1 \
     || missing "tuist is not installed. Install it with:  mise use -g tuist@4.200.0"
 
-# The xcframework must exist BEFORE `tuist generate`: the binary target resolves
-# eagerly, so generation fails on a fresh clone with nothing useful to say.
-ls -d "$REPO_ROOT"/build/xcframework/* >/dev/null 2>&1 \
-    || missing "No PVlibDolphin xcframework in build/xcframework — run:  make xcframework"
+# The core must exist BEFORE `tuist generate`: the binary target resolves eagerly, so
+# generation fails on a fresh clone with nothing useful to say. Unpack the pinned release
+# (Tools/core/core-pin.json); a core built locally is kept, and the script says so.
+if $DRY_RUN; then
+    ls -d "$REPO_ROOT"/build/xcframework/PVlibDolphin.xcframework >/dev/null 2>&1 \
+        || warn "No core in build/xcframework yet; a real run downloads the pinned release (make core)"
+else
+    python3 "$REPO_ROOT/Tools/core/fetch_core.py" \
+        || err "Could not unpack the pinned Dolphin core — see the core: lines above"
+fi
 
 [[ -d "$WORKSPACE" ]] || missing "Workspace not found: $WORKSPACE — run:  make generate"
 

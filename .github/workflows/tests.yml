@@ -155,11 +155,32 @@ jobs:
           echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
           "$HOME/.local/share/mise/shims/tuist" version
 
-      # No "Build PVlibDolphin xcframework" step here, unlike build.yml:
-      # build/xcframework/*.framework is a git-tracked binary (.gitignore
-      # carves it out with `!/build/xcframework/`), so it's already on disk
-      # after checkout and `tuist generate` resolves the binary target
-      # straight from that.
+      # The core is not tracked in git. `tuist generate` resolves the binary target eagerly, so
+      # unpack the release pinned in Tools/core/core-pin.json first (sha256-checked).
+      - name: Test the core fetch
+        run: python3 -m unittest discover -s Tools/core -p 'test_*.py'
+
+      - name: Fetch the pinned Dolphin core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 Tools/core/fetch_core.py --strict
+
+      # The tests must never pass on a core older than the sources. When the core sources match
+      # the pin's, the test build links the pinned simulator slice (DOL_SKIP_CORE_BUILD). When
+      # they are newer, it leaves the variable unset, and the app's Build Dolphin Core phase
+      # rebuilds the simulator slice from these sources over the pinned one (with ccache below).
+      - name: Use the pinned core only if the core sources match it
+        id: core
+        run: |
+          set -euo pipefail
+          state=$(python3 Tools/core/fetch_core.py --freshness)
+          if [ "$state" = fresh ]; then
+            echo "DOL_SKIP_CORE_BUILD=1" >> "$GITHUB_ENV"
+            echo "::notice::Core sources match the pinned core; testing against it."
+          else
+            echo "::notice::Core sources are newer than the pinned core; the test build rebuilds the simulator slice from them."
+          fi
+
       - name: Generate Xcode project
         working-directory: Source/iOS/App
         run: |

@@ -113,9 +113,19 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "::notice::building $SHORT with $COUNT commit(s) $RANGE"
 
+  # Builds the core from these sources when they are newer than the pinned release (or reuses
+  # an earlier run's build of them); otherwise the archives embed the pin.
+  core:
+    needs: plan
+    if: needs.plan.outputs.should_build == 'true'
+    uses: ./.github/workflows/core.yml
+    permissions:
+      contents: read
+      actions: read
+
   testflight:
     name: Archive and upload (${{ matrix.platform }})
-    needs: plan
+    needs: [plan, core]
     if: needs.plan.outputs.should_build == 'true'
     # iPhone Duo archives require the iOS 27.1 SDK or later.
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
@@ -141,7 +151,8 @@ jobs:
     env:
       DEST: ${{ matrix.platform == 'tvos' && 'generic/platform=tvOS' || matrix.platform == 'mac' && 'generic/platform=macOS,variant=Mac Catalyst' || 'generic/platform=iOS' }}
       DOL_ARCHIVE_PLATFORM: ${{ matrix.platform }}
-      # Use the verified, committed release core through generation and archiving.
+      # The core is in place before generation and archiving: the verified pinned release, or
+      # the one core.yml built from newer sources (with its dSYMs).
       DOL_SKIP_CORE_BUILD: '1'
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       XCODE_VERSION: '27.1'
@@ -186,9 +197,20 @@ jobs:
       - name: Test device core integrity guard
         run: python3 -m unittest discover -s Tools/release-audit -p test_check_device_core.py
 
-      - name: Download the pinned Dolphin release symbols
+      # Sources newer than the pin: embed the core core.yml built from them, and its dSYMs.
+      - name: Download the core built from these sources
+        if: needs.core.outputs.stale == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.core.outputs.artifact }}
+          run-id: ${{ needs.core.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/core-build
+
+      - name: Prepare the Dolphin core and symbols
         env:
           GH_TOKEN: ${{ github.token }}
+          DOL_CORE_ARTIFACT_DIR: ${{ needs.core.outputs.stale == 'true' && format('{0}/core-build', runner.temp) || '' }}
         run: |
           bash Tools/release-audit/prepare-release-core.sh
 
