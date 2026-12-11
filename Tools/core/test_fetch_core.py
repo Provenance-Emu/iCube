@@ -300,6 +300,21 @@ class FreshnessTests(unittest.TestCase):
         commit_all(self.root)
         self.assertEqual(core.core_key(root=self.root), before)
 
+    def test_build_name_names_any_commits_inputs(self):
+        pinned = self.pin['source_commit']
+        name = core.build_name(root=self.root, rev=pinned)
+        self.assertEqual(name, core.BUILD_NAME_PREFIX + core.core_key(root=self.root)[:core.BUILD_KEY_LENGTH])
+        (self.root / 'Source/Core/file.cpp').write_text('changed\n')
+        commit_all(self.root)
+        # A later commit with other core inputs has another name; the pinned commit keeps its own,
+        # which is how publish_core.sh finds the build a reusing run points at.
+        self.assertNotEqual(core.build_name(root=self.root), name)
+        self.assertEqual(core.build_name(root=self.root, rev=pinned), name)
+
+    def test_build_name_refuses_an_unknown_commit(self):
+        with self.assertRaises(core.CoreError):
+            core.build_name(root=self.root, rev='1' * 40)
+
     def test_a_commit_under_any_core_path_is_stale(self):
         for path in core.CORE_SOURCE_PATHS:
             with self.subTest(path=path):

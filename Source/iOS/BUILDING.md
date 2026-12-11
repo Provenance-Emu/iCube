@@ -90,14 +90,17 @@ deliberate (below).
 
 ### Publishing a new core
 
-1. Get a CI build of the core: any `build.yml` / `testflight.yml` / `release.yml` run on stale
-   sources has one, or run the **Build** workflow by hand with **export_core**
-   (`gh workflow run build.yml --ref <branch> -f export_core=true`), which builds and uploads only the core.
+1. Get a CI build of the core: any `build.yml` / `testflight.yml` / `release.yml` run of this
+   repository on stale sources has one, built there or reused from an earlier run, or run the
+   **Build** workflow by hand with **export_core** (`gh workflow run build.yml --ref <branch> -f export_core=true`), which builds and uploads only the core.
 2. Publish it and bump the pin:
    ```sh
    Tools/core/publish_core.sh <run-id> "Dolphin core with …"
    ```
-   It downloads the run's `PVlibDolphin-core-*` artifact, creates the prerelease
+   It names the build from the core inputs at the run's head commit (`fetch_core.py --build-name`)
+   and downloads that `PVlibDolphin-core-*` artifact from whichever run of this repository built
+   it, so the name proves the core came from exactly those inputs. It refuses a fork's run, and a
+   run whose head has inputs CI never built. It then creates the prerelease
    `dolphin-core-<short sha>` with `SHA256SUMS`, and rewrites `Tools/core/core-pin.json` (tag,
    `source_commit`, both sha256 values). `release.yml` skips `dolphin-core-*` tags.
 3. Run `make core CORE_ARGS=--strict` (it replaces any local core build), build the app against it

@@ -53,6 +53,8 @@ jobs:
         run: python3 Tools/core/fetch_core.py --freshness
 
       # An unexpired artifact from an earlier run with the same core inputs is the same build.
+      # Only runs of this repository's own branches count: a fork's pull request can upload an
+      # artifact under the same name, and trusted alpha/TestFlight/release jobs must not ship it.
       # A forced build (export_core) always builds.
       - name: Find an earlier build of these sources
         id: reuse
@@ -63,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           run_id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${NAME}&per_page=20" \
-            --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.repository_id == .workflow_run.head_repository_id)][0].workflow_run.id // empty')
           if [ -n "$run_id" ]; then
             echo "::notice::Core sources are newer than the pin; reusing ${NAME} from run ${run_id}."
           else
