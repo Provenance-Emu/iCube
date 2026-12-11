@@ -181,6 +181,43 @@ enum PhoneControllerSession {
     Presentation.shared.isRequested = false
   }
 
+  // MARK: Controller screen opened from Settings
+
+  /// The identity the controller screen published when it was opened outside a session.
+  private static var offeredFromScreen: DSUAdvert?
+
+  /// The controller screen is offering the phone itself only when no one-tap session asked for it:
+  /// a session publishes its own identity.
+  static func screenOffersController(sessionRequested: Bool, sessionActive: Bool) -> Bool {
+    !sessionRequested && !sessionActive
+  }
+
+  /// The controller screen appeared outside a session (Settings > DSU > controller). The phone offers
+  /// itself to a TV that browses, as the session does, so the TV asks to use it; the user's settings
+  /// are left as they are. Call before the screen starts its server: a server already up is published
+  /// again, because a TV reads the controller role only when it resolves the record.
+  static func controllerScreenAppeared() {
+    guard screenOffersController(sessionRequested: Presentation.shared.isRequested, sessionActive: isActive),
+          offeredFromScreen == nil else { return }
+    let advert = configuration(pid: ContinuityManager.shared.identity.id, name: ICubeDeviceName.current()).advert
+    DSUServerBridge.setIdentity(advert.txtRecord())
+    offeredFromScreen = advert
+    if case .restart(let port) = serverStart(serverRunning: DSUServerBridge.isRunning(), runningPort: DSUServerBridge.port()) {
+      DSUServerBridge.stop()
+      if !DSUServerBridge.start(onPort: port) { startDSUServerIfNeeded() }
+    }
+    log.notice("Controller screen offers this phone as a controller")
+  }
+
+  /// The controller screen opened outside a session closed: the phone stops offering itself.
+  static func controllerScreenDisappeared() {
+    guard let advert = offeredFromScreen else { return }
+    offeredFromScreen = nil
+    DSUServerBridge.setIdentity(DSUAdvert(pid: advert.pid, name: advert.name, deviceType: advert.deviceType,
+                                          isController: false).txtRecord())
+    log.notice("Controller screen closed; this phone no longer offers itself as a controller")
+  }
+
   /// At launch: a session the app was killed in the middle of left its settings changed. Puts them back.
   @discardableResult
   static func restoreStaleSnapshot(defaults: UserDefaults = .standard, pointerMode: PointerModeAccess = .live) -> Bool {
