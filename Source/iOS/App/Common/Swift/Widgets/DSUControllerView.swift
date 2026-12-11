@@ -166,11 +166,13 @@ struct DSUControllerView: View {
         sessionOpen = true
         // The phone is the controller: keep the screen on while it is open.
         KeepAwake.acquire(.dsuController)
+        PhoneControllerSession.controllerScreenAppeared()
         startServerIfNeeded()
         enableMotionStreaming()
       }
       .onDisappear {
         sessionOpen = false
+        PhoneControllerSession.controllerScreenDisappeared()
         // Buttons are only ever muted for the TV this screen is linked to.
         DSUServerBridge.setButtonsMuted(forClient: nil)
         KeepAwake.release(.dsuController)

@@ -286,5 +286,23 @@ final class PhoneControllerSessionTests: XCTestCase {
     PhoneControllerSession.begin(presentation: presentation)
     XCTAssertTrue(presentation.isRequested, "so the next tap can try again")
   }
+
+  /// The controller screen opened from Settings offers the phone to the TV; inside a session the
+  /// session's own identity is the one published.
+  func test_controllerScreenOffersThePhoneOnlyOutsideASession() {
+    XCTAssertTrue(PhoneControllerSession.screenOffersController(sessionRequested: false, sessionActive: false))
+    XCTAssertFalse(PhoneControllerSession.screenOffersController(sessionRequested: true, sessionActive: false))
+    XCTAssertFalse(PhoneControllerSession.screenOffersController(sessionRequested: true, sessionActive: true))
+    XCTAssertFalse(PhoneControllerSession.screenOffersController(sessionRequested: false, sessionActive: true))
+  }
+
+  /// What the screen publishes is the session's controller advert, which the TV accepts as a pad.
+  func test_controllerScreenAdvertIsAControllerTheTVAccepts() throws {
+    let advert = PhoneControllerSession.configuration(pid: "pid-1", name: "Joe's iPhone").advert
+    let txt = advert.txtRecord().mapValues { Data($0.utf8) }
+    let parsed = try XCTUnwrap(DSUAdvert.parse(txt))
+    XCTAssertTrue(parsed.isController)
+    XCTAssertEqual(parsed.pid, "pid-1")
+  }
 }
 #endif
