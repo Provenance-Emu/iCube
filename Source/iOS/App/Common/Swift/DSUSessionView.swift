@@ -39,20 +39,7 @@ struct DSUSessionView: View {
             Text("\(ip.isEmpty ? "-" : ip) : \(running ? port : (Int(portText) ?? 26760))")
               .foregroundStyle(.secondary)
           }
-          .alert(isPresented: $showApprovalAlert) {
-            Alert(
-              title: Text(L("Receiver requests input")),
-              message: Text(pendingApprovalAddr ?? ""),
-              primaryButton: .default(Text(L("Allow"))) {
-                if let addr = pendingApprovalAddr { DSUServerBridge.setClient(addr, allowed: true) }
-                pendingApprovalAddr = nil
-              },
-              secondaryButton: .destructive(Text(L("Block"))) {
-                if let addr = pendingApprovalAddr { DSUServerBridge.setClient(addr, allowed: false) }
-                pendingApprovalAddr = nil
-              }
-            )
-          }
+          .alert(isPresented: approvalAlertShown(onController: false), content: approvalAlert)
           HStack {
             Text(L("Client"))
             Spacer()
@@ -234,13 +221,38 @@ struct DSUSessionView: View {
       .onChange(of: autoStart) { _, new in UserDefaults.standard.set(new, forKey: "dsu_server_autostart") }
       .onAppLifecycle { phase in applySceneLifecycle(phase) }
       .onChange(of: portText) { _, new in if let p = Int(new), p >= 1 && p <= 65535 { UserDefaults.standard.set(p, forKey: "dsu_server_port") } }
-      .fullScreenCover(isPresented: $showController) { DSUControllerView(onClose: { showController = false }) }
+      .fullScreenCover(isPresented: $showController) {
+        // The controller covers this form, so a TV asking for approval while it is open is asked there.
+        DSUControllerView(onClose: { showController = false })
+          .alert(isPresented: approvalAlertShown(onController: true), content: approvalAlert)
+      }
     }
   }
 }
 
 @available(iOS 17.0, *)
 extension DSUSessionView {
+  /// The approval alert, shown by whichever of this form and its controller cover is on top.
+  private func approvalAlertShown(onController: Bool) -> Binding<Bool> {
+    Binding(get: { showApprovalAlert && showController == onController },
+            set: { if !$0 { showApprovalAlert = false } })
+  }
+
+  private func approvalAlert() -> Alert {
+    Alert(
+      title: Text(L("Receiver requests input")),
+      message: Text(pendingApprovalAddr ?? ""),
+      primaryButton: .default(Text(L("Allow"))) {
+        if let addr = pendingApprovalAddr { DSUServerBridge.setClient(addr, allowed: true) }
+        pendingApprovalAddr = nil
+      },
+      secondaryButton: .destructive(Text(L("Block"))) {
+        if let addr = pendingApprovalAddr { DSUServerBridge.setClient(addr, allowed: false) }
+        pendingApprovalAddr = nil
+      }
+    )
+  }
+
   /// The server toggle being on is an open session: the background stop leaves it on, and the
   /// return to active restarts the server on the same port. A failed restart shows OFF.
   private func applySceneLifecycle(_ phase: ScenePhase) {
