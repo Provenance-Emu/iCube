@@ -368,6 +368,12 @@ class DolphinBuilder:
                 if cached_sysroot and not Path(cached_sysroot).exists():
                     self._log(f"Stale sysroot in CMakeCache ({cached_sysroot}), clearing cache", "warning")
                     cmake_cache.unlink()
+            # A cache from before the minizip-ng bump holds MZ_SANITIZER=AUTO, which the new
+            # CMakeLists rejects, and failed include probes (HAVE_DIRENT_H) that break its build.
+            # Overriding one option is not enough: reconfigure from scratch.
+            if cmake_cache.exists() and _re.search(r"^MZ_SANITIZER:STRING=AUTO$", cache_text, _re.M):
+                self._log("CMakeCache predates the minizip-ng bump, clearing cache", "warning")
+                cmake_cache.unlink()
 
         # Base optimization flags (common to all platforms)
         # Matches BuildCore.sh aggressive flags
