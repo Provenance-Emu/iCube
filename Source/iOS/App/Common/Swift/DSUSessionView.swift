@@ -238,18 +238,23 @@ extension DSUSessionView {
             set: { if !$0 { showApprovalAlert = false } })
   }
 
+  /// The buttons answer the receiver the alert shows: a second request arriving while it is up
+  /// replaces `pendingApprovalAddr` and is asked about once this alert closes.
   private func approvalAlert() -> Alert {
-    Alert(
-      title: Text(L("Receiver requests input")),
-      message: Text(pendingApprovalAddr ?? ""),
-      primaryButton: .default(Text(L("Allow"))) {
-        if let addr = pendingApprovalAddr { DSUServerBridge.setClient(addr, allowed: true) }
+    let shown = pendingApprovalAddr
+    let answer: (Bool) -> Void = { allowed in
+      if let shown { DSUServerBridge.setClient(shown, allowed: allowed) }
+      if pendingApprovalAddr == shown {
         pendingApprovalAddr = nil
-      },
-      secondaryButton: .destructive(Text(L("Block"))) {
-        if let addr = pendingApprovalAddr { DSUServerBridge.setClient(addr, allowed: false) }
-        pendingApprovalAddr = nil
+      } else if pendingApprovalAddr != nil {
+        DispatchQueue.main.async { showApprovalAlert = true }
       }
+    }
+    return Alert(
+      title: Text(L("Receiver requests input")),
+      message: Text(shown ?? ""),
+      primaryButton: .default(Text(L("Allow"))) { answer(true) },
+      secondaryButton: .destructive(Text(L("Block"))) { answer(false) }
     )
   }
 
