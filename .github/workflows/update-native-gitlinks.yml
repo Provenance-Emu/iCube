@@ -42,6 +42,10 @@ jobs:
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m 'build(deps): refresh tagged native dependencies'
+            # Revyl's cloud build fetches submodules from these pins (lint.yml checks them).
+            python3 Tools/revyl/submodules.py generate
+            git add Tools/revyl/submodules.json
+            git diff --cached --quiet || git commit -m 'build(deps): update Revyl submodule pins'
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
 

@@ -1,0 +1,174 @@
+{
+  "submodules": [
+    {
+      "path": "Externals/FFmpeg-bin",
+      "url": "https://github.com/dolphin-emu/ext-win-ffmpeg.git",
+      "commit": "9bc087fbca36ce5a85eb4fd73f0c73813593e5a2"
+    },
+    {
+      "path": "Externals/Qt",
+      "url": "https://github.com/dolphin-emu/ext-win-qt.git",
+      "commit": "306289108d29a4b31a5460f7b55d28fde7b96d1b"
+    },
+    {
+      "path": "Externals/SDL/SDL",
+      "url": "https://github.com/libsdl-org/SDL.git",
+      "commit": "4efb4a0d95e8187a77f2574d197e6843e483c5bf"
+    },
+    {
+      "path": "Externals/SFML/SFML",
+      "url": "https://github.com/SFML/SFML.git",
+      "commit": "0fa201c969e48ecc253581c5841ce73f44d42f49"
+    },
+    {
+      "path": "Externals/Vulkan-Headers",
+      "url": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+      "commit": "ca4ece43971296ea761ab4d80425b2bdc142db71"
+    },
+    {
+      "path": "Externals/VulkanMemoryAllocator",
+      "url": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git",
+      "commit": "0f1a757da579831283413295cc7f3b47eb521c77"
+    },
+    {
+      "path": "Externals/bzip2/bzip2",
+      "url": "https://github.com/Provenance-Emu/bzip2.git",
+      "commit": "6a8690fc8d26c815e798c588f796eabe9d684cf0"
+    },
+    {
+      "path": "Externals/cpp-ipc/cpp-ipc",
+      "url": "https://github.com/mutouyun/cpp-ipc.git",
+      "commit": "b6cbbc940e25ff898f09a40b107781cef6027b13"
+    },
+    {
+      "path": "Externals/cpp-optparse/cpp-optparse",
+      "url": "https://github.com/weisslj/cpp-optparse.git",
+      "commit": "2265d647232249a53a03b411099863ceca35f0d3"
+    },
+    {
+      "path": "Externals/cubeb/cubeb",
+      "url": "https://github.com/mozilla/cubeb.git",
+      "commit": "54217bca3f3e0cd53c073690a23dd25d83557909"
+    },
+    {
+      "path": "Externals/curl/curl",
+      "url": "https://github.com/curl/curl.git",
+      "commit": "cfbfb65047e85e6b08af65fe9cdbcf68e9ad496a"
+    },
+    {
+      "path": "Externals/enet/enet",
+      "url": "https://github.com/lsalzman/enet.git",
+      "commit": "2662c0de09e36f2a2030ccc2c528a3e4c9e8138a"
+    },
+    {
+      "path": "Externals/fmt/fmt",
+      "url": "https://github.com/Provenance-Emu/fmt.git",
+      "commit": "e70141c2e0888181af2c8fbe07278f432da6d544"
+    },
+    {
+      "path": "Externals/glslang/glslang",
+      "url": "https://github.com/KhronosGroup/glslang.git",
+      "commit": "d1af4663be4afac702c852479b233a93272165b9"
+    },
+    {
+      "path": "Externals/gtest",
+      "url": "https://github.com/google/googletest.git",
+      "commit": "063de7e9578f82b369302001269680b4b1553359"
+    },
+    {
+      "path": "Externals/hidapi/hidapi-src",
+      "url": "https://github.com/libusb/hidapi.git",
+      "commit": "750c87abb03282a237297052b84522e6bb3c0616"
+    },
+    {
+      "path": "Externals/imgui/imgui",
+      "url": "https://github.com/ocornut/imgui.git",
+      "commit": "1ddd7ee13d12cf2663ca175141e38398fab39711"
+    },
+    {
+      "path": "Externals/implot/implot",
+      "url": "https://github.com/epezent/implot.git",
+      "commit": "819f200639455a58b6b3d4156b70e4271aeb2d00"
+    },
+    {
+      "path": "Externals/libadrenotools",
+      "url": "https://github.com/bylaws/libadrenotools.git",
+      "commit": "8fae8ce254dfc1344527e05301e43f37dea2df80"
+    },
+    {
+      "path": "Externals/libspng/libspng",
+      "url": "https://github.com/randy408/libspng.git",
+      "commit": "fb768002d4288590083a476af628e51c3f1d47cd"
+    },
+    {
+      "path": "Externals/libusb/libusb",
+      "url": "https://github.com/libusb/libusb.git",
+      "commit": "87a55632db62c9bdc58cd31d3ccfa673f1bb017f"
+    },
+    {
+      "path": "Externals/lz4/lz4",
+      "url": "https://github.com/lz4/lz4.git",
+      "commit": "aa4647fad575d01a874aaaadcdbe8e6a40e072f5"
+    },
+    {
+      "path": "Externals/mGBA/mgba",
+      "url": "https://github.com/mgba-emu/mgba.git",
+      "commit": "0b40863f64d0940f333fa1c638e75f86f8a26a33"
+    },
+    {
+      "path": "Externals/miniupnpc/miniupnp",
+      "url": "https://github.com/miniupnp/miniupnp.git",
+      "commit": "e1db7c47295d38b2b416c892779dae9afa434016"
+    },
+    {
+      "path": "Externals/minizip-ng/minizip-ng",
+      "url": "https://github.com/zlib-ng/minizip-ng.git",
+      "commit": "7b2387161c542fa9f427352dcdef76097d0d692b"
+    },
+    {
+      "path": "Externals/pugixml/pugixml",
+      "url": "https://github.com/zeux/pugixml.git",
+      "commit": "ee86beb30e4973f5feffe3ce63bfa4fbadf72f38"
+    },
+    {
+      "path": "Externals/rcheevos/rcheevos",
+      "url": "https://github.com/RetroAchievements/rcheevos.git",
+      "commit": "1433173220a7eaede6a9ed7a18e94117be1821e0"
+    },
+    {
+      "path": "Externals/spirv_cross/SPIRV-Cross",
+      "url": "https://github.com/KhronosGroup/SPIRV-Cross.git",
+      "commit": "ebe2aa0cd80f5eb5cd8a605da604cacf72205f3b"
+    },
+    {
+      "path": "Externals/tinygltf/tinygltf",
+      "url": "https://github.com/syoyo/tinygltf.git",
+      "commit": "c5641f2c22d117da7971504591a8f6a41ece488b"
+    },
+    {
+      "path": "Externals/watcher/watcher",
+      "url": "https://github.com/e-dant/watcher.git",
+      "commit": "06f84a1314be18f5e697ebbf28c0fab2d17c9c39"
+    },
+    {
+      "path": "Externals/wil",
+      "url": "https://github.com/microsoft/wil.git",
+      "commit": "cbf677fb0a942557d08fd129f4c106a76247b2ec"
+    },
+    {
+      "path": "Externals/xxhash/xxHash",
+      "url": "https://github.com/Cyan4973/xxHash.git",
+      "commit": "c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0"
+    },
+    {
+      "path": "Externals/zlib-ng/zlib-ng",
+      "url": "https://github.com/zlib-ng/zlib-ng.git",
+      "commit": "88d89eb4d1b399f1c04f4f73de0e1815bbc52b50"
+    },
+    {
+      "path": "Externals/zstd/zstd",
+      "url": "https://github.com/facebook/zstd.git",
+      "commit": "916e8e70b33317d469a41ee837e47317807815c8"
+    }
+  ]
+}

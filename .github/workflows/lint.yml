@@ -207,3 +207,17 @@ jobs:
           fi
           # git ls-files is newline-separated; xargs splits on newlines.
           echo "$files" | xargs clang-format --dry-run -Werror
+
+  submodule-pins:
+    name: Submodule pins (Tools/revyl/submodules.json)
+    runs-on: ubuntu-24.04
+    steps:
+      # No submodules needed: the pins are read from HEAD's gitlinks and .gitmodules.
+      - uses: actions/checkout@v4
+
+      - name: Test the pin tool
+        run: python3 Tools/revyl/test_submodules.py
+
+      # Revyl's cloud build fetches submodules from this file, so it must match HEAD.
+      - name: Check the pins match HEAD
+        run: python3 Tools/revyl/submodules.py check
