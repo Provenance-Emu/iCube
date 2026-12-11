@@ -1,0 +1,188 @@
+name: Dolphin core
+
+# Builds PVlibDolphin (all five slices) from this checkout's sources when they are newer than the
+# pinned release in Tools/core/core-pin.json, and uploads it in the release's layout:
+# PVlibDolphin.xcframework.zip and PVlibDolphin.dSYMs.zip (<sdk>.dSYM). build.yml, testflight.yml
+# and release.yml call it as a job and wait for it with `needs:`; when the sources match the pin
+# (stale == 'false') nothing is built and they unpack the pinned release instead.
+#
+# A build is named after a digest of the core's input trees (fetch_core.py core_key), so while
+# those sources stay unchanged, later runs download the earlier run's artifact instead of building
+# again. The pin is never bumped from here: publish a release from the artifact and bump the pin
+# by hand (Tools/core/publish_core.sh, Source/iOS/BUILDING.md).
+#
+# Callers must grant `actions: read` (to find an earlier run's artifact) on the calling job.
+
+on:
+  workflow_call:
+    inputs:
+      force:
+        description: Build even when the sources match the pin (build.yml's export_core)
+        type: boolean
+        default: false
+    outputs:
+      stale:
+        description: "'true' when the core sources are newer than the pin"
+        value: ${{ jobs.check.outputs.stale }}
+      artifact:
+        description: Name of the artifact holding the core built from these sources
+        value: ${{ jobs.check.outputs.artifact }}
+      run_id:
+        description: The run that holds that artifact (an earlier run, or this one)
+        value: ${{ jobs.check.outputs.reuse_run_id || github.run_id }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    name: Core freshness
+    runs-on: ubuntu-latest
+    outputs:
+      stale: ${{ steps.fresh.outputs.stale }}
+      artifact: PVlibDolphin-core-${{ steps.fresh.outputs.key }}
+      reuse_run_id: ${{ steps.reuse.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare the core sources with the pinned release
+        id: fresh
+        run: python3 Tools/core/fetch_core.py --freshness
+
+      # An unexpired artifact from an earlier run with the same core inputs is the same build.
+      # A forced build (export_core) always builds.
+      - name: Find an earlier build of these sources
+        id: reuse
+        if: steps.fresh.outputs.stale == 'true' && !inputs.force
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: PVlibDolphin-core-${{ steps.fresh.outputs.key }}
+        run: |
+          set -euo pipefail
+          run_id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${NAME}&per_page=20" \
+            --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          if [ -n "$run_id" ]; then
+            echo "::notice::Core sources are newer than the pin; reusing ${NAME} from run ${run_id}."
+          else
+            echo "::notice::Core sources are newer than the pin; building ${NAME} in this run."
+          fi
+          echo "run_id=${run_id}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build PVlibDolphin
+    needs: check
+    if: inputs.force || (needs.check.outputs.stale == 'true' && needs.check.outputs.reuse_run_id == '')
+    # Same runner toggle as build.yml: MACOS_RUNNER_LABELS selects the Mac Studio. Pull requests
+    # from forks ALWAYS run on the hosted runner - never run untrusted fork code self-hosted.
+    runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
+    timeout-minutes: 240
+    env:
+      XCODE_VERSION: '27.2'
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      # Self-hosted only, and FIRST (before checkout): see build.yml.
+      - name: Select Xcode (self-hosted)
+        if: ${{ runner.environment != 'github-hosted' }}
+        env:
+          XCODE_PATH: ${{ vars.XCODE_PATH || '/Applications/Xcode.app' }}
+        run: |
+          set -euo pipefail
+          DEV="$XCODE_PATH/Contents/Developer"
+          if [ ! -d "$DEV" ]; then
+            echo "::error::Xcode not found at $XCODE_PATH on this runner - install it there or set the XCODE_PATH repo variable"
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$DEV" xcodebuild -version | grep -E '^Xcode 27([.]|$)'
+          if ! DEVELOPER_DIR="$DEV" xcodebuild -showComponent MetalToolchain | grep -q 'Status: installed'; then
+            DEVELOPER_DIR="$DEV" xcodebuild -downloadComponent MetalToolchain
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: 'recursive'
+
+      - name: Select Xcode
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: maxim-lobanov/setup-xcode@v1.6.0
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Check core build disk space
+        env:
+          DOL_MIN_FREE_DISK_GB: ${{ vars.DOL_MIN_FREE_DISK_GB || '20' }}
+          CORE_SLICE_COUNT: '5'
+        run: |
+          set -euo pipefail
+          df -h .
+          python3 - <<'PY'
+          import os
+          import shutil
+
+          try:
+              minimum_gib = int(os.environ["DOL_MIN_FREE_DISK_GB"])
+              if minimum_gib <= 0:
+                  raise ValueError("must be positive")
+          except (KeyError, ValueError):
+              print("::error::DOL_MIN_FREE_DISK_GB must be a positive integer (GiB); the default is 20.")
+              raise SystemExit(1)
+
+          minimum_gib = (minimum_gib * int(os.environ["CORE_SLICE_COUNT"]) + 3) // 4
+          workspace = os.environ.get("GITHUB_WORKSPACE", ".")
+          free_bytes = shutil.disk_usage(workspace).free
+          required_bytes = minimum_gib * 1024 ** 3
+          print(f"Core build disk budget: {free_bytes / 1024 ** 3:.2f} GiB free; {minimum_gib} GiB required at {workspace}.")
+          if free_bytes < required_bytes:
+              print("::error::Insufficient runner disk space for the requested core build and app archives. "
+                    "Reclaim approved CI intermediates or increase runner capacity before retrying. "
+                    "The minimum is configurable with the DOL_MIN_FREE_DISK_GB repository variable.")
+              raise SystemExit(1)
+          PY
+
+      - name: Build PVlibDolphin xcframework
+        run: python3 BuildiOSXCFramework.py --platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS MAC_CATALYST --clean
+
+      - name: Package standalone Dolphin core
+        run: |
+          set -euo pipefail
+          for platform in ios tvos mac; do
+            python3 Tools/release-audit/check_device_core.py --platform "$platform"
+          done
+          ditto -c -k --keepParent --norsrc build/xcframework/PVlibDolphin.xcframework "$RUNNER_TEMP/PVlibDolphin.xcframework.zip"
+
+          symbols="$RUNNER_TEMP/PVlibDolphin.dSYMs"
+          mkdir -p "$symbols"
+          for sdk in iphoneos iphonesimulator appletvos appletvsimulator macosx; do
+            matches=(build-"$sdk"-Release/Source/iOS/Library/*.dSYM)
+            [[ ${#matches[@]} == 1 && -d "${matches[0]}" ]]
+            # A UUID can match even when only bundled C libraries have line tables.
+            binary="${matches[0]%.dSYM}"
+            address=$(xcrun nm -n "$binary" | awk '$3 == "__ZN4Core8GetStateERNS_6SystemE" {print "0x" $1}')
+            if [[ -z "$address" ]]; then
+              echo "::error::$sdk has no Core::GetState symbol in $binary"
+              exit 1
+            fi
+            if ! lookup=$(xcrun dwarfdump --lookup "$address" "${matches[0]}" 2>&1) ||
+               ! grep -E "Line info: file '([^']*/)?Core\.cpp', line [1-9][0-9]*" <<< "$lookup"; then
+              echo "::error::$sdk could not resolve Core::GetState at $address to a Core.cpp line"
+              echo "$lookup"
+              exit 1
+            fi
+            ditto "${matches[0]}" "$symbols/$sdk.dSYM"
+          done
+          ditto -c -k --keepParent --norsrc "$symbols" "$RUNNER_TEMP/PVlibDolphin.dSYMs.zip"
+
+      - name: Upload standalone Dolphin core
+        uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: ${{ needs.check.outputs.artifact }}
+          path: |
+            ${{ runner.temp }}/PVlibDolphin.xcframework.zip
+            ${{ runner.temp }}/PVlibDolphin.dSYMs.zip
+          if-no-files-found: error
+          # Later runs reuse this build while the core sources are unchanged (see the check job).
+          retention-days: 90

@@ -51,7 +51,20 @@ permissions:
   contents: read
 
 jobs:
+  # Decides whether the core sources are newer than the pinned release and, if so, builds the
+  # core from them (or reuses an earlier run's build). export_core forces the build and skips
+  # the app.
+  core:
+    uses: ./.github/workflows/core.yml
+    with:
+      force: ${{ inputs.export_core == true }}
+    permissions:
+      contents: read
+      actions: read
+
   build:
+    needs: core
+    if: ${{ !inputs.export_core }}
     # Runner toggle: set the repo variable MACOS_RUNNER_LABELS (JSON array, e.g.
     # ["self-hosted","studio"]) to run this job on the Mac Studio; leave it unset to use
     # GitHub-hosted xcode-27. Pull requests from forks ALWAYS run on the hosted runner -
@@ -59,7 +72,8 @@ jobs:
     runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
 
     env:
-      # Every slice is built up front, so the app's Build Dolphin Core phase skips its rebuild.
+      # The core is in place before the app build (the pinned release, or core.yml's build of
+      # newer sources), so the app's Build Dolphin Core phase skips its rebuild.
       DOL_SKIP_CORE_BUILD: '1'
       # DOL_PBID_ORGANIZATION_IDENTIFIER is NOT overridden here any more. It
       # used to force "me.oatmealdome" on the command line, which outranks
@@ -153,89 +167,22 @@ jobs:
           echo "XCODE_CONFIGURATION_TS=Release (TrollStore)" >> $GITHUB_ENV
           echo "DEB_CONTROL_NAME=control-normal" >> $GITHUB_ENV
       
-      - name: Prepare the released Dolphin core and symbols
-        if: ${{ !inputs.export_core }}
+      # Sources newer than the pin: embed the core core.yml built from them, and its dSYMs.
+      - name: Download the core built from these sources
+        if: needs.core.outputs.stale == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.core.outputs.artifact }}
+          run-id: ${{ needs.core.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/core-build
+
+      - name: Prepare the Dolphin core and symbols
         env:
           GH_TOKEN: ${{ github.token }}
+          DOL_CORE_ARTIFACT_DIR: ${{ needs.core.outputs.stale == 'true' && format('{0}/core-build', runner.temp) || '' }}
         run: bash Tools/release-audit/prepare-release-core.sh
 
-      - name: Check core build disk space
-        if: inputs.export_core
-        env:
-          DOL_MIN_FREE_DISK_GB: ${{ vars.DOL_MIN_FREE_DISK_GB || '20' }}
-          CORE_SLICE_COUNT: '5'
-        run: |
-          set -euo pipefail
-          df -h .
-          python3 - <<'PY'
-          import os
-          import shutil
-
-          try:
-              minimum_gib = int(os.environ["DOL_MIN_FREE_DISK_GB"])
-              if minimum_gib <= 0:
-                  raise ValueError("must be positive")
-          except (KeyError, ValueError):
-              print("::error::DOL_MIN_FREE_DISK_GB must be a positive integer (GiB); the default is 20.")
-              raise SystemExit(1)
-
-          minimum_gib = (minimum_gib * int(os.environ["CORE_SLICE_COUNT"]) + 3) // 4
-          workspace = os.environ.get("GITHUB_WORKSPACE", ".")
-          free_bytes = shutil.disk_usage(workspace).free
-          required_bytes = minimum_gib * 1024 ** 3
-          print(f"Core build disk budget: {free_bytes / 1024 ** 3:.2f} GiB free; {minimum_gib} GiB required at {workspace}.")
-          if free_bytes < required_bytes:
-              print("::error::Insufficient runner disk space for the requested core build and app archives. "
-                    "Reclaim approved CI intermediates or increase runner capacity before retrying. "
-                    "The minimum is configurable with the DOL_MIN_FREE_DISK_GB repository variable.")
-              raise SystemExit(1)
-          PY
-
-      - name: Build PVlibDolphin xcframework
-        if: inputs.export_core
-        run: python3 BuildiOSXCFramework.py --platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS MAC_CATALYST --clean
-
-      - name: Package standalone Dolphin core
-        if: inputs.export_core
-        run: |
-          set -euo pipefail
-          for platform in ios tvos mac; do
-            python3 Tools/release-audit/check_device_core.py --platform "$platform"
-          done
-          ditto -c -k --keepParent --norsrc build/xcframework/PVlibDolphin.xcframework "$RUNNER_TEMP/PVlibDolphin.xcframework.zip"
-
-          symbols="$RUNNER_TEMP/PVlibDolphin.dSYMs"
-          mkdir -p "$symbols"
-          for sdk in iphoneos iphonesimulator appletvos appletvsimulator macosx; do
-            matches=(build-"$sdk"-Release/Source/iOS/Library/*.dSYM)
-            [[ ${#matches[@]} == 1 && -d "${matches[0]}" ]]
-            # A UUID can match even when only bundled C libraries have line tables.
-            binary="${matches[0]%.dSYM}"
-            address=$(xcrun nm -n "$binary" | awk '$3 == "__ZN4Core8GetStateERNS_6SystemE" {print "0x" $1}')
-            if [[ -z "$address" ]]; then
-              echo "::error::$sdk has no Core::GetState symbol in $binary"
-              exit 1
-            fi
-            if ! lookup=$(xcrun dwarfdump --lookup "$address" "${matches[0]}" 2>&1) ||
-               ! grep -E "Line info: file '([^']*/)?Core\.cpp', line [1-9][0-9]*" <<< "$lookup"; then
-              echo "::error::$sdk could not resolve Core::GetState at $address to a Core.cpp line"
-              echo "$lookup"
-              exit 1
-            fi
-            ditto "${matches[0]}" "$symbols/$sdk.dSYM"
-          done
-          ditto -c -k --keepParent --norsrc "$symbols" "$RUNNER_TEMP/PVlibDolphin.dSYMs.zip"
-
-      - name: Upload standalone Dolphin core
-        if: inputs.export_core
-        uses: actions/upload-artifact@v4
-        with:
-          overwrite: true
-          name: PVlibDolphin-xcframework-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/PVlibDolphin.xcframework.zip
-            ${{ runner.temp }}/PVlibDolphin.dSYMs.zip
-          if-no-files-found: error
 
       # Generate the Xcode project from Project.swift. The hand-maintained
       # DolphiniOS.xcodeproj this replaced has been deleted.
@@ -254,7 +201,7 @@ jobs:
       # project.
       #
       # ORDER MATTERS: `tuist generate` resolves the .xcframework binary target
-      # eagerly, so it must run AFTER the PVlibDolphin build above. Reversed, it
+      # eagerly, so it must run AFTER the core is prepared above. Reversed, it
       # fails with "Couldn't find xcframework at .../PVlibDolphin.xcframework".
       - name: Install Tuist
         run: |
@@ -300,7 +247,6 @@ jobs:
           if-no-files-found: warn
 
       - name: Check archived Dolphin binaries against the release symbols
-        if: ${{ !inputs.export_core }}
         run: |
           bash Tools/release-audit/check-sideload-archives.sh
 
@@ -337,7 +283,7 @@ jobs:
       # Skipped on pull requests (they publish nothing); warns and continues without the token,
       # and is continue-on-error so symbol upload can never block the alpha.
       - name: Upload dSYMs to Sentry
-        if: success() && !inputs.export_core && github.event_name != 'pull_request'
+        if: success() && github.event_name != 'pull_request'
         continue-on-error: true
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}

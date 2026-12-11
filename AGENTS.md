@@ -28,7 +28,7 @@ cd Source/iOS/App && make generate   # downloads the pinned core, then tuist gen
 
 Open `Source/iOS/App/iCube.xcworkspace`. Do **not** rely on the root `Readme.md` iOS section alone — use `Source/iOS/BUILDING.md`.
 
-The Dolphin core is not in git. `make core` unpacks the `dolphin-core-<sha>` release named in `Tools/core/core-pin.json` (all five slices, sha256-checked) into `build/xcframework/`. A core built locally is kept there, untracked; `make core CORE_ARGS=--force` restores the pin. To ship a core change, publish a new core release and bump the pin (see "Publishing a new core" in `Source/iOS/BUILDING.md`).
+The Dolphin core is not in git. `make core` unpacks the `dolphin-core-<sha>` release named in `Tools/core/core-pin.json` (all five slices, sha256-checked) into `build/xcframework/`. A core built locally is kept there, untracked; `make core CORE_ARGS=--force` restores the pin. CI checks whether the core sources are newer than the pin (`fetch_core.py --freshness`) and then builds the core from them (`.github/workflows/core.yml`) instead of shipping or testing the older one. To make a new core the pin, publish it with `Tools/core/publish_core.sh <run-id>` (see "Publishing a new core" in `Source/iOS/BUILDING.md`).
 
 ## Validate a small change
 

@@ -41,6 +41,13 @@ LOOSE_GLOB = 'PVlibDolphin-*.framework'
 BUILD_SLICES = ('ios-arm64', 'ios-arm64-simulator', 'tvos-arm64', 'tvos-arm64-simulator')
 # A published core also carries Mac Catalyst.
 PINNED_SLICES = BUILD_SLICES + ('ios-arm64-maccatalyst',)
+# Everything the core's CMake build reads. One list for the freshness check (CI), the dev loop
+# (Tools/dev-loop/icube.py) and prepare-release-core.sh; Provenance's build_slice.py keys its
+# cache on the same paths (DOLPHIN_BUILD_PATHS). A path missing here makes a stale core look fresh.
+CORE_SOURCE_PATHS = ('Source/Core', 'Source/iOS/Library', 'Externals', 'CMake', 'CMakeLists.txt',
+                     'Source/CMakeLists.txt', 'Source/iOS/CMakeLists.txt', 'Data/Sys/ApprovedInis.json',
+                     'BuildiOSXCFramework.py')
+FRESH = 'fresh'
 
 # What build/xcframework holds, relative to the pin.
 MISSING = 'missing'        # no core at all
@@ -63,6 +70,8 @@ def load_pin(path=PIN):
         for key in ('repo', 'tag'):
             if not isinstance(pin[key], str) or not pin[key]:
                 raise KeyError(key)
+        if len(pin['source_commit']) != 40:
+            raise KeyError('source_commit')
         for asset in ('xcframework', 'dsyms'):
             if len(pin[asset]['sha256']) != 64 or not pin[asset]['asset']:
                 raise KeyError(asset)
@@ -320,6 +329,68 @@ def run(pin, dest=DEST, force=False, strict=False, fetch=download, required=PINN
     return CURRENT
 
 
+def git(*arguments, root=ROOT, check=True):
+    result = subprocess.run(['git', '-C', str(root), *arguments], capture_output=True, text=True)
+    if check and result.returncode:
+        raise CoreError(f'git {" ".join(arguments)}: {result.stderr.strip()}')
+    return result
+
+
+def freshness(pin, root=ROOT, worktree=False):
+    """(FRESH or STALE, changed paths): do the core's sources at HEAD match the pinned build's?
+
+    Compares the trees of HEAD and pin['source_commit'] under CORE_SOURCE_PATHS, so it needs no
+    submodule checkout (a bumped gitlink counts as a change). worktree adds uncommitted and
+    untracked files (local use). A commit that cannot be found, even after fetching it, is
+    reported STALE: an unknown base must never pass as fresh.
+    """
+    commit = pin['source_commit']
+    if git('cat-file', '-e', f'{commit}^{{commit}}', root=root, check=False).returncode:
+        git('fetch', '--quiet', '--depth=1', 'origin', commit, root=root, check=False)
+        if git('cat-file', '-e', f'{commit}^{{commit}}', root=root, check=False).returncode:
+            return STALE, [f'(pinned source commit {commit} is not available)']
+    changed = git('diff', '--name-only', commit, 'HEAD', '--', *CORE_SOURCE_PATHS, root=root).stdout.split()
+    if worktree:
+        changed += git('diff', '--name-only', commit, '--', *CORE_SOURCE_PATHS, root=root).stdout.split()
+        changed += git('ls-files', '--others', '--exclude-standard', '--', *CORE_SOURCE_PATHS,
+                       root=root).stdout.split()
+    changed = sorted(set(changed))
+    return (STALE if changed else FRESH), changed
+
+
+def core_key(root=ROOT):
+    """A digest of HEAD's core input trees: names a CI core build so later runs can reuse it."""
+    digest = hashlib.sha256()
+    for path in CORE_SOURCE_PATHS:
+        result = git('rev-parse', f'HEAD:{path}', root=root, check=False)
+        digest.update(f'{path}={result.stdout.strip() if result.returncode == 0 else "-"}\n'.encode())
+    return digest.hexdigest()
+
+
+def report_freshness(pin, worktree=False):
+    state, changed = freshness(pin, worktree=worktree)
+    print(state)
+    if changed:
+        say(f'core sources differ from {pin["tag"]} (built from {pin["source_commit"][:10]}):')
+        for path in changed[:20]:
+            say(f'  {path}')
+        if len(changed) > 20:
+            say(f'  ... and {len(changed) - 20} more')
+    output = os.environ.get('GITHUB_OUTPUT')
+    if output:
+        with open(output, 'a') as handle:
+            handle.write(f'stale={"true" if state == STALE else "false"}\nkey={core_key()[:16]}\n')
+
+
+def install_archive(archive, dest=DEST):
+    """Install a core zip built in CI (same layout as the release asset) in place of the pin."""
+    digest = file_hash(archive)
+    with install_lock(dest):
+        unpack({'repo': 'local', 'tag': f'ci-build-{digest[:12]}', 'xcframework': {'sha256': digest}},
+               archive, dest)
+    say(f'installed the CI-built core {archive} (sha256 {digest}) into {dest}')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     mode = parser.add_mutually_exclusive_group()
@@ -332,6 +403,13 @@ def main(argv=None):
                       help='print one pin value (tag, repo, xcframework.sha256, dsyms.sha256, ...)')
     mode.add_argument('--download', metavar='ASSET', choices=('xcframework', 'dsyms'),
                       help='download and verify one pinned asset, then print its cached path')
+    mode.add_argument('--freshness', action='store_true',
+                      help='print fresh/stale: whether HEAD\'s core sources match the pinned build '
+                           '(also writes stale= and key= to $GITHUB_OUTPUT)')
+    mode.add_argument('--install-archive', metavar='ZIP', type=Path,
+                      help='install a CI-built PVlibDolphin.xcframework.zip instead of the pin')
+    parser.add_argument('--worktree', action='store_true',
+                        help='with --freshness, also count uncommitted and untracked changes')
     parser.add_argument('--dest', type=Path, default=DEST, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
@@ -345,6 +423,10 @@ def main(argv=None):
             print(ensure_asset(pin, args.download))
         elif args.status:
             print(classify(pin, args.dest, verify=True))
+        elif args.freshness:
+            report_freshness(pin, worktree=args.worktree)
+        elif args.install_archive:
+            install_archive(args.install_archive, args.dest)
         else:
             run(pin, args.dest, force=args.force, strict=args.strict)
     except (CoreError, KeyError, TypeError) as error:

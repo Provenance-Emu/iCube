@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for fetch_core.py. macOS only (the script unpacks with ditto)."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -196,6 +197,132 @@ class FetchCoreTests(unittest.TestCase):
         message = ' '.join(call.args[0] for call in said.call_args_list)
         self.assertIn('ios-arm64-simulator', message)
         self.assertIn('tvos-arm64-simulator', message)
+
+
+def git(root, *arguments):
+    return subprocess.run(['git', '-C', str(root), *arguments], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def commit_all(root, message='change'):
+    git(root, 'add', '-A')
+    git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', message)
+    return git(root, 'rev-parse', 'HEAD')
+
+
+class FreshnessTests(unittest.TestCase):
+    """The CI check that decides between the pinned core and a rebuild from source."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        git(self.root, 'init', '-q')
+        for path in core.CORE_SOURCE_PATHS:
+            target = self.root / path
+            if Path(path).suffix:   # a file such as CMakeLists.txt or ApprovedInis.json
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('original\n')
+            else:
+                target.mkdir(parents=True, exist_ok=True)
+                (target / 'file.cpp').write_text('original\n')
+        (self.root / 'Source/iOS/App').mkdir(parents=True)
+        (self.root / 'Source/iOS/App/View.swift').write_text('app\n')
+        self.pin = {'tag': 'dolphin-core-test', 'source_commit': commit_all(self.root, 'pinned core')}
+
+    def state(self, **kwargs):
+        return core.freshness(self.pin, root=self.root, **kwargs)[0]
+
+    def test_unchanged_sources_are_fresh(self):
+        self.assertEqual(self.state(), core.FRESH)
+
+    def test_app_only_changes_stay_fresh(self):
+        (self.root / 'Source/iOS/App/View.swift').write_text('changed\n')
+        commit_all(self.root)
+        self.assertEqual(self.state(), core.FRESH)
+
+    def test_a_commit_under_any_core_path_is_stale(self):
+        for path in core.CORE_SOURCE_PATHS:
+            with self.subTest(path=path):
+                git(self.root, 'reset', '-q', '--hard', self.pin['source_commit'])
+                target = self.root / path
+                (target if Path(path).suffix else target / 'file.cpp').write_text(f'changed {path}\n')
+                commit_all(self.root)
+                state, changed = core.freshness(self.pin, root=self.root)
+                self.assertEqual(state, core.STALE)
+                self.assertTrue(changed and changed[0].startswith(path), changed)
+
+    def test_a_bumped_submodule_gitlink_is_stale_without_a_submodule_checkout(self):
+        git(self.root, 'update-index', '--add', '--cacheinfo', f'160000,{"1" * 40},Externals/lib')
+        git(self.root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'add')
+        self.pin['source_commit'] = git(self.root, 'rev-parse', 'HEAD')
+        git(self.root, 'update-index', '--cacheinfo', f'160000,{"2" * 40},Externals/lib')
+        git(self.root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'bump')
+        self.assertEqual(self.state(), core.STALE)
+
+    def test_an_unknown_pinned_commit_is_stale_never_fresh(self):
+        self.pin['source_commit'] = '3' * 40
+        state, changed = core.freshness(self.pin, root=self.root)
+        self.assertEqual(state, core.STALE)
+        self.assertIn('not available', changed[0])
+
+    def test_uncommitted_edits_count_only_for_the_worktree_check(self):
+        (self.root / 'Source/Core/file.cpp').write_text('edited\n')
+        (self.root / 'Source/Core/new.cpp').write_text('new\n')
+        self.assertEqual(self.state(), core.FRESH)
+        state, changed = core.freshness(self.pin, root=self.root, worktree=True)
+        self.assertEqual(state, core.STALE)
+        self.assertEqual(changed, ['Source/Core/file.cpp', 'Source/Core/new.cpp'])
+
+
+@unittest.skipUnless(shutil.which('ditto'), 'needs macOS ditto')
+class PrepareReleaseCoreTests(unittest.TestCase):
+    """prepare-release-core.sh on a checkout whose core sources are newer than the pin."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        repo = Path(core.__file__).resolve().parents[2]
+        for path in ('Tools/core/fetch_core.py', 'Tools/release-audit/prepare-release-core.sh'):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(repo / path, self.root / path)
+        (self.root / 'Source/Core').mkdir(parents=True)
+        (self.root / 'Source/Core/Core.cpp').write_text('original\n')
+        git(self.root, 'init', '-q')
+        source = commit_all(self.root, 'pinned core')
+        pin = json.loads((repo / 'Tools/core/core-pin.json').read_text())
+        pin['source_commit'] = source
+        (self.root / 'Tools/core/core-pin.json').write_text(json.dumps(pin))
+        (self.root / 'Source/Core/Core.cpp').write_text('newer than the pin\n')
+        commit_all(self.root, 'core change')
+        self.env = dict(os.environ, RUNNER_TEMP=str(self.root / 'tmp'), GITHUB_ENV=str(self.root / 'env'))
+        self.env.pop('GITHUB_OUTPUT', None)
+        (self.root / 'tmp').mkdir()
+
+    def prepare(self, **env):
+        return subprocess.run(['bash', 'Tools/release-audit/prepare-release-core.sh'], cwd=self.root,
+                              env=dict(self.env, **env), capture_output=True, text=True)
+
+    def test_stale_sources_without_a_core_build_fail_instead_of_shipping_the_pin(self):
+        result = self.prepare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('newer than', result.stdout + result.stderr)
+        self.assertFalse((self.root / 'build/xcframework').exists())
+
+    def test_stale_sources_take_the_core_built_from_them(self):
+        artifact = self.root / 'artifact'
+        archive = make_archive(artifact, payload=b'rebuilt')
+        symbols = artifact / 'PVlibDolphin.dSYMs'
+        (symbols / 'iphoneos.dSYM').mkdir(parents=True)
+        subprocess.run(['ditto', '-c', '-k', '--keepParent', str(symbols),
+                        str(artifact / 'PVlibDolphin.dSYMs.zip')], check=True)
+        self.assertEqual(archive, artifact / 'PVlibDolphin.xcframework.zip')
+        result = self.prepare(DOL_CORE_ARTIFACT_DIR=str(artifact))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        binary = self.root / 'build/xcframework/PVlibDolphin-ios.framework/PVlibDolphin-ios'
+        self.assertTrue(binary.read_bytes().startswith(b'rebuilt'))
+        env = dict(line.split('=', 1) for line in (self.root / 'env').read_text().splitlines())
+        self.assertEqual(env['DOL_CORE_SOURCE'], 'ci-build')
+        self.assertTrue(Path(env['DOL_RELEASE_SYMBOLS'], 'iphoneos.dSYM').is_dir())
 
 
 class PinTests(unittest.TestCase):
