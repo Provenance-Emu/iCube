@@ -221,3 +221,12 @@ jobs:
       # Revyl's cloud build fetches submodules from this file, so it must match HEAD.
       - name: Check the pins match HEAD
         run: python3 Tools/revyl/submodules.py check
+
+      # Revyl's cloud build installs Tuist through this script; keep it on the version CI uses.
+      - name: Check the Revyl Tuist pin matches CI
+        run: |
+          set -euo pipefail
+          ci=$(sed -n "s/^ *TUIST_VERSION: *'\(.*\)'.*/\1/p" .github/workflows/tests.yml)
+          revyl=$(sed -n 's/^TUIST_VERSION=//p' Tools/revyl/install_tuist.sh)
+          echo "tests.yml: $ci, install_tuist.sh: $revyl"
+          [ -n "$ci" ] && [ "$ci" = "$revyl" ]

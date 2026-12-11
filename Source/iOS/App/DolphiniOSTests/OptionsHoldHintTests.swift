@@ -14,10 +14,17 @@ final class OptionsHoldHintTests: XCTestCase {
     XCTAssertEqual(hint.release(held: tap, learned: false), .none)
   }
 
-  func test_aHoldMeansThePlayerKnows() {
+  func test_aHoldOnItsOwnLearnsNothing() {
+    // The hold may still be refused (controller-connect grace) or run on to the exit hold.
     var hint = OptionsHoldHint()
-    XCTAssertEqual(hint.release(held: hold, learned: false), .learned)
-    XCTAssertEqual(hint.release(held: hold, learned: true), .none)
+    XCTAssertEqual(hint.release(held: hold, learned: false), .none)
+    XCTAssertEqual(hint.release(held: tap, learned: false), .show)
+  }
+
+  func test_aHoldThatOpensTheMenuMeansThePlayerKnows() {
+    let hint = OptionsHoldHint()
+    XCTAssertEqual(hint.menuOpened(learned: false), .learned)
+    XCTAssertEqual(hint.menuOpened(learned: true), .none)
   }
 
   func test_noHintOnceLearned() {
@@ -25,9 +32,10 @@ final class OptionsHoldHintTests: XCTestCase {
     XCTAssertEqual(hint.release(held: tap, learned: true), .none)
   }
 
-  func test_aHoldAfterTheHintStillCountsAsLearned() {
+  func test_aHoldAfterTheHintNeitherRepeatsNorLearnsIt() {
     var hint = OptionsHoldHint()
     XCTAssertEqual(hint.release(held: tap, learned: false), .show)
-    XCTAssertEqual(hint.release(held: hold, learned: false), .learned)
+    XCTAssertEqual(hint.release(held: hold, learned: false), .none)
+    XCTAssertEqual(hint.menuOpened(learned: false), .learned)
   }
 }

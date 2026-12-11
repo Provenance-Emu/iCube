@@ -13,18 +13,24 @@ build:
                     # (minus the Windows-only binaries) and the pinned prebuilt core.
                     - python3 ../../../Tools/revyl/submodules.py fetch --skip Externals/Qt --skip Externals/FFmpeg-bin
                     - python3 ../../../Tools/core/fetch_core.py
-                    - "export PATH=$HOME/.local/bin:$PATH; command -v mise >/dev/null || curl -fsSL https://mise.run | sh; mise use -g tuist@4.200.0 && mise exec tuist@4.200.0 -- tuist install && mise exec tuist@4.200.0 -- tuist generate --no-open"
+                    - "tuist=$(../../../Tools/revyl/install_tuist.sh) && \"$tuist\" install && \"$tuist\" generate --no-open"
                 build_commands:
                     - xcodebuild build -workspace iCube.xcworkspace -scheme 'iCube (UI)' -configuration 'Debug (Non-Jailbroken)' -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 EXCLUDED_ARCHS=x86_64 -derivedDataPath build-Xcode-ios CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
                 output_path: build-Xcode-ios/Build/Products/Debug (Non-Jailbroken)-iphonesimulator/iCube.app
                 timeout_seconds: 3600
 pr_review:
     enabled: true
-    # The app links the pinned prebuilt core, so core-only changes would not show on the device.
+    # The app links the pinned prebuilt core, so a core source change shows on the device once
+    # the pin moves (Tools/core). The app still compiles against Source/Core headers and Externals.
     triggers:
         paths:
             - Source/iOS/**
+            - Source/Core/**/*.h
+            - Externals/**
+            - "!Externals/Qt/**"
+            - "!Externals/FFmpeg-bin/**"
             - Data/**
+            - Tools/core/**
             - Tools/revyl/**
         drafts: false
     build:

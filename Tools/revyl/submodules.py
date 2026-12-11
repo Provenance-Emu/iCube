@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -109,23 +111,64 @@ def cmd_check(root: Path) -> int:
     return 1
 
 
+# Prefix of the private staging directory each fetch checks out into, beside its target.
+STAGING_PREFIX = ".fetching-"
+
+
 def is_populated(directory: Path) -> bool:
-    return directory.is_dir() and any(directory.iterdir())
+    """True when the directory holds checked-out files, not just git metadata."""
+    return directory.is_dir() and any(child.name != ".git" for child in directory.iterdir())
+
+
+def resolve_inside(root: Path, relative: str) -> Path:
+    """The manifest path under root; refuses one that leaves the checkout (.., absolute, symlinks)."""
+    real_root = root.resolve()
+    target = (root / relative).resolve()
+    if target == real_root or real_root not in target.parents:
+        raise RuntimeError(f"{relative}: resolves to {target}, outside {real_root}")
+    return target
+
+
+def clear_empty_target(target: Path) -> None:
+    """Removes an unpopulated target (empty, or holding only a .git left by an older version of this
+    script) so the staged checkout can take its place. Anything else in it stops the fetch."""
+    if not target.exists():
+        return
+    for child in target.iterdir():
+        if child.name != ".git":
+            raise RuntimeError(f"{target}: {child.name} appeared while fetching; not replacing it")
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    target.rmdir()
 
 
 def fetch_one(root: Path, entry: dict) -> str:
-    target = root / entry["path"]
+    target = resolve_inside(root, entry["path"])
     if is_populated(target):
         return f"kept    {entry['path']} (not empty)"
-    target.mkdir(parents=True, exist_ok=True)
-    git(["init", "-q"], target)
-    git(["remote", "add", "origin", entry["url"]], target)
-    # Fetch the pinned commit itself: GitHub serves any reachable commit by id.
-    git(["fetch", "-q", "--depth", "1", "origin", entry["commit"]], target)
-    git(["checkout", "-q", "--detach", "FETCH_HEAD"], target)
-    head = git(["rev-parse", "HEAD"], target).strip()
-    if head != entry["commit"]:
-        raise RuntimeError(f"{entry['path']}: checked out {head}, expected {entry['commit']}")
+    # Check out into a staging directory of its own beside the target and move it into place only
+    # once it is the pinned commit, so a failed or interrupted fetch never leaves a half-made
+    # submodule that a rerun would mistake for a finished one. mkdtemp makes a new directory, so the
+    # fetch never deletes anything it did not create.
+    staging = Path(tempfile.mkdtemp(prefix=f".{target.name}{STAGING_PREFIX}", dir=target.parent))
+    try:
+        git(["init", "-q"], staging)
+        git(["remote", "add", "origin", entry["url"]], staging)
+        # Fetch the pinned commit itself: GitHub serves any reachable commit by id.
+        git(["fetch", "-q", "--depth", "1", "origin", entry["commit"]], staging)
+        git(["checkout", "-q", "--detach", "FETCH_HEAD"], staging)
+        head = git(["rev-parse", "HEAD"], staging).strip()
+        if head != entry["commit"]:
+            raise RuntimeError(f"{entry['path']}: checked out {head}, expected {entry['commit']}")
+        if is_populated(target):
+            # Something filled the directory during the fetch: keep it.
+            return f"kept    {entry['path']} (filled while fetching)"
+        clear_empty_target(target)
+        staging.rename(target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return f"fetched {entry['path']} @ {entry['commit'][:10]}"
 
 
@@ -139,7 +182,7 @@ def cmd_fetch(root: Path, skip: list[str], jobs: int) -> int:
         for future, entry in futures.items():
             try:
                 print(future.result(), flush=True)
-            except (subprocess.CalledProcessError, RuntimeError) as error:
+            except (subprocess.CalledProcessError, RuntimeError, OSError) as error:
                 failures += 1
                 detail = getattr(error, "stderr", "") or str(error)
                 print(f"FAILED  {entry['path']}: {detail.strip()}", file=sys.stderr, flush=True)

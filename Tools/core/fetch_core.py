@@ -48,8 +48,17 @@ PINNED_SLICES = BUILD_SLICES + ('ios-arm64-maccatalyst',)
 # cache on the same paths (DOLPHIN_BUILD_PATHS). A path missing here makes a stale core look fresh.
 CORE_SOURCE_PATHS = ('Source/Core', 'Source/iOS/Library', 'Externals', 'CMake', 'CMakeLists.txt',
                      'Source/CMakeLists.txt', 'Source/iOS/CMakeLists.txt', 'Data/Sys/ApprovedInis.json',
-                     'BuildiOSXCFramework.py')
+                     'BuildiOSXCFramework.py',
+                     # BuildiOSXCFramework.py compiles with this profile whenever it exists.
+                     'pgo/icube.profdata')
+# Inputs that change how CI builds the core without changing its sources: core.yml holds the build
+# recipe and the Xcode version CI selects. They name a CI build (core_key), so a toolchain or recipe
+# change rebuilds instead of reusing an older artifact, but they do not make the pin stale.
+CORE_BUILD_RECIPE_PATHS = ('.github/workflows/core.yml',)
 FRESH = 'fresh'
+# core.yml names a CI core build BUILD_NAME_PREFIX + the first BUILD_KEY_LENGTH hex digits of core_key.
+BUILD_NAME_PREFIX = 'PVlibDolphin-core-'
+BUILD_KEY_LENGTH = 16
 
 # What build/xcframework holds, relative to the pin.
 MISSING = 'missing'        # no core at all
@@ -385,13 +394,20 @@ def freshness(pin, root=ROOT, worktree=False):
     return (STALE if changed else FRESH), changed
 
 
-def core_key(root=ROOT):
-    """A digest of HEAD's core input trees: names a CI core build so later runs can reuse it."""
+def core_key(root=ROOT, rev='HEAD'):
+    """A digest of rev's core inputs and CI build recipe: names a CI core build for reuse."""
     digest = hashlib.sha256()
-    for path in CORE_SOURCE_PATHS:
-        result = git('rev-parse', f'HEAD:{path}', root=root, check=False)
+    for path in CORE_SOURCE_PATHS + CORE_BUILD_RECIPE_PATHS:
+        result = git('rev-parse', f'{rev}:{path}', root=root, check=False)
         digest.update(f'{path}={result.stdout.strip() if result.returncode == 0 else "-"}\n'.encode())
     return digest.hexdigest()
+
+
+def build_name(root=ROOT, rev='HEAD'):
+    """The artifact name core.yml gives a core built from rev's inputs."""
+    if git('cat-file', '-e', f'{rev}^{{commit}}', root=root, check=False).returncode:
+        raise CoreError(f'{rev} is not a commit in this checkout (git fetch origin {rev})')
+    return f'{BUILD_NAME_PREFIX}{core_key(root, rev)[:BUILD_KEY_LENGTH]}'
 
 
 def report_freshness(pin, worktree=False):
@@ -406,7 +422,7 @@ def report_freshness(pin, worktree=False):
     output = os.environ.get('GITHUB_OUTPUT')
     if output:
         with open(output, 'a') as handle:
-            handle.write(f'stale={"true" if state == STALE else "false"}\nkey={core_key()[:16]}\n')
+            handle.write(f'stale={"true" if state == STALE else "false"}\nkey={core_key()[:BUILD_KEY_LENGTH]}\n')
 
 
 def install_archive(archive, dest=DEST):
@@ -435,6 +451,8 @@ def main(argv=None):
                            '(also writes stale= and key= to $GITHUB_OUTPUT)')
     mode.add_argument('--install-archive', metavar='ZIP', type=Path,
                       help='install a CI-built PVlibDolphin.xcframework.zip instead of the pin')
+    mode.add_argument('--build-name', metavar='REV',
+                      help='print the artifact name core.yml gives a core built from REV (publish_core.sh)')
     parser.add_argument('--worktree', action='store_true',
                         help='with --freshness, also count uncommitted and untracked changes')
     parser.add_argument('--dest', type=Path, default=DEST, help=argparse.SUPPRESS)
@@ -450,6 +468,8 @@ def main(argv=None):
             print(ensure_asset(pin, args.download))
         elif args.status:
             print(classify(pin, args.dest, verify=True))
+        elif args.build_name:
+            print(build_name(rev=args.build_name))
         elif args.freshness:
             report_freshness(pin, worktree=args.worktree)
         elif args.install_archive:

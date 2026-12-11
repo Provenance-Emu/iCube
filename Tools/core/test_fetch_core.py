@@ -278,6 +278,43 @@ class FreshnessTests(unittest.TestCase):
         commit_all(self.root)
         self.assertEqual(self.state(), core.FRESH)
 
+    def test_a_profile_only_change_is_stale(self):
+        (self.root / 'pgo/icube.profdata').write_text('new profile\n')
+        commit_all(self.root)
+        self.assertEqual(core.freshness(self.pin, root=self.root), (core.STALE, ['pgo/icube.profdata']))
+
+    def test_a_build_recipe_change_renames_the_build_but_keeps_the_pin_fresh(self):
+        recipe = self.root / core.CORE_BUILD_RECIPE_PATHS[0]
+        recipe.parent.mkdir(parents=True, exist_ok=True)
+        recipe.write_text("XCODE_VERSION: '27.2'\n")
+        commit_all(self.root)
+        before = core.core_key(root=self.root)
+        recipe.write_text("XCODE_VERSION: '27.3'\n")
+        commit_all(self.root)
+        self.assertNotEqual(core.core_key(root=self.root), before)
+        self.assertEqual(self.state(), core.FRESH)
+
+    def test_the_build_name_is_stable_for_unchanged_inputs(self):
+        before = core.core_key(root=self.root)
+        (self.root / 'Source/iOS/App/View.swift').write_text('changed\n')
+        commit_all(self.root)
+        self.assertEqual(core.core_key(root=self.root), before)
+
+    def test_build_name_names_any_commits_inputs(self):
+        pinned = self.pin['source_commit']
+        name = core.build_name(root=self.root, rev=pinned)
+        self.assertEqual(name, core.BUILD_NAME_PREFIX + core.core_key(root=self.root)[:core.BUILD_KEY_LENGTH])
+        (self.root / 'Source/Core/file.cpp').write_text('changed\n')
+        commit_all(self.root)
+        # A later commit with other core inputs has another name; the pinned commit keeps its own,
+        # which is how publish_core.sh finds the build a reusing run points at.
+        self.assertNotEqual(core.build_name(root=self.root), name)
+        self.assertEqual(core.build_name(root=self.root, rev=pinned), name)
+
+    def test_build_name_refuses_an_unknown_commit(self):
+        with self.assertRaises(core.CoreError):
+            core.build_name(root=self.root, rev='1' * 40)
+
     def test_a_commit_under_any_core_path_is_stale(self):
         for path in core.CORE_SOURCE_PATHS:
             with self.subTest(path=path):
