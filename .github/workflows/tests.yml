@@ -127,6 +127,11 @@ jobs:
           python3 -m unittest Project/Scripts/test_check_design_tokens.py
           python3 Project/Scripts/check_design_tokens.py --check
 
+      # The build's Core.strings merge must keep the app-only strings and their layout as they are.
+      - name: Test the Core.strings merge
+        working-directory: Source/iOS/App
+        run: python3 -m unittest Project/Scripts/test_update_core_strings.py
+
       # Every L("...") key must exist in en.lproj/Core.strings. Add missing keys as
       # identity entries (`"key" = "key";`) to en and ja Core.strings; the "Update Core
       # Strings" build pre-script preserves them. Shells out to plutil, so macOS-only.
