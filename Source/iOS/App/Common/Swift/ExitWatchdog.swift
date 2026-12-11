@@ -1,0 +1,79 @@
+// Copyright 2026 iCube Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import UIKit
+
+/// The way out of a game that will not stop.
+///
+/// Leaving a game waits for the core to tear down: the session ends on
+/// `DOLEmulationDidEndNotification`. A core whose CPU thread is wedged, typically a boot that hung,
+/// never gets there, and Dolphin cannot boot again in the same process. So once the user has asked to
+/// leave, `timeout` without the session ending offers to close iCube. It is offered, not forced: a
+/// slow save can still finish, and Keep Waiting starts the wait again.
+@MainActor
+final class ExitWatchdog {
+  static let shared = ExitWatchdog()
+
+  /// Longer than a normal Save & Quit, shorter than anyone waits before force-quitting.
+  static let timeout: Duration = .seconds(8)
+
+  private var pending: Task<Void, Never>?
+  private var alert: UIAlertController?
+  private var sessionEndToken: UUID?
+
+  /// The user asked to leave the running game. Does nothing when no game session is active.
+  func arm() {
+    guard EmulationState.shared.isActive else { return }
+    if sessionEndToken == nil {
+      sessionEndToken = EmulationState.shared.addTransitionHandler { [weak self] active in
+        if !active { self?.disarm() }
+      }
+    }
+    pending?.cancel()
+    pending = Task { [weak self] in
+      try? await Task.sleep(for: Self.timeout)
+      guard !Task.isCancelled else { return }
+      self?.offerToClose()
+    }
+  }
+
+  /// The game ended, or a prompt handed the decision back to the user.
+  func disarm() {
+    pending?.cancel()
+    pending = nil
+    alert?.dismiss(animated: true)
+    alert = nil
+  }
+
+  private func offerToClose() {
+    pending = nil
+    guard EmulationState.shared.isActive, alert == nil, let host = Self.topViewController() else { return }
+    NSLog("[UserStop] the game did not stop within %d s; offering to close iCube",
+          Int(Self.timeout.components.seconds))
+    let alert = UIAlertController(
+      title: L("Game Not Responding"),
+      message: L("The game didn't stop. Close iCube to get back to your library. Nothing more will be saved."),
+      preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: L("Keep Waiting"), style: .cancel) { [weak self] _ in
+      self?.alert = nil
+      self?.arm()
+    })
+    alert.addAction(UIAlertAction(title: L("Close iCube"), style: .destructive) { _ in
+      NSLog("[UserStop] closing iCube: the game never stopped")
+      // exit() runs ExitWithoutStaticDestructors (DolphinCoreService), which gives the final writes a
+      // deadline and then _exits, so a wedged core cannot hold the process open.
+      exit(0)
+    })
+    host.present(alert, animated: true)
+    self.alert = alert
+  }
+
+  private static func topViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+    guard let window = scene?.windows.first(where: { $0.isKeyWindow }) ?? scene?.windows.first,
+          var top = window.rootViewController else { return nil }
+    while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+    return top
+  }
+}

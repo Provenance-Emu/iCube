@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <queue>
@@ -65,6 +66,11 @@ public:
 
   // Enable or Disable Stepping.
   void SetStepping(bool stepping);
+  // iCube: SetStepping(true) that waits at most idle_timeout for the CPU thread to go idle.
+  // Returns false on timeout: the CPU is told to step and stops at its next check, but it may
+  // still be running, so the adjacent systems (GPU, audio) are left running too. A host-side
+  // pause must not hang the caller (often the UI thread) when the CPU thread is wedged.
+  bool SetStepping(bool stepping, std::chrono::milliseconds idle_timeout);
 
   // Breakpoint activation for system threads. Similar to SetStepping(true).
   // NOTE: Unlike SetStepping, this does NOT synchronize with the CPU Thread

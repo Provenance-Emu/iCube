@@ -80,6 +80,7 @@ void Reset();
 #import "LocalizationUtil.h"
 #import "MainSceneCoordinator.h"
 #import "TVControllerMappingBridge.h"
+#import "TVEmulationBridge.h"
 #import "iCube-Swift.h"
 
 #import "ICubeLog.h"
@@ -2526,6 +2527,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     // the live stream on the host queue and safely ignores shutdown/null streams.
     ICubeUpdateAudioVolumeAsync();
 
+    [TVEmulationBridge markCurrentSessionStarted];
     [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidStartNotification
                                                         object:self
                                                       userInfo:bootInfo];
@@ -2557,6 +2559,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   }
 
   _ICubeDumpPerfSettings("EXIT");
+  NSLog(@"[UserStop] emulation ended (boot accepted: %d)", bootAccepted);
 
   callbackHandle.reset();
 

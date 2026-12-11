@@ -6140,3 +6140,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Lights the room around a built-in TV with colors from the picture." = "画面の色で内蔵テレビの周りを照らします。";
 
 "Preview TV bezels, reflections and room lighting over the paused game." = "ゲームを一時停止したままテレビのベゼル、反射、ルームライトをプレビューします。";
+"Game Not Responding" = "Game Not Responding";
+"The game didn't stop. Close iCube to get back to your library. Nothing more will be saved." = "The game didn't stop. Close iCube to get back to your library. Nothing more will be saved.";
+"Keep Waiting" = "Keep Waiting";
+"Close iCube" = "Close iCube";
+"Still starting…" = "Still starting…";
+"Open the menu to quit." = "Open the menu to quit.";

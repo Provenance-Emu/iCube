@@ -62,6 +62,12 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 + (void)stopWithoutSaving;
 + (BOOL)stopWithoutSavingForUserExpectedSessionIdentifier:(uint64_t)session
     NS_SWIFT_NAME(stopWithoutSavingForUser(expectedSessionIdentifier:));
+/// Frames presented since the app launched (unique and repeated). Monotonic: callers diff reads.
++ (uint64_t)presentedFrameCount;
+/// Called when the current boot reaches Running (DOLEmulationDidStartNotification).
++ (void)markCurrentSessionStarted;
+/// Whether `session`'s boot reached Running. False for a boot still starting or stuck before it.
++ (BOOL)hasSessionStarted:(uint64_t)session NS_SWIFT_NAME(hasSessionStarted(_:));
 + (BOOL)isRunning;
 + (void)pause;
 + (void)resume;

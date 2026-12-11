@@ -9,6 +9,7 @@
 
 #include "AudioCommon/AudioCommon.h"
 #include "Common/Event.h"
+#include "Common/Logging/Log.h"
 #include "Common/Thread.h"
 #include "Common/Timer.h"
 #include "Core/CPUThreadConfigCallback.h"
@@ -300,6 +301,11 @@ bool CPUManager::SetStateLocked(State s)
 
 void CPUManager::SetStepping(bool stepping)
 {
+  SetStepping(stepping, std::chrono::milliseconds::max());
+}
+
+bool CPUManager::SetStepping(bool stepping, std::chrono::milliseconds idle_timeout)
+{
   std::lock_guard stepping_lock(m_stepping_lock);
   std::unique_lock state_lock(m_state_change_lock);
 
@@ -309,8 +315,17 @@ void CPUManager::SetStepping(bool stepping)
 
     if (!Core::IsCPUThread())
     {
-      while (m_state_cpu_thread_active)
-        m_state_cpu_idle_cvar.wait(state_lock);
+      const auto idle = [this] { return !m_state_cpu_thread_active; };
+      if (idle_timeout == std::chrono::milliseconds::max())
+      {
+        m_state_cpu_idle_cvar.wait(state_lock, idle);
+      }
+      else if (!m_state_cpu_idle_cvar.wait_for(state_lock, idle_timeout, idle))
+      {
+        WARN_LOG_FMT(POWERPC, "CPU thread did not go idle within {} ms; stepping requested",
+                     idle_timeout.count());
+        return false;
+      }
     }
 
     RunAdjacentSystems(false);
@@ -322,6 +337,7 @@ void CPUManager::SetStepping(bool stepping)
     m_time_played_finish_sync.Set();
     RunAdjacentSystems(true);
   }
+  return true;
 }
 
 void CPUManager::Break()
