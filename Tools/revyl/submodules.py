@@ -21,6 +21,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -110,7 +111,8 @@ def cmd_check(root: Path) -> int:
     return 1
 
 
-STAGING_SUFFIX = ".fetching"
+# Prefix of the private staging directory each fetch checks out into, beside its target.
+STAGING_PREFIX = ".fetching-"
 
 
 def is_populated(directory: Path) -> bool:
@@ -127,16 +129,30 @@ def resolve_inside(root: Path, relative: str) -> Path:
     return target
 
 
+def clear_empty_target(target: Path) -> None:
+    """Removes an unpopulated target (empty, or holding only a .git left by an older version of this
+    script) so the staged checkout can take its place. Anything else in it stops the fetch."""
+    if not target.exists():
+        return
+    for child in target.iterdir():
+        if child.name != ".git":
+            raise RuntimeError(f"{target}: {child.name} appeared while fetching; not replacing it")
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    target.rmdir()
+
+
 def fetch_one(root: Path, entry: dict) -> str:
     target = resolve_inside(root, entry["path"])
     if is_populated(target):
         return f"kept    {entry['path']} (not empty)"
-    # Check out into a sibling staging directory and move it into place only once it is the
-    # pinned commit, so a failed or interrupted fetch never leaves a half-made submodule that a
-    # rerun would mistake for a finished one.
-    staging = target.with_name(target.name + STAGING_SUFFIX)
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir(parents=True)
+    # Check out into a staging directory of its own beside the target and move it into place only
+    # once it is the pinned commit, so a failed or interrupted fetch never leaves a half-made
+    # submodule that a rerun would mistake for a finished one. mkdtemp makes a new directory, so the
+    # fetch never deletes anything it did not create.
+    staging = Path(tempfile.mkdtemp(prefix=f".{target.name}{STAGING_PREFIX}", dir=target.parent))
     try:
         git(["init", "-q"], staging)
         git(["remote", "add", "origin", entry["url"]], staging)
@@ -146,8 +162,10 @@ def fetch_one(root: Path, entry: dict) -> str:
         head = git(["rev-parse", "HEAD"], staging).strip()
         if head != entry["commit"]:
             raise RuntimeError(f"{entry['path']}: checked out {head}, expected {entry['commit']}")
-        # An empty directory, or one left with only .git by an older version of this script.
-        shutil.rmtree(target, ignore_errors=True)
+        if is_populated(target):
+            # Something filled the directory during the fetch: keep it.
+            return f"kept    {entry['path']} (filled while fetching)"
+        clear_empty_target(target)
         staging.rename(target)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

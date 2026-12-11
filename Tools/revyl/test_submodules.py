@@ -156,6 +156,41 @@ class SubmodulesTest(unittest.TestCase):
         self.assertIn("fetched ext/lib", out)
         self.assertEqual((copy / "ext" / "lib" / "lib.h").read_text(), "v1\n")
 
+    def test_fetch_never_deletes_a_directory_it_did_not_make(self):
+        # A sibling named like an older version's fixed staging directory is someone else's.
+        self.main("generate")
+        copy = self.tarball_copy()
+        other = copy / "ext" / "lib.fetching"
+        other.mkdir()
+        (other / "keep.txt").write_text("not the fetch's\n")
+        code, out, err = self.main("fetch", root=copy)
+        self.assertEqual(code, 0, err)
+        self.assertIn("fetched ext/lib", out)
+        self.assertEqual((other / "keep.txt").read_text(), "not the fetch's\n")
+        self.assertEqual(sorted(p.name for p in (copy / "ext").iterdir()), ["lib", "lib.fetching"])
+
+    def test_files_that_appear_during_the_fetch_are_kept(self):
+        self.main("generate")
+        copy = self.tarball_copy()
+        target = copy / "ext" / "lib"
+        real_git = submodules.git
+
+        def git_then_fill(args, cwd):
+            result = real_git(args, cwd)
+            if args[0] == "checkout":
+                (target / "local.h").write_text("mine\n")
+            return result
+
+        submodules.git = git_then_fill
+        try:
+            code, out, err = self.main("fetch", root=copy)
+        finally:
+            submodules.git = real_git
+        self.assertEqual(code, 0, err)
+        self.assertIn("kept    ext/lib (filled while fetching)", out)
+        self.assertEqual(sorted(p.name for p in target.iterdir()), ["local.h"])
+        self.assertEqual(list((copy / "ext").iterdir()), [target])
+
     def test_fetch_refuses_a_path_outside_the_checkout(self):
         self.main("generate")
         copy = self.tarball_copy()
