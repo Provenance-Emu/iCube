@@ -34,19 +34,19 @@ struct BootStallOverlay: View {
         HStack(spacing: 12) {
           ProgressView().tint(.white)
           Text(L("Still starting…"))
-            .font(.subheadline)
+            .icubeText(.body)
             .foregroundStyle(.white)
           #if os(tvOS)
           // The remote's focus belongs to the game here; its Menu button opens the pause menu.
           Text(L("Open the menu to quit."))
-            .font(.subheadline)
+            .icubeText(.body)
             .foregroundStyle(.white.opacity(0.7))
           #else
           Button(L("Quit"), role: .destructive) {
             quitting = true
             onQuit()
           }
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(.bordered)
           .tint(ICubeDesign.color(.destructive))
           .disabled(quitting)
           #endif
