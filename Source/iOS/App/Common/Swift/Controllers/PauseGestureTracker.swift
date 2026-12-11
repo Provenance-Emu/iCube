@@ -92,6 +92,8 @@ final class PauseGestureTracker {
   static let siriRemoteMenuReason = "microGamepad.buttonMenu"
   /// Reason string of an extended gamepad's Options route.
   static let optionsReason = "extendedGamepad.buttonOptions"
+  /// `requestQuickMenu` reason for a tvOS Options hold.
+  static let optionsHoldReason = "options-hold"
 
   /// Seconds Options must be held before release opens the quick menu (spec §7.2).
   static let quickMenuHoldDuration: TimeInterval = 0.5
@@ -108,13 +110,19 @@ final class PauseGestureTracker {
 
   private var optionsHoldHint = OptionsHoldHint()
 
-  /// A game-owned Options press was released: the first tap of the launch explains the hold, and a
-  /// hold shows the player already knows.
+  /// A game-owned Options press was released: the first tap of the launch explains the hold.
   private func noteGameOwnedOptionsRelease(held: TimeInterval, defaults: UserDefaults = .standard) {
-    switch optionsHoldHint.release(held: held, learned: defaults.bool(forKey: OptionsHoldHint.learnedKey)) {
-    case .show: EmulationToast.post(OptionsHoldHint.text)
-    case .learned: defaults.set(true, forKey: OptionsHoldHint.learnedKey)
-    case .none: break
+    if optionsHoldHint.release(held: held, learned: defaults.bool(forKey: OptionsHoldHint.learnedKey)) == .show {
+      EmulationToast.post(OptionsHoldHint.text)
+    }
+  }
+
+  /// A menu request passed every guard and is being shown. When it came from holding a game-owned
+  /// Options button, the player has learned the hold, so the hint stops.
+  private func noteMenuOpened(reason: String, defaults: UserDefaults = .standard) {
+    guard optionsPressIsGameOwned, reason == Self.optionsReason || reason == Self.optionsHoldReason else { return }
+    if optionsHoldHint.menuOpened(learned: defaults.bool(forKey: OptionsHoldHint.learnedKey)) == .learned {
+      defaults.set(true, forKey: OptionsHoldHint.learnedKey)
     }
   }
 
@@ -270,7 +278,7 @@ final class PauseGestureTracker {
     guard Self.optionsHoldFired(start: start, now: now) else { return }
     // tvOS only (spec §7.2): on iOS the hold keeps opening the pause menu on release.
     #if os(tvOS)
-    requestQuickMenu(reason: "options-hold")
+    requestQuickMenu(reason: Self.optionsHoldReason)
     #endif
   }
 
@@ -282,6 +290,7 @@ final class PauseGestureTracker {
     guard now - lastControllerConnect >= Self.connectGraceWindow else { return }
     guard now - lastPauseRequest > Self.pauseRequestCoalesceWindow else { return }
     lastPauseRequest = now
+    noteMenuOpened(reason: reason)
     DispatchQueue.main.async {
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting quick menu (\(String(describing: reason)))")
@@ -351,6 +360,7 @@ final class PauseGestureTracker {
     }
     #endif
     lastPauseRequest = now
+    noteMenuOpened(reason: reason)
     DispatchQueue.main.async {
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting pause menu (\(String(describing: reason)))")

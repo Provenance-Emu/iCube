@@ -15,22 +15,26 @@ struct OptionsHoldHint {
 
   private var shownThisLaunch = false
 
-  /// What a release of a game-owned Options press means for the hint.
+  /// What a game-owned Options event means for the hint.
   enum Outcome: Equatable {
     /// Show the hint now.
     case show
-    /// The player held the button: they know, stop showing the hint.
+    /// A hold opened the menu: the player knows, stop showing the hint.
     case learned
     case none
   }
 
-  /// `held` is how long the game-owned press lasted; `learned` is the persisted flag.
+  /// A game-owned Options press was released after `held` seconds; `learned` is the persisted flag.
+  /// Only a tap can show the hint. A hold says nothing yet: it may still be refused (the
+  /// controller-connect grace window) or run on to the exit hold, so only `menuOpened` records it.
   mutating func release(held: TimeInterval, learned: Bool) -> Outcome {
-    if held >= PauseGestureTracker.quickMenuHoldDuration { return learned ? .none : .learned }
-    guard !learned, !shownThisLaunch else { return .none }
+    guard held < PauseGestureTracker.quickMenuHoldDuration, !learned, !shownThisLaunch else { return .none }
     shownThisLaunch = true
     return .show
   }
+
+  /// A game-owned Options hold actually opened the menu.
+  func menuOpened(learned: Bool) -> Outcome { learned ? .none : .learned }
 
   static var text: String { L("That button belongs to the game here. Hold it to open the menu.") }
 }
