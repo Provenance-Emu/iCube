@@ -64,8 +64,10 @@ jobs:
           NAME: PVlibDolphin-core-${{ steps.fresh.outputs.key }}
         run: |
           set -euo pipefail
-          run_id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${NAME}&per_page=20" \
-            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.repository_id == .workflow_run.head_repository_id)][0].workflow_run.id // empty')
+          # Every page: fork artifacts with the same name must not hide a trusted one.
+          run_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${NAME}&per_page=100" \
+            --jq '.artifacts[] | select((.expired | not) and .workflow_run.repository_id == .workflow_run.head_repository_id) | .workflow_run.id' \
+            | head -n 1 || true)
           if [ -n "$run_id" ]; then
             echo "::notice::Core sources are newer than the pin; reusing ${NAME} from run ${run_id}."
           else
@@ -114,14 +116,15 @@ jobs:
           xcode-version: ${{ env.XCODE_VERSION }}
 
       # The build's name (fetch_core.py core_key) includes this file, so XCODE_VERSION names the
-      # toolchain later runs trust when they reuse this artifact. Say so when the runner differs.
+      # toolchain later runs trust when they reuse this artifact. Refuse to build with another one.
       - name: Check the Xcode matches XCODE_VERSION
         run: |
           set -euo pipefail
           actual=$(xcodebuild -version | sed -n 's/^Xcode //p')
           echo "Building the core with Xcode $actual; core.yml declares $XCODE_VERSION"
           if [[ "$actual" != "$XCODE_VERSION" ]]; then
-            echo "::warning::This core is built with Xcode $actual, but its artifact name assumes $XCODE_VERSION (core.yml). Update XCODE_VERSION so later runs do not reuse it as a $XCODE_VERSION build."
+            echo "::error::This runner has Xcode $actual, but the build's artifact name says $XCODE_VERSION (core.yml), and later runs would reuse it as a $XCODE_VERSION build. Install Xcode $XCODE_VERSION on the runner, or set XCODE_VERSION to $actual, which names a new build."
+            exit 1
           fi
 
       - name: Check core build disk space

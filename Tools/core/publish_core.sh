@@ -24,12 +24,25 @@ fi
 git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --quiet origin "$sha"
 name=$(python3 Tools/core/fetch_core.py --build-name "$sha")
 
-# The newest unexpired build with that name from a run of this repository's own branches.
-read -r artifact_id producer < <(gh api "repos/$repo/actions/artifacts?name=$name&per_page=20" \
-  --jq '[.artifacts[] | select((.expired | not) and .workflow_run.repository_id == .workflow_run.head_repository_id)][0] | "\(.id // "") \(.workflow_run.id // "")"')
-if [[ -z "$artifact_id" ]]; then
+# The requested run's own build when it made one; otherwise the newest unexpired build with that
+# name from a run of this repository's own branches (the run reused it). Every page is searched:
+# fork artifacts with the same name must not hide a trusted one.
+trusted='select((.expired | not) and .workflow_run.repository_id == .workflow_run.head_repository_id)'
+read -r artifact_id producer < <(
+  { gh api --paginate "repos/$repo/actions/runs/$run_id/artifacts?name=$name&per_page=100" \
+      --jq ".artifacts[] | $trusted | \"\(.id) \(.workflow_run.id)\""
+    gh api --paginate "repos/$repo/actions/artifacts?name=$name&per_page=100" \
+      --jq ".artifacts[] | $trusted | \"\(.id) \(.workflow_run.id)\""
+  } | head -n 1) || true
+if [[ -z "${artifact_id:-}" ]]; then
+  own=$(gh api --paginate "repos/$repo/actions/runs/$run_id/artifacts?per_page=100" \
+    --jq '.artifacts[] | select(.name | startswith("PVlibDolphin-core-")) | .name' | paste -sd ' ' -)
   echo "error: no unexpired $name from this repository: the core inputs at ${sha:0:10} were not built" \
-       "by CI (run $run_id built a different checkout, or the build expired)" >&2
+       "by CI, or the build expired" >&2
+  if [[ -n "$own" ]]; then
+    echo "  Run $run_id has $own, built from other inputs (a pull request's merge checkout) or named" \
+         "by an older fetch_core.py. Run the Build workflow with export_core on the branch to rebuild." >&2
+  fi
   exit 1
 fi
 [[ "$producer" == "$run_id" ]] || echo "Run $run_id reused $name from run $producer; publishing that build."
