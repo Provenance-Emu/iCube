@@ -204,7 +204,7 @@ EOF
     say "rebuilding the OPTIMIZED core with the new profile"
     (cd "$ROOT" && /usr/bin/python3 BuildiOSXCFramework.py -p OS64 -v >"$WORK/optimized-core.log" 2>&1) \
       || { tail -n 40 "$WORK/optimized-core.log"; die "optimized core build failed (log: $WORK/optimized-core.log)"; }
-    say "done. build/xcframework now holds the profile-optimized core; build the app as usual."
+    say "done. build/xcframework now holds the profile-optimized core (untracked build output; make core keeps it, make core CORE_ARGS=--force restores the pinned release); build the app as usual."
   else
     say "done. The next core build picks the profile up automatically."
   fi

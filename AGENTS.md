@@ -14,7 +14,8 @@ Read [`docs/HANDOFF.md`](docs/HANDOFF.md) for implementation history, design-sys
 | App UI (Swift) | `Source/iOS/App/Common/Swift/` |
 | Emulation bridge | `Source/iOS/App/Common/Emulation/` |
 | Dolphin core (C++) | `Source/Core/` |
-| iOS core xcframework build | `BuildiOSXCFramework.py` → `build/xcframework/` |
+| Pinned Dolphin core (release download) | `Tools/core/core-pin.json`, `make core` → `build/xcframework/` (untracked) |
+| iOS core xcframework build from source | `BuildiOSXCFramework.py` → `build/xcframework/` |
 | iOS build docs | [`Source/iOS/BUILDING.md`](Source/iOS/BUILDING.md) |
 
 ## Bootstrap (cold start)
@@ -22,16 +23,12 @@ Read [`docs/HANDOFF.md`](docs/HANDOFF.md) for implementation history, design-sys
 ```sh
 git submodule update --init --recursive
 brew install cmake ninja tuist bartycrouch
-cd Source/iOS/App && tuist generate
+cd Source/iOS/App && make generate   # downloads the pinned core, then tuist generate
 ```
 
 Open `Source/iOS/App/iCube.xcworkspace`. Do **not** rely on the root `Readme.md` iOS section alone — use `Source/iOS/BUILDING.md`.
 
-For **iOS Simulator** builds, rebuild the xcframework with simulator slices first:
-
-```sh
-python3 BuildiOSXCFramework.py -a
-```
+The Dolphin core is not in git. `make core` unpacks the `dolphin-core-<sha>` release named in `Tools/core/core-pin.json` (all five slices, sha256-checked) into `build/xcframework/`. A core built locally is kept there, untracked; `make core CORE_ARGS=--force` restores the pin. To ship a core change, publish a new core release and bump the pin (see "Publishing a new core" in `Source/iOS/BUILDING.md`).
 
 ## Validate a small change
 
@@ -57,9 +54,9 @@ Prefer targeted checks over full core rebuilds:
 ## What not to do
 
 - Do not commit `Source/iOS/App/iCube.xcodeproj` or `iCube.xcworkspace` (gitignored; Tuist-generated).
-- Do not assume simulator builds work out of the box — the committed xcframework may be device-only.
+- Do not commit anything under `build/`; the core comes from the pinned release, not git.
 - Do not run a full Dolphin desktop build to validate an iOS UI tweak.
 
 ## CI reference
 
-GitHub Actions workflow: `.github/workflows/build.yml` — builds the PVlibDolphin xcframework, runs `tuist generate`, then archives the `iCube (NJB)` / `iCube (JB)` schemes from `iCube.xcworkspace`. `release.yml` does the same for a published release. There is no committed Xcode project.
+GitHub Actions workflow: `.github/workflows/build.yml` — unpacks the pinned PVlibDolphin release (`Tools/release-audit/prepare-release-core.sh`; a manual `export_core` run builds a new one instead), runs `tuist generate`, then archives the `iCube (NJB)` / `iCube (JB)` schemes from `iCube.xcworkspace`. `release.yml` does the same for a published release. There is no committed Xcode project.
