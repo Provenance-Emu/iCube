@@ -6,7 +6,7 @@
 #
 #   cd Source/iOS/App && make testflight
 #
-.PHONY: help xcframework generate dev open lint format test ui test-ui gate-release testflight testflight-tvos \
+.PHONY: help core xcframework generate dev open lint format test ui test-ui gate-release testflight testflight-tvos \
 	mac run-mac testflight-mac testflight-all release-dry clean mcp-install mcp-test mcp-smoke webserver-bench
 
 # Repo root — BuildiOSXCFramework.py and ExportOptions/ live there, not here.
@@ -33,8 +33,9 @@ endif
 
 help:
 	@echo "iCube tasks (run from Source/iOS/App):"
-	@echo "  make xcframework  — build PVlibDolphin.xcframework (iOS + tvOS, device + sim)"
-	@echo "  make generate     — tuist generate (needs the xcframework first)"
+	@echo "  make core         — download the pinned Dolphin core release into build/xcframework"
+	@echo "  make xcframework  — build PVlibDolphin.xcframework from source (iOS + tvOS, device + sim)"
+	@echo "  make generate     — make core, then tuist generate"
 	@echo "  make test         — run iCubeTests on an iOS simulator (SIM=\"iPhone 17 Pro\")"
 	@echo "  make ui           — build the app for a simulator without rebuilding the Dolphin core"
 	@echo "  make test-ui      — run iCubeTests without rebuilding the core (ONLY=\"ClassA ClassB\")"
@@ -55,7 +56,7 @@ help:
 	@echo "  make webserver-bench — WebDAV vs browser PUT vs multipart upload throughput (Bonjour or URL=http://ip/)"
 	@echo ""
 	@echo "First run on a fresh clone:"
-	@echo "  make xcframework && make generate && make testflight"
+	@echo "  make generate && make testflight"
 	@echo ""
 	@echo "TestFlight needs ASC_API_KEY_ID, ASC_API_ISSUER_ID, and one of"
 	@echo "ASC_API_KEY_PATH / ASC_API_KEY_CONTENT. See .env.sample."
@@ -63,13 +64,20 @@ ifeq ($(ENV_HAS_OP_REFS),1)
 	@echo "Secrets: resolving .env op:// references via 'op run'."
 endif
 
-# Must run BEFORE `generate`: tuist resolves the binary target eagerly, so
-# generation fails on a fresh clone if the xcframework is missing.
+# The Dolphin core is not tracked in git. `core` unpacks the release pinned in
+# Tools/core/core-pin.json (cached after the first download; a no-op when it is already there).
+# It keeps a core you built locally and says so; CORE_ARGS=--force replaces that with the pin.
+# It must run BEFORE `tuist generate`, which resolves the binary target eagerly.
+CORE_ARGS ?=
+core:
+	python3 "$(ROOT)/Tools/core/fetch_core.py" $(CORE_ARGS)
+
+# Builds the core from source instead, over whatever `core` unpacked.
 xcframework:
 	cd "$(ROOT)" && python3 BuildiOSXCFramework.py \
 		--platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS
 
-generate:
+generate: core
 	tuist generate --no-open
 
 dev: generate

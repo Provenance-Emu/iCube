@@ -1,0 +1,12 @@
+{
+  "repo": "Provenance-Emu/iCube",
+  "tag": "dolphin-core-b3f36b87a6",
+  "xcframework": {
+    "asset": "PVlibDolphin.xcframework.zip",
+    "sha256": "06065b9e76d51ce63abeb199d28e928cb5817eba6e7d6540d2e15508abe3857a"
+  },
+  "dsyms": {
+    "asset": "PVlibDolphin.dSYMs.zip",
+    "sha256": "b1d42206c2e9791156b8715a8ab89f4419f70b3019c0110d0ec40f7b5a6d65bf"
+  }
+}
