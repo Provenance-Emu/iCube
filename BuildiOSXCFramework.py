@@ -85,6 +85,23 @@ def third_party_weak_symbols(dylib: str) -> list[str]:
             symbols.add(name)
     return sorted(symbols)
 
+# MZ_SANITIZER values minizip-ng's CMakeLists accepts, lowercased as it compares them (empty = OFF).
+MINIZIP_SANITIZERS = {"", "off", "memory", "address", "undefined", "thread"}
+
+
+def cache_predates_minizip_bump(cache_text: str) -> bool:
+    """Whether a CMakeCache from before the minizip-ng bump would break the new minizip-ng.
+
+    Such a cache holds MZ_SANITIZER=AUTO (under any type tag), which the new CMakeLists rejects, and a
+    failed dirent.h probe (HAVE_DIRENT_H empty or 0), which breaks mz_os_posix.c. Every Apple SDK has
+    dirent.h, so a failed probe is stale on its own, including where MZ_SANITIZER was already fixed by hand.
+    """
+    for match in re.finditer(r"^MZ_SANITIZER:[A-Z]+=(.*)$", cache_text, re.M):
+        if match.group(1).strip().lower() not in MINIZIP_SANITIZERS:
+            return True
+    return re.search(r"^HAVE_DIRENT_H:INTERNAL=0?$", cache_text, re.M) is not None
+
+
 def _safe_job_count():
     """Parallel-job count capped by available RAM (~4 GB/job), not just core count.
 
@@ -369,10 +386,9 @@ class DolphinBuilder:
                 if cached_sysroot and not Path(cached_sysroot).exists():
                     self._log(f"Stale sysroot in CMakeCache ({cached_sysroot}), clearing cache", "warning")
                     cmake_cache.unlink()
-            # A cache from before the minizip-ng bump holds MZ_SANITIZER=AUTO, which the new
-            # CMakeLists rejects, and failed include probes (HAVE_DIRENT_H) that break its build.
-            # Overriding one option is not enough: reconfigure from scratch.
-            if cmake_cache.exists() and _re.search(r"^MZ_SANITIZER:STRING=AUTO$", cache_text, _re.M):
+            # A cache from before the minizip-ng bump breaks the new minizip-ng build: overriding
+            # one option is not enough, so reconfigure from scratch.
+            if cmake_cache.exists() and cache_predates_minizip_bump(cache_text):
                 self._log("CMakeCache predates the minizip-ng bump, clearing cache", "warning")
                 cmake_cache.unlink()
 
