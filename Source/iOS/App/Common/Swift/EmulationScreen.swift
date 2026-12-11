@@ -1064,8 +1064,11 @@ struct EmulationScreen: View {
         livePerformance.closeForPause()
         showPauseMenu = true
       }
-      obsShowQuickMenu = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowQuickMenu"), object: nil, queue: .main) { _ in
-        if !showPauseMenu && bezelStripToken == nil { showQuickMenu = true }
+      obsShowQuickMenu = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowQuickMenu"), object: nil, queue: .main) { note in
+        if !showPauseMenu && bezelStripToken == nil {
+          showQuickMenu = true
+          PauseGestureTracker.quickMenuShown(for: note)
+        }
       }
 
       if initialCount == 0 {
@@ -1821,8 +1824,11 @@ struct EmulationScreen: View {
     obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { _ in
       showPauseMenu = true
     }
-    obsShowQuickMenu = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowQuickMenu"), object: nil, queue: .main) { _ in
-      if !showPauseMenu && !bezelSwitcherIsUp { showQuickMenu = true }
+    obsShowQuickMenu = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowQuickMenu"), object: nil, queue: .main) { note in
+      if !showPauseMenu && !bezelSwitcherIsUp {
+        showQuickMenu = true
+        PauseGestureTracker.quickMenuShown(for: note)
+      }
     }
     // Re-fetch AR soon after appear to avoid tiny first layout
     scheduleARPoll()

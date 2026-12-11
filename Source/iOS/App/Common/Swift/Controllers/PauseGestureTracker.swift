@@ -117,13 +117,25 @@ final class PauseGestureTracker {
     }
   }
 
-  /// A menu request passed every guard and is being shown. When it came from holding a game-owned
-  /// Options button, the player has learned the hold, so the hint stops.
-  private func noteMenuOpened(reason: String, defaults: UserDefaults = .standard) {
-    guard optionsPressIsGameOwned, reason == Self.optionsReason || reason == Self.optionsHoldReason else { return }
-    if optionsHoldHint.menuOpened(learned: defaults.bool(forKey: OptionsHoldHint.learnedKey)) == .learned {
+  /// Whether a menu request that passed every guard came from holding a game-owned Options button.
+  private func requestTeachesOptionsHold(reason: String) -> Bool {
+    optionsPressIsGameOwned && (reason == Self.optionsReason || reason == Self.optionsHoldReason)
+  }
+
+  /// A game-owned Options hold opened a menu: the player has learned the hold, so the hint stops.
+  static func noteOptionsHoldOpenedMenu(defaults: UserDefaults = .standard) {
+    if OptionsHoldHint().menuOpened(learned: defaults.bool(forKey: OptionsHoldHint.learnedKey)) == .learned {
       defaults.set(true, forKey: OptionsHoldHint.learnedKey)
     }
+  }
+
+  /// `showQuickMenuNotification` userInfo key: true when the request came from a game-owned Options hold.
+  static let teachesOptionsHoldKey = "teachesOptionsHold"
+
+  /// The screen showed the quick menu for `note`. The screen can still refuse the request (a pause
+  /// menu or the bezel picker is up), so only a shown menu teaches the hold.
+  static func quickMenuShown(for note: Notification) {
+    if note.userInfo?[teachesOptionsHoldKey] as? Bool == true { noteOptionsHoldOpenedMenu() }
   }
 
   /// A press of Options that the game also reads is the game's while it is a tap. A hold of
@@ -290,12 +302,13 @@ final class PauseGestureTracker {
     guard now - lastControllerConnect >= Self.connectGraceWindow else { return }
     guard now - lastPauseRequest > Self.pauseRequestCoalesceWindow else { return }
     lastPauseRequest = now
-    noteMenuOpened(reason: reason)
+    let teaches = requestTeachesOptionsHold(reason: reason)
     DispatchQueue.main.async {
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting quick menu (\(String(describing: reason)))")
       }
-      NotificationCenter.default.post(name: Self.showQuickMenuNotification, object: nil)
+      NotificationCenter.default.post(name: Self.showQuickMenuNotification, object: nil,
+                                      userInfo: [Self.teachesOptionsHoldKey: teaches])
     }
   }
 
@@ -360,7 +373,8 @@ final class PauseGestureTracker {
     }
     #endif
     lastPauseRequest = now
-    noteMenuOpened(reason: reason)
+    // The pause menu is always shown once requested.
+    if requestTeachesOptionsHold(reason: reason) { Self.noteOptionsHoldOpenedMenu() }
     DispatchQueue.main.async {
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting pause menu (\(String(describing: reason)))")
