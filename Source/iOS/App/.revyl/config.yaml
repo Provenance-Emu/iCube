@@ -18,3 +18,21 @@ build:
                     - xcodebuild build -workspace iCube.xcworkspace -scheme 'iCube (UI)' -configuration 'Debug (Non-Jailbroken)' -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 EXCLUDED_ARCHS=x86_64 -derivedDataPath build-Xcode-ios CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
                 output_path: build-Xcode-ios/Build/Products/Debug (Non-Jailbroken)-iphonesimulator/iCube.app
                 timeout_seconds: 3600
+pr_review:
+    enabled: true
+    # The app links the pinned prebuilt core, so core-only changes would not show on the device.
+    triggers:
+        paths:
+            - Source/iOS/**
+            - Data/**
+            - Tools/revyl/**
+        drafts: false
+    build:
+        kind: revyl
+        profile: preview
+    proof_of_changes:
+        enabled: true
+        always_verify:
+            - The app launches past the splash screen to the welcome screen or the game library
+        harness:
+            kind: revyl
