@@ -169,6 +169,44 @@ class FetchCoreTests(unittest.TestCase):
         self.assertEqual(self.run_core(), core.CURRENT)
         self.assertTrue((self.dest / 'PVlibDolphin-tvos.framework/PVlibDolphin-tvos').is_file())
 
+    def test_a_source_build_after_an_interrupted_fetch_is_kept(self):
+        self.run_core()
+        core.write_stamp(self.dest, {'installing': self.pin['tag']})
+        # What BuildiOSXCFramework.py does when it publishes a build: drop the stamp, write slices.
+        (self.dest / core.STAMP_NAME).unlink()
+        binary = self.dest / 'PVlibDolphin-ios.framework/PVlibDolphin-ios'
+        binary.write_bytes(b'built from source')
+        with mock.patch.object(core, 'say'):
+            self.assertEqual(self.run_core(), core.LOCAL)
+        self.assertEqual(binary.read_bytes(), b'built from source')
+
+    def test_a_failed_stamp_write_keeps_the_previous_stamp(self):
+        self.run_core()
+        core.write_stamp(self.dest, {'installing': self.pin['tag']})
+        with mock.patch.object(core.json, 'dumps', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                core.write_stamp(self.dest, {'tag': 'partial'})
+        self.assertEqual(core.read_stamp(self.dest), {'installing': self.pin['tag']})
+        self.assertEqual([p.name for p in self.dest.glob('.core-pin.*')], [core.STAMP_NAME])
+        self.assertEqual(core.classify(self.pin, self.dest), core.STALE)
+
+    def test_a_stalled_gh_download_falls_back_to_curl_and_a_stalled_curl_fails(self):
+        target = self.tmp / 'asset.zip'
+        calls = []
+
+        def stalled(command, **kwargs):
+            calls.append(command[0])
+            self.assertIn('timeout', kwargs)
+            raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+
+        with mock.patch.object(core.shutil, 'which', return_value='/usr/bin/gh'), \
+                mock.patch.object(core.subprocess, 'run', side_effect=stalled), \
+                mock.patch.object(core, 'say'):
+            with self.assertRaisesRegex(core.CoreError, 'no progress'):
+                core.download(self.pin, 'asset.zip', target)
+        self.assertEqual(calls, ['gh', 'curl'])
+        self.assertFalse(target.exists())
+
     def test_strict_reinstalls_even_when_core_and_stamp_were_both_altered(self):
         self.run_core()
         binary = self.dest / 'PVlibDolphin-ios.framework/PVlibDolphin-ios'

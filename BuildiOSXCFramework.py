@@ -13,6 +13,7 @@ import subprocess
 import shutil
 import signal
 import argparse
+import fcntl
 import glob
 import multiprocessing
 from pathlib import Path
@@ -826,7 +827,19 @@ class DolphinBuilder:
         return framework_path
 
     def create_xcframework(self):
-        """Create XCFramework from individual frameworks."""
+        """Create XCFramework from individual frameworks.
+
+        Holds the lock Tools/core/fetch_core.py takes, so `make core` never unpacks the pinned core
+        into build/xcframework while this writes and packages it. Removes that script's stamp
+        (.core-pin.json): the folder now holds a local build, which `make core` keeps.
+        """
+        lock_path = self.xcframework_dir.parent / ".core-fetch.lock"
+        with open(lock_path, "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            (self.xcframework_dir / ".core-pin.json").unlink(missing_ok=True)
+            self._create_xcframework_locked()
+
+    def _create_xcframework_locked(self):
         self._log("Starting XCFramework creation process...", "package")
 
         # Create frameworks for each platform that was built in this session

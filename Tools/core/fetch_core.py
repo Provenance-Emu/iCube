@@ -35,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PIN = ROOT / 'Tools/core/core-pin.json'
 DEST = ROOT / 'build/xcframework'
 STAMP_NAME = '.core-pin.json'
+# Longest a single asset download may take (seconds), for gh and for curl.
+DOWNLOAD_TIMEOUT = int(os.environ.get('ICUBE_CORE_DOWNLOAD_TIMEOUT', '1800'))
 XCFRAMEWORK = 'PVlibDolphin.xcframework'
 LOOSE_GLOB = 'PVlibDolphin-*.framework'
 # Slices Tuist and the app's build need; a local build is expected to have these.
@@ -127,7 +129,16 @@ def recorded_files(stamp, field):
 
 
 def write_stamp(dest, stamp):
-    (Path(dest) / STAMP_NAME).write_text(json.dumps(stamp, indent=2, sort_keys=True) + '\n')
+    """Replace the stamp atomically: a stopped or failed write leaves the previous stamp intact."""
+    target = Path(dest) / STAMP_NAME
+    handle, temporary = tempfile.mkstemp(prefix='.core-pin.', dir=dest)
+    try:
+        with os.fdopen(handle, 'w') as stream:
+            stream.write(json.dumps(stamp, indent=2, sort_keys=True) + '\n')
+        os.replace(temporary, target)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def classify(pin, dest, verify=False, refresh=False):
@@ -174,17 +185,32 @@ def download(pin, asset, target):
     target = Path(target)
     if shutil.which('gh'):
         with tempfile.TemporaryDirectory(dir=target.parent) as scratch:
-            result = subprocess.run(['gh', 'release', 'download', pin['tag'], '-R', pin['repo'],
-                                     '-p', asset, '-D', scratch, '--clobber'])
+            try:
+                result = subprocess.run(['gh', 'release', 'download', pin['tag'], '-R', pin['repo'],
+                                         '-p', asset, '-D', scratch, '--clobber'],
+                                        timeout=DOWNLOAD_TIMEOUT)
+                ok = result.returncode == 0
+            except subprocess.TimeoutExpired:
+                say(f'gh release download took longer than {DOWNLOAD_TIMEOUT} s')
+                ok = False
             fetched = Path(scratch) / asset
-            if result.returncode == 0 and fetched.is_file():
+            if ok and fetched.is_file():
                 os.replace(fetched, target)
                 return
         say('gh release download failed; trying the public download URL')
     url = f'https://github.com/{pin["repo"]}/releases/download/{pin["tag"]}/{asset}'
-    if subprocess.run(['curl', '-fL', '--retry', '3', '--silent', '--show-error',
-                       '-o', str(target), url]).returncode != 0:
-        raise CoreError(f'Could not download {url}')
+    # A stalled transfer (under 1 KB/s for a minute) fails instead of holding the install lock.
+    command = ['curl', '-fL', '--retry', '3', '--silent', '--show-error', '--connect-timeout', '30',
+               '--speed-limit', '1024', '--speed-time', '60', '--max-time', str(DOWNLOAD_TIMEOUT),
+               '-o', str(target), url]
+    try:
+        failed = subprocess.run(command, timeout=DOWNLOAD_TIMEOUT + 60).returncode != 0
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        Path(target).unlink(missing_ok=True)
+        raise CoreError(f'Could not download {url} (network error or no progress); '
+                        f'check the connection and run it again')
 
 
 def ensure_asset(pin, key='xcframework', fetch=download):
@@ -253,7 +279,8 @@ def check_archive(xcf, required=PINNED_SLICES):
 
 @contextmanager
 def install_lock(dest):
-    """Serialize installers sharing one build folder."""
+    """Serialize installers sharing one build folder. BuildiOSXCFramework.py takes the same lock
+    (build/.core-fetch.lock) while it writes and packages a local build there."""
     Path(dest).parent.mkdir(parents=True, exist_ok=True)
     with open(Path(dest).parent / '.core-fetch.lock', 'w') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
