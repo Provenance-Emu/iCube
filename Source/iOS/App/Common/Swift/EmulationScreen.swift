@@ -1065,7 +1065,7 @@ struct EmulationScreen: View {
         showPauseMenu = true
       }
       obsShowQuickMenu = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowQuickMenu"), object: nil, queue: .main) { note in
-        if !showPauseMenu && bezelStripToken == nil {
+        if !showPauseMenu, bezelStripToken == nil {
           showQuickMenu = true
           PauseGestureTracker.quickMenuShown(for: note)
         }
@@ -1825,7 +1825,7 @@ struct EmulationScreen: View {
       showPauseMenu = true
     }
     obsShowQuickMenu = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowQuickMenu"), object: nil, queue: .main) { note in
-      if !showPauseMenu && !bezelSwitcherIsUp {
+      if !showPauseMenu, !bezelSwitcherIsUp {
         showQuickMenu = true
         PauseGestureTracker.quickMenuShown(for: note)
       }
