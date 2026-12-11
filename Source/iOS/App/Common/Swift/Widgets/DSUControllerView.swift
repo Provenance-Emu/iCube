@@ -82,8 +82,50 @@ struct DSUControllerView: View {
   var body: some View {
     Group {
       NavigationStack { linkObserving(controllerContent) }
+        .onAppear(perform: controllerScreenOpened)
+        .onDisappear(perform: controllerScreenClosed)
     }
     .ignoresSafeArea(.keyboard, edges: .bottom)
+  }
+
+  /// The controller screen opened. Runs for the whole cover, not the main view: pushing the Sticks
+  /// settings inside it must not withdraw the controller (the TV drops a departed phone after its
+  /// grace period) or stop motion and keep-awake while the player tunes.
+  private func controllerScreenOpened() {
+    refreshPointerModeLabel()
+    // App-level orientation lock: capture current orientation as desired
+    if lockLayout {
+      lockedLandscape = UIScreen.main.bounds.width > UIScreen.main.bounds.height
+    } else {
+      lockedLandscape = nil
+    }
+    // Lock geometry to current orientation only if not using app-level lock
+    if !lockLayout {
+      OrientationHelper.lockToCurrentOrientation()
+    }
+    sessionOpen = true
+    // The phone is the controller: keep the screen on while it is open.
+    KeepAwake.acquire(.dsuController)
+    PhoneControllerSession.controllerScreenAppeared()
+    startServerIfNeeded()
+    enableMotionStreaming()
+  }
+
+  /// The controller screen closed.
+  private func controllerScreenClosed() {
+    sessionOpen = false
+    PhoneControllerSession.controllerScreenDisappeared()
+    // Buttons are only ever muted for the TV this screen is linked to.
+    DSUServerBridge.setButtonsMuted(forClient: nil)
+    KeepAwake.release(.dsuController)
+    // Restore default orientation allowances when not using app-level lock
+    if !lockLayout {
+      OrientationHelper.unlock()
+    }
+    #if canImport(CoreMotion)
+    TCDeviceMotion.shared.setMotionEnabled(false)
+    TCDeviceMotion.shared.setDSUStreaming(false)
+    #endif
   }
 
   private var controllerContent: some View {
@@ -150,40 +192,6 @@ struct DSUControllerView: View {
           Spacer()
         }
         .allowsHitTesting(false)
-      }
-      .onAppear {
-        refreshPointerModeLabel()
-        // App-level orientation lock: capture current orientation as desired
-        if lockLayout {
-          lockedLandscape = UIScreen.main.bounds.width > UIScreen.main.bounds.height
-        } else {
-          lockedLandscape = nil
-        }
-        // Lock geometry to current orientation only if not using app-level lock
-        if !lockLayout {
-          OrientationHelper.lockToCurrentOrientation()
-        }
-        sessionOpen = true
-        // The phone is the controller: keep the screen on while it is open.
-        KeepAwake.acquire(.dsuController)
-        PhoneControllerSession.controllerScreenAppeared()
-        startServerIfNeeded()
-        enableMotionStreaming()
-      }
-      .onDisappear {
-        sessionOpen = false
-        PhoneControllerSession.controllerScreenDisappeared()
-        // Buttons are only ever muted for the TV this screen is linked to.
-        DSUServerBridge.setButtonsMuted(forClient: nil)
-        KeepAwake.release(.dsuController)
-        // Restore default orientation allowances when not using app-level lock
-        if !lockLayout {
-          OrientationHelper.unlock()
-        }
-        #if canImport(CoreMotion)
-        TCDeviceMotion.shared.setMotionEnabled(false)
-        TCDeviceMotion.shared.setDSUStreaming(false)
-        #endif
       }
       .toolbar {
         ToolbarItem(placement: .navigationBarLeading) {
