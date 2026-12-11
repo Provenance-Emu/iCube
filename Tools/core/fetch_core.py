@@ -48,7 +48,13 @@ PINNED_SLICES = BUILD_SLICES + ('ios-arm64-maccatalyst',)
 # cache on the same paths (DOLPHIN_BUILD_PATHS). A path missing here makes a stale core look fresh.
 CORE_SOURCE_PATHS = ('Source/Core', 'Source/iOS/Library', 'Externals', 'CMake', 'CMakeLists.txt',
                      'Source/CMakeLists.txt', 'Source/iOS/CMakeLists.txt', 'Data/Sys/ApprovedInis.json',
-                     'BuildiOSXCFramework.py')
+                     'BuildiOSXCFramework.py',
+                     # BuildiOSXCFramework.py compiles with this profile whenever it exists.
+                     'pgo/icube.profdata')
+# Inputs that change how CI builds the core without changing its sources: core.yml holds the build
+# recipe and the Xcode version CI selects. They name a CI build (core_key), so a toolchain or recipe
+# change rebuilds instead of reusing an older artifact, but they do not make the pin stale.
+CORE_BUILD_RECIPE_PATHS = ('.github/workflows/core.yml',)
 FRESH = 'fresh'
 
 # What build/xcframework holds, relative to the pin.
@@ -386,9 +392,9 @@ def freshness(pin, root=ROOT, worktree=False):
 
 
 def core_key(root=ROOT):
-    """A digest of HEAD's core input trees: names a CI core build so later runs can reuse it."""
+    """A digest of HEAD's core inputs and CI build recipe: names a CI core build for reuse."""
     digest = hashlib.sha256()
-    for path in CORE_SOURCE_PATHS:
+    for path in CORE_SOURCE_PATHS + CORE_BUILD_RECIPE_PATHS:
         result = git('rev-parse', f'HEAD:{path}', root=root, check=False)
         digest.update(f'{path}={result.stdout.strip() if result.returncode == 0 else "-"}\n'.encode())
     return digest.hexdigest()

@@ -111,6 +111,17 @@ jobs:
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
 
+      # The build's name (fetch_core.py core_key) includes this file, so XCODE_VERSION names the
+      # toolchain later runs trust when they reuse this artifact. Say so when the runner differs.
+      - name: Check the Xcode matches XCODE_VERSION
+        run: |
+          set -euo pipefail
+          actual=$(xcodebuild -version | sed -n 's/^Xcode //p')
+          echo "Building the core with Xcode $actual; core.yml declares $XCODE_VERSION"
+          if [[ "$actual" != "$XCODE_VERSION" ]]; then
+            echo "::warning::This core is built with Xcode $actual, but its artifact name assumes $XCODE_VERSION (core.yml). Update XCODE_VERSION so later runs do not reuse it as a $XCODE_VERSION build."
+          fi
+
       - name: Check core build disk space
         env:
           DOL_MIN_FREE_DISK_GB: ${{ vars.DOL_MIN_FREE_DISK_GB || '20' }}
