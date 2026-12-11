@@ -106,6 +106,18 @@ final class PauseGestureTracker {
   /// in the per-family profiles). Set at press-down by `optionsButtonChanged`.
   private var optionsPressIsGameOwned = false
 
+  private var optionsHoldHint = OptionsHoldHint()
+
+  /// A game-owned Options press was released: the first tap of the launch explains the hold, and a
+  /// hold shows the player already knows.
+  private func noteGameOwnedOptionsRelease(held: TimeInterval, defaults: UserDefaults = .standard) {
+    switch optionsHoldHint.release(held: held, learned: defaults.bool(forKey: OptionsHoldHint.learnedKey)) {
+    case .show: EmulationToast.post(OptionsHoldHint.text)
+    case .learned: defaults.set(true, forKey: OptionsHoldHint.learnedKey)
+    case .none: break
+    }
+  }
+
   /// A press of Options that the game also reads is the game's while it is a tap. A hold of
   /// `quickMenuHoldDuration` or more still opens the menu (the quick menu on tvOS, the pause menu on
   /// iOS), so the pad never loses its way to pause.
@@ -254,6 +266,7 @@ final class PauseGestureTracker {
     }
     guard let start = optionsPressStart else { return }
     optionsPressStart = nil
+    if optionsPressIsGameOwned { noteGameOwnedOptionsRelease(held: now - start) }
     guard Self.optionsHoldFired(start: start, now: now) else { return }
     // tvOS only (spec §7.2): on iOS the hold keeps opening the pause menu on release.
     #if os(tvOS)

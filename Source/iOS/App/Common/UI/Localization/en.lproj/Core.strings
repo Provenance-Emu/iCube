@@ -6372,3 +6372,4 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Close iCube" = "Close iCube";
 "Still starting…" = "Still starting…";
 "Open the menu to quit." = "Open the menu to quit.";
+"That button belongs to the game here. Hold it to open the menu." = "That button belongs to the game here. Hold it to open the menu.";
