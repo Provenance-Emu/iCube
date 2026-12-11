@@ -128,6 +128,57 @@ class SubmodulesTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("FAILED  ext/lib", err)
 
+        # The failure leaves nothing a rerun would mistake for a finished checkout.
+        self.assertEqual(list((copy / "ext").iterdir()), [copy / "ext" / "lib"])
+        self.assertFalse(any((copy / "ext" / "lib").iterdir()))
+
+    def test_rerun_after_a_failed_fetch_fetches_again(self):
+        self.main("generate")
+        copy = self.tarball_copy()
+        good = self.manifest(copy)
+        bad = json.loads(json.dumps(good))
+        bad["submodules"][0]["commit"] = "0" * 40
+        submodules.manifest_path(copy).write_text(json.dumps(bad))
+        self.assertEqual(self.main("fetch", root=copy)[0], 1)
+        submodules.manifest_path(copy).write_text(json.dumps(good))
+        code, out, err = self.main("fetch", root=copy)
+        self.assertEqual(code, 0, err)
+        self.assertIn("fetched ext/lib", out)
+        self.assertEqual(run(copy / "ext" / "lib", "rev-parse", "HEAD"), self.v1)
+
+    def test_a_directory_holding_only_git_metadata_is_fetched(self):
+        # What an older version of this script left behind after a failed fetch.
+        self.main("generate")
+        copy = self.tarball_copy()
+        run(copy / "ext" / "lib", "init", "-q")
+        code, out, err = self.main("fetch", root=copy)
+        self.assertEqual(code, 0, err)
+        self.assertIn("fetched ext/lib", out)
+        self.assertEqual((copy / "ext" / "lib" / "lib.h").read_text(), "v1\n")
+
+    def test_fetch_refuses_a_path_outside_the_checkout(self):
+        self.main("generate")
+        copy = self.tarball_copy()
+        data = self.manifest(copy)
+        data["submodules"][0]["path"] = "../escaped"
+        submodules.manifest_path(copy).write_text(json.dumps(data))
+        code, _, err = self.main("fetch", root=copy)
+        self.assertEqual(code, 1)
+        self.assertIn("outside", err)
+        self.assertFalse((self.tmp / "escaped").exists())
+
+    def test_fetch_refuses_a_path_through_a_symlink_out_of_the_checkout(self):
+        self.main("generate")
+        copy = self.tarball_copy()
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        shutil.rmtree(copy / "ext")
+        (copy / "ext").symlink_to(outside)
+        code, _, err = self.main("fetch", root=copy)
+        self.assertEqual(code, 1)
+        self.assertIn("outside", err)
+        self.assertEqual(list(outside.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
