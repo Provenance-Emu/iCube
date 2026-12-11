@@ -150,8 +150,10 @@ cmd_record() {
   say "device: $name ($udid)"
 
   if command -v tuist >/dev/null; then
-    say "regenerating the Xcode project (tuist generate)"
-    (cd "$APP_DIR" && tuist generate --no-open >/dev/null)
+    # make generate unpacks the pinned core first (Tuist resolves it eagerly); a core built
+    # locally is kept.
+    say "regenerating the Xcode project (make generate)"
+    (cd "$APP_DIR" && make generate >/dev/null)
   fi
 
   say "building the INSTRUMENTED app: scheme '$SCHEME', configuration '$CONFIG' (first time: a full core build, ~20-30 min)"

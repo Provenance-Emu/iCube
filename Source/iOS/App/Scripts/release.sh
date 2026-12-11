@@ -103,6 +103,9 @@ should_mac() {
     [[ "$PLATFORM" == "mac" ]] && return 0
     [[ "$PLATFORM" == "all" ]] || return 1
     [[ -d "$MAC_CORE_SLICE" ]] && return 0
+    # A dry run on a checkout with no core yet: the real run would unpack the pinned release,
+    # which has the Catalyst slice.
+    if $DRY_RUN && [[ ! -e "$REPO_ROOT/build/xcframework/PVlibDolphin.xcframework" ]]; then return 0; fi
     warn "Skipping the Mac: no Catalyst core slice. Build it with:  python3 BuildiOSXCFramework.py -p MAC_CATALYST"
     return 1
 }

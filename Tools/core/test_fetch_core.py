@@ -12,17 +12,20 @@ from unittest import mock
 
 import fetch_core as core
 
-SLICES = [('ios-arm64', 'PVlibDolphin-ios'), ('ios-arm64-simulator', 'PVlibDolphin-ios-sim')]
+SLICES = [('ios-arm64', 'PVlibDolphin-ios'), ('ios-arm64-simulator', 'PVlibDolphin-ios-sim'),
+          ('tvos-arm64', 'PVlibDolphin-tvos'), ('tvos-arm64-simulator', 'PVlibDolphin-tvos-sim'),
+          ('ios-arm64-maccatalyst', 'PVlibDolphin-maccatalyst')]
 
 
-def make_archive(folder, payload=b'core'):
-    """A zip shaped like the release asset: PVlibDolphin.xcframework with two slices."""
+def make_archive(folder, payload=b'core', slices=SLICES, binaries=True):
+    """A zip shaped like the release asset: PVlibDolphin.xcframework with the given slices."""
     xcf = folder / 'src' / core.XCFRAMEWORK
     libraries = []
-    for identifier, name in SLICES:
+    for identifier, name in slices:
         framework = xcf / identifier / f'{name}.framework'
         framework.mkdir(parents=True)
-        (framework / name).write_bytes(payload + name.encode())
+        if binaries:
+            (framework / name).write_bytes(payload + name.encode())
         (framework / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': name}))
         libraries.append({'LibraryIdentifier': identifier, 'LibraryPath': f'{name}.framework'})
     (xcf / 'Info.plist').write_bytes(plistlib.dumps({'AvailableLibraries': libraries}))
@@ -128,16 +131,71 @@ class FetchCoreTests(unittest.TestCase):
         self.pin['xcframework']['sha256'] = '1' * 64
         with self.assertRaises(core.CoreError):
             self.run_core()
-        self.assertEqual(list((self.tmp / 'cache' / self.pin['tag']).iterdir()), [])
+        self.assertEqual(list(core.cache_dir(self.pin).iterdir()), [])
         self.assertFalse(self.dest.exists() and core.core_entries(self.dest))
 
     def test_corrupt_cache_is_downloaded_again(self):
-        cached = self.tmp / 'cache' / self.pin['tag'] / self.archive.name
+        cached = core.cache_dir(self.pin) / self.archive.name
         cached.parent.mkdir(parents=True)
         cached.write_bytes(b'truncated')
         self.run_core()
         self.assertEqual(sha(cached), self.pin['xcframework']['sha256'])
         self.assertEqual(len(self.downloads), 1)
+
+    def use_archive(self, archive):
+        self.archive = archive
+        self.pin['xcframework'] = {'asset': archive.name, 'sha256': sha(archive)}
+
+    def test_archive_missing_a_slice_is_rejected_and_the_old_core_kept(self):
+        self.run_core()
+        before = core.inventory(self.dest, hashes=True)
+        self.use_archive(make_archive(self.tmp / 'partial', slices=SLICES[:4]))
+        with self.assertRaisesRegex(core.CoreError, 'maccatalyst'):
+            self.run_core(strict=True)
+        self.assertEqual(core.inventory(self.dest, hashes=True), before)
+
+    def test_archive_missing_an_executable_is_rejected(self):
+        self.use_archive(make_archive(self.tmp / 'empty', binaries=False))
+        with self.assertRaisesRegex(core.CoreError, 'executable'):
+            self.run_core()
+        self.assertFalse(self.dest.exists() and core.core_entries(self.dest))
+
+    def test_interrupted_install_is_finished_not_kept_as_local(self):
+        self.run_core()
+        core.write_stamp(self.dest, {'installing': self.pin['tag']})
+        shutil.rmtree(self.dest / 'PVlibDolphin-tvos.framework')
+        self.assertEqual(core.classify(self.pin, self.dest), core.STALE)
+        self.assertEqual(self.run_core(), core.CURRENT)
+        self.assertTrue((self.dest / 'PVlibDolphin-tvos.framework/PVlibDolphin-tvos').is_file())
+
+    def test_strict_reinstalls_even_when_core_and_stamp_were_both_altered(self):
+        self.run_core()
+        binary = self.dest / 'PVlibDolphin-ios.framework/PVlibDolphin-ios'
+        binary.write_bytes(b'tampered')
+        stamp = core.read_stamp(self.dest)
+        stamp['files']['PVlibDolphin-ios.framework/PVlibDolphin-ios'] = {
+            'size_mtime': core.inventory(self.dest)['PVlibDolphin-ios.framework/PVlibDolphin-ios'],
+            'sha256': sha(binary)}
+        core.write_stamp(self.dest, stamp)
+        self.assertEqual(core.classify(self.pin, self.dest), core.CURRENT)
+        self.assertEqual(self.run_core(strict=True), core.CURRENT)
+        self.assertNotEqual(binary.read_bytes(), b'tampered')
+
+    def test_status_never_writes_the_stamp(self):
+        self.run_core()
+        os.utime(self.dest / 'PVlibDolphin-ios.framework/PVlibDolphin-ios', (1, 1))
+        before = (self.dest / core.STAMP_NAME).read_bytes()
+        self.assertEqual(core.main(['--status', '--dest', str(self.dest)]), 0)
+        self.assertEqual((self.dest / core.STAMP_NAME).read_bytes(), before)
+
+    def test_device_only_local_build_warns_about_missing_simulator_slices(self):
+        local = make_archive(self.tmp / 'local', slices=[SLICES[0], SLICES[2]])
+        subprocess.run(['ditto', '-x', '-k', str(local), str(self.dest)], check=True)
+        with mock.patch.object(core, 'say') as said:
+            self.assertEqual(self.run_core(), core.LOCAL)
+        message = ' '.join(call.args[0] for call in said.call_args_list)
+        self.assertIn('ios-arm64-simulator', message)
+        self.assertIn('tvos-arm64-simulator', message)
 
 
 class PinTests(unittest.TestCase):

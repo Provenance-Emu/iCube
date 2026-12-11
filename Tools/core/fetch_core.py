@@ -18,6 +18,8 @@ build_slice.py symlinks) is kept, with a warning, unless --force or --strict is 
 Python standard library only; needs macOS `ditto`.
 """
 import argparse
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -35,6 +37,10 @@ DEST = ROOT / 'build/xcframework'
 STAMP_NAME = '.core-pin.json'
 XCFRAMEWORK = 'PVlibDolphin.xcframework'
 LOOSE_GLOB = 'PVlibDolphin-*.framework'
+# Slices Tuist and the app's build need; a local build is expected to have these.
+BUILD_SLICES = ('ios-arm64', 'ios-arm64-simulator', 'tvos-arm64', 'tvos-arm64-simulator')
+# A published core also carries Mac Catalyst.
+PINNED_SLICES = BUILD_SLICES + ('ios-arm64-maccatalyst',)
 
 # What build/xcframework holds, relative to the pin.
 MISSING = 'missing'        # no core at all
@@ -111,27 +117,36 @@ def recorded_files(stamp, field):
     return {path: (value if isinstance(value, str) else value[field]) for path, value in stamp['files'].items()}
 
 
-def classify(pin, dest, verify=False):
+def write_stamp(dest, stamp):
+    (Path(dest) / STAMP_NAME).write_text(json.dumps(stamp, indent=2, sort_keys=True) + '\n')
+
+
+def classify(pin, dest, verify=False, refresh=False):
     """Which of MISSING/CURRENT/STALE/LOCAL dest is.
 
     Sizes and mtimes decide when they match the stamp, so an up-to-date core costs no hashing.
     When they differ (or verify is set) the files are hashed: a core whose bytes still match the
-    stamp, but whose mtimes were touched, is not a local build.
+    stamp, but whose mtimes were touched, is not a local build. refresh then records the new
+    mtimes, so the next run is quick again.
     """
     dest = Path(dest)
     if not core_entries(dest):
         return MISSING
     stamp = read_stamp(dest)
+    if isinstance(stamp, dict) and stamp.get('installing'):
+        # An install of ours stopped part way: finish it rather than keep it as a local build.
+        return STALE
     try:
-        if verify or inventory(dest) != recorded_files(stamp, 'size_mtime'):
+        quick = inventory(dest) == recorded_files(stamp, 'size_mtime')
+        if verify or not quick:
             if inventory(dest, hashes=True) != recorded_files(stamp, 'sha256'):
                 return LOCAL
-            # Same bytes, new mtimes: record them, so the next run is quick again.
-            sizes = inventory(dest)
-            for path, value in stamp['files'].items():
-                if not isinstance(value, str):
-                    value['size_mtime'] = sizes[path]
-            (dest / STAMP_NAME).write_text(json.dumps(stamp, indent=2, sort_keys=True) + '\n')
+            if refresh and not quick:
+                sizes = inventory(dest)
+                for path, value in stamp['files'].items():
+                    if not isinstance(value, str):
+                        value['size_mtime'] = sizes[path]
+                write_stamp(dest, stamp)
     except (AttributeError, KeyError, TypeError):
         return LOCAL
     if stamp.get('tag') == pin['tag'] and stamp.get('sha256') == pin['xcframework']['sha256']:
@@ -139,9 +154,10 @@ def classify(pin, dest, verify=False):
     return STALE
 
 
-def cache_dir(pin):
+def cache_dir(pin, key='xcframework'):
+    """Keyed by digest, so two checkouts pinning different bytes never share (or replace) an entry."""
     base = os.environ.get('ICUBE_CORE_CACHE') or Path.home() / 'Library/Caches/iCube/core'
-    return Path(base) / pin['tag']
+    return Path(base) / pin['tag'] / pin[key]['sha256']
 
 
 def download(pin, asset, target):
@@ -163,16 +179,18 @@ def download(pin, asset, target):
 
 
 def ensure_asset(pin, key='xcframework', fetch=download):
-    """The verified cached zip for pin[key], downloading it if it is not cached yet."""
+    """The verified cached zip for pin[key], downloading it if it is not cached yet.
+
+    Entries only ever appear by an atomic rename of bytes that matched the digest in their path.
+    """
     asset, expected = pin[key]['asset'], pin[key]['sha256']
-    folder = cache_dir(pin)
+    folder = cache_dir(pin, key)
     folder.mkdir(parents=True, exist_ok=True)
     cached = folder / asset
     if cached.is_file():
         if file_hash(cached) == expected:
             return cached
         say(f'cached {cached} does not match the pin; downloading it again')
-        cached.unlink()
     partial = folder / f'.{asset}.{os.getpid()}.partial'
     try:
         say(f'downloading {asset} from {pin["repo"]} release {pin["tag"]}')
@@ -199,23 +217,54 @@ def remove(path):
         shutil.rmtree(path)
 
 
-def unpack(pin, archive, dest):
-    """Replace the core entries in dest with the archive's xcframework and its loose slices."""
+def slice_identifiers(xcf):
+    """LibraryIdentifier -> library entry of an xcframework's Info.plist ({} when unreadable)."""
+    try:
+        libraries = plistlib.loads((Path(xcf) / 'Info.plist').read_bytes())['AvailableLibraries']
+        return {library['LibraryIdentifier']: library for library in libraries}
+    except (OSError, KeyError, TypeError, plistlib.InvalidFileException):
+        return {}
+
+
+def check_archive(xcf, required=PINNED_SLICES):
+    """Every required slice is listed and has its executable; raises CoreError otherwise."""
+    libraries = slice_identifiers(xcf)
+    if not libraries:
+        raise CoreError(f'no valid {XCFRAMEWORK}/Info.plist in the release archive')
+    missing = sorted(set(required) - set(libraries))
+    if missing:
+        raise CoreError(f'the release archive lacks the slices {", ".join(missing)}')
+    for identifier, library in libraries.items():
+        framework = library['LibraryPath']
+        binary = library.get('BinaryPath') or f'{framework}/{Path(framework).stem}'
+        if not (Path(xcf) / identifier / binary).is_file():
+            raise CoreError(f'the release archive has no executable {identifier}/{binary}')
+    return libraries
+
+
+@contextmanager
+def install_lock(dest):
+    """Serialize installers sharing one build folder."""
+    Path(dest).parent.mkdir(parents=True, exist_ok=True)
+    with open(Path(dest).parent / '.core-fetch.lock', 'w') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def unpack(pin, archive, dest, required=PINNED_SLICES):
+    """Replace the core entries in dest with the archive's xcframework and its loose slices.
+
+    Everything is extracted and checked in a private folder first. The stamp says `installing`
+    while the old entries are swapped out, so an interrupted run is finished by the next one.
+    """
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix='.core-unpack-', dir=dest.parent))
     try:
         ditto('-x', '-k', archive, scratch)
         xcf = scratch / XCFRAMEWORK
-        try:
-            libraries = plistlib.loads((xcf / 'Info.plist').read_bytes())['AvailableLibraries']
-        except (OSError, KeyError, plistlib.InvalidFileException) as error:
-            raise CoreError(f'{archive} holds no valid {XCFRAMEWORK}: {error}') from error
-        for library in libraries:
-            source = xcf / library['LibraryIdentifier'] / library['LibraryPath']
-            if not source.is_dir():
-                raise CoreError(f'{archive} is missing {source.relative_to(scratch)}')
-            ditto(source, scratch / library['LibraryPath'])
+        for identifier, library in check_archive(xcf, required).items():
+            ditto(xcf / identifier / library['LibraryPath'], scratch / library['LibraryPath'])
         # The archive carries the build machine's mtimes. The app's core phase warns when a
         # Source/Core file is newer than the slice it links, so a fresh clone would warn on every
         # build: date the unpacked files now, as a checkout of the tracked core used to.
@@ -223,9 +272,9 @@ def unpack(pin, archive, dest):
         for path in scratch.rglob('*'):
             if path.is_file() and not path.is_symlink():
                 os.utime(path, (now, now))
+        write_stamp(dest, {'installing': pin['tag']})
         for entry in core_entries(dest):
             remove(entry)
-        remove(dest / STAMP_NAME)
         for entry in core_entries(scratch):
             os.replace(entry, dest / entry.name)
     finally:
@@ -233,24 +282,40 @@ def unpack(pin, archive, dest):
     sizes, hashes = inventory(dest), inventory(dest, hashes=True)
     files = {path: (sizes[path] if isinstance(sizes[path], str)
                     else {'size_mtime': sizes[path], 'sha256': hashes[path]}) for path in sizes}
-    stamp = {'repo': pin['repo'], 'tag': pin['tag'], 'sha256': pin['xcframework']['sha256'], 'files': files}
-    (dest / STAMP_NAME).write_text(json.dumps(stamp, indent=2, sort_keys=True) + '\n')
+    write_stamp(dest, {'repo': pin['repo'], 'tag': pin['tag'], 'sha256': pin['xcframework']['sha256'],
+                       'files': files})
 
 
-def run(pin, dest=DEST, force=False, strict=False, fetch=download):
-    """Bring dest to the pin. Returns the final state (CURRENT, or LOCAL when a local core is kept)."""
-    state = classify(pin, dest, verify=strict)
-    if state == CURRENT:
-        return CURRENT
-    if state == LOCAL and not (force or strict):
-        say(f'warning: {dest} holds a core that is not the unpacked pin {pin["tag"]} (a local build?). Keeping it. '
-            f'Run `python3 Tools/core/fetch_core.py --force` to replace it with the pinned core.')
-        return LOCAL
-    if state == LOCAL:
-        say(f'replacing the core in {dest}, which is not the unpacked pin {pin["tag"]}')
-    unpack(pin, ensure_asset(pin, fetch=fetch), dest)
-    if classify(pin, dest, verify=strict) != CURRENT:
-        raise CoreError(f'{dest} does not match {pin["tag"]} after unpacking')
+def warn_local(pin, dest):
+    say(f'warning: {dest} holds a core that is not the unpacked pin {pin["tag"]} (a local build?). '
+        f'Keeping it. Run `python3 Tools/core/fetch_core.py --force` to replace it with the pinned core.')
+    # BuildiOSXCFramework.py repacks only the slices it finds, so a source build on a fresh clone
+    # (device slices by default) leaves the simulator ones out, and Tuist cannot resolve them.
+    missing = sorted(set(BUILD_SLICES) - set(slice_identifiers(Path(dest) / XCFRAMEWORK)))
+    if missing:
+        say(f'warning: that core has no {", ".join(missing)} slice. Build them '
+            f'(python3 BuildiOSXCFramework.py --platforms OS64 SIMULATORARM64 TVOS SIMULATOR_TVOS), '
+            f'or restore the pinned core with --force.')
+
+
+def run(pin, dest=DEST, force=False, strict=False, fetch=download, required=PINNED_SLICES):
+    """Bring dest to the pin. Returns the final state (CURRENT, or LOCAL when a local core is kept).
+
+    strict always installs afresh from the verified archive, so the result never depends on what
+    the writable stamp claims.
+    """
+    with install_lock(dest):
+        state = classify(pin, dest, refresh=True)
+        if state == CURRENT and not strict:
+            return CURRENT
+        if state == LOCAL and not (force or strict):
+            warn_local(pin, dest)
+            return LOCAL
+        if state == LOCAL:
+            say(f'replacing the core in {dest}, which is not the unpacked pin {pin["tag"]}')
+        unpack(pin, ensure_asset(pin, fetch=fetch), dest, required)
+        if classify(pin, dest, verify=strict) != CURRENT:
+            raise CoreError(f'{dest} does not match {pin["tag"]} after unpacking')
     say(f'{pin["tag"]} unpacked into {dest}')
     return CURRENT
 
@@ -261,7 +326,7 @@ def main(argv=None):
     mode.add_argument('--force', action='store_true',
                       help='replace a core that is not the pin (a local build), saying so')
     mode.add_argument('--strict', action='store_true',
-                      help='like --force, and verify every unpacked file by sha256 (CI, releases)')
+                      help='always reinstall from the verified zip, replacing a local build, and re-check every file (CI)')
     mode.add_argument('--status', action='store_true', help='print missing/current/stale/local and exit')
     mode.add_argument('--pin', metavar='KEY',
                       help='print one pin value (tag, repo, xcframework.sha256, dsyms.sha256, ...)')

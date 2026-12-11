@@ -54,7 +54,7 @@ cd Source/iOS/App && make core
   `build/xcframework/.core-pin.json`. When the stamp matches the pin it does nothing.
 - A core you built yourself (`BuildiOSXCFramework.py`, PGO, Provenance's `build_slice.py` symlinks) is
   kept, with a warning. `make core CORE_ARGS=--force` replaces it with the pinned one.
-  `--strict` (CI) also re-checks every unpacked file by sha256.
+  `--strict` (CI) always reinstalls from the verified zip and re-checks every file by sha256.
 - `python3 Tools/core/fetch_core.py --status` prints `missing`, `current`, `stale` or `local`.
 
 | Goal | What to do |
@@ -85,7 +85,11 @@ always embeds the pinned release, never a core built in that job. To ship a core
    ```
    (`release.yml` skips `dolphin-core-*` tags: the release already holds the verified core.)
 3. Bump `Tools/core/core-pin.json`: the new tag and both sha256 values from `SHA256SUMS`. Run
-   `make core` and build the app against it, then commit the pin.
+   `make core CORE_ARGS=--strict` (it replaces any local core build) and build the app against it
+   without rebuilding the core (`make ui`, or `DOL_SKIP_CORE_BUILD=1`), then commit the pin.
+
+`Scripts/release.sh` (`make testflight`) does not set `DOL_SKIP_CORE_BUILD`, so a local archive
+rebuilds the core from this checkout's sources, as it always has. CI archives embed the pin.
 
 ## Build from the command line
 

@@ -7,7 +7,7 @@ tag=$($fetch --pin tag)
 if ! git diff --quiet "$tag" -- Source/Core Source/iOS/Library Externals CMake CMakeLists.txt BuildiOSXCFramework.py; then
   echo "::warning::Core sources differ from $tag. This app embeds the published core. Build and verify a new core release and update the pin to ship core changes."
 fi
-# --strict replaces anything else in build/xcframework and checks every unpacked file by sha256.
+# --strict reinstalls from the verified zip, replacing anything else in build/xcframework.
 $fetch --strict
 dir=$(mktemp -d "$RUNNER_TEMP/dolphin-release.XXXXXX")
 symbols=$($fetch --download dsyms)
