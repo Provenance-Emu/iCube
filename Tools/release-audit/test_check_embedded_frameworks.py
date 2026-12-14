@@ -357,12 +357,17 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
 
     def test_bare_loader_and_executable_path_rpaths(self):
         b = BundleBuilder(self.root)
-        b.main(macho(dylibs=["@rpath/libHelper.dylib", "@rpath/Inner.framework/Inner"],
+        b.main(macho(dylibs=["@rpath/Libs/libHelper.dylib", "@rpath/Inner.framework/Inner"],
                      rpaths=["@executable_path"]))
-        (b.app / "libHelper.dylib").write_bytes(macho(dylibs=["@rpath/libSibling.dylib"], rpaths=["@loader_path"]))
-        (b.app / "libSibling.dylib").write_bytes(macho())
+        libs = b.app / "Libs"
+        libs.mkdir()
+        # Only the helper's own bare @loader_path reaches its sibling; the app's rpath can't.
+        (libs / "libHelper.dylib").write_bytes(macho(dylibs=["@rpath/libSibling.dylib"], rpaths=["@loader_path"]))
+        (libs / "libSibling.dylib").write_bytes(macho())
         b.framework(b.app, "Inner")
         self.assertEqual(cef.check_app(b.app), [])
+        (libs / "libHelper.dylib").write_bytes(macho(dylibs=["@rpath/libSibling.dylib"]))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
 
     def test_swift_named_library_in_a_subdirectory_is_required(self):
         b = BundleBuilder(self.root)
