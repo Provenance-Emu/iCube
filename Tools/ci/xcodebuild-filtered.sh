@@ -31,20 +31,26 @@ else
 fi
 
 start_line=$(( $( [ -f "$log" ] && wc -l <"$log" || echo 0 ) + 1 ))
-"$@" 2>&1 | tee -a "$log" | "${formatter[@]}"
-status=${PIPESTATUS[0]}
+# If the formatter dies, drain the rest so tee and the build never hit a broken pipe.
+"$@" 2>&1 | tee -a "$log" | { "${formatter[@]}" || true; cat >/dev/null; }
+statuses=("${PIPESTATUS[@]}")
+status=${statuses[0]}
+if [ "${statuses[1]}" -ne 0 ]; then
+  echo "::error::could not write the raw log $log (tee exited ${statuses[1]})"
+  [ "$status" -eq 0 ] && status=${statuses[1]}
+fi
 
-if [ "$status" -ne 0 ]; then
-  this_run=$(tail -n "+$start_line" "$log")
+if [ "${statuses[0]}" -ne 0 ]; then
+  this_run() { tail -n "+$start_line" "$log"; }  # stream it: a failed archive's log is large
   echo "::group::Errors from the raw log"
-  grep -E ': (fatal )?error:' <<<"$this_run" | sort -u | head -200 || true
+  this_run | grep -E ': (fatal )?error:' | sort -u | head -200 || true
   echo "::endgroup::"
   echo "::group::Failed build commands"
-  sed -n '/The following build commands failed/,/^$/p' <<<"$this_run" || true
+  this_run | sed -n '/The following build commands failed/,/^$/p' || true
   echo "::endgroup::"
   echo "::group::Last 100 raw lines"
-  tail -n 100 <<<"$this_run"
+  this_run | tail -n 100
   echo "::endgroup::"
-  echo "::error::$1 exited with status $status; the full raw log is uploaded as an artifact"
+  echo "::error::$1 exited with status ${statuses[0]}; the full raw log is uploaded as an artifact"
 fi
 exit "$status"
