@@ -8,7 +8,8 @@
 # is appended to, so several builds can share one file for the failure-artifact upload.
 #
 # xcbeautify is installed by a workflow step that holds no secrets; this script never installs
-# anything, because it runs inside signing steps. Without xcbeautify it falls back to grep.
+# anything, because it runs inside signing steps. Without xcbeautify, or with
+# XCODEBUILD_FORMATTER=grep (the TestFlight signing steps), it filters with grep instead.
 #
 # xcbeautify drops Run Script phase output, and a failing Run Script phase prints no `error:`
 # line. So when the command fails this prints, from the raw log: every `error:` diagnostic (located or standalone),
@@ -23,7 +24,7 @@ log=$1
 shift
 mkdir -p "$(dirname "$log")"
 
-if command -v xcbeautify >/dev/null 2>&1; then
+if [ "${XCODEBUILD_FORMATTER:-}" != grep ] && command -v xcbeautify >/dev/null 2>&1; then
   formatter=(xcbeautify --quiet --renderer github-actions)
 else
   echo "::warning::xcbeautify unavailable; showing only error, warning and result lines"
