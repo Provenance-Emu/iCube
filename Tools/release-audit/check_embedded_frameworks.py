@@ -36,8 +36,12 @@ FAT_MAGIC, FAT_MAGIC_64 = 0xCAFEBABE, 0xCAFEBABF
 
 
 LC_BUILD_VERSION = 0x32
-PLATFORM_MACOS, PLATFORM_MACCATALYST = 1, 6
+# Pre-LC_BUILD_VERSION binaries name their platform with a version-min command instead.
+LEGACY_PLATFORMS = {0x24: 1, 0x25: 2, 0x2F: 3, 0x30: 4}  # macOS, iOS, tvOS, watchOS
+LEGACY_SIMULATORS = {2: 7, 3: 8, 4: 9}  # the same OS built for an Intel simulator
+CPU_TYPE_X86 = 7
 CPU_SUBTYPE_MASK = 0xFF000000  # capability bits (e.g. arm64e pointer auth ABI) in the subtype
+MH_EXECUTE, MH_DYLIB = 2, 6
 
 Arch = tuple[int, int]  # (cputype, cpusubtype without capability bits)
 SUBTYPE_FALLBACK: dict[Arch, Arch] = {(0x0100000C, 2): (0x0100000C, 0),   # arm64e -> arm64
@@ -47,45 +51,66 @@ SUBTYPE_FALLBACK: dict[Arch, Arch] = {(0x0100000C, 2): (0x0100000C, 0),   # arm6
 @dataclass
 class Image:
     """What one Mach-O slice asks dyld for."""
+    filetype: int = 0
     dylibs: list[tuple[str, bool]] = field(default_factory=list)  # (install name, weak)
     rpaths: list[str] = field(default_factory=list)
-    platform: int | None = None  # LC_BUILD_VERSION platform; None when the slice doesn't say
+    # Every platform the slice declares (a zippered library declares macOS and Catalyst).
+    platforms: frozenset[int] = frozenset()
 
 
 def _cstring(data: bytes, start: int, end: int) -> str:
+    if not start < end:
+        raise ValueError("string offset outside its load command")
     raw = data[start:end]
     return raw.split(b"\0", 1)[0].decode("utf-8", "replace")
 
 
-def _parse_thin(data: bytes, offset: int) -> tuple[Arch, Image] | None:
-    if offset + 28 > len(data):
-        return None
+def _parse_thin(data: bytes, offset: int, size: int) -> tuple[Arch, Image] | None:
+    """One slice occupying data[offset:offset + size]; ValueError if it is malformed."""
+    end = offset + size
+    if size < 28 or end > len(data):
+        raise ValueError("slice outside the file")
     magic_le = struct.unpack_from("<I", data, offset)[0]
     if magic_le not in (MH_MAGIC, MH_MAGIC_64):
         return None  # big-endian slices are PowerPC-era; nothing here ships them
     is64 = magic_le == MH_MAGIC_64
-    cputype, cpusubtype, _, ncmds = struct.unpack_from("<iIII", data, offset + 4)
+    cputype, cpusubtype, filetype, ncmds, sizeofcmds = struct.unpack_from("<iIIII", data, offset + 4)
     cursor = offset + (32 if is64 else 28)
-    image = Image()
+    if cursor + sizeofcmds > end:
+        raise ValueError("load commands run past the slice")
+    commands_end = cursor + sizeofcmds
+    image = Image(filetype=filetype)
+    platforms: set[int] = set()
+    legacy: set[int] = set()
     for _ in range(ncmds):
+        if cursor + 8 > commands_end:
+            raise ValueError("truncated load command")
         cmd, cmdsize = struct.unpack_from("<II", data, cursor)
-        if cmdsize < 8:
+        if cmdsize < 8 or cursor + cmdsize > commands_end:
             raise ValueError("corrupt load command")
-        if cmd in DYLIB_COMMANDS:
-            name_off = struct.unpack_from("<I", data, cursor + 8)[0]
-            image.dylibs.append((_cstring(data, cursor + name_off, cursor + cmdsize),
-                                 cmd == LC_LOAD_WEAK_DYLIB))
-        elif cmd == LC_RPATH:
-            path_off = struct.unpack_from("<I", data, cursor + 8)[0]
-            image.rpaths.append(_cstring(data, cursor + path_off, cursor + cmdsize))
-        elif cmd == LC_BUILD_VERSION:
-            image.platform = struct.unpack_from("<I", data, cursor + 8)[0]
-        cursor += cmdsize
+        command_end = cursor + cmdsize
+        if cmd in DYLIB_COMMANDS or cmd == LC_RPATH:
+            if cmdsize < 12:
+                raise ValueError("corrupt load command")
+            text = _cstring(data, cursor + struct.unpack_from("<I", data, cursor + 8)[0], command_end)
+            if cmd == LC_RPATH:
+                image.rpaths.append(text)
+            else:
+                image.dylibs.append((text, cmd == LC_LOAD_WEAK_DYLIB))
+        elif cmd == LC_BUILD_VERSION and cmdsize >= 12:
+            platforms.add(struct.unpack_from("<I", data, cursor + 8)[0])
+        elif cmd in LEGACY_PLATFORMS:
+            platform = LEGACY_PLATFORMS[cmd]
+            if cputype & 0xFFFFFF == CPU_TYPE_X86:
+                platform = LEGACY_SIMULATORS.get(platform, platform)
+            legacy.add(platform)
+        cursor = command_end
+    image.platforms = frozenset(platforms or legacy)
     return (cputype, cpusubtype & ~CPU_SUBTYPE_MASK & 0xFFFFFFFF), image
 
 
 def parse_macho(path: Path) -> dict[Arch, Image] | None:
-    """Every slice of a (possibly universal) Mach-O, by architecture. None if it isn't one."""
+    """Every slice of a (possibly universal) Mach-O, by architecture. None if it isn't a valid one."""
     try:
         data = path.read_bytes()
         if len(data) < 32:
@@ -98,28 +123,29 @@ def parse_macho(path: Path) -> dict[Arch, Image] | None:
             for index in range(nfat):
                 base = 8 + index * entry
                 if magic_be == FAT_MAGIC:
-                    slice_offset = struct.unpack_from(">I", data, base + 8)[0]
+                    slice_offset, slice_size = struct.unpack_from(">II", data, base + 8)
                 else:
-                    slice_offset = struct.unpack_from(">Q", data, base + 8)[0]
-                parsed = _parse_thin(data, slice_offset)
+                    slice_offset, slice_size = struct.unpack_from(">QQ", data, base + 8)
+                parsed = _parse_thin(data, slice_offset, slice_size)
                 if parsed:
+                    if parsed[0] in slices:
+                        return None  # two slices for one architecture: dyld rejects the file
                     slices[parsed[0]] = parsed[1]
             return slices or None
-        parsed = _parse_thin(data, 0)
+        parsed = _parse_thin(data, 0, len(data))
         return {parsed[0]: parsed[1]} if parsed else None
     except (OSError, struct.error, ValueError):
         return None
 
 
-def _platforms_compatible(process: int | None, library: int | None) -> bool:
-    if process is None or library is None or process == library:
-        return True
-    # Mac Catalyst processes load zippered macOS frameworks and vice versa.
-    return {process, library} == {PLATFORM_MACOS, PLATFORM_MACCATALYST}
+def _platforms_compatible(process: frozenset[int], library: frozenset[int]) -> bool:
+    # A slice that declares nothing can't be judged; otherwise it must declare the process's platform.
+    return not process or not library or bool(process & library)
 
 
-def select_slice(slices: dict[Arch, Image] | None, arch: Arch, platform: int | None) -> Image | None:
-    """The slice of a library that a process of `arch` and `platform` would load, if any."""
+def select_slice(slices: dict[Arch, Image] | None, arch: Arch, platforms: frozenset[int],
+                 filetype: int = MH_DYLIB) -> Image | None:
+    """The slice of a library that a process of `arch` and `platforms` would load, if any."""
     if not slices:
         return None
     candidates = [slices[arch]] if arch in slices else []
@@ -128,7 +154,7 @@ def select_slice(slices: dict[Arch, Image] | None, arch: Arch, platform: int | N
     if fallback in slices:
         candidates.append(slices[fallback])
     for image in candidates:
-        if _platforms_compatible(platform, image.platform):
+        if image.filetype == filetype and _platforms_compatible(platforms, image.platforms):
             return image
     return None
 
@@ -177,11 +203,11 @@ class Resolver:
                 return directory / path[len(token) + 1:]
         return None  # an absolute rpath can only reach the OS, never the bundle
 
-    def _loadable(self, path: Path, arch: Arch, platform: int | None) -> Image | None:
+    def _loadable(self, path: Path, arch: Arch, platform: frozenset[int]) -> Image | None:
         return select_slice(self.slices(path), arch, platform) if path.is_file() else None
 
     def resolve(self, name: str, executable: Path, chain: list[tuple[Path, Image]],
-                arch: Arch, platform: int | None) -> tuple[Path | None, list[Path]]:
+                arch: Arch, platform: frozenset[int]) -> tuple[Path | None, list[Path]]:
         """Where dyld finds `name` for the image at chain[-1], plus files it rejected on the way."""
         rejected: list[Path] = []
         if name.startswith("@rpath/"):
@@ -213,12 +239,14 @@ class Resolver:
             state = "is not a Mach-O executable" if executable.is_file() else "is missing"
             return [f"{self._rel(executable)} {state}"]
         problems: list[str] = []
+        if any(root.filetype != MH_EXECUTE for root in slices.values()):
+            return [f"{self._rel(executable)} is not a Mach-O executable"]
         for arch, root in slices.items():
             problems += self._check_slice(executable, arch, root)
         return problems
 
     def _check_slice(self, executable: Path, arch: Arch, root: Image) -> list[str]:
-        platform = root.platform
+        platform = root.platforms
         problems: list[str] = []
         seen: set[Path] = set()
         stack = [[(executable, root)]]
@@ -233,8 +261,10 @@ class Resolver:
                     continue
                 found, rejected = self.resolve(name, executable, chain, arch, platform)
                 if found is None:
-                    if weak or not name.startswith("@") or is_os_swift_library(name):
+                    if weak or not name.startswith("@"):
                         continue  # absolute non-OS paths are not ours to judge
+                    if not rejected and is_os_swift_library(name):
+                        continue  # the OS's Swift runtime, and the bundle has no copy of its own
                     where = f"{self._rel(current)} ({arch_name(arch)})"
                     if rejected:
                         files = ", ".join(self._rel(path) for path in rejected)
