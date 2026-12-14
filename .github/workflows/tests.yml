@@ -273,10 +273,10 @@ jobs:
           echo "Picked simulator: ${name} (${udid})"
           echo "dest=platform=iOS Simulator,id=${udid}" >> "$GITHUB_OUTPUT"
 
-      # No xcbeautify: build.yml doesn't use it either (its own comment
-      # explains why -- it filters out Run Script phase output, which is
-      # exactly where a pre-script failure like the ones above would surface).
-      # `tee` keeps the raw log for the failure-artifact upload below.
+      # Tools/ci/xcodebuild-filtered.sh keeps the job log short (xcbeautify) and the full
+      # output in $LOG_FILE for the steps and failure-artifact upload below. xcbeautify hides
+      # Run Script phase output, so on failure the script prints the raw log's errors, failed
+      # build commands and last 100 lines.
       - name: Run iCubeTests
         id: run_tests
         working-directory: Source/iOS/App
@@ -291,8 +291,9 @@ jobs:
           LOG_FILE: ${{ runner.temp }}/iCubeTests.log
         run: |
           set -o pipefail
-          rm -rf "$RESULT_BUNDLE"
-          make test DEST="$DEST" TEST_ARGS="-resultBundlePath $RESULT_BUNDLE" 2>&1 | tee "$LOG_FILE"
+          rm -rf "$RESULT_BUNDLE" "$LOG_FILE"
+          "$GITHUB_WORKSPACE/Tools/ci/xcodebuild-filtered.sh" "$LOG_FILE" \
+            make test DEST="$DEST" TEST_ARGS="-resultBundlePath $RESULT_BUNDLE"
 
       # The job log loses lines under xcodebuild's output volume (a failing run named no failing
       # test), so read the result bundle and the tee'd raw log, both still on the runner: list

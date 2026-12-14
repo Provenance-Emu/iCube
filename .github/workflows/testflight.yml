@@ -373,14 +373,16 @@ jobs:
           # passed when run alone. lockf(1) waits for any other app's archive or export to
           # finish. All three workflows use this lock file name.
           SIGNING_LOCK=/tmp/provenance-emu-release-signing.lock
-          lockf -k -t 10800 "$SIGNING_LOCK" xcodebuild archive \
+          rm -f "$RUNNER_TEMP/testflight.log"
+          Tools/ci/xcodebuild-filtered.sh "$RUNNER_TEMP/testflight.log" \
+            lockf -k -t 10800 "$SIGNING_LOCK" xcodebuild archive \
             -workspace Source/iOS/App/iCube.xcworkspace \
             -scheme "iCube (AppStore)" \
             -configuration "Release (AppStore)" \
             -destination "$DEST" \
             -archivePath "$ARCHIVE" \
             CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$BUILD" \
-            -allowProvisioningUpdates "${AUTH[@]}" 2>&1 | tee "$RUNNER_TEMP/testflight.log"
+            -allowProvisioningUpdates "${AUTH[@]}"
 
           # Stripping/signing may change bytes; the embedded device core must retain the
           # released core/dSYM UUID. Do not compare raw archive bytes with the alias.
@@ -401,12 +403,13 @@ jobs:
           # or download profiles, and a fresh runner has none installed.
           # Same machine-wide lock as the archive (see there).
           SIGNING_LOCK=/tmp/provenance-emu-release-signing.lock
-          lockf -k -t 10800 "$SIGNING_LOCK" xcodebuild -exportArchive \
+          Tools/ci/xcodebuild-filtered.sh "$RUNNER_TEMP/testflight.log" \
+            lockf -k -t 10800 "$SIGNING_LOCK" xcodebuild -exportArchive \
             -archivePath "$ARCHIVE" \
             -exportPath "$RUNNER_TEMP/export" \
             -exportOptionsPlist ExportOptions/ExportOptions-AppStore.plist \
             -allowProvisioningUpdates "${AUTH[@]}" \
-            CURRENT_PROJECT_VERSION="$BUILD" 2>&1 | tee -a "$RUNNER_TEMP/testflight.log"
+            CURRENT_PROJECT_VERSION="$BUILD"
 
       # Sentry symbolication. Project.swift carries an "Upload Debug Symbols to
       # Sentry" build phase, but it is guarded on `which sentry-cli`, which no
@@ -472,8 +475,8 @@ jobs:
           platform: ${{ matrix.platform == 'tvos' && 'TV_OS' || matrix.platform == 'mac' && 'MAC_OS' || 'IOS' }}
           whats-new: ${{ needs.plan.outputs.notes }}
 
-      # xcbeautify-style filtering hides Run Script output, so the raw log is the
-      # only place some failures appear.
+      # The job log shows xcbeautify output (Tools/ci/xcodebuild-filtered.sh), which hides
+      # Run Script output, so the raw log is the only place some failures appear in full.
       - name: Upload raw log on failure
         if: failure()
         uses: actions/upload-artifact@v4
