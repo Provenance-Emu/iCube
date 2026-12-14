@@ -386,6 +386,47 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         self.assertTrue(problems[0].startswith("Demo.app/Frameworks/libswiftCustom.dylib "), problems)
         self.assertIn(f"links {LAYOUT}", problems[0])
 
+    def test_optional_framework_for_another_architecture_is_skipped(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(weak=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", macho(arch=X86_64))
+        self.assertEqual(cef.check_app(b.app), [])
+
+    def test_shared_library_reuses_the_first_load(self):
+        # A finds C through its own rpath; B links C too but has no rpath to it. dyld already
+        # loaded C for A, so B's reference binds to it.
+        c = "@rpath/C.framework/C"
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/A.framework/A", "@rpath/B.framework/B"],
+                     rpaths=["@executable_path/Frameworks"]))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "A", macho(dylibs=[c], rpaths=["@loader_path/../../Private"]))
+        b.framework(frameworks, "B", macho(dylibs=[c]))
+        b.framework(b.app / "Private", "C", macho())
+        self.assertEqual(cef.check_app(b.app), [])
+
+    def test_loader_path_names_resolve_per_loader(self):
+        # A and B each load their own Helper.dylib by the same @loader_path name; B's is missing.
+        helper = "@loader_path/Helper.dylib"
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/A.framework/A", "@rpath/B.framework/B"],
+                     rpaths=["@executable_path/Frameworks"]))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "A", macho(dylibs=[helper]))
+        b.framework(frameworks, "B", macho(dylibs=[helper]))
+        (frameworks / "A.framework" / "Helper.dylib").write_bytes(macho())
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("B.framework/B (arm64) links @loader_path/Helper.dylib", problems[0])
+
+    def test_outside_dependency_is_reported_without_reading_it(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/Outside.framework/Outside"], rpaths=["@executable_path/../Shared"]))
+        b.framework(self.root / "Shared", "Outside", struct.pack("<I", cef.MH_MAGIC_64) + b"\xff" * 60)
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("from outside the app", problems[0])
+
     def test_loader_and_executable_path_references(self):
         b = BundleBuilder(self.root)
         b.main(macho(dylibs=["@executable_path/Frameworks/Helper.framework/Helper",

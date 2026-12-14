@@ -232,6 +232,8 @@ class Resolver:
         for candidate in candidates:
             if not candidate.is_file():
                 continue
+            if self.app not in candidate.resolve().parents:
+                return candidate.resolve(), rejected  # reported as outside the app; never opened
             if self._loadable(candidate, arch, platform) is not None:
                 return candidate.resolve(), rejected
             rejected.append(candidate)  # dyld skips a file with no usable slice and keeps looking
@@ -255,6 +257,10 @@ class Resolver:
         platform = root.platforms
         problems: list[str] = []
         seen: set[Path] = set()
+        # dyld loads each @rpath install name once; a later reference reuses the image already
+        # loaded, whichever chain found it first. Walk depth-first in load-command order, as dyld
+        # does. @loader_path and @executable_path names resolve per loader, so they aren't shared.
+        loaded: dict[str, Path] = {}
         stack = [[(executable, root)]]
         while stack:
             chain = stack.pop()
@@ -262,10 +268,15 @@ class Resolver:
             if current in seen:
                 continue
             seen.add(current)
+            children: list[list[tuple[Path, Image]]] = []
             for name, weak in image.dylibs:
                 if is_os_library(name):
                     continue
-                found, rejected = self.resolve(name, executable, chain, arch, platform)
+                shared = name.startswith("@rpath/")
+                if shared and name in loaded:
+                    found, rejected = loaded[name], []
+                else:
+                    found, rejected = self.resolve(name, executable, chain, arch, platform)
                 if found is None:
                     if weak or not name.startswith("@"):
                         continue  # absolute non-OS paths are not ours to judge
@@ -281,8 +292,10 @@ class Resolver:
                 if self.app not in found.parents:
                     problems.append(f"{self._rel(current)} loads {name} from outside the app: {found}")
                     continue
-                library = self._loadable(found, arch, platform)
-                stack.append(chain + [(found, library)])
+                if shared:
+                    loaded.setdefault(name, found)
+                children.append(chain + [(found, self._loadable(found, arch, platform))])
+            stack.extend(reversed(children))
         return problems
 
     def _rel(self, path: Path) -> str:
