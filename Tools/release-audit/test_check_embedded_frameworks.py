@@ -259,6 +259,26 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         b.main(bytes(binary))
         self.assertEqual(len(cef.check_app(b.app)), 1)
 
+    def test_fat_directory_must_match_the_slice(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
+        library = bytearray(fat(macho(), macho(arch=X86_64)))
+        struct.pack_into(">iI", library, 8, *X86_64)  # directory calls the arm64 slice x86_64
+        struct.pack_into(">iI", library, 8 + 20, *ARM64)
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", bytes(library))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_undersized_platform_commands_fail(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], platform=PLATFORM_IOS))
+        frameworks = b.frameworks_dir(b.app)
+        for cmd, body in ((cef.LC_BUILD_VERSION, struct.pack("<II", PLATFORM_IOS, 0)),  # 16 of 24 bytes
+                          (0x25, struct.pack("<I", 0))):  # 12-byte LC_VERSION_MIN_IPHONEOS
+            command = struct.pack("<II", cmd, 8 + len(body)) + body
+            header = struct.pack("<IiIIIIII", cef.MH_MAGIC_64, *ARM64, cef.MH_DYLIB, 1, len(command), 0, 0)
+            b.framework(frameworks, "PVWidgetsLayout", header + command)
+            self.assertEqual(len(cef.check_app(b.app)), 1)
+
     def test_truncated_or_overrunning_load_commands_fail(self):
         b = BundleBuilder(self.root)
         b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"]))

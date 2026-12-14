@@ -97,9 +97,16 @@ def _parse_thin(data: bytes, offset: int, size: int) -> tuple[Arch, Image] | Non
                 image.rpaths.append(text)
             else:
                 image.dylibs.append((text, cmd == LC_LOAD_WEAK_DYLIB))
-        elif cmd == LC_BUILD_VERSION and cmdsize >= 12:
-            platforms.add(struct.unpack_from("<I", data, cursor + 8)[0])
+        elif cmd == LC_BUILD_VERSION:
+            if cmdsize < 24:
+                raise ValueError("corrupt LC_BUILD_VERSION")
+            platform, _, _, ntools = struct.unpack_from("<IIII", data, cursor + 8)
+            if 24 + 8 * ntools > cmdsize:
+                raise ValueError("LC_BUILD_VERSION tools run past the command")
+            platforms.add(platform)
         elif cmd in LEGACY_PLATFORMS:
+            if cmdsize != 16:
+                raise ValueError("corrupt version-min command")
             platform = LEGACY_PLATFORMS[cmd]
             if cputype & 0xFFFFFF == CPU_TYPE_X86:
                 platform = LEGACY_SIMULATORS.get(platform, platform)
@@ -122,13 +129,15 @@ def parse_macho(path: Path) -> dict[Arch, Image] | None:
             entry = 20 if magic_be == FAT_MAGIC else 32
             for index in range(nfat):
                 base = 8 + index * entry
+                fat_cputype, fat_subtype = struct.unpack_from(">iI", data, base)
                 if magic_be == FAT_MAGIC:
                     slice_offset, slice_size = struct.unpack_from(">II", data, base + 8)
                 else:
                     slice_offset, slice_size = struct.unpack_from(">QQ", data, base + 8)
                 parsed = _parse_thin(data, slice_offset, slice_size)
-                if parsed is None or parsed[0] in slices:
-                    return None  # an unreadable or duplicate slice: don't audit only the rest
+                fat_arch = (fat_cputype, fat_subtype & ~CPU_SUBTYPE_MASK & 0xFFFFFFFF)
+                if parsed is None or parsed[0] != fat_arch or parsed[0] in slices:
+                    return None  # unreadable, mislabelled or duplicate slice: don't audit only the rest
                 slices[parsed[0]] = parsed[1]
             return slices or None
         parsed = _parse_thin(data, 0, len(data))
