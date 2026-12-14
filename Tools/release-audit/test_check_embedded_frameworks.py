@@ -17,6 +17,7 @@ def _pad(raw: bytes) -> bytes:
 
 
 ARM64 = (0x0100000C, 0)
+ARM64E = (0x0100000C, 2)
 X86_64 = (0x01000007, 3)
 PLATFORM_IOS, PLATFORM_IOS_SIMULATOR = 2, 7
 
@@ -184,6 +185,17 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         problems = cef.check_app(b.app)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("no loadable slice", problems[0])
+
+    def test_arm64e_falls_back_to_arm64_but_not_the_reverse(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], arch=ARM64E))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "PVWidgetsLayout", macho(arch=ARM64))
+        self.assertEqual(cef.check_app(b.app), [])
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], arch=ARM64))
+        b.framework(frameworks, "PVWidgetsLayout", macho(arch=ARM64E))
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
 
     def test_framework_for_another_platform_does_not_count(self):
         b = BundleBuilder(self.root)

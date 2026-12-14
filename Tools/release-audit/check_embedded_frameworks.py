@@ -40,6 +40,8 @@ PLATFORM_MACOS, PLATFORM_MACCATALYST = 1, 6
 CPU_SUBTYPE_MASK = 0xFF000000  # capability bits (e.g. arm64e pointer auth ABI) in the subtype
 
 Arch = tuple[int, int]  # (cputype, cpusubtype without capability bits)
+SUBTYPE_FALLBACK: dict[Arch, Arch] = {(0x0100000C, 2): (0x0100000C, 0),   # arm64e -> arm64
+                                      (0x01000007, 8): (0x01000007, 3)}   # x86_64h -> x86_64
 
 
 @dataclass
@@ -121,8 +123,10 @@ def select_slice(slices: dict[Arch, Image] | None, arch: Arch, platform: int | N
     if not slices:
         return None
     candidates = [slices[arch]] if arch in slices else []
-    # An arm64e process can still load a plain arm64 library (same cputype, other subtype).
-    candidates += [image for key, image in slices.items() if key[0] == arch[0] and key != arch]
+    # An arm64e process can load a plain arm64 library and x86_64h an x86_64 one; never the reverse.
+    fallback = SUBTYPE_FALLBACK.get(arch)
+    if fallback in slices:
+        candidates.append(slices[fallback])
     for image in candidates:
         if _platforms_compatible(platform, image.platform):
             return image
