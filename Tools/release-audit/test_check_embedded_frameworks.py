@@ -16,8 +16,19 @@ def _pad(raw: bytes) -> bytes:
     return raw + b"\0" * (-len(raw) % 8)
 
 
-def macho(dylibs=(), weak=(), rpaths=(), cputype=0x0100000C) -> bytes:
+ARM64 = (0x0100000C, 0)
+ARM64E = (0x0100000C, 2)
+X86_64 = (0x01000007, 3)
+PLATFORM_MACOS, PLATFORM_IOS, PLATFORM_CATALYST, PLATFORM_IOS_SIMULATOR = 1, 2, 6, 7
+
+
+def macho(dylibs=(), weak=(), rpaths=(), arch=ARM64, platform=None, filetype=cef.MH_DYLIB,
+          platforms=(), legacy=()) -> bytes:
     commands = []
+    for value in ([platform] if platform is not None else []) + list(platforms):
+        commands.append(struct.pack("<IIIIII", cef.LC_BUILD_VERSION, 24, value, 0x110000, 0x110000, 0))
+    for cmd in legacy:
+        commands.append(struct.pack("<IIII", cmd, 16, 0x0C0000, 0x0C0000))
     for name, cmd in [(d, cef.LC_LOAD_DYLIB) for d in dylibs] + [(d, cef.LC_LOAD_WEAK_DYLIB) for d in weak]:
         body = _pad(name.encode())
         commands.append(struct.pack("<IIIIII", cmd, 24 + len(body), 24, 2, 0x10000, 0x10000) + body)
@@ -25,8 +36,22 @@ def macho(dylibs=(), weak=(), rpaths=(), cputype=0x0100000C) -> bytes:
         body = _pad(path.encode())
         commands.append(struct.pack("<III", cef.LC_RPATH, 12 + len(body), 12) + body)
     blob = b"".join(commands)
-    header = struct.pack("<IiiIIIII", cef.MH_MAGIC_64, cputype, 0, 2, len(commands), len(blob), 0, 0)
+    header = struct.pack("<IiIIIIII", cef.MH_MAGIC_64, arch[0], arch[1], filetype, len(commands), len(blob), 0, 0)
     return header + blob
+
+
+def as_executable(binary: bytes) -> bytes:
+    """The same Mach-O (thin or every fat slice) marked MH_EXECUTE, as an app's main binary is."""
+    data = bytearray(binary)
+    if struct.unpack_from(">I", data, 0)[0] == cef.FAT_MAGIC:
+        offsets = [struct.unpack_from(">I", data, 8 + i * 20 + 8)[0]
+                   for i in range(struct.unpack_from(">I", data, 4)[0])]
+    else:
+        offsets = [0]
+    for offset in offsets:
+        if offset + 16 <= len(data) and struct.unpack_from("<I", data, offset)[0] == cef.MH_MAGIC_64:
+            struct.pack_into("<I", data, offset + 12, cef.MH_EXECUTE)
+    return bytes(data)
 
 
 def fat(*slices: bytes) -> bytes:
@@ -34,8 +59,8 @@ def fat(*slices: bytes) -> bytes:
     header = struct.pack(">II", cef.FAT_MAGIC, len(slices))
     body = b""
     for data in slices:
-        cputype, cpusubtype = struct.unpack_from("<ii", data, 4)  # match the thin header inside
-        header += struct.pack(">iiIII", cputype, cpusubtype, offset + len(body), len(data), 14)
+        cputype, cpusubtype = struct.unpack_from("<iI", data, 4)
+        header += struct.pack(">iIIII", cputype, cpusubtype, offset + len(body), len(data), 14)
         body += data + b"\0" * (-len(data) % 0x4000)
     return header + b"\0" * (offset - len(header)) + body
 
@@ -58,7 +83,7 @@ class BundleBuilder:
         exe_dir.mkdir(parents=True, exist_ok=True)
         with (contents / "Info.plist").open("wb") as handle:
             plistlib.dump({"CFBundleExecutable": name}, handle)
-        (exe_dir / name).write_bytes(binary)
+        (exe_dir / name).write_bytes(as_executable(binary))
 
     def frameworks_dir(self, base: Path) -> Path:
         return base / "Contents" / "Frameworks" if self.mac else base / "Frameworks"
@@ -152,44 +177,219 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         b.main(macho(dylibs=[SWIFT, SYSTEM, "/usr/lib/libSystem.B.dylib"], weak=[LAYOUT]))
         self.assertEqual(cef.check_app(b.app), [])
 
-    def test_universal_binaries_merge_every_slice(self):
+    def test_universal_binaries_check_every_slice(self):
         b = BundleBuilder(self.root)
-        b.main(fat(macho(dylibs=[SWIFT]), macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"])))
+        b.main(fat(macho(dylibs=[SWIFT]),
+                   macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], arch=X86_64)))
         self.assertEqual(len(cef.check_app(b.app)), 1)
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", macho(arch=X86_64))
+        self.assertEqual(cef.check_app(b.app), [])
+
+    def test_rpath_of_another_slice_does_not_help(self):
+        # arm64 needs the framework but has no rpath; only the x86_64 slice has one.
+        b = BundleBuilder(self.root)
+        b.main(fat(macho(dylibs=[LAYOUT]),
+                   macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], arch=X86_64)))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", fat(macho(), macho(arch=X86_64)))
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("(arm64)", problems[0])
+
+    def test_framework_without_a_matching_slice_does_not_count(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", macho(arch=X86_64))
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no loadable slice", problems[0])
+
+    def test_arm64e_falls_back_to_arm64_but_not_the_reverse(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], arch=ARM64E))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "PVWidgetsLayout", macho(arch=ARM64))
+        self.assertEqual(cef.check_app(b.app), [])
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], arch=ARM64))
+        b.framework(frameworks, "PVWidgetsLayout", macho(arch=ARM64E))
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+
+    def test_broken_bundled_swift_copy_is_not_excused(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/libswiftCustom.dylib"], rpaths=["@executable_path/Frameworks"]))
+        frameworks = b.frameworks_dir(b.app)
+        frameworks.mkdir(parents=True)
+        for broken in (b"not a Mach-O binary, just some bytes here", macho(arch=X86_64)):
+            (frameworks / "libswiftCustom.dylib").write_bytes(broken)
+            problems = cef.check_app(b.app)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("no loadable slice", problems[0])
+
+    def test_object_file_or_executable_is_not_a_library(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
+        frameworks = b.frameworks_dir(b.app)
+        for filetype in (1, cef.MH_EXECUTE):  # MH_OBJECT, MH_EXECUTE
+            b.framework(frameworks, "PVWidgetsLayout", macho(filetype=filetype))
+            self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_library_as_process_executable_fails(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[SWIFT]))
+        appex = b.appex("Widget", macho())
+        (appex / "Widget").write_bytes(macho())  # MH_DYLIB, not an executable
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("not a Mach-O executable", problems[0])
+
+    def test_duplicate_architecture_slices_fail(self):
+        b = BundleBuilder(self.root)
+        b.main(fat(macho(dylibs=[LAYOUT]), macho(dylibs=[SWIFT])))
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("not a Mach-O executable", problems[0])
+
+    def test_universal_executable_with_an_unreadable_slice_fails(self):
+        b = BundleBuilder(self.root)
+        binary = bytearray(fat(macho(dylibs=[SWIFT]), macho(arch=X86_64)))
+        struct.pack_into(">I", binary, 8 + 20 + 8, len(binary) + 0x4000)  # second slice past the end
+        b.main(bytes(binary))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+        binary = bytearray(fat(macho(dylibs=[SWIFT]), b"\0" * 64))  # second slice isn't Mach-O
+        b.main(bytes(binary))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_fat_directory_must_match_the_slice(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
+        library = bytearray(fat(macho(), macho(arch=X86_64)))
+        struct.pack_into(">iI", library, 8, *X86_64)  # directory calls the arm64 slice x86_64
+        struct.pack_into(">iI", library, 8 + 20, *ARM64)
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", bytes(library))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_undersized_platform_commands_fail(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], platform=PLATFORM_IOS))
+        frameworks = b.frameworks_dir(b.app)
+        for cmd, body in ((cef.LC_BUILD_VERSION, struct.pack("<II", PLATFORM_IOS, 0)),  # 16 of 24 bytes
+                          (0x25, struct.pack("<I", 0))):  # 12-byte LC_VERSION_MIN_IPHONEOS
+            command = struct.pack("<II", cmd, 8 + len(body)) + body
+            header = struct.pack("<IiIIIIII", cef.MH_MAGIC_64, *ARM64, cef.MH_DYLIB, 1, len(command), 0, 0)
+            b.framework(frameworks, "PVWidgetsLayout", header + command)
+            self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_truncated_or_overrunning_load_commands_fail(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
+        frameworks = b.frameworks_dir(b.app)
+        good = macho(dylibs=[SWIFT])
+        b.framework(frameworks, "PVWidgetsLayout", good[:-4])  # last command cut short
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+        overrun = bytearray(good)
+        struct.pack_into("<I", overrun, 32 + 4, len(good))  # first command claims the whole file
+        b.framework(frameworks, "PVWidgetsLayout", bytes(overrun))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+        crossing = bytearray(fat(good, macho(arch=X86_64)))
+        struct.pack_into(">I", crossing, 8 + 12, len(good) - 4)  # fat size ends inside the slice
+        b.framework(frameworks, "PVWidgetsLayout", bytes(crossing))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_legacy_platform_commands_are_checked(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], platform=PLATFORM_IOS))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "PVWidgetsLayout", macho(legacy=[0x2F]))  # LC_VERSION_MIN_TVOS
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+        b.framework(frameworks, "PVWidgetsLayout", macho(legacy=[0x25]))  # LC_VERSION_MIN_IPHONEOS
+        self.assertEqual(cef.check_app(b.app), [])
+
+    def test_catalyst_needs_a_zippered_or_catalyst_library(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], platform=PLATFORM_CATALYST))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "PVWidgetsLayout", macho(platform=PLATFORM_MACOS))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+        for order in ((PLATFORM_MACOS, PLATFORM_CATALYST), (PLATFORM_CATALYST, PLATFORM_MACOS)):
+            b.framework(frameworks, "PVWidgetsLayout", macho(platforms=order))
+            self.assertEqual(cef.check_app(b.app), [])
+
+    def test_wrong_platform_exact_slice_is_not_skipped_for_the_fallback(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], arch=ARM64E, platform=PLATFORM_IOS))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout",
+                    fat(macho(arch=ARM64E, platform=PLATFORM_IOS_SIMULATOR), macho(platform=PLATFORM_IOS)))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_framework_for_another_platform_does_not_count(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], platform=PLATFORM_IOS))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "PVWidgetsLayout", macho(platform=PLATFORM_IOS_SIMULATOR))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+        b.framework(frameworks, "PVWidgetsLayout", macho(platform=PLATFORM_IOS))
+        self.assertEqual(cef.check_app(b.app), [])
+
+    def test_later_rpath_is_tried_after_an_unloadable_candidate(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Broken", "@executable_path/Frameworks"]))
+        b.framework(b.app / "Broken", "PVWidgetsLayout", b"not a Mach-O binary, just some bytes here")
         b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout")
         self.assertEqual(cef.check_app(b.app), [])
 
-    def test_each_slice_resolves_with_its_own_rpaths(self):
-        # dyld loads one slice; the x86_64 slice's rpath must not rescue the arm64 one.
-        b = BundleBuilder(self.root)
-        b.main(fat(macho(dylibs=[LAYOUT], rpaths=["@executable_path/MissingFrameworks"]),
-                   macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], cputype=0x01000007)))
-        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout",
-                    fat(macho(), macho(cputype=0x01000007)))
-        problems = cef.check_app(b.app)
-        self.assertEqual(len(problems), 1, problems)
-        self.assertTrue(problems[0].endswith("(arm64)"), problems)
-
-    def test_dependency_missing_the_process_architecture(self):
+    def test_non_macho_framework_fails(self):
         b = BundleBuilder(self.root)
         b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
-        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", macho(cputype=0x01000007))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", b"not a Mach-O binary, just some bytes here")
         problems = cef.check_app(b.app)
         self.assertEqual(len(problems), 1, problems)
-        self.assertIn("no slice", problems[0])
-        self.assertIn("(arm64)", problems[0])
+        self.assertIn("no loadable slice", problems[0])
+
+    def test_missing_or_unreadable_extension_executable_fails(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[SWIFT]))
+        appex = b.appex("Widget", b"garbage that is long enough to look like a header")
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+        (appex / "Widget").unlink()
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("is missing", problems[0])
+
+    def test_bare_loader_and_executable_path_rpaths(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/Libs/libHelper.dylib", "@rpath/Inner.framework/Inner"],
+                     rpaths=["@executable_path"]))
+        libs = b.app / "Libs"
+        libs.mkdir()
+        # Only the helper's own bare @loader_path reaches its sibling; the app's rpath can't.
+        (libs / "libHelper.dylib").write_bytes(macho(dylibs=["@rpath/libSibling.dylib"], rpaths=["@loader_path"]))
+        (libs / "libSibling.dylib").write_bytes(macho())
+        b.framework(b.app, "Inner")
+        self.assertEqual(cef.check_app(b.app), [])
+        (libs / "libHelper.dylib").write_bytes(macho(dylibs=["@rpath/libSibling.dylib"]))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_swift_named_library_in_a_subdirectory_is_required(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/Vendor/libswiftVendor.dylib"], rpaths=["@executable_path/Frameworks"]))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+
+    def test_embedded_swift_dylib_is_traversed(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/libswiftCustom.dylib"], rpaths=["@executable_path/Frameworks"]))
+        frameworks = b.frameworks_dir(b.app)
+        frameworks.mkdir(parents=True)
+        (frameworks / "libswiftCustom.dylib").write_bytes(macho(dylibs=[LAYOUT]))
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        # The Swift dylib itself is the loader that can't find LAYOUT.
+        self.assertTrue(problems[0].startswith("Demo.app/Frameworks/libswiftCustom.dylib "), problems)
+        self.assertIn(f"links {LAYOUT}", problems[0])
 
     def test_optional_framework_for_another_architecture_is_skipped(self):
         b = BundleBuilder(self.root)
         b.main(macho(weak=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
-        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", macho(cputype=0x01000007))
-        self.assertEqual(cef.check_app(b.app), [])
-
-    def test_rpath_search_skips_a_candidate_without_the_architecture(self):
-        b = BundleBuilder(self.root)
-        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Old", "@executable_path/Frameworks"]))
-        b.framework(b.app / "Old", "PVWidgetsLayout", macho(cputype=0x01000007))
-        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout")
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", macho(arch=X86_64))
         self.assertEqual(cef.check_app(b.app), [])
 
     def test_shared_library_reuses_the_first_load(self):
@@ -202,7 +402,7 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         frameworks = b.frameworks_dir(b.app)
         b.framework(frameworks, "A", macho(dylibs=[c], rpaths=["@loader_path/../../Private"]))
         b.framework(frameworks, "B", macho(dylibs=[c]))
-        b.framework(b.app / "Private", "C")
+        b.framework(b.app / "Private", "C", macho())
         self.assertEqual(cef.check_app(b.app), [])
 
     def test_loader_path_names_resolve_per_loader(self):
@@ -217,7 +417,7 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         (frameworks / "A.framework" / "Helper.dylib").write_bytes(macho())
         problems = cef.check_app(b.app)
         self.assertEqual(len(problems), 1, problems)
-        self.assertIn("B.framework/B links @loader_path/Helper.dylib", problems[0])
+        self.assertIn("B.framework/B (arm64) links @loader_path/Helper.dylib", problems[0])
 
     def test_outside_dependency_is_reported_without_reading_it(self):
         b = BundleBuilder(self.root)
@@ -226,16 +426,6 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         problems = cef.check_app(b.app)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("from outside the app", problems[0])
-
-    def test_missing_or_non_macho_binaries_fail(self):
-        b = BundleBuilder(self.root)
-        b.main(macho(dylibs=["@rpath/A.framework/A"], rpaths=["@executable_path/Frameworks"]))
-        b.framework(b.frameworks_dir(b.app), "A", b"#!/bin/sh\n" + b"\0" * 64)
-        appex = b.appex("Widget", macho())
-        (appex / "Widget").unlink()
-        problems = cef.check_app(b.app)
-        self.assertTrue(any("A.framework/A is not a Mach-O" in p for p in problems), problems)
-        self.assertTrue(any("Widget.appex/Widget is missing" in p for p in problems), problems)
 
     def test_loader_and_executable_path_references(self):
         b = BundleBuilder(self.root)

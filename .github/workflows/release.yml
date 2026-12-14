@@ -156,14 +156,18 @@ jobs:
           tuist generate --no-open
           ls -d iCube.xcworkspace iCube.xcodeproj
 
+      # This job can write to the repository, so the log is filtered by the script's built-in
+      # grep filter: no third-party formatter runs here.
       - name: Build Application
+        env:
+          XCODEBUILD_FORMATTER: grep
         run: |
           set -o pipefail
           rm -rf "${{ github.workspace }}/archives" || true
           mkdir "${{ github.workspace }}/archives"
-          xcodebuild archive -archivePath "${{ github.workspace }}/archives/NonJailbroken.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_NJB }}" -scheme "iCube (NJB)" ${{ env.XCODE_COMMON_BUILD_ARGS }} 2>&1 | tee -a "${{ runner.temp }}/xcodebuild-icube.log"
-          xcodebuild archive -archivePath "${{ github.workspace }}/archives/Jailbroken.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_JB }}" -scheme "iCube (JB)" ${{ env.XCODE_COMMON_BUILD_ARGS }} 2>&1 | tee -a "${{ runner.temp }}/xcodebuild-icube.log"
-          xcodebuild archive -archivePath "${{ github.workspace }}/archives/TrollStore.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_TS }}" -scheme "iCube (JB)" ${{ env.XCODE_COMMON_BUILD_ARGS }} 2>&1 | tee -a "${{ runner.temp }}/xcodebuild-icube.log"
+          Tools/ci/xcodebuild-filtered.sh "${{ runner.temp }}/xcodebuild-icube.log" xcodebuild archive -archivePath "${{ github.workspace }}/archives/NonJailbroken.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_NJB }}" -scheme "iCube (NJB)" ${{ env.XCODE_COMMON_BUILD_ARGS }}
+          Tools/ci/xcodebuild-filtered.sh "${{ runner.temp }}/xcodebuild-icube.log" xcodebuild archive -archivePath "${{ github.workspace }}/archives/Jailbroken.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_JB }}" -scheme "iCube (JB)" ${{ env.XCODE_COMMON_BUILD_ARGS }}
+          Tools/ci/xcodebuild-filtered.sh "${{ runner.temp }}/xcodebuild-icube.log" xcodebuild archive -archivePath "${{ github.workspace }}/archives/TrollStore.xcarchive" -configuration "${{ env.XCODE_CONFIGURATION_TS }}" -scheme "iCube (JB)" ${{ env.XCODE_COMMON_BUILD_ARGS }}
 
       - name: Upload raw xcodebuild log on failure
         if: failure()
