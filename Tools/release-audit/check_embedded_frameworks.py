@@ -20,6 +20,7 @@ import struct
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Tuple
 
 LC_REQ_DYLD = 0x80000000
 LC_LOAD_DYLIB = 0xC
@@ -43,7 +44,7 @@ CPU_TYPE_X86 = 7
 CPU_SUBTYPE_MASK = 0xFF000000  # capability bits (e.g. arm64e pointer auth ABI) in the subtype
 MH_EXECUTE, MH_DYLIB = 2, 6
 
-Arch = tuple[int, int]  # (cputype, cpusubtype without capability bits)
+Arch = Tuple[int, int]  # (cputype, cpusubtype without capability bits)
 SUBTYPE_FALLBACK: dict[Arch, Arch] = {(0x0100000C, 2): (0x0100000C, 0),   # arm64e -> arm64
                                       (0x01000007, 8): (0x01000007, 3)}   # x86_64h -> x86_64
 
