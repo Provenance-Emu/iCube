@@ -127,10 +127,9 @@ def parse_macho(path: Path) -> dict[Arch, Image] | None:
                 else:
                     slice_offset, slice_size = struct.unpack_from(">QQ", data, base + 8)
                 parsed = _parse_thin(data, slice_offset, slice_size)
-                if parsed:
-                    if parsed[0] in slices:
-                        return None  # two slices for one architecture: dyld rejects the file
-                    slices[parsed[0]] = parsed[1]
+                if parsed is None or parsed[0] in slices:
+                    return None  # an unreadable or duplicate slice: don't audit only the rest
+                slices[parsed[0]] = parsed[1]
             return slices or None
         parsed = _parse_thin(data, 0, len(data))
         return {parsed[0]: parsed[1]} if parsed else None

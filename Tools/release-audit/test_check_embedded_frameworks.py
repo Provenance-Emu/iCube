@@ -49,7 +49,7 @@ def as_executable(binary: bytes) -> bytes:
     else:
         offsets = [0]
     for offset in offsets:
-        if struct.unpack_from("<I", data, offset)[0] == cef.MH_MAGIC_64:
+        if offset + 16 <= len(data) and struct.unpack_from("<I", data, offset)[0] == cef.MH_MAGIC_64:
             struct.pack_into("<I", data, offset + 12, cef.MH_EXECUTE)
     return bytes(data)
 
@@ -248,6 +248,16 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         problems = cef.check_app(b.app)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("not a Mach-O executable", problems[0])
+
+    def test_universal_executable_with_an_unreadable_slice_fails(self):
+        b = BundleBuilder(self.root)
+        binary = bytearray(fat(macho(dylibs=[SWIFT]), macho(arch=X86_64)))
+        struct.pack_into(">I", binary, 8 + 20 + 8, len(binary) + 0x4000)  # second slice past the end
+        b.main(bytes(binary))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+        binary = bytearray(fat(macho(dylibs=[SWIFT]), b"\0" * 64))  # second slice isn't Mach-O
+        b.main(bytes(binary))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
 
     def test_truncated_or_overrunning_load_commands_fail(self):
         b = BundleBuilder(self.root)
