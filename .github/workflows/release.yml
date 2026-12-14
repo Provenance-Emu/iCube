@@ -156,13 +156,11 @@ jobs:
           tuist generate --no-open
           ls -d iCube.xcworkspace iCube.xcodeproj
 
-      # Tools/ci/xcodebuild-filtered.sh formats the build log with xcbeautify. Installed here, in
-      # a step with no secrets, rather than inside the build or signing step.
-      - name: Install xcbeautify
-        continue-on-error: true
-        run: command -v xcbeautify >/dev/null || brew install xcbeautify
-
+      # This job can write to the repository, so the log is filtered by the script's built-in
+      # grep filter: no third-party formatter runs here.
       - name: Build Application
+        env:
+          XCODEBUILD_FORMATTER: grep
         run: |
           set -o pipefail
           rm -rf "${{ github.workspace }}/archives" || true
