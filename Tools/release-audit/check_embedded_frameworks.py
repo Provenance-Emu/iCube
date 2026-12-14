@@ -8,7 +8,7 @@ shows up days later as a MetricKit report. This check reads the Mach-O load comm
 executable in the bundle and resolves each @rpath, @executable_path and @loader_path library
 the way dyld does, separately for the app and for each extension process.
 
-    python3 Tools/release-audit/check_embedded_frameworks.py path/to/App.app
+    python3 check_embedded_frameworks.py path/to/App.app      (or path/to/App.xcarchive)
 
 Pure Python, so it runs on any machine and needs neither otool nor Xcode.
 """
@@ -199,12 +199,22 @@ def check_app(app: Path) -> list[str]:
     return list(dict.fromkeys(problems))
 
 
+def applications(path: Path) -> list[Path]:
+    """An .app as given, or every app inside an .xcarchive."""
+    if path.suffix == ".xcarchive":
+        apps = sorted((path / "Products" / "Applications").glob("*.app"))
+        if not apps:
+            raise SystemExit(f"FAIL: no app in {path}/Products/Applications")
+        return apps
+    return [path]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("apps", nargs="+", type=Path, help="Archived .app bundles to check")
+    parser.add_argument("paths", nargs="+", type=Path, help="Archived .app bundles or .xcarchive folders")
     args = parser.parse_args(argv)
     failed = False
-    for app in args.apps:
+    for app in (app for path in args.paths for app in applications(path)):
         problems = check_app(app)
         if problems:
             failed = True

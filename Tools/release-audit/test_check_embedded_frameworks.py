@@ -112,6 +112,16 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         self.assertTrue(any("PVWidgetsUI" in p and LAYOUT in p for p in problems), problems)
         self.assertEqual(cef.main([str(b.app)]), 1)
 
+    def test_accepts_an_xcarchive(self):
+        archive = self.root / "Demo.xcarchive"
+        self.root = archive / "Products" / "Applications"
+        b = self.widget_app(embed_layout=False)
+        self.assertEqual(cef.main([str(archive)]), 1)
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout")
+        self.assertEqual(cef.main([str(archive)]), 0)
+        with self.assertRaises(SystemExit):
+            cef.main([str(self.root.parent.parent.parent / "Empty.xcarchive")])
+
     def test_macos_layout(self):
         self.assertEqual(cef.check_app(self.widget_app(embed_layout=True, mac=True).app), [])
         self._tmp.cleanup()
