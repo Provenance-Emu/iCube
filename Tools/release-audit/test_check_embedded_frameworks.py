@@ -382,7 +382,9 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         (frameworks / "libswiftCustom.dylib").write_bytes(macho(dylibs=[LAYOUT]))
         problems = cef.check_app(b.app)
         self.assertEqual(len(problems), 1, problems)
-        self.assertIn("libswiftCustom.dylib", problems[0])
+        # The Swift dylib itself is the loader that can't find LAYOUT.
+        self.assertTrue(problems[0].startswith("Demo.app/Frameworks/libswiftCustom.dylib "), problems)
+        self.assertIn(f"links {LAYOUT}", problems[0])
 
     def test_loader_and_executable_path_references(self):
         b = BundleBuilder(self.root)
