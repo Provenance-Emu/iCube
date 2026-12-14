@@ -7,8 +7,11 @@
 # gets xcbeautify (errors and warnings, as GitHub annotations); the raw log keeps every line and
 # is appended to, so several builds can share one file for the failure-artifact upload.
 #
+# xcbeautify is installed by a workflow step that holds no secrets; this script never installs
+# anything, because it runs inside signing steps. Without xcbeautify it falls back to grep.
+#
 # xcbeautify drops Run Script phase output, and a failing Run Script phase prints no `error:`
-# line. So when the command fails this prints, from the raw log: every `: error:` diagnostic,
+# line. So when the command fails this prints, from the raw log: every `error:` diagnostic (located or standalone),
 # the "The following build commands failed" block, and the last 100 lines.
 set -uo pipefail
 
@@ -20,14 +23,11 @@ log=$1
 shift
 mkdir -p "$(dirname "$log")"
 
-if ! command -v xcbeautify >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then
-  brew install xcbeautify >/dev/null 2>&1 || true
-fi
 if command -v xcbeautify >/dev/null 2>&1; then
   formatter=(xcbeautify --quiet --renderer github-actions)
 else
   echo "::warning::xcbeautify unavailable; showing only error, warning and result lines"
-  formatter=(grep -E --line-buffered ': (fatal )?(error|warning):|\*\* .* (SUCCEEDED|FAILED) \*\*|^Testing failed|^Test Suite .* (passed|failed)')
+  formatter=(grep -E --line-buffered '(^|: )(fatal )?(error|warning):|\*\* .* (SUCCEEDED|FAILED) \*\*|^Testing failed|^Test Suite .* (passed|failed)')
 fi
 
 start_line=$(( $( [ -f "$log" ] && wc -l <"$log" || echo 0 ) + 1 ))
@@ -43,7 +43,7 @@ fi
 if [ "${statuses[0]}" -ne 0 ]; then
   this_run() { tail -n "+$start_line" "$log"; }  # stream it: a failed archive's log is large
   echo "::group::Errors from the raw log"
-  this_run | grep -E ': (fatal )?error:' | sort -u | head -200 || true
+  this_run | grep -E '(^|: )(fatal )?error:' | sort -u | head -200 || true
   echo "::endgroup::"
   echo "::group::Failed build commands"
   this_run | sed -n '/The following build commands failed/,/^$/p' || true

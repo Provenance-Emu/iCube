@@ -273,6 +273,12 @@ jobs:
           echo "Picked simulator: ${name} (${udid})"
           echo "dest=platform=iOS Simulator,id=${udid}" >> "$GITHUB_OUTPUT"
 
+      # Tools/ci/xcodebuild-filtered.sh formats the build log with xcbeautify. Installed here, in
+      # a step with no secrets, rather than inside the build or signing step.
+      - name: Install xcbeautify
+        continue-on-error: true
+        run: command -v xcbeautify >/dev/null || brew install xcbeautify
+
       # Tools/ci/xcodebuild-filtered.sh keeps the job log short (xcbeautify) and the full
       # output in $LOG_FILE for the steps and failure-artifact upload below. xcbeautify hides
       # Run Script phase output, so on failure the script prints the raw log's errors, failed

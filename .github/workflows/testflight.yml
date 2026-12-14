@@ -329,6 +329,12 @@ jobs:
               || { echo "::error::no '$want' identity after import"; exit 1; }
           done
 
+      # Tools/ci/xcodebuild-filtered.sh formats the build log with xcbeautify. Installed here, in
+      # a step with no secrets, rather than inside the build or signing step.
+      - name: Install xcbeautify
+        continue-on-error: true
+        run: command -v xcbeautify >/dev/null || brew install xcbeautify
+
       - name: Archive and upload
         id: archive
         env:
@@ -357,6 +363,8 @@ jobs:
           # Fail here rather than 90 minutes later at export.
           grep -q "BEGIN PRIVATE KEY" "$KEY" \
             || { echo "::error::materialised key is not a PEM private key"; exit 1; }
+          # Child processes (xcodebuild, its log formatter) need the key file, not the secret.
+          unset ASC_API_KEY_CONTENT
           # Epoch seconds: unique and strictly increasing, so App Store Connect
           # never rejects the upload as a redundant binary.
           BUILD=$(date +%s)
