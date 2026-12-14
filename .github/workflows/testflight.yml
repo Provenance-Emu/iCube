@@ -195,7 +195,9 @@ jobs:
           xcode-version: ${{ env.XCODE_VERSION }}
 
       - name: Test device core integrity guard
-        run: python3 -m unittest discover -s Tools/release-audit -p test_check_device_core.py
+        run: |
+          python3 -m unittest discover -s Tools/release-audit -p test_check_device_core.py
+          python3 -m unittest discover -s Tools/release-audit -p test_check_embedded_frameworks.py
 
       # Sources newer than the pin: embed the core core.yml built from them, and its dSYMs.
       - name: Download the core built from these sources
@@ -390,6 +392,9 @@ jobs:
           if [ "$DOL_ARCHIVE_PLATFORM" = mac ]; then APP_BINARY=iCube.app/Contents/MacOS/iCube; fi
           python3 Source/iOS/App/Project/Scripts/check_swiftui_compatibility.py \
             "$ARCHIVE/Products/Applications/$APP_BINARY"
+          # The app and each extension must find every @rpath framework they link inside the
+          # bundle. A missing one makes dyld kill the widget at launch (Sentry ICUBE-X0).
+          python3 Tools/release-audit/check_embedded_frameworks.py "$ARCHIVE/Products/Applications/iCube.app"
 
           # -allowProvisioningUpdates is required on export too, not just archive:
           # the API key authenticates but does not authorise xcodebuild to create
