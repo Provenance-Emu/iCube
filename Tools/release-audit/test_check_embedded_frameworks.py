@@ -16,7 +16,7 @@ def _pad(raw: bytes) -> bytes:
     return raw + b"\0" * (-len(raw) % 8)
 
 
-def macho(dylibs=(), weak=(), rpaths=()) -> bytes:
+def macho(dylibs=(), weak=(), rpaths=(), cputype=0x0100000C) -> bytes:
     commands = []
     for name, cmd in [(d, cef.LC_LOAD_DYLIB) for d in dylibs] + [(d, cef.LC_LOAD_WEAK_DYLIB) for d in weak]:
         body = _pad(name.encode())
@@ -25,7 +25,7 @@ def macho(dylibs=(), weak=(), rpaths=()) -> bytes:
         body = _pad(path.encode())
         commands.append(struct.pack("<III", cef.LC_RPATH, 12 + len(body), 12) + body)
     blob = b"".join(commands)
-    header = struct.pack("<IiiIIIII", cef.MH_MAGIC_64, 0x0100000C, 0, 2, len(commands), len(blob), 0, 0)
+    header = struct.pack("<IiiIIIII", cef.MH_MAGIC_64, cputype, 0, 2, len(commands), len(blob), 0, 0)
     return header + blob
 
 
@@ -34,7 +34,8 @@ def fat(*slices: bytes) -> bytes:
     header = struct.pack(">II", cef.FAT_MAGIC, len(slices))
     body = b""
     for data in slices:
-        header += struct.pack(">iiIII", 0x0100000C, 0, offset + len(body), len(data), 14)
+        cputype, cpusubtype = struct.unpack_from("<ii", data, 4)  # match the thin header inside
+        header += struct.pack(">iiIII", cputype, cpusubtype, offset + len(body), len(data), 14)
         body += data + b"\0" * (-len(data) % 0x4000)
     return header + b"\0" * (offset - len(header)) + body
 
@@ -157,6 +158,84 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         self.assertEqual(len(cef.check_app(b.app)), 1)
         b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout")
         self.assertEqual(cef.check_app(b.app), [])
+
+    def test_each_slice_resolves_with_its_own_rpaths(self):
+        # dyld loads one slice; the x86_64 slice's rpath must not rescue the arm64 one.
+        b = BundleBuilder(self.root)
+        b.main(fat(macho(dylibs=[LAYOUT], rpaths=["@executable_path/MissingFrameworks"]),
+                   macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], cputype=0x01000007)))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout",
+                    fat(macho(), macho(cputype=0x01000007)))
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].endswith("(arm64)"), problems)
+
+    def test_dependency_missing_the_process_architecture(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", macho(cputype=0x01000007))
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no slice", problems[0])
+        self.assertIn("(arm64)", problems[0])
+
+    def test_optional_framework_for_another_architecture_is_skipped(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(weak=[LAYOUT], rpaths=["@executable_path/Frameworks"]))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout", macho(cputype=0x01000007))
+        self.assertEqual(cef.check_app(b.app), [])
+
+    def test_rpath_search_skips_a_candidate_without_the_architecture(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Old", "@executable_path/Frameworks"]))
+        b.framework(b.app / "Old", "PVWidgetsLayout", macho(cputype=0x01000007))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout")
+        self.assertEqual(cef.check_app(b.app), [])
+
+    def test_shared_library_reuses_the_first_load(self):
+        # A finds C through its own rpath; B links C too but has no rpath to it. dyld already
+        # loaded C for A, so B's reference binds to it.
+        c = "@rpath/C.framework/C"
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/A.framework/A", "@rpath/B.framework/B"],
+                     rpaths=["@executable_path/Frameworks"]))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "A", macho(dylibs=[c], rpaths=["@loader_path/../../Private"]))
+        b.framework(frameworks, "B", macho(dylibs=[c]))
+        b.framework(b.app / "Private", "C")
+        self.assertEqual(cef.check_app(b.app), [])
+
+    def test_loader_path_names_resolve_per_loader(self):
+        # A and B each load their own Helper.dylib by the same @loader_path name; B's is missing.
+        helper = "@loader_path/Helper.dylib"
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/A.framework/A", "@rpath/B.framework/B"],
+                     rpaths=["@executable_path/Frameworks"]))
+        frameworks = b.frameworks_dir(b.app)
+        b.framework(frameworks, "A", macho(dylibs=[helper]))
+        b.framework(frameworks, "B", macho(dylibs=[helper]))
+        (frameworks / "A.framework" / "Helper.dylib").write_bytes(macho())
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("B.framework/B links @loader_path/Helper.dylib", problems[0])
+
+    def test_outside_dependency_is_reported_without_reading_it(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/Outside.framework/Outside"], rpaths=["@executable_path/../Shared"]))
+        b.framework(self.root / "Shared", "Outside", struct.pack("<I", cef.MH_MAGIC_64) + b"\xff" * 60)
+        problems = cef.check_app(b.app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("from outside the app", problems[0])
+
+    def test_missing_or_non_macho_binaries_fail(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=["@rpath/A.framework/A"], rpaths=["@executable_path/Frameworks"]))
+        b.framework(b.frameworks_dir(b.app), "A", b"#!/bin/sh\n" + b"\0" * 64)
+        appex = b.appex("Widget", macho())
+        (appex / "Widget").unlink()
+        problems = cef.check_app(b.app)
+        self.assertTrue(any("A.framework/A is not a Mach-O" in p for p in problems), problems)
+        self.assertTrue(any("Widget.appex/Widget is missing" in p for p in problems), problems)
 
     def test_loader_and_executable_path_references(self):
         b = BundleBuilder(self.root)

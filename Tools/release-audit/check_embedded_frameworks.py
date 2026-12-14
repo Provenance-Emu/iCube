@@ -33,6 +33,7 @@ DYLIB_COMMANDS = {LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB,
 
 MH_MAGIC, MH_MAGIC_64 = 0xFEEDFACE, 0xFEEDFACF
 FAT_MAGIC, FAT_MAGIC_64 = 0xCAFEBABE, 0xCAFEBABF
+CPU_NAMES = {7: "i386", 12: "arm", 0x01000007: "x86_64", 0x0100000C: "arm64", 0x0200000C: "arm64_32"}
 
 
 @dataclass
@@ -47,11 +48,12 @@ def _cstring(data: bytes, start: int, end: int) -> str:
     return raw.split(b"\0", 1)[0].decode("utf-8", "replace")
 
 
-def _parse_thin(data: bytes, offset: int) -> Image | None:
+def _parse_thin(data: bytes, offset: int) -> tuple[int, Image] | None:
     magic_le = struct.unpack_from("<I", data, offset)[0]
     if magic_le not in (MH_MAGIC, MH_MAGIC_64):
         return None  # big-endian slices are PowerPC-era; nothing here ships them
     is64 = magic_le == MH_MAGIC_64
+    cputype = struct.unpack_from("<i", data, offset + 4)[0] & 0xFFFFFFFF
     ncmds = struct.unpack_from("<I", data, offset + 16)[0]
     cursor = offset + (32 if is64 else 28)
     image = Image()
@@ -67,18 +69,22 @@ def _parse_thin(data: bytes, offset: int) -> Image | None:
             path_off = struct.unpack_from("<I", data, cursor + 8)[0]
             image.rpaths.append(_cstring(data, cursor + path_off, cursor + cmdsize))
         cursor += cmdsize
-    return image
+    return cputype, image
 
 
-def parse_macho(path: Path) -> Image | None:
-    """Merge every slice of a (possibly universal) Mach-O. None if it isn't one."""
+def parse_macho(path: Path) -> dict[int, Image]:
+    """Each architecture slice of a (possibly universal) Mach-O, by CPU type. Empty if it isn't one.
+
+    dyld loads one slice per process and never sees the others' load commands, so each slice
+    is kept apart and resolved on its own.
+    """
     data = path.read_bytes()
     if len(data) < 32:
-        return None
+        return {}
     magic_be = struct.unpack_from(">I", data, 0)[0]
     if magic_be in (FAT_MAGIC, FAT_MAGIC_64):
         nfat = struct.unpack_from(">I", data, 4)[0]
-        merged = Image()
+        slices: dict[int, Image] = {}
         entry = 20 if magic_be == FAT_MAGIC else 32
         for index in range(nfat):
             base = 8 + index * entry
@@ -86,12 +92,18 @@ def parse_macho(path: Path) -> Image | None:
                 slice_offset = struct.unpack_from(">I", data, base + 8)[0]
             else:
                 slice_offset = struct.unpack_from(">Q", data, base + 8)[0]
-            image = _parse_thin(data, slice_offset)
-            if image:
-                merged.dylibs += [d for d in image.dylibs if d not in merged.dylibs]
-                merged.rpaths += [r for r in image.rpaths if r not in merged.rpaths]
-        return merged
-    return _parse_thin(data, 0)
+            parsed = _parse_thin(data, slice_offset)
+            if parsed:
+                cputype, image = parsed
+                if cputype in slices:  # arm64 beside arm64e: same CPU type, keep both lists
+                    merged = slices[cputype]
+                    merged.dylibs += [d for d in image.dylibs if d not in merged.dylibs]
+                    merged.rpaths += [r for r in image.rpaths if r not in merged.rpaths]
+                else:
+                    slices[cputype] = image
+        return slices
+    parsed = _parse_thin(data, 0)
+    return dict([parsed]) if parsed else {}
 
 
 def bundle_executable(bundle: Path) -> Path:
@@ -116,12 +128,18 @@ def is_os_library(install_name: str) -> bool:
 class Resolver:
     def __init__(self, app: Path):
         self.app = app.resolve()
-        self._images: dict[Path, Image | None] = {}
+        self._slices: dict[Path, dict[int, Image]] = {}
 
-    def image(self, path: Path) -> Image | None:
-        if path not in self._images:
-            self._images[path] = parse_macho(path) if path.is_file() else None
-        return self._images[path]
+    def slices(self, path: Path) -> dict[int, Image]:
+        if path not in self._slices:
+            try:
+                self._slices[path] = parse_macho(path) if path.is_file() else {}
+            except (OSError, ValueError, struct.error):
+                self._slices[path] = {}  # unreadable or corrupt: reported as not a Mach-O binary
+        return self._slices[path]
+
+    def image(self, path: Path, arch: int) -> Image | None:
+        return self.slices(path).get(arch)
 
     def _expand(self, path: str, executable: Path, loader: Path) -> Path | None:
         if path.startswith("@executable_path/"):
@@ -132,40 +150,74 @@ class Resolver:
             return None  # an absolute rpath can only reach the OS, never the bundle
         return None
 
-    def resolve(self, name: str, executable: Path, chain: list[Path]) -> Path | None:
-        """Where dyld finds `name` for the image at chain[-1], or None."""
+    def resolve(self, name: str, executable: Path, chain: list[Path], arch: int) -> Path | None:
+        """Where dyld finds `name` for the image at chain[-1], or None.
+
+        dyld skips a candidate that has no slice for the process's architecture and keeps
+        searching; if every candidate lacks it, the first one is returned so the caller can
+        report the missing slice.
+        """
         loader = chain[-1]
         if name.startswith("@rpath/"):
             leaf = name[len("@rpath/"):]
+            candidates: list[Path] = []
             # dyld tries the loader's rpaths, then each image that loaded it, up to the executable.
             for owner in reversed(chain):
-                owner_image = self.image(owner)
+                owner_image = self.image(owner, arch)
                 for rpath in owner_image.rpaths if owner_image else []:
                     base = self._expand(rpath, executable, owner)
                     if base is not None and (base / leaf).is_file():
-                        return (base / leaf).resolve()
-            return None
-        target = self._expand(name, executable, loader)
-        return target.resolve() if target is not None and target.is_file() else None
+                        candidates.append((base / leaf).resolve())
+        else:
+            target = self._expand(name, executable, loader)
+            candidates = [target.resolve()] if target is not None and target.is_file() else []
+        for candidate in candidates:
+            if self.app not in candidate.parents:
+                return candidate  # reported as outside the app; never opened
+            if self.image(candidate, arch) is not None:
+                return candidate
+        return candidates[0] if candidates else None
 
     def check_process(self, executable: Path) -> list[str]:
-        """Walk everything one process loads at launch; describe each library it can't find."""
+        """Walk everything one process loads at launch, for each architecture it ships."""
+        executable = executable.resolve()
+        if not executable.is_file():
+            return [f"{self._rel(executable)} is missing"]
+        archs = sorted(self.slices(executable))
+        if not archs:
+            return [f"{self._rel(executable)} is not a Mach-O binary"]
+        problems: list[str] = []
+        for arch in archs:
+            label = f" ({CPU_NAMES.get(arch, hex(arch))})"
+            problems += [problem + label for problem in self._check_arch(executable, arch)]
+        return problems
+
+    def _check_arch(self, executable: Path, arch: int) -> list[str]:
         problems: list[str] = []
         seen: set[Path] = set()
-        stack = [[executable.resolve()]]
+        # dyld loads each @rpath install name once; a later reference reuses the image already
+        # loaded, whichever chain found it first. Walk depth-first in load-command order, as dyld
+        # does. @loader_path and @executable_path names resolve per loader, so they aren't shared.
+        loaded: dict[str, Path] = {}
+        stack = [[executable]]
         while stack:
             chain = stack.pop()
             current = chain[-1]
             if current in seen:
                 continue
             seen.add(current)
-            image = self.image(current)
+            image = self.image(current, arch)
             if image is None:
+                kind = "has no slice for the process's architecture" if self.slices(current) \
+                    else "is not a Mach-O binary"
+                problems.append(f"{self._rel(current)} {kind}")
                 continue
+            children: list[list[Path]] = []
             for name, weak in image.dylibs:
                 if is_os_library(name):
                     continue
-                found = self.resolve(name, executable, chain)
+                shared = name.startswith("@rpath/")
+                found = (loaded.get(name) if shared else None) or self.resolve(name, executable, chain, arch)
                 if found is None:
                     if name.startswith("@"):
                         if not weak:
@@ -174,7 +226,12 @@ class Resolver:
                 if self.app not in found.parents:
                     problems.append(f"{self._rel(current)} loads {name} from outside the app: {found}")
                     continue
-                stack.append(chain + [found])
+                if weak and self.image(found, arch) is None:
+                    continue  # dyld skips an optional library it can't load for this architecture
+                if shared:
+                    loaded.setdefault(name, found)
+                children.append(chain + [found])
+            stack.extend(reversed(children))
         return problems
 
     def _rel(self, path: Path) -> str:
