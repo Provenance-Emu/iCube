@@ -156,14 +156,11 @@ def select_slice(slices: dict[Arch, Image] | None, arch: Arch, platforms: frozen
     """The slice of a library that a process of `arch` and `platforms` would load, if any."""
     if not slices:
         return None
-    candidates = [slices[arch]] if arch in slices else []
-    # An arm64e process can load a plain arm64 library and x86_64h an x86_64 one; never the reverse.
-    fallback = SUBTYPE_FALLBACK.get(arch)
-    if fallback in slices:
-        candidates.append(slices[fallback])
-    for image in candidates:
-        if image.filetype == filetype and _platforms_compatible(platforms, image.platforms):
-            return image
+    # dyld picks one slice, exact subtype first, and only then checks it: an arm64e process
+    # falls back to a plain arm64 slice (x86_64h to x86_64) only when there is no exact one.
+    image = slices.get(arch) or slices.get(SUBTYPE_FALLBACK.get(arch))
+    if image and image.filetype == filetype and _platforms_compatible(platforms, image.platforms):
+        return image
     return None
 
 

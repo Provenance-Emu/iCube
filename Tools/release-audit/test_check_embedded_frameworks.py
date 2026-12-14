@@ -314,6 +314,13 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
             b.framework(frameworks, "PVWidgetsLayout", macho(platforms=order))
             self.assertEqual(cef.check_app(b.app), [])
 
+    def test_wrong_platform_exact_slice_is_not_skipped_for_the_fallback(self):
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], arch=ARM64E, platform=PLATFORM_IOS))
+        b.framework(b.frameworks_dir(b.app), "PVWidgetsLayout",
+                    fat(macho(arch=ARM64E, platform=PLATFORM_IOS_SIMULATOR), macho(platform=PLATFORM_IOS)))
+        self.assertEqual(len(cef.check_app(b.app)), 1)
+
     def test_framework_for_another_platform_does_not_count(self):
         b = BundleBuilder(self.root)
         b.main(macho(dylibs=[LAYOUT], rpaths=["@executable_path/Frameworks"], platform=PLATFORM_IOS))
