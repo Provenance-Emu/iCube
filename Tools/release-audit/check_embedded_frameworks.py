@@ -35,11 +35,19 @@ MH_MAGIC, MH_MAGIC_64 = 0xFEEDFACE, 0xFEEDFACF
 FAT_MAGIC, FAT_MAGIC_64 = 0xCAFEBABE, 0xCAFEBABF
 
 
+LC_BUILD_VERSION = 0x32
+PLATFORM_MACOS, PLATFORM_MACCATALYST = 1, 6
+CPU_SUBTYPE_MASK = 0xFF000000  # capability bits (e.g. arm64e pointer auth ABI) in the subtype
+
+Arch = tuple[int, int]  # (cputype, cpusubtype without capability bits)
+
+
 @dataclass
 class Image:
     """What one Mach-O slice asks dyld for."""
     dylibs: list[tuple[str, bool]] = field(default_factory=list)  # (install name, weak)
     rpaths: list[str] = field(default_factory=list)
+    platform: int | None = None  # LC_BUILD_VERSION platform; None when the slice doesn't say
 
 
 def _cstring(data: bytes, start: int, end: int) -> str:
@@ -47,12 +55,14 @@ def _cstring(data: bytes, start: int, end: int) -> str:
     return raw.split(b"\0", 1)[0].decode("utf-8", "replace")
 
 
-def _parse_thin(data: bytes, offset: int) -> Image | None:
+def _parse_thin(data: bytes, offset: int) -> tuple[Arch, Image] | None:
+    if offset + 28 > len(data):
+        return None
     magic_le = struct.unpack_from("<I", data, offset)[0]
     if magic_le not in (MH_MAGIC, MH_MAGIC_64):
         return None  # big-endian slices are PowerPC-era; nothing here ships them
     is64 = magic_le == MH_MAGIC_64
-    ncmds = struct.unpack_from("<I", data, offset + 16)[0]
+    cputype, cpusubtype, _, ncmds = struct.unpack_from("<iIII", data, offset + 4)
     cursor = offset + (32 if is64 else 28)
     image = Image()
     for _ in range(ncmds):
@@ -66,32 +76,57 @@ def _parse_thin(data: bytes, offset: int) -> Image | None:
         elif cmd == LC_RPATH:
             path_off = struct.unpack_from("<I", data, cursor + 8)[0]
             image.rpaths.append(_cstring(data, cursor + path_off, cursor + cmdsize))
+        elif cmd == LC_BUILD_VERSION:
+            image.platform = struct.unpack_from("<I", data, cursor + 8)[0]
         cursor += cmdsize
-    return image
+    return (cputype, cpusubtype & ~CPU_SUBTYPE_MASK & 0xFFFFFFFF), image
 
 
-def parse_macho(path: Path) -> Image | None:
-    """Merge every slice of a (possibly universal) Mach-O. None if it isn't one."""
-    data = path.read_bytes()
-    if len(data) < 32:
+def parse_macho(path: Path) -> dict[Arch, Image] | None:
+    """Every slice of a (possibly universal) Mach-O, by architecture. None if it isn't one."""
+    try:
+        data = path.read_bytes()
+        if len(data) < 32:
+            return None
+        magic_be = struct.unpack_from(">I", data, 0)[0]
+        if magic_be in (FAT_MAGIC, FAT_MAGIC_64):
+            nfat = struct.unpack_from(">I", data, 4)[0]
+            slices: dict[Arch, Image] = {}
+            entry = 20 if magic_be == FAT_MAGIC else 32
+            for index in range(nfat):
+                base = 8 + index * entry
+                if magic_be == FAT_MAGIC:
+                    slice_offset = struct.unpack_from(">I", data, base + 8)[0]
+                else:
+                    slice_offset = struct.unpack_from(">Q", data, base + 8)[0]
+                parsed = _parse_thin(data, slice_offset)
+                if parsed:
+                    slices[parsed[0]] = parsed[1]
+            return slices or None
+        parsed = _parse_thin(data, 0)
+        return {parsed[0]: parsed[1]} if parsed else None
+    except (OSError, struct.error, ValueError):
         return None
-    magic_be = struct.unpack_from(">I", data, 0)[0]
-    if magic_be in (FAT_MAGIC, FAT_MAGIC_64):
-        nfat = struct.unpack_from(">I", data, 4)[0]
-        merged = Image()
-        entry = 20 if magic_be == FAT_MAGIC else 32
-        for index in range(nfat):
-            base = 8 + index * entry
-            if magic_be == FAT_MAGIC:
-                slice_offset = struct.unpack_from(">I", data, base + 8)[0]
-            else:
-                slice_offset = struct.unpack_from(">Q", data, base + 8)[0]
-            image = _parse_thin(data, slice_offset)
-            if image:
-                merged.dylibs += [d for d in image.dylibs if d not in merged.dylibs]
-                merged.rpaths += [r for r in image.rpaths if r not in merged.rpaths]
-        return merged
-    return _parse_thin(data, 0)
+
+
+def _platforms_compatible(process: int | None, library: int | None) -> bool:
+    if process is None or library is None or process == library:
+        return True
+    # Mac Catalyst processes load zippered macOS frameworks and vice versa.
+    return {process, library} == {PLATFORM_MACOS, PLATFORM_MACCATALYST}
+
+
+def select_slice(slices: dict[Arch, Image] | None, arch: Arch, platform: int | None) -> Image | None:
+    """The slice of a library that a process of `arch` and `platform` would load, if any."""
+    if not slices:
+        return None
+    candidates = [slices[arch]] if arch in slices else []
+    # An arm64e process can still load a plain arm64 library (same cputype, other subtype).
+    candidates += [image for key, image in slices.items() if key[0] == arch[0] and key != arch]
+    for image in candidates:
+        if _platforms_compatible(platform, image.platform):
+            return image
+    return None
 
 
 def bundle_executable(bundle: Path) -> Path:
@@ -106,75 +141,108 @@ def bundle_executable(bundle: Path) -> Path:
 
 def is_os_library(install_name: str) -> bool:
     """Libraries the OS provides, which a bundle must not and need not carry."""
-    if install_name.startswith(("/usr/lib/", "/System/")):
-        return True
-    leaf = install_name.rsplit("/", 1)[-1]
-    # Swift's runtime and overlays: @rpath/libswift*.dylib resolves through /usr/lib/swift.
-    return install_name.startswith("@rpath/") and leaf.startswith("libswift") and leaf.endswith(".dylib")
+    return install_name.startswith(("/usr/lib/", "/System/"))
+
+
+def is_os_swift_library(install_name: str) -> bool:
+    """Swift's runtime and overlays, linked as @rpath/libswift*.dylib with no subdirectory.
+
+    Every OS this app supports (iOS/tvOS 17, macOS 14) ships them in /usr/lib/swift, which the
+    toolchain adds as an rpath. Only consulted when the bundle has no copy of its own, and a
+    name under a subdirectory (a vendor's own libswiftFoo.dylib) never qualifies.
+    """
+    leaf = install_name[len("@rpath/"):] if install_name.startswith("@rpath/") else ""
+    return "/" not in leaf and leaf.startswith("libswift") and leaf.endswith(".dylib")
 
 
 class Resolver:
     def __init__(self, app: Path):
         self.app = app.resolve()
-        self._images: dict[Path, Image | None] = {}
+        self._slices: dict[Path, dict[Arch, Image] | None] = {}
 
-    def image(self, path: Path) -> Image | None:
-        if path not in self._images:
-            self._images[path] = parse_macho(path) if path.is_file() else None
-        return self._images[path]
+    def slices(self, path: Path) -> dict[Arch, Image] | None:
+        if path not in self._slices:
+            self._slices[path] = parse_macho(path) if path.is_file() else None
+        return self._slices[path]
 
     def _expand(self, path: str, executable: Path, loader: Path) -> Path | None:
-        if path.startswith("@executable_path/"):
-            return executable.parent / path[len("@executable_path/"):]
-        if path.startswith("@loader_path/"):
-            return loader.parent / path[len("@loader_path/"):]
-        if path.startswith("/"):
-            return None  # an absolute rpath can only reach the OS, never the bundle
-        return None
+        for token, directory in (("@executable_path", executable.parent), ("@loader_path", loader.parent)):
+            if path == token:
+                return directory
+            if path.startswith(token + "/"):
+                return directory / path[len(token) + 1:]
+        return None  # an absolute rpath can only reach the OS, never the bundle
 
-    def resolve(self, name: str, executable: Path, chain: list[Path]) -> Path | None:
-        """Where dyld finds `name` for the image at chain[-1], or None."""
-        loader = chain[-1]
+    def _loadable(self, path: Path, arch: Arch, platform: int | None) -> Image | None:
+        return select_slice(self.slices(path), arch, platform) if path.is_file() else None
+
+    def resolve(self, name: str, executable: Path, chain: list[tuple[Path, Image]],
+                arch: Arch, platform: int | None) -> tuple[Path | None, list[Path]]:
+        """Where dyld finds `name` for the image at chain[-1], plus files it rejected on the way."""
+        rejected: list[Path] = []
         if name.startswith("@rpath/"):
             leaf = name[len("@rpath/"):]
-            # dyld tries the loader's rpaths, then each image that loaded it, up to the executable.
-            for owner in reversed(chain):
-                owner_image = self.image(owner)
-                for rpath in owner_image.rpaths if owner_image else []:
+            candidates = []
+            # dyld tries the loader's rpaths, then each image that loaded it, up to the executable,
+            # using only the load commands of the slice that is actually running.
+            for owner, owner_image in reversed(chain):
+                for rpath in owner_image.rpaths:
                     base = self._expand(rpath, executable, owner)
-                    if base is not None and (base / leaf).is_file():
-                        return (base / leaf).resolve()
-            return None
-        target = self._expand(name, executable, loader)
-        return target.resolve() if target is not None and target.is_file() else None
+                    if base is not None:
+                        candidates.append(base / leaf)
+        else:
+            target = self._expand(name, executable, chain[-1][0])
+            candidates = [target] if target is not None else []
+        for candidate in candidates:
+            if not candidate.is_file():
+                continue
+            if self._loadable(candidate, arch, platform) is not None:
+                return candidate.resolve(), rejected
+            rejected.append(candidate)  # dyld skips a file with no usable slice and keeps looking
+        return None, rejected
 
     def check_process(self, executable: Path) -> list[str]:
-        """Walk everything one process loads at launch; describe each library it can't find."""
+        """Walk everything one process loads at launch, per architecture; describe what's missing."""
+        executable = executable.resolve()
+        slices = self.slices(executable)
+        if not slices:
+            state = "is not a Mach-O executable" if executable.is_file() else "is missing"
+            return [f"{self._rel(executable)} {state}"]
+        problems: list[str] = []
+        for arch, root in slices.items():
+            problems += self._check_slice(executable, arch, root)
+        return problems
+
+    def _check_slice(self, executable: Path, arch: Arch, root: Image) -> list[str]:
+        platform = root.platform
         problems: list[str] = []
         seen: set[Path] = set()
-        stack = [[executable.resolve()]]
+        stack = [[(executable, root)]]
         while stack:
             chain = stack.pop()
-            current = chain[-1]
+            current, image = chain[-1]
             if current in seen:
                 continue
             seen.add(current)
-            image = self.image(current)
-            if image is None:
-                continue
             for name, weak in image.dylibs:
                 if is_os_library(name):
                     continue
-                found = self.resolve(name, executable, chain)
+                found, rejected = self.resolve(name, executable, chain, arch, platform)
                 if found is None:
-                    if name.startswith("@"):
-                        if not weak:
-                            problems.append(f"{self._rel(current)} links {name}, which isn't in the bundle")
-                    continue  # absolute non-OS path: not ours to judge
+                    if weak or not name.startswith("@") or is_os_swift_library(name):
+                        continue  # absolute non-OS paths are not ours to judge
+                    where = f"{self._rel(current)} ({arch_name(arch)})"
+                    if rejected:
+                        files = ", ".join(self._rel(path) for path in rejected)
+                        problems.append(f"{where} links {name}, but {files} has no loadable slice for it")
+                    else:
+                        problems.append(f"{where} links {name}, which isn't in the bundle")
+                    continue
                 if self.app not in found.parents:
                     problems.append(f"{self._rel(current)} loads {name} from outside the app: {found}")
                     continue
-                stack.append(chain + [found])
+                library = self._loadable(found, arch, platform)
+                stack.append(chain + [(found, library)])
         return problems
 
     def _rel(self, path: Path) -> str:
@@ -182,6 +250,14 @@ class Resolver:
             return str(path.relative_to(self.app.parent))
         except ValueError:
             return str(path)
+
+
+CPU_NAMES = {(0x0100000C, 0): "arm64", (0x0100000C, 2): "arm64e", (0x01000007, 3): "x86_64",
+             (0x01000007, 8): "x86_64h", (12, 9): "armv7"}
+
+
+def arch_name(arch: Arch) -> str:
+    return CPU_NAMES.get(arch, f"cpu {arch[0]:#x}/{arch[1]}")
 
 
 def extension_bundles(app: Path) -> list[Path]:
