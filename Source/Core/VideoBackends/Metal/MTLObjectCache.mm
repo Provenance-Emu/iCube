@@ -3,6 +3,7 @@
 
 #include "VideoBackends/Metal/MTLObjectCache.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <map>
@@ -395,6 +396,8 @@ public:
   bool m_archive_dirty = false;
   // Set once a save shows the archive has outgrown kMaxArchiveBytes. Guarded by m_archive_mutex.
   bool m_archive_full = false;
+  // Exists only while a save is inside serializeToURL. Guarded by m_archive_mutex.
+  MRCOwned<NSURL*> m_archive_saving_url;
 
   // Metal serializes the whole archive through one in-memory buffer and indexes it with signed
   // 32-bit offsets, so an archive past 2 GiB crashes inside serializeToURL (ICUBE-XF, ICUBE-XK).
@@ -410,6 +413,20 @@ public:
     if (stat([url fileSystemRepresentation], &info) != 0)
       return 0;
     return static_cast<unsigned long long>(info.st_size);
+  }
+
+  // The size limit did not end ICUBE-XF: a build that has it still faults inside serializeToURL,
+  // on one device in sessions a minute apart, each loading the same file. A fault there cannot be
+  // caught, so the only signal is a save that never returned. The first one costs the file. After
+  // this many for one game the archive stays off, since a new file did not help either.
+  static constexpr int kMaxLostSaves = 2;
+
+  static int ReadLostSaves(NSURL* url)
+  {
+    NSString* text = [NSString stringWithContentsOfURL:url
+                                              encoding:NSUTF8StringEncoding
+                                                 error:nullptr];
+    return text ? std::max(0, [text intValue]) : 0;
   }
 
   bool EnsureArchive()
@@ -433,6 +450,29 @@ public:
     const std::string path =
         GetDiskShaderCacheFileName(APIType::Metal, "pipelines-v1", true, false);
     m_archive_url = MRCRetain([NSURL fileURLWithPath:@(path.c_str())]);
+    m_archive_saving_url = MRCRetain([m_archive_url URLByAppendingPathExtension:@"saving"]);
+    NSURL* lost_saves_url = [m_archive_url URLByAppendingPathExtension:@"lost-saves"];
+    int lost_saves = ReadLostSaves(lost_saves_url);
+    if ([[NSFileManager defaultManager] fileExistsAtPath:[m_archive_saving_url path]])
+    {
+      // The last save crashed in serializeToURL or the process was killed during it. Loading the
+      // same file would repeat it, so the archive starts over.
+      lost_saves++;
+      WARN_LOG_FMT(VIDEO, "Discarding the Metal pipeline archive: save {} never returned",
+                   lost_saves);
+      [[NSString stringWithFormat:@"%d", lost_saves] writeToURL:lost_saves_url
+                                                     atomically:YES
+                                                       encoding:NSUTF8StringEncoding
+                                                          error:nullptr];
+      [[NSFileManager defaultManager] removeItemAtURL:m_archive_url error:nullptr];
+      [[NSFileManager defaultManager] removeItemAtURL:m_archive_saving_url error:nullptr];
+    }
+    if (lost_saves >= kMaxLostSaves)
+    {
+      // No archive: EnsureArchive reports false and pipelines compile as they did before it.
+      WARN_LOG_FMT(VIDEO, "Metal pipeline archive is off for this game");
+      return;
+    }
     auto descriptor = MRCTransfer([MTLBinaryArchiveDescriptor new]);
     if (ArchiveFileSize(m_archive_url) > kMaxArchiveBytes)
     {
@@ -466,7 +506,11 @@ public:
       NSURL* temp = [[m_archive_url URLByDeletingLastPathComponent]
           URLByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
       NSError* error = nil;
-      if (![m_archive serializeToURL:temp error:&error])
+      // Left behind only if serializeToURL does not return; OpenArchive counts it on next launch.
+      [[NSData data] writeToURL:m_archive_saving_url atomically:NO];
+      const bool serialized = [m_archive serializeToURL:temp error:&error];
+      [[NSFileManager defaultManager] removeItemAtURL:m_archive_saving_url error:nullptr];
+      if (!serialized)
       {
         WARN_LOG_FMT(VIDEO, "Couldn't serialize Metal pipeline archive: {}",
                      error ? [[error localizedDescription] UTF8String] : "unknown error");
