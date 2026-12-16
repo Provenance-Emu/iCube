@@ -398,6 +398,7 @@ public:
   bool m_archive_full = false;
   // Exists only while a save is inside serializeToURL. Guarded by m_archive_mutex.
   MRCOwned<NSURL*> m_archive_saving_url;
+  MRCOwned<NSURL*> m_archive_lost_saves_url;
 
   // Metal serializes the whole archive through one in-memory buffer and indexes it with signed
   // 32-bit offsets, so an archive past 2 GiB crashes inside serializeToURL (ICUBE-XF, ICUBE-XK).
@@ -419,6 +420,9 @@ public:
   // on one device in sessions a minute apart, each loading the same file. A fault there cannot be
   // caught, so the only signal is a save that never returned. The first one costs the file. After
   // this many for one game the archive stays off, since a new file did not help either.
+  // A save cut off because the app quit or was killed looks the same as a fault, so the count is
+  // cleared once a file has been saved, loaded by a later launch and saved again: lost saves
+  // only add up while no file survives that round trip.
   static constexpr int kMaxLostSaves = 2;
 
   static int ReadLostSaves(NSURL* url)
@@ -451,8 +455,8 @@ public:
         GetDiskShaderCacheFileName(APIType::Metal, "pipelines-v1", true, false);
     m_archive_url = MRCRetain([NSURL fileURLWithPath:@(path.c_str())]);
     m_archive_saving_url = MRCRetain([m_archive_url URLByAppendingPathExtension:@"saving"]);
-    NSURL* lost_saves_url = [m_archive_url URLByAppendingPathExtension:@"lost-saves"];
-    int lost_saves = ReadLostSaves(lost_saves_url);
+    m_archive_lost_saves_url = MRCRetain([m_archive_url URLByAppendingPathExtension:@"lost-saves"]);
+    int lost_saves = ReadLostSaves(m_archive_lost_saves_url);
     if ([[NSFileManager defaultManager] fileExistsAtPath:[m_archive_saving_url path]])
     {
       // The last save crashed in serializeToURL or the process was killed during it. Loading the
@@ -460,10 +464,16 @@ public:
       lost_saves++;
       WARN_LOG_FMT(VIDEO, "Discarding the Metal pipeline archive: save {} never returned",
                    lost_saves);
-      [[NSString stringWithFormat:@"%d", lost_saves] writeToURL:lost_saves_url
-                                                     atomically:YES
-                                                       encoding:NSUTF8StringEncoding
-                                                          error:nullptr];
+      if (![[NSString stringWithFormat:@"%d", lost_saves] writeToURL:m_archive_lost_saves_url
+                                                          atomically:YES
+                                                            encoding:NSUTF8StringEncoding
+                                                               error:nullptr])
+      {
+        // Uncounted, this lost save would be forgotten. The mark and the file stay, so the next
+        // launch counts it, and the archive is off until then.
+        WARN_LOG_FMT(VIDEO, "Couldn't record the lost Metal pipeline archive save");
+        return;
+      }
       [[NSFileManager defaultManager] removeItemAtURL:m_archive_url error:nullptr];
       [[NSFileManager defaultManager] removeItemAtURL:m_archive_saving_url error:nullptr];
     }
@@ -507,7 +517,13 @@ public:
           URLByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
       NSError* error = nil;
       // Left behind only if serializeToURL does not return; OpenArchive counts it on next launch.
-      [[NSData data] writeToURL:m_archive_saving_url atomically:NO];
+      // Without the mark a fault in there would go uncounted, so no mark, no save; the archive
+      // stays dirty and the next flush tries again.
+      if (![[NSData data] writeToURL:m_archive_saving_url atomically:NO])
+      {
+        WARN_LOG_FMT(VIDEO, "Couldn't mark the Metal pipeline archive save; skipping it");
+        return;
+      }
       const bool serialized = [m_archive serializeToURL:temp error:&error];
       [[NSFileManager defaultManager] removeItemAtURL:m_archive_saving_url error:nullptr];
       if (!serialized)
@@ -524,6 +540,11 @@ public:
       else
       {
         m_archive_dirty = false;
+        // This file came off disk and went back: the round trip that clears the lost-save count.
+        if (m_loaded_archive)
+        {
+          [[NSFileManager defaultManager] removeItemAtURL:m_archive_lost_saves_url error:nullptr];
+        }
         // Keep serving hits from it for this session, but harvest nothing more.
         if (ArchiveFileSize(m_archive_url) > kMaxArchiveBytes)
           m_archive_full = true;
