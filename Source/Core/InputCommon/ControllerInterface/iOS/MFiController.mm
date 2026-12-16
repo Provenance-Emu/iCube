@@ -218,6 +218,16 @@ MFiController::MFiController(GCController* controller)
            AddPhysicalProfileInputs(controller))
   {
   }
+  // A generic pad the system describes with only a micro gamepad (D-pad, A, X, Menu), whose
+  // physical profile names its whole face: the 8BitDo FlipPad. The micro branch below would drop
+  // B, Y, the shoulders and the triggers, so the GameCube profile's Z, L and R read nothing.
+  else if (controller.microGamepad != nil &&
+           PhysicalProfile::PrefersPhysicalProfileOverMicro(
+               PhysicalBindingsFor(controller),
+               std::string([controller.productCategory UTF8String])) &&
+           AddPhysicalProfileInputs(controller))
+  {
+  }
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
   else if (controller.gamepad != nil)

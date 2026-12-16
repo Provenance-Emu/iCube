@@ -449,6 +449,33 @@ final class PhysicalProfileMappingTests: XCTestCase {
       bindings: snesBindings()))
   }
 
+  /// The 8BitDo FlipPad as the phone reported it (2026-12-16): product category "HID", a micro
+  /// gamepad and no extended one, with its whole face in the physical profile. Unwrapped, the
+  /// menus read nothing and the core bound only the micro gamepad's D-pad, A, X and Menu.
+  private static let flipPadElements = [
+    "Button A", "Button B", "Button Home", "Button Menu", "Button Options", "Button X", "Button Y",
+    "Direction Pad", "Direction Pad Down", "Direction Pad Left", "Direction Pad Right", "Direction Pad Up",
+    "Direction Pad X Axis", "Direction Pad Y Axis", "Left Shoulder", "Left Trigger", "Right Shoulder",
+    "Right Trigger",
+  ]
+
+  func testFlipPadIsWrappedDespiteItsMicroGamepad() {
+    let bindings = Self.resolveBindings(
+      elementNames: Self.flipPadElements, vendorName: "8BitDo FlipPad", productCategory: "HID")
+    XCTAssertEqual(bindings["Button B"], .buttonB)
+    XCTAssertEqual(bindings["Right Trigger"], .rightTrigger)
+    XCTAssertEqual(bindings["Button Home"], .home)
+    XCTAssertTrue(Self.shouldWrap(
+      hasExtendedGamepad: false, hasMicroGamepad: true, isMenuRemote: false, isSwitchOnlinePad: false,
+      bindings: bindings))
+    XCTAssertTrue(PhysicalProfileBridge.prefersPhysicalProfileOverMicro(
+      forElementNames: Self.flipPadElements, productCategory: "HID"), "the core binds it the same way")
+    XCTAssertFalse(PhysicalProfileBridge.prefersPhysicalProfileOverMicro(
+      forElementNames: Self.flipPadElements, productCategory: "Siri Remote (2nd Generation)"))
+    XCTAssertFalse(PhysicalProfileBridge.prefersPhysicalProfileOverMicro(
+      forElementNames: ["Direction Pad", "Button A", "Button X", "Button Menu"], productCategory: "HID"))
+  }
+
   func testWrapGateKeepsEveryOtherShapeAsItWas() {
     let bindings = snesBindings()
     // N64 pad on tvOS 17: no extended or micro gamepad.
@@ -465,9 +492,13 @@ final class PhysicalProfileMappingTests: XCTestCase {
     XCTAssertFalse(Self.shouldWrap(
       hasExtendedGamepad: false, hasMicroGamepad: true, isMenuRemote: true, isSwitchOnlinePad: true, bindings: remote),
     "a remote is never wrapped")
-    // Another micro-gamepad pad that is not a Switch Online pad keeps the system's profiles.
+    // A generic micro-gamepad pad with only the buttons a remote has keeps the system's profiles.
+    let remoteLike = Self.resolveBindings(
+      elementNames: ["Direction Pad", "Button A", "Button X", "Button Menu"], vendorName: "Pad",
+      productCategory: "HID")
     XCTAssertFalse(Self.shouldWrap(
-      hasExtendedGamepad: false, hasMicroGamepad: true, isMenuRemote: false, isSwitchOnlinePad: false, bindings: bindings))
+      hasExtendedGamepad: false, hasMicroGamepad: true, isMenuRemote: false, isSwitchOnlinePad: false,
+      bindings: remoteLike))
     // An extended gamepad is never wrapped.
     XCTAssertFalse(Self.shouldWrap(
       hasExtendedGamepad: true, hasMicroGamepad: true, isMenuRemote: false, isSwitchOnlinePad: true, bindings: bindings))

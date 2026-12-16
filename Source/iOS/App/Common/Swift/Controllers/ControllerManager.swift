@@ -105,9 +105,9 @@ final class ControllerManager: NSObject, ObservableObject {
 
   // MARK: Physical-profile wrappers
 
-  /// Wrappers for pads the system exposes with no extended or micro gamepad (the Nintendo
-  /// Switch Online N64 controller on tvOS). Keyed by the real controller. App-side consumers
-  /// (`controllers`, pause routes, menu navigation, the hub) see the wrapper; the core binds
+  /// Wrappers for pads the system exposes with no extended gamepad (the Nintendo Switch Online
+  /// N64 and SNES controllers, the 8BitDo FlipPad, plain HID pads). Keyed by the real controller.
+  /// App-side consumers (`controllers`, pause routes, menu navigation, the hub) see the wrapper; the core binds
   /// the real pad itself, and `TVControllerMappingBridge` unwraps before any device lookup.
   private var physicalProfileWrappers: [ObjectIdentifier: PhysicalProfileController] = [:]
 
@@ -119,7 +119,7 @@ final class ControllerManager: NSObject, ObservableObject {
     guard PhysicalProfileController.isNeeded(for: controller) else { return controller }
     let wrapper = PhysicalProfileController(wrapping: controller)
     physicalProfileWrappers[id] = wrapper
-    fileLog.debug("[INPUT] synthesized extended gamepad for \(String(describing: controller.vendorName ?? "?")) (no extended/micro profile)")
+    fileLog.debug("[INPUT] synthesized extended gamepad for \(String(describing: controller.vendorName ?? "?")) (no extended profile)")
     return wrapper
   }
 
@@ -319,7 +319,7 @@ final class ControllerManager: NSObject, ObservableObject {
       // rather than `isWiiSystem`, which only iOS keeps in sync from the view.
       if TVEmulationBridge.isRunning() {
         let ownedSystem: EmulatedSystem = TVEmulationBridge.isCurrentSystemWii() ? .wii : .gamecube
-        if self.touchscreenSlot(system: ownedSystem) != nil {
+        if self.touchControlsShownByDefault(system: ownedSystem) {
           self.overlayVisible = true
         }
       }
@@ -461,6 +461,27 @@ final class ControllerManager: NSObject, ObservableObject {
       if Self.touchscreenDeviceId(fromQualifier: qualifier) != nil { return port - 1 }
     }
     return nil
+  }
+
+  /// Whether the on-screen controls show by default: the first active slot that has a device is the
+  /// touchscreen. A pad on player 1 hides them even when a later slot still points at the touchscreen
+  /// (a GC port enabled long ago keeps its touchscreen default), and an explicit touchscreen player 1
+  /// keeps them up with a pad on another slot.
+  func touchControlsShownByDefault(system: EmulatedSystem) -> Bool {
+    for port in 1 ... 4 {
+      let qualifier: String
+      switch system {
+      case .gamecube:
+        guard DOLConfigBridge.gcPortDevice(forPort: port) != 0 else { continue }
+        qualifier = TVControllerMappingBridge.defaultDevice(forGCPort: port) as String
+      case .wii:
+        guard DOLConfigBridge.wiimoteSource(for: port) == 1 else { continue }
+        qualifier = TVControllerMappingBridge.defaultDevice(forWiimote: port) as String
+      }
+      guard !qualifier.isEmpty else { continue }
+      return Self.touchscreenDeviceId(fromQualifier: qualifier) != nil
+    }
+    return false
   }
 
   /// Touchscreen device id (the `StateManager` controller index) the overlay and the device

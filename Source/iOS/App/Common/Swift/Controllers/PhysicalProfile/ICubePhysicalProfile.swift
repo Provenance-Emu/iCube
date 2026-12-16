@@ -85,8 +85,10 @@ extension PhysicalProfileConfiguration {
   ///   and core cannot disagree. The package's GameCube table decides only the pad's family.
   /// - A pad is wrapped when it has no extended gamepad, its profile has a direction input and a
   ///   face button, and either it has no micro gamepad (the N64 pad on tvOS 17, a plain HID pad)
-  ///   or it is a Switch Online pad (the SNES pad, whose micro and legacy profiles lack Start and
-  ///   Select). A TV remote never is.
+  ///   or its profile has a button no remote has, B or Y (the SNES pad, whose micro and legacy
+  ///   profiles lack Start and Select; the 8BitDo FlipPad, a "HID" pad whose micro gamepad has
+  ///   only the D-pad, A, X and Menu). A TV remote never is. The core makes the same choice
+  ///   (`PhysicalProfile::PrefersPhysicalProfileOverMicro`).
   /// - Pause is Home when the pad has one; Select + Start for the SNES pad; Options alone when
   ///   the pad has it (the N64 pad's ZR), through the app's ordinary Options route; otherwise
   ///   Start, so no pad is left unable to pause. The trigger's buttons still reach the game.
@@ -95,7 +97,7 @@ extension PhysicalProfileConfiguration {
   ///   before its value handler.
   static let iCube = PhysicalProfileConfiguration(
     mapping: PhysicalProfileMapping(table: .gameCube),
-    wrapPolicy: .switchOnlineOrProfileOnly,
+    wrapPolicy: .usablePadNotRemoteLike,
     pausePolicy: .homeSnesChordOrStart,
     holdsBackPauseInputs: false,
     optionsExposure: .whenBoundAndNotPauseTrigger,

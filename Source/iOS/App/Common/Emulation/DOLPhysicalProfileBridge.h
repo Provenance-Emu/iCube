@@ -28,6 +28,12 @@ NS_SWIFT_NAME(PhysicalProfileBridge)
 + (BOOL)isSwitchOnlinePadWithVendorName:(nullable NSString*)vendorName
                         productCategory:(nullable NSString*)productCategory;
 
+/// True when a pad the system gives only a micro gamepad is bound through its physical profile by
+/// the core (`PhysicalProfile::PrefersPhysicalProfileOverMicro`): not a remote, usable, with B or
+/// Y. Resolves by name alone.
++ (BOOL)prefersPhysicalProfileOverMicroForElementNames:(NSArray<NSString*>*)names
+                                       productCategory:(nullable NSString*)productCategory;
+
 /// True when the product category names a remote. A remote is never wrapped or bound by position.
 + (BOOL)isRemoteProductCategory:(nullable NSString*)productCategory;
 

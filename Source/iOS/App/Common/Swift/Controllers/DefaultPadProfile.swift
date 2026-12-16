@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import GamepadKit
 
 /// Which bundled profile a device gets when it is first bound to a port, and on Reset: by what the
 /// device is (`DeviceFamily`) and what it can do (its input names). Pure; the live caller is
@@ -19,11 +20,14 @@ enum DefaultPadProfile {
   static let xbox = "Xbox Controller"
   static let playStation = "PlayStation Controller"
   static let nintendo = "Nintendo Controller"
+  /// A clamshell pad the phone docks into (`ClamshellDockCatalog`: 8BitDo FlipPad, GameSir Pocket
+  /// Taco): a D-pad and no sticks, so the D-pad drives the stick and L shifts it to the other one.
+  static let clamshell = "Clamshell Controller"
   static let noMotionSuffix = " (No Motion)"
 
   /// Every name `name(forQualifier:system:inputs:)` can return.
   static let allNames: [String] = [touchscreen, dsu]
-    + [generic, xbox, playStation, nintendo].flatMap { [$0, $0 + noMotionSuffix] }
+    + [generic, xbox, playStation, nintendo, clamshell].flatMap { [$0, $0 + noMotionSuffix] }
 
   /// - Parameter inputs: the device's input names as the core lists them
   ///   (`TVControllerMappingBridge.inputs(forQualifiedDevice:)`). Empty for a device that is not
@@ -34,11 +38,15 @@ enum DefaultPadProfile {
     if qualifier.hasPrefix("iOS/") { return touchscreen }
     let family = padFamily(qualifier: qualifier, inputs: inputs)
     let base: String
-    switch family {
-    case .xbox: base = xbox
-    case .playStation: base = playStation
-    case .nintendo: base = nintendo
-    default: base = generic
+    if isClamshell(qualifier) {
+      base = clamshell
+    } else {
+      switch family {
+      case .xbox: base = xbox
+      case .playStation: base = playStation
+      case .nintendo: base = nintendo
+      default: base = generic
+      }
     }
     guard system == .wii, !hasMotion(family: family, inputs: inputs) else { return base }
     return base + noMotionSuffix
@@ -63,6 +71,12 @@ enum DefaultPadProfile {
   static func hasMotion(family: DeviceFamily, inputs: [String]) -> Bool {
     guard !inputs.isEmpty else { return family == .playStation || family == .genericMFi }
     return inputs.contains { $0.hasPrefix("Accel ") || $0.hasPrefix("Gyro ") }
+  }
+
+  /// The device name (`MFi/<id>/<name>`) is one `ClamshellDockCatalog` knows.
+  static func isClamshell(_ qualifier: String) -> Bool {
+    let name = qualifier.split(separator: "/", maxSplits: 2).dropFirst(2).first.map(String.init) ?? qualifier
+    return ClamshellDockCatalog.entry(forControllerNamed: name) != nil
   }
 
   /// Mirrors `PhysicalProfile::IsSwitchOnlinePad` on the device name.

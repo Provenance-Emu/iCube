@@ -1704,20 +1704,18 @@ struct TVLibraryView: View {
                 RoundedRectangle(cornerRadius: 14)
                   .stroke(focusedFilePath == item.filePath ? Color.accentColor : Color.clear, lineWidth: 3)
               )
-              .onChangeCompat(of: focusedFilePath) { oldVal, newVal in
-                // Seeding the first grid selection must not scroll the iPad dashboard
-                // offscreen on launch. Subsequent navigation still follows the selection.
-                guard !usesLibraryDashboardLayout || (oldVal ?? nil) != nil else { return }
-                if newVal == item.filePath {
-                  let gen = UIImpactFeedbackGenerator(style: .light)
-                  gen.impactOccurred()
-                  // Auto-scroll to follow focus
-                  DispatchQueue.main.async {
-                    scr.scrollTo(item.filePath, anchor: .center)
-                  }
-                }
-              }
             }
+          }
+          // One observer for the grid, not one per card: every card's observer ran on each step.
+          // Scroll only as far as brings the highlighted card into view (anchor nil); centring it on
+          // every step moved the whole grid under the highlight.
+          .onChangeCompat(of: focusedFilePath) { oldVal, newVal in
+            // Seeding the first grid selection must not scroll the iPad dashboard
+            // offscreen on launch. Subsequent navigation still follows the selection.
+            guard !usesLibraryDashboardLayout || oldVal != nil else { return }
+            guard let newVal, displayGames.contains(where: { $0.filePath == newVal }) else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            scr.scrollTo(newVal, anchor: nil)
           }
           .padding(.horizontal, paddingH)
           .padding(.vertical, Constants.gridVerticalSpacing)
@@ -3607,6 +3605,20 @@ struct TVLibraryView: View {
     navigateTo = item
   }
 
+  /// Steps the pad's highlight through the games the grid shows (`filteredGames`, the grid's own
+  /// order), not `model.games`: stepping the unfiltered list landed on games the filter hides (no
+  /// highlight) and then jumped. With nothing highlighted, or a highlighted game the filter now hides,
+  /// the press highlights the first game shown instead of moving.
+  private func moveLibraryFocus(by delta: Int) {
+    let shown = filteredGames(from: model.games)
+    guard !shown.isEmpty else { return }
+    guard let current = focusedFilePath, let index = shown.firstIndex(where: { $0.filePath == current }) else {
+      focusedFilePath = shown[0].filePath
+      return
+    }
+    focusedFilePath = shown[max(0, min(index + delta, shown.count - 1))].filePath
+  }
+
   private func setupControllerNavigation(columns: Int) {
 #if !os(tvOS)
     let scope = controllerScopeID
@@ -3627,18 +3639,11 @@ struct TVLibraryView: View {
             return
           }
           guard !model.games.isEmpty else { return }
-          let index: Int = {
-            if let current = focusedFilePath, let idx = model.games.firstIndex(where: { $0.filePath == current }) { return idx }
-            return 0
-          }()
           func move(_ delta: Int, dir: String) {
             let now = Date().timeIntervalSince1970
             if now - lastNavMoveTime < navRepeatInterval { return }
             lastNavMoveTime = now
-            DispatchQueue.main.async {
-              let newIndex = max(0, min(index + delta, model.games.count - 1))
-              focusedFilePath = model.games[newIndex].filePath
-            }
+            DispatchQueue.main.async { moveLibraryFocus(by: delta) }
           }
           let dpad = gamepad.dpad
           if element == dpad.up, dpad.up.isPressed { move(-columns, dir: "up") }
@@ -3689,18 +3694,11 @@ struct TVLibraryView: View {
         mgp.valueChangedHandler = {(gamepad: GCMicroGamepad, element: GCControllerElement) in
           guard ControllerFocusCoordinator.isActiveScope(scope) else { return }
           guard !model.games.isEmpty else { return }
-          let index: Int = {
-            if let current = focusedFilePath, let idx = model.games.firstIndex(where: { $0.filePath == current }) { return idx }
-            return 0
-          }()
           func move(_ delta: Int, dir: String) {
             let now = Date().timeIntervalSince1970
             if now - lastNavMoveTime < navRepeatInterval { return }
             lastNavMoveTime = now
-            DispatchQueue.main.async {
-              let newIndex = max(0, min(index + delta, model.games.count - 1))
-              focusedFilePath = model.games[newIndex].filePath
-            }
+            DispatchQueue.main.async { moveLibraryFocus(by: delta) }
           }
           if element == gamepad.dpad {
             let vx = gamepad.dpad.xAxis.value, vy = gamepad.dpad.yAxis.value
