@@ -226,6 +226,18 @@ enum SentryTelemetryService {
         #endif
         return span
       }
+      // Application Metrics (the per-session `emulation.*` points) are a separate pipeline that does not
+      // pass beforeSend, so they need the same consent gate and the same App Store scrub.
+      options.beforeSendMetric = { metric in
+        guard TelemetryConsent.isEnabled() else { return nil }
+        #if APPSTORE
+        var scrubbed = metric
+        for tag in SentryEventScrubber.strippedTags { scrubbed.attributes[tag] = nil }
+        return scrubbed
+        #else
+        return metric
+        #endif
+      }
       #if APPSTORE
       options.enableCaptureFailedRequests = false // failed request URLs can carry user source hosts
       options.enableFileManagerSwizzling = false // file I/O spans carry container paths

@@ -5,7 +5,17 @@ import Foundation
 import Sentry
 
 /// Lightweight emulation FPS aggregator that uploads one sampled Sentry transaction per session.
+///
+/// The summary is tagged so sessions can be compared like with like: the console family, the
+/// settings that change speed (`cfg.*`, read from `DOLPerfBridge.settingsSnapshot()`), one
+/// fingerprint of those settings (`settings_fp`), and whether the device was hot or in Low Power
+/// Mode. Device model, OS and release come from the SDK. The same numbers also go out as
+/// Application Metrics (`emulation.*`), which is what dashboards and regression monitors read.
 final class EmulationPerfSessionRecorder {
+  /// A sample below this share of full speed counts as slow.
+  private static let slowSpeedThreshold = 0.95
+  private static let percentScale = 100.0
+
   static let shared = EmulationPerfSessionRecorder()
 
   private let queue = DispatchQueue(label: "org.icube.sentry.perf-session", qos: .utility)
@@ -19,7 +29,13 @@ final class EmulationPerfSessionRecorder {
   private var frameTimesMs: [Double] = []
   private var fpsSamples: [Double] = []
   private var speedSamples: [Double] = []
+  private var gpuFrameMsSamples: [Double] = []
+  private var gpuUpscaleMsSamples: [Double] = []
   private var lastRawFrameTimeMs: Double = -1
+  private var settingsAtStart: [String: String] = [:]
+  private var settingsLatest: [String: String]?
+  private var thermalPeak = 0
+  private var sawLowPower = false
 
   private init() {}
 
@@ -41,9 +57,18 @@ final class EmulationPerfSessionRecorder {
     frameTimesMs.removeAll(keepingCapacity: true)
     fpsSamples.removeAll(keepingCapacity: true)
     speedSamples.removeAll(keepingCapacity: true)
+    gpuFrameMsSamples.removeAll(keepingCapacity: true)
+    gpuUpscaleMsSamples.removeAll(keepingCapacity: true)
     lastRawFrameTimeMs = -1
+    settingsAtStart = [:]
+    settingsLatest = nil
+    thermalPeak = 0
+    sawLowPower = false
 
     guard shouldReport else { return }
+
+    // DidStart fires after boot, so per-game config overrides are already applied.
+    settingsAtStart = DOLPerfBridge.settingsSnapshot()
 
     let timer = DispatchSource.makeTimerSource(queue: queue)
     timer.schedule(deadline: .now() + 2.0, repeating: 2.0)
@@ -61,6 +86,12 @@ final class EmulationPerfSessionRecorder {
     let frames = frameTimesMs
     let fps = fpsSamples
     let speed = speedSamples
+    let gpuFrameMs = gpuFrameMsSamples
+    let gpuUpscaleMs = gpuUpscaleMsSamples
+    let settings = settingsAtStart
+    let settingsEnd = settingsLatest
+    let thermal = thermalPeak
+    let lowPower = sawLowPower
     let id = sessionID
     stopTimerLocked()
     shouldReport = false
@@ -68,7 +99,11 @@ final class EmulationPerfSessionRecorder {
     frameTimesMs.removeAll(keepingCapacity: false)
     fpsSamples.removeAll(keepingCapacity: false)
     speedSamples.removeAll(keepingCapacity: false)
+    gpuFrameMsSamples.removeAll(keepingCapacity: false)
+    gpuUpscaleMsSamples.removeAll(keepingCapacity: false)
     lastRawFrameTimeMs = -1
+    settingsAtStart = [:]
+    settingsLatest = nil
     lock.unlock()
 
     guard report, let started else { return }
@@ -78,16 +113,28 @@ final class EmulationPerfSessionRecorder {
 
     let gameID = TVEmulationBridge.currentGameID()
     let duration = Date().timeIntervalSince(started)
+    var tags = EmulationPerfSessionTags.build(
+      platform: consoleTag(for: gameID),
+      settingsAtStart: settings,
+      settingsAtEnd: settingsEnd,
+      thermalPeak: thermal,
+      lowPower: lowPower)
+    #if !APPSTORE
+    tags["game_id"] = gameID.isEmpty ? "unknown" : gameID
+    #endif
+    let speedP5 = EmulationPerfSessionTags.percentile(speed, 0.05)
+    let slowPercent = EmulationPerfSessionTags.slowPercent(speed, threshold: Self.slowSpeedThreshold)
+    let gpuFrameMean = mean(gpuFrameMs)
+    let gpuUpscaleMean = mean(gpuUpscaleMs)
 
     let transaction = SentrySDK.startTransaction(
       name: "emulation.session",
       operation: "emulation.session",
       bindToScope: false)
-    #if !APPSTORE
-    transaction.setTag(value: gameID.isEmpty ? "unknown" : gameID, key: "game_id")
-    #endif
+    for (key, value) in tags {
+      transaction.setTag(value: value, key: key)
+    }
     transaction.setTag(value: id.uuidString, key: "session_id")
-    transaction.setTag(value: consoleTag(for: gameID), key: "platform")
 
     transaction.setMeasurement(name: "fps.mean", value: NSNumber(value: stats.meanFps))
     transaction.setMeasurement(name: "fps.p50", value: NSNumber(value: fpsFromMs(stats.p50Ms)))
@@ -96,11 +143,34 @@ final class EmulationPerfSessionRecorder {
     transaction.setMeasurement(name: "frametime.p50_ms", value: NSNumber(value: stats.p50Ms))
     transaction.setMeasurement(name: "frametime.p90_ms", value: NSNumber(value: stats.p90Ms))
     transaction.setMeasurement(name: "frametime.p95_ms", value: NSNumber(value: stats.p95Ms))
+    transaction.setMeasurement(name: "frametime.one_percent_low_ms", value: NSNumber(value: stats.onePercentLowMs))
+    transaction.setMeasurement(name: "frametime.stdev_ms", value: NSNumber(value: stats.stdevMs))
     transaction.setMeasurement(name: "speed.mean", value: NSNumber(value: stats.meanSpeed))
+    transaction.setMeasurement(name: "speed.p5", value: NSNumber(value: speedP5))
+    transaction.setMeasurement(name: "speed.slow_pct", value: NSNumber(value: slowPercent))
+    transaction.setMeasurement(name: "gpu.frame_ms.mean", value: NSNumber(value: gpuFrameMean))
+    transaction.setMeasurement(name: "gpu.upscale_ms.mean", value: NSNumber(value: gpuUpscaleMean))
     transaction.setMeasurement(name: "session.duration_s", value: NSNumber(value: duration))
     transaction.setMeasurement(name: "session.samples", value: NSNumber(value: stats.totalSamples))
 
     transaction.finish(status: .ok)
+
+    // One point per session and metric. Application Metrics keep every attribute queryable, so a
+    // monitor can watch e.g. p50(emulation.speed) per release for one device model and fingerprint.
+    let attributes: [String: SentryAttributeValue] = tags.mapValues { $0 as SentryAttributeValue }
+    let percent = SentryMetricOptions(unit: .percent, attributes: attributes)
+    let milliseconds = SentryMetricOptions(unit: .millisecond, attributes: attributes)
+    let metrics = SentrySDK.metrics
+    metrics.distribution("emulation.speed", value: stats.meanSpeed * Self.percentScale, options: percent)
+    metrics.distribution("emulation.speed.p5", value: speedP5 * Self.percentScale, options: percent)
+    metrics.distribution("emulation.slow_time", value: slowPercent, options: percent)
+    metrics.distribution(
+      "emulation.fps", value: stats.meanFps, options: SentryMetricOptions(unit: .generic("fps"), attributes: attributes))
+    metrics.distribution("emulation.frametime.p95", value: stats.p95Ms, options: milliseconds)
+    metrics.distribution("emulation.frametime.one_percent_low", value: stats.onePercentLowMs, options: milliseconds)
+    metrics.distribution("emulation.gpu.frame", value: gpuFrameMean, options: milliseconds)
+    metrics.distribution("emulation.gpu.upscale", value: gpuUpscaleMean, options: milliseconds)
+    metrics.count("emulation.sessions", value: 1, options: SentryMetricOptions(attributes: attributes))
   }
 
   // MARK: - Private
@@ -110,6 +180,13 @@ final class EmulationPerfSessionRecorder {
     let fps = snap["fps"]?.doubleValue ?? 0
     let raw = snap["rawFrameTimeMs"]?.doubleValue ?? 0
     let speed = snap["speed"]?.doubleValue ?? 0
+    let gpuFrameMs = snap["gpuFrameMs"]?.doubleValue ?? 0
+    let gpuUpscaleMs = snap["gpuUpscaleMs"]?.doubleValue ?? 0
+    let processInfo = ProcessInfo.processInfo
+    let thermal = processInfo.thermalState.rawValue
+    let lowPower = processInfo.isLowPowerModeEnabled
+    // Read while the game still runs: at session end its per-game config layer is already gone.
+    let settings = DOLPerfBridge.settingsSnapshot()
 
     lock.lock()
     defer { lock.unlock() }
@@ -120,7 +197,17 @@ final class EmulationPerfSessionRecorder {
       frameTimesMs.append(raw)
       fpsSamples.append(fps)
       speedSamples.append(speed)
+      // 0 means the backend does not report GPU time (anything but Metal).
+      if gpuFrameMs > 0 { gpuFrameMsSamples.append(gpuFrameMs) }
+      if gpuUpscaleMs > 0 { gpuUpscaleMsSamples.append(gpuUpscaleMs) }
+      thermalPeak = max(thermalPeak, thermal)
+      sawLowPower = sawLowPower || lowPower
+      settingsLatest = settings
     }
+  }
+
+  private func mean(_ samples: [Double]) -> Double {
+    samples.isEmpty ? 0 : samples.reduce(0, +) / Double(samples.count)
   }
 
   private func stopTimerLocked() {

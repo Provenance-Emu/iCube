@@ -32,6 +32,17 @@ NS_ASSUME_NONNULL_BEGIN
 ///                       genuine 1%-low (vs the smoothed `frameTimeMs`).
 + (NSDictionary<NSString*, NSNumber*>*)snapshot;
 
+/// The emulation settings that change how fast a game runs, as short labels.
+///
+/// Reads the merged `Config` layers, so call it once the game has booted to see per-game
+/// overrides. Every value comes from a fixed set (numbers, on/off, backend and mode names):
+/// nothing here names a game, a file or a user-supplied shader. `Config::Get` takes the config
+/// read lock, so this is safe off the main thread.
+///
+/// Keys: `gfx_backend`, `cpu_core`, `dual_core`, `efb_scale`, `shader_mode`, `msaa`, `ssaa`,
+/// `anisotropy`, `post_shader`, `metalfx`, `vsync`, `skip_efb_to_ram`, `overclock`, `speed_limit`.
++ (NSDictionary<NSString*, NSString*>*)settingsSnapshot;
+
 @end
 
 NS_ASSUME_NONNULL_END
