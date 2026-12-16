@@ -105,9 +105,9 @@ final class ControllerManager: NSObject, ObservableObject {
 
   // MARK: Physical-profile wrappers
 
-  /// Wrappers for pads the system exposes with no extended or micro gamepad (the Nintendo
-  /// Switch Online N64 controller on tvOS). Keyed by the real controller. App-side consumers
-  /// (`controllers`, pause routes, menu navigation, the hub) see the wrapper; the core binds
+  /// Wrappers for pads the system exposes with no extended gamepad (the Nintendo Switch Online
+  /// N64 and SNES controllers, the 8BitDo FlipPad, plain HID pads). Keyed by the real controller.
+  /// App-side consumers (`controllers`, pause routes, menu navigation, the hub) see the wrapper; the core binds
   /// the real pad itself, and `TVControllerMappingBridge` unwraps before any device lookup.
   private var physicalProfileWrappers: [ObjectIdentifier: PhysicalProfileController] = [:]
 
@@ -119,7 +119,7 @@ final class ControllerManager: NSObject, ObservableObject {
     guard PhysicalProfileController.isNeeded(for: controller) else { return controller }
     let wrapper = PhysicalProfileController(wrapping: controller)
     physicalProfileWrappers[id] = wrapper
-    fileLog.debug("[INPUT] synthesized extended gamepad for \(String(describing: controller.vendorName ?? "?")) (no extended/micro profile)")
+    fileLog.debug("[INPUT] synthesized extended gamepad for \(String(describing: controller.vendorName ?? "?")) (no extended profile)")
     return wrapper
   }
 

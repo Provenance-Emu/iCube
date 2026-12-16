@@ -337,6 +337,19 @@ bool IsUsable(const Bindings& bindings)
   return has_direction && has_button;
 }
 
+bool PrefersPhysicalProfileOverMicro(const Bindings& bindings,
+                                     const std::string& product_category)
+{
+  if (IsRemote(product_category) || !IsUsable(bindings))
+    return false;
+  for (const auto& [name, input] : bindings)
+  {
+    if (input == Input::ButtonB || input == Input::ButtonY)
+      return true;
+  }
+  return false;
+}
+
 bool IsRemote(const std::string& product_category)
 {
   return Normalize(product_category).find("remote") != std::string::npos;

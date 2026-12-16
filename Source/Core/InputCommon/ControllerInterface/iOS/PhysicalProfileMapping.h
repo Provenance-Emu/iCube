@@ -85,6 +85,12 @@ Bindings ResolveBindings(const std::vector<std::string>& names, bool is_n64_pad)
 // A profile is worth adapting when it has a direction input and a face button.
 bool IsUsable(const Bindings& bindings);
 
+// A generic pad the system gives only a micro gamepad (8BitDo FlipPad, product category "HID")
+// whose physical profile carries more than that micro gamepad does: usable, not a remote, and with
+// a button no remote has (B or Y). It is bound through its physical profile instead, as GamepadKit's
+// `WrapPolicy.usablePadNotRemoteLike` wraps it on the app side.
+bool PrefersPhysicalProfileOverMicro(const Bindings& bindings, const std::string& product_category);
+
 // True when the product category names a remote (Siri Remote, Control Center remote). A remote
 // has a direction pad and buttons too; it is never bound by position.
 bool IsRemote(const std::string& product_category);

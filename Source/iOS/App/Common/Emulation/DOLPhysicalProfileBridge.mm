@@ -105,6 +105,13 @@ NSDictionary<NSString*, NSString*>* ToDictionary(const PP::Bindings& bindings)
   return PP::IsRemote(ToString(productCategory));
 }
 
++ (BOOL)prefersPhysicalProfileOverMicroForElementNames:(NSArray<NSString*>*)names
+                                       productCategory:(NSString*)productCategory
+{
+  return PP::PrefersPhysicalProfileOverMicro(PP::ResolveBindings(ToVector(names), false),
+                                             ToString(productCategory));
+}
+
 + (NSDictionary<NSString*, NSString*>*)bindingsForElementNames:(NSArray<NSString*>*)names
                                                       isN64Pad:(BOOL)isN64Pad
 {
