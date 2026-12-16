@@ -1808,7 +1808,7 @@ struct EmulationScreen: View {
     // NotificationCenter bridging for assignments remains
     obsAssignmentsChanged = NotificationCenter.default.addObserver(forName: ControllerManager.assignmentsChanged, object: nil, queue: .main) { _ in
       if !userOverrideTouchControls {
-        let visible = controllerManager.touchscreenSlot(system: isWiiSystem ? .wii : .gamecube) != nil
+        let visible = controllerManager.touchControlsShownByDefault(system: isWiiSystem ? .wii : .gamecube)
         controllerManager.overlayVisible = visible
         isTouchControlsActive = visible
       }
@@ -1854,11 +1854,11 @@ struct EmulationScreen: View {
     let ext0 = Int(DOLWiimoteBridge.selectedExtension(forWiimote: touchSlot))
     let side0 = DOLWiimoteBridge.isSideways(forWiimote: touchSlot)
     wiiOverlaySignature = (ext0 & 0xFF) | (side0 ? 0x100 : 0)
-    // Default touch controls: shown while some active slot of the running system is bound to the
-    // on-screen Touchscreen (only if not user-overridden). "Hidden whenever any controller is
+    // Default touch controls: shown while the running system's first active slot is the on-screen
+    // Touchscreen (only if not user-overridden). "Hidden whenever any controller is
     // connected" made an explicit Touchscreen assignment with a pad attached look dead.
     if !userOverrideTouchControls {
-      let visible = controllerManager.touchscreenSlot(system: isWiiSystem ? .wii : .gamecube) != nil
+      let visible = controllerManager.touchControlsShownByDefault(system: isWiiSystem ? .wii : .gamecube)
       controllerManager.overlayVisible = visible
       isTouchControlsActive = visible
     }

@@ -319,7 +319,7 @@ final class ControllerManager: NSObject, ObservableObject {
       // rather than `isWiiSystem`, which only iOS keeps in sync from the view.
       if TVEmulationBridge.isRunning() {
         let ownedSystem: EmulatedSystem = TVEmulationBridge.isCurrentSystemWii() ? .wii : .gamecube
-        if self.touchscreenSlot(system: ownedSystem) != nil {
+        if self.touchControlsShownByDefault(system: ownedSystem) {
           self.overlayVisible = true
         }
       }
@@ -461,6 +461,27 @@ final class ControllerManager: NSObject, ObservableObject {
       if Self.touchscreenDeviceId(fromQualifier: qualifier) != nil { return port - 1 }
     }
     return nil
+  }
+
+  /// Whether the on-screen controls show by default: the first active slot that has a device is the
+  /// touchscreen. A pad on player 1 hides them even when a later slot still points at the touchscreen
+  /// (a GC port enabled long ago keeps its touchscreen default), and an explicit touchscreen player 1
+  /// keeps them up with a pad on another slot.
+  func touchControlsShownByDefault(system: EmulatedSystem) -> Bool {
+    for port in 1 ... 4 {
+      let qualifier: String
+      switch system {
+      case .gamecube:
+        guard DOLConfigBridge.gcPortDevice(forPort: port) != 0 else { continue }
+        qualifier = TVControllerMappingBridge.defaultDevice(forGCPort: port) as String
+      case .wii:
+        guard DOLConfigBridge.wiimoteSource(for: port) == 1 else { continue }
+        qualifier = TVControllerMappingBridge.defaultDevice(forWiimote: port) as String
+      }
+      guard !qualifier.isEmpty else { continue }
+      return Self.touchscreenDeviceId(fromQualifier: qualifier) != nil
+    }
+    return false
   }
 
   /// Touchscreen device id (the `StateManager` controller index) the overlay and the device
