@@ -149,6 +149,8 @@ final class SharedPlusEntitlement: ObservableObject {
   private var refreshTimer: Timer?
   static let productID = "ICubeEmu.Plus.Lifetime"
   @Published private(set) var ownsLifetime = false
+  /// False until StoreKit has answered once. Until then, ownership is unknown, not absent.
+  @Published private(set) var settled = false
   @Published private(set) var product: Product?
   @Published private(set) var busy = false
   @Published private(set) var message: String?
@@ -180,6 +182,7 @@ final class SharedPlusEntitlement: ObservableObject {
     guard requestRevision == revision, !Task.isCancelled else { return }
     sandbox = environment == .sandbox
     ownsLifetime = owned
+    settled = true
     if environment == .production || environment == .sandbox {
       let account = environment == .sandbox ? "icube.plus.sandbox" : "icube.plus"
       SharedPlusMirrorReader.publishLifetime(owned: ownsInEnvironment, account: account)
@@ -231,13 +234,32 @@ final class SharedPlusEntitlement: ObservableObject {
   /// Read at the decision boundary so expiry never relies on a launch latch.
   var hasPurchased: Bool { ownsLifetime || !SharedPlusMirrorReader.activeSources(sandbox: sandbox).isEmpty }
 
+  /// What a Plus-only feature may do right now.
+  enum Access: Equatable {
+    /// StoreKit has not answered yet: start nothing, and never show a lock.
+    case unknown
+    case active
+    case inactive
+  }
+
+  /// Read at the decision boundary, like `hasPurchased`.
+  var access: Access {
+    #if APPSTORE
+    if hasPurchased { return .active }
+    return settled ? .inactive : .unknown
+    #else
+    // Builds outside the App Store sell nothing, so they hold nothing back.
+    return .active
+    #endif
+  }
+
   var statusText: String {
     if ownsLifetime { return "iCube Plus Lifetime is active." }
     let sources = SharedPlusMirrorReader.activeSources(sandbox: sandbox)
     return sources.isEmpty ? "Plus membership is not recognized on this device" : "Plus recognized via " + sources.joined(separator: " and ")
   }
 
-  nonisolated static let restoreGuidance = "Manual library sharing and patches are free. Plus can be recognized from supported sibling apps on this device."
+  nonisolated static let restoreGuidance = "Plus turns on Automatic Game Copying. Manual library sharing and patches are free. Plus can be recognized from supported sibling apps on this device."
 
   func start() {
     guard observation == nil else { return }

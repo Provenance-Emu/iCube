@@ -5,12 +5,22 @@ import SwiftUI
 struct NearbyLibraryMirrorView: View {
   @ObservedObject private var manager = ContinuityManager.shared
   @ObservedObject private var mirror = ContinuityManager.shared.libraryMirror
+  @State private var plusAccess = SharedPlusEntitlement.Access.unknown
+  @State private var showPlus = false
 
   var body: some View {
     SettingsLeafScreen(model: model, title: L("Automatic Game Copying"), sync: mirror.environmentChanged)
+      .sheet(isPresented: $showPlus) { PlusPurchaseView() }
       .task { await manager.refreshTrustedPeers() }
       .continuityLibraryPullPrompt()
+      .onAppear { plusAccess = SharedPlusEntitlement.shared.access }
+      .onReceive(NotificationCenter.default.publisher(for: .sharedPlusEntitlementDidChange)) { _ in
+        plusAccess = SharedPlusEntitlement.shared.access
+      }
   }
+
+  /// Shown only once StoreKit has answered and Plus is not active. Loading never shows a lock.
+  private var needsPlus: Bool { plusAccess == .inactive }
 
   private var model: MenuModel {
     let rows = manager.libraryPeers.map { peer in
@@ -22,6 +32,13 @@ struct NearbyLibraryMirrorView: View {
       id: "sources", header: L("Copy From These Devices"),
       footer: L("Copies games only. Saves stay on the other device. Removing a game there does not delete your local copy. Both apps must remain open on the same network."),
       items: rows.isEmpty ? [SettingsRow.caption("no-peers", L("No paired devices yet."))] : rows)]
+    if needsPlus {
+      sections.insert(MenuSection(
+        id: "plus", header: L("iCube Plus"),
+        footer: L("Your choices here are kept. Copying a game yourself from Nearby stays free."),
+        items: [SettingsRow.action("plus-get", L("Get iCube Plus"), L("Automatic game copying is part of iCube Plus."),
+                                   icon: "sparkles", run: { showPlus = true })]), at: 0)
+    }
     var status = [SettingsRow.caption("status", statusText)]
     if let progress = mirror.progress {
       let formatter = ByteCountFormatter()
@@ -29,9 +46,11 @@ struct NearbyLibraryMirrorView: View {
       status.append(SettingsRow.caption("progress", String(format: L("%@ of %@"),
                                                            formatter.string(fromByteCount: progress.bytesTransferred), formatter.string(fromByteCount: progress.totalBytes))))
     }
-    if !mirror.enabledPeerIDs.isEmpty {
+    if !mirror.enabledPeerIDs.isEmpty, !needsPlus {
       status.append(SettingsRow.action("retry", L("Check Now"), L("Check paired nearby devices for games to copy."),
                                        icon: "arrow.clockwise", run: mirror.retry))
+    }
+    if !mirror.enabledPeerIDs.isEmpty {
       status.append(SettingsRow.action("disable", L("Turn Off Automatic Copying"),
                                        L("Stop automatic copying from every device. Existing local games are kept."),
                                        icon: "stop.circle", run: mirror.disableAll))
@@ -41,6 +60,10 @@ struct NearbyLibraryMirrorView: View {
   }
 
   private var statusText: String {
+    if needsPlus, !mirror.enabledPeerIDs.isEmpty {
+      // A copy that was already running is allowed to finish, so keep showing it.
+      if case .copying = mirror.state {} else { return L("Automatic game copying is paused until iCube Plus is active.") }
+    }
     switch mirror.state {
     case .disabled: return L("Automatic game copying is off.")
     case .waiting: return L("Waiting for a paired device with both apps open. Copying pauses during gameplay.")
