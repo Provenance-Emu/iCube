@@ -12,6 +12,7 @@ final class NearbyLibraryMirrorTests: XCTestCase {
     var discovered: Set<String> = ["paired", "stranger"]
     var active = true
     var emulating = false
+    var entitled = true
     var entries = [NearbyLibraryMirror.Entry(id: "disc1"), .init(id: "disc2")]
     var present = Set<String>()
     var requestedPeers: [String] = []
@@ -48,6 +49,7 @@ final class NearbyLibraryMirrorTests: XCTestCase {
         isActive: { self.active },
         isEmulating: { self.emulating },
         isPresent: { _, entry in self.present.contains(entry.id) },
+        isEntitled: { self.entitled },
         schedule: { delay, callback in
           let index = self.scheduled.count
           self.scheduled.append((delay, callback))
@@ -81,6 +83,43 @@ final class NearbyLibraryMirrorTests: XCTestCase {
     XCTAssertTrue(b.requestedPeers.isEmpty)
     XCTAssertTrue(b.copies.isEmpty)
     XCTAssertEqual(mirror.state, .disabled)
+  }
+
+  func testWithoutPlusNothingIsCheckedAndOptInsAreKept() async {
+    let b = Boundary()
+    b.entitled = false
+    let mirror = b.make()
+    mirror.setEnabled(true, for: "paired")
+    await Task.yield()
+    XCTAssertEqual(mirror.enabledPeerIDs, ["paired"])
+    XCTAssertEqual(mirror.state, .waiting)
+    XCTAssertTrue(b.requestedPeers.isEmpty)
+    XCTAssertTrue(b.scheduled.isEmpty)
+    b.entitled = true
+    mirror.environmentChanged()
+    await settle { mirror.state == .upToDate }
+    XCTAssertEqual(b.copies, ["disc1", "disc2"])
+    mirror.stop()
+  }
+
+  func testLosingPlusFinishesTheRunningCopyThenWaits() async {
+    let b = Boundary()
+    b.holdCopy = true
+    let mirror = b.make()
+    mirror.setEnabled(true, for: "paired")
+    await settle { b.pendingCopy != nil }
+    b.entitled = false
+    mirror.environmentChanged()
+    XCTAssertEqual(b.cancels, 0)
+    XCTAssertEqual(mirror.state, .copying(peerID: "paired", entryID: "disc1"))
+    b.holdCopy = false
+    b.releaseCopy()
+    await settle { mirror.state == .waiting }
+    XCTAssertEqual(b.copies, ["disc1"])
+    XCTAssertEqual(b.present, ["disc1"])
+    XCTAssertEqual(mirror.enabledPeerIDs, ["paired"])
+    XCTAssertTrue(b.scheduled.isEmpty)
+    mirror.stop()
   }
 
   func testInitialAndSubsequentPassesDeduplicateAndCheckActualLocalPresence() async {

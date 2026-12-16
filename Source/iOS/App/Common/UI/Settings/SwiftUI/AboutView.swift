@@ -157,7 +157,7 @@ struct AboutView: View {
   }
 }
 
-private struct PlusPurchaseView: View {
+struct PlusPurchaseView: View {
   @Environment(\.dismiss) private var dismiss
   @ObservedObject private var entitlement = SharedPlusEntitlement.shared
   @State private var loaded = false
@@ -168,6 +168,7 @@ private struct PlusPurchaseView: View {
       VStack(spacing: 20) {
         Text("iCube Plus Lifetime").icubeText(.section)
         Text(status)
+        Text("Plus turns on Automatic Game Copying: new games on your paired devices are copied to this one while both apps are open.")
         Text("A one-time purchase. Provenance can recognize your Plus purchase on this device when both apps support sharing.")
         Text("Manual library sharing and patches remain free.").foregroundStyle(.secondary)
         if !entitlement.hasPurchased {

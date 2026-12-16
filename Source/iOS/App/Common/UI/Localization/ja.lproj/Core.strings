@@ -5570,6 +5570,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Turn Off Automatic Copying" = "自動コピーをオフにする";
 "Use Original Cover" = "元のカバーを使用";
 "Waiting for a paired device with both apps open. Copying pauses during gameplay." = "両方のアプリを開いたペアリング済みデバイスを待っています。ゲームプレイ中はコピーを一時停止します。";
+"iCube Plus" = "iCube Plus";
+"Get iCube Plus" = "iCube Plus を入手";
+"Automatic game copying is part of iCube Plus." = "ゲームの自動コピーは iCube Plus の機能です。";
+"Your choices here are kept. Copying a game yourself from Nearby stays free." = "ここでの設定は保持されます。「Nearby」からゲームを手動でコピーする機能は引き続き無料です。";
+"Automatic game copying is paused until iCube Plus is active." = "iCube Plus が有効になるまで、ゲームの自動コピーは一時停止されます。";
 "Edits apply to identical files, including renamed copies." = "同じ内容のファイルには、名前を変更しても編集内容が適用されます。";
 "10 recent quick saves. Kept saves, classic slots and automatic resume stay separate." = "10 recent quick saves. Kept saves, classic slots and automatic resume stay separate.";
 "Automatic resume" = "Automatic resume";

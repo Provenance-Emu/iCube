@@ -25,6 +25,8 @@ final class NearbyLibraryMirrorService: ObservableObject {
   private var observation: AnyCancellable?
   private var observers: [NSObjectProtocol] = []
   private var restored = false
+  /// Automatic copying is the Plus feature in App Store builds; every other build has it on.
+  private var plusActive = SharedPlusEntitlement.shared.access == .active
 
   init(manager: ContinuityManager, defaults: UserDefaults = .standard) {
     self.manager = manager
@@ -40,7 +42,8 @@ final class NearbyLibraryMirrorService: ObservableObject {
       isDiscovered: { [weak self] id in self?.device(for: id) != nil },
       isActive: { [weak self] in self?.active == true },
       isEmulating: { EmulationState.shared.isActive || SyncLocalIOGate.shared.isEmulating },
-      isPresent: { [weak self] peer, entry in self?.isInLibrary(peer: peer, entry: entry) == true }
+      isPresent: { [weak self] peer, entry in self?.isInLibrary(peer: peer, entry: entry) == true },
+      isEntitled: { SharedPlusEntitlement.shared.access == .active }
     )
     scheduler.onChange = { [weak self] in self?.publish() }
     for (name, foreground) in [(UIApplication.didBecomeActiveNotification, true),
@@ -52,6 +55,17 @@ final class NearbyLibraryMirrorService: ObservableObject {
         }
       })
     }
+    observers.append(NotificationCenter.default.addObserver(
+      forName: .sharedPlusEntitlementDidChange, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        // The notification also fires on a timer, so act only on a real change.
+        let active = SharedPlusEntitlement.shared.access == .active
+        guard let self, active != self.plusActive else { return }
+        self.plusActive = active
+        self.environmentChanged()
+      }
+    })
     EmulationState.shared.addTransitionHandler { [weak self] _ in self?.environmentChanged() }
     environmentChanged()
   }
@@ -94,7 +108,8 @@ final class NearbyLibraryMirrorService: ObservableObject {
     state = scheduler.state
     enabledPeerIDs = scheduler.enabledPeerIDs
     defaults.set(enabledPeerIDs.sorted(), forKey: Self.preferenceKey)
-    manager?.setMirrorBrowsingRequired(!enabledPeerIDs.isEmpty && active)
+    manager?.setMirrorBrowsingRequired(
+      !enabledPeerIDs.isEmpty && active && SharedPlusEntitlement.shared.access == .active)
     if case .copying = state {} else { progress = nil }
   }
 

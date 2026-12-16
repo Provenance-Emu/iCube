@@ -35,6 +35,7 @@ final class NearbyLibraryMirror {
   private let isActive: @MainActor () -> Bool
   private let isEmulating: @MainActor () -> Bool
   private let isPresent: @MainActor (String, Entry) -> Bool
+  private let isEntitled: @MainActor () -> Bool
   private let schedule: Scheduler
   private var task: Task<Void, Never>?
   private var cancelTimer: Cancellation?
@@ -52,6 +53,7 @@ final class NearbyLibraryMirror {
     isActive: @escaping @MainActor () -> Bool,
     isEmulating: @escaping @MainActor () -> Bool,
     isPresent: @escaping @MainActor (String, Entry) -> Bool = { _, _ in false },
+    isEntitled: @escaping @MainActor () -> Bool = { true },
     schedule: @escaping Scheduler = NearbyLibraryMirror.scheduleAfterDelay
   ) {
     self.catalog = catalog
@@ -62,6 +64,7 @@ final class NearbyLibraryMirror {
     self.isActive = isActive
     self.isEmulating = isEmulating
     self.isPresent = isPresent
+    self.isEntitled = isEntitled
     self.schedule = schedule
   }
 
@@ -78,7 +81,7 @@ final class NearbyLibraryMirror {
     onChange?()
   }
 
-  /// Call when discovery, pairing trust, foreground or emulation ownership changes.
+  /// Call when discovery, pairing trust, foreground, emulation ownership or the Plus entitlement changes.
   func environmentChanged() {
     stopped = false
     reconcile()
@@ -102,14 +105,22 @@ final class NearbyLibraryMirror {
       && isTrusted(peerID) && isDiscovered(peerID)
   }
 
+  /// The entitlement admits new work only. A copy that is already running is never cut off by it,
+  /// and opt-ins are kept either way.
+  private func admits(_ peerID: String) -> Bool {
+    isEntitled() && eligible(peerID)
+  }
+
   private func reconcile() {
     let trustedIDs = enabledPeerIDs.filter(isTrusted)
     if trustedIDs != enabledPeerIDs {
       enabledPeerIDs = trustedIDs
       onChange?()
     }
-    let peers = enabledPeerIDs.filter(eligible).sorted()
-    if peers.isEmpty || (currentPeer.map { !eligible($0) } ?? false) {
+    let peers = enabledPeerIDs.filter(admits).sorted()
+    // nil while idle; true while the peer being served may still be served.
+    let running = currentPeer.map(eligible)
+    if running == false || (peers.isEmpty && running != true) {
       invalidate()
       state = enabledPeerIDs.isEmpty ? .disabled : .waiting
     }
@@ -146,6 +157,10 @@ final class NearbyLibraryMirror {
       guard token == epoch, !Task.isCancelled else { return }
       // Other peers may disappear while an earlier peer's copy is running.
       guard eligible(peer) else { continue }
+      guard isEntitled() else {
+        state = .waiting
+        return
+      }
       currentPeer = peer
       state = .checking(peerID: peer)
       do {
@@ -154,6 +169,11 @@ final class NearbyLibraryMirror {
         var seen = Set<String>()
         for entry in entries where !entry.id.isEmpty && seen.insert(entry.id).inserted {
           guard token == epoch, eligible(peer), !Task.isCancelled else { return }
+          guard isEntitled() else {
+            // The game that was mid-copy has finished; nothing new starts.
+            state = .waiting
+            return
+          }
           if isPresent(peer, entry) { continue }
           state = .copying(peerID: peer, entryID: entry.id)
           try await copy(peer, entry)
@@ -179,7 +199,7 @@ final class NearbyLibraryMirror {
       if !stopped { reconcile() }
       return
     }
-    guard !stopped, enabledPeerIDs.contains(where: eligible) else { return }
+    guard !stopped, enabledPeerIDs.contains(where: admits) else { return }
     if case .failed = state { return }
     cancelTimer = schedule(60) { [weak self] in
       guard let self, token == self.epoch else { return }
