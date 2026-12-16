@@ -108,7 +108,13 @@ set(CMAKE_EXTRA_INCLUDE_FILES poll.h)
 check_type_size("nfds_t" NFDS_T)
 unset(CMAKE_EXTRA_INCLUDE_FILES)
 
-check_function_exists(pipe2 HAVE_PIPE2)
+if(APPLE)
+  # pipe2() is in the Apple 27 SDKs only, as a weak import that is null on an older OS.
+  # See Externals/curl/CMakeLists.txt.
+  set(HAVE_PIPE2 0)
+else()
+  check_function_exists(pipe2 HAVE_PIPE2)
+endif()
 check_function_exists(pthread_condattr_setclock HAVE_PTHREAD_CONDATTR_SETCLOCK)
 check_function_exists(pthread_setname_np HAVE_PTHREAD_SETNAME_NP)
 check_function_exists(pthread_threadid_np HAVE_PTHREAD_THREADID_NP)

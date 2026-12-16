@@ -17,6 +17,11 @@ __ZN6ciface3iOS13MFiController12GetInputGateEP12GCController
 __ZN6ciface3iOS13MFiController19DisconnectInputGateEP12GCController
 __ZN6ciface3iOS13MFiController18AreControlsNeutralEP12GCController
 '''
+# `nm -m -u` of the core: a strong import, and the weak one every @available check brings.
+UNDEFINED = '''                 (undefined) external _pipe (from libSystem)
+                 (undefined) weak external __availability_version_check (from libSystem)
+                 (undefined) external __ZNSt3__119__shared_weak_count4lockEv (from libc++)
+'''
 
 
 class DeviceCoreTests(unittest.TestCase):
@@ -50,6 +55,7 @@ class DeviceCoreTests(unittest.TestCase):
         self.platforms = {}
         self.uuids = {}
         self.symbols = SYMBOLS
+        self.undefined = UNDEFINED
         for sdk in ('iphoneos', 'appletvos'):
             dsym = self.root / f'build-{sdk}-Release/Source/iOS/Library/libdolphin.dylib.dSYM'
             dsym.mkdir(parents=True)
@@ -66,7 +72,7 @@ class DeviceCoreTests(unittest.TestCase):
         if tool == 'otool':
             return 'Section\n  sectname __text\n   segname __TEXT\n      addr 0x1000\n      size 0x5\n    offset 0\n'
         if tool == 'nm':
-            return self.symbols
+            return self.undefined if '-u' in args else self.symbols
         if tool == 'vtool':
             default = 'TVOS' if 'tvos' in path.name else 'IOS'
             return f'{path}:\nLoad command 7\n      cmd LC_BUILD_VERSION\n platform {self.platforms.get(path, default)}\n    minos 17.0\n      sdk 26.2\n'
@@ -87,6 +93,13 @@ class DeviceCoreTests(unittest.TestCase):
                 result = self.guard.validate(self.root, platform)
                 self.assertEqual(result['uuid'], UUID)
                 self.assertEqual(result['platform'], platform)
+
+    def test_weak_import_of_a_newer_system_function_is_rejected(self):
+        # Sentry ICUBE-15P: curl found pipe2() in the 27 SDK and the core called it on iOS 17.
+        self.undefined += '                 (undefined) weak external _pipe2 (from libSystem)\n'
+        for platform in ('ios', 'tvos'):
+            with self.subTest(platform=platform):
+                self.assert_rejected('weak-imports _pipe2', platform=platform)
 
     def add_mac_slice(self):
         name = 'PVlibDolphin-maccatalyst'
