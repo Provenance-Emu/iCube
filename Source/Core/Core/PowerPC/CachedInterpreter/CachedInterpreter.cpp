@@ -138,6 +138,31 @@ inline int CI_GatherPipeFastStore(PowerPC::PowerPCState& ppc_state, u32 ea, T va
   return pending >= GPFifo::GATHER_PIPE_SIZE ? 2 : 1;
 }
 
+// iCube: what a FLOAT-typed psq_st / psq_stx appends to the write-gather pipe: ps0 (and ps1 unless
+// W is set) converted exactly as the interpreter's QUANTIZE_FLOAT branch converts them
+// (ConvertToSingleFTZ, no scale), big-endian. This is the generic path's two Write32 calls with
+// GPFifoManager::FastWrite32 inlined; the burst check stays with the caller, once per instruction,
+// the same way the stfd fast path runs it once after its eight bytes (the pipe has
+// GATHER_PIPE_EXTRA_SIZE of headroom, and UpdateGatherPipe bursts whole 32-byte chunks either way).
+// Returns true when the pipe reached GATHER_PIPE_SIZE and the caller must run the check. Driven by
+// the self-test as well, so test and ship cannot diverge.
+inline bool CI_GatherPipeAppendPsqFloat(PowerPC::PowerPCState& ppc_state, u64 ps0_bits,
+                                        u64 ps1_bits, bool single)
+{
+  u8* gp = ppc_state.gather_pipe_ptr;
+  const u32 word0 = Common::swap32(ConvertToSingleFTZ(ps0_bits));
+  std::memcpy(gp, &word0, sizeof(u32));
+  gp += sizeof(u32);
+  if (!single)
+  {
+    const u32 word1 = Common::swap32(ConvertToSingleFTZ(ps1_bits));
+    std::memcpy(gp, &word1, sizeof(u32));
+    gp += sizeof(u32);
+  }
+  ppc_state.gather_pipe_ptr = gp;
+  return static_cast<std::size_t>(gp - ppc_state.gather_pipe_base_ptr) >= GPFifo::GATHER_PIPE_SIZE;
+}
+
 // iCube: the byte kernel behind the fused gather-pipe copy (see ExecuteFusedGpCopy) — and the single
 // piece of it the self-test drives, so test and ship can never diverge. Appends `count` bytes to the
 // pipe ONE AT A TIME in program order; each byte is loaded from `src_page` immediately before it is
@@ -2824,6 +2849,30 @@ inline bool CI_TryGatherPipeStore(PowerPC::PowerPCState& ppc_state, UGeckoInstru
     return false;
   }
 }
+
+// The same for the paired-single stores (psq_st / psq_stx): GX matrix and vertex data that games
+// push through the pipe two floats at a time. Float store type only, with LSQE on; every other
+// quantization type, a misaligned or page-straddling address, and anything that is not the pipe
+// returns false and takes the generic handler. Callers only try this for the non-update forms.
+inline bool CI_TryGatherPipePsqStore(PowerPC::PowerPCState& ppc_state, UGeckoInstruction inst,
+                                     bool indexed, u32 ea)
+{
+  const bool single = (indexed ? inst.Wx : inst.W) != 0;
+  const u32 size = single ? sizeof(u32) : 2 * sizeof(u32);
+  constexpr u32 gather_pipe_page_size = 0x1000;
+  if ((ea & (gather_pipe_page_size - 1)) + size > gather_pipe_page_size ||
+      (ea & CI_AlignMask(CIMemKind::PSQST)) != 0 || HID2(ppc_state).LSQE == 0)
+  {
+    return false;
+  }
+  const UGQR gqr(ppc_state.spr[SPR_GQR0 + (indexed ? inst.Ix : inst.I)]);
+  if (gqr.st_type != QUANTIZE_FLOAT || !CI_IsGatherPipeWrite(ppc_state, ea))
+    return false;
+  const auto& fs = ppc_state.ps[inst.RS];
+  if (CI_GatherPipeAppendPsqFloat(ppc_state, fs.PS0AsU64(), fs.PS1AsU64(), single)) [[unlikely]]
+    s_gpfifo->FastCheckGatherPipe();
+  return true;
+}
 }  // namespace
 
 // Everything the direct path declines. Takes only the record (so it can carry the chain on) and
@@ -2844,6 +2893,18 @@ template <CIMemKind kind, bool chain, bool checked>
     const u32 ea = ppc_state.gpr[inst.RA] +
                    (indexed ? ppc_state.gpr[inst.RB] : static_cast<u32>(s32{inst.SIMM_16}));
     if (!update && CI_TryGatherPipeStore<kind>(ppc_state, inst, ea))
+      CI_CHAIN_EXIT(chain, payload, sizeof(Record));
+  }
+  else if constexpr (kind == CIMemKind::PSQST)
+  {
+    // psq_st (60) / psq_stx (primary 4): the pipe has no host page, so these always land here.
+    // The update forms (61, and psq_stux = sub-opcode 39 against psq_stx = 7) never target it.
+    const UGeckoInstruction inst = operands.inst;
+    const bool indexed = inst.OPCD == 4;
+    const bool update = indexed ? (inst.SUBOP6 & 0x20) != 0 : (inst.OPCD & 1) != 0;
+    const u32 ea = ppc_state.gpr[inst.RA] +
+                   (indexed ? ppc_state.gpr[inst.RB] : static_cast<u32>(s32{inst.SIMM_12}));
+    if (!update && CI_TryGatherPipePsqStore(ppc_state, inst, indexed, ea))
       CI_CHAIN_EXIT(chain, payload, sizeof(Record));
   }
   // The exact generic interpreter handler captured at emit time: DSI/alignment/MMIO semantics are
@@ -7539,6 +7600,118 @@ std::string RunGatherPipeSelfTest()
     check(fused_final_pending == reference_final,
           fmt::format("{}: one-call fused run leaves {} pending byte(s) (reference {})", c.name,
                       fused_final_pending, reference_final));
+  }
+
+  // --- 3. Paired-single stores (psq_st / psq_stx, float type), against two Write32 calls. --------
+  // The generic handler converts each lane with ConvertToSingleFTZ and hands the MMU a u64 (or a
+  // u32 when W is set); MMU::Write<u64> is two 4-byte WriteToHardware calls, and for the pipe each
+  // is GPFifoManager::Write32 = FastWrite32 + CheckGatherPipe. The shipping kernel appends both
+  // words and checks once, so what has to match is what the FIFO is handed (the burst payloads, in
+  // order) and the pipe byte count after every instruction.
+  struct PsqStore
+  {
+    u64 ps0;
+    u64 ps1;
+    bool single;
+  };
+  struct PsqCase
+  {
+    const char* name;
+    std::size_t preload;
+    std::vector<PsqStore> stores;
+  };
+  const auto bits = [](double d) { return std::bit_cast<u64>(d); };
+  // Lanes the float conversion treats differently: ordinary values, both zeros, infinity, a NaN,
+  // and doubles around the exponent (896) below which ConvertToSingleFTZ flushes to a signed zero.
+  const std::vector<u64> lanes = {
+      bits(1.0),         bits(-2.5),        bits(0.0),         bits(-0.0),
+      bits(3.14159265),  bits(-1.0e-30),    0x7FF0000000000000, 0x7FF8000000000001,
+      0x0000000000000001, 0x3800000000000000, 0x3810000000000000, 0xB80FFFFFFFFFFFFF,
+      0x47EFFFFFE0000000, bits(-65536.75),
+  };
+  const auto make_stores = [&](u32 count, u32 single_every) {
+    std::vector<PsqStore> stores;
+    for (u32 k = 0; k < count; ++k)
+    {
+      stores.push_back({lanes[(k * 2) % lanes.size()], lanes[(k * 2 + 1) % lanes.size()],
+                        single_every != 0 && (k % single_every) == single_every - 1});
+    }
+    return stores;
+  };
+  const std::vector<PsqCase> psq_cases = {
+      // GXLoadPosMtxImm: a command byte and a 32-bit header already in the pipe, then six pairs.
+      {"psq-matrix-load", 5, make_stores(6, 0)},
+      {"psq-pair-fills-exactly", 24, make_stores(1, 0)},
+      {"psq-pair-straddles-burst", 28, make_stores(1, 0)},
+      {"psq-pair-from-odd-count", 29, make_stores(3, 0)},
+      {"psq-single-from-31", 31, make_stores(1, 1)},
+      {"psq-singles", 0, make_stores(9, 1)},
+      {"psq-mixed-long", 3, make_stores(28, 3)},
+  };
+
+  for (const PsqCase& c : psq_cases)
+  {
+    const u32 count = static_cast<u32>(c.stores.size());
+
+    Trace reference;
+    {
+      std::vector<u8> pipe(GPFifo::GATHER_PIPE_EXTRA_SIZE, 0);
+      u8* ptr = pipe.data() + c.preload;
+      const auto write32 = [&](u32 value, u32 store_index) {
+        const u32 be = Common::swap32(value);  // FastWrite32
+        std::memcpy(ptr, &be, sizeof(u32));
+        ptr += sizeof(u32);
+        std::size_t pending = static_cast<std::size_t>(ptr - pipe.data());  // CheckGatherPipe
+        if (pending >= GPFifo::GATHER_PIPE_SIZE)
+        {
+          std::size_t processed = 0;
+          for (; pending >= GPFifo::GATHER_PIPE_SIZE; processed += GPFifo::GATHER_PIPE_SIZE)
+          {
+            Burst chunk{};
+            std::memcpy(chunk.data(), pipe.data() + processed, GPFifo::GATHER_PIPE_SIZE);
+            reference.bursts.push_back(chunk);
+            reference.burst_after.push_back(store_index);
+            pending -= GPFifo::GATHER_PIPE_SIZE;
+          }
+          std::memmove(pipe.data(), pipe.data() + processed, pending);
+          ptr = pipe.data() + pending;
+        }
+      };
+      for (u32 k = 0; k < count; ++k)
+      {
+        write32(ConvertToSingleFTZ(c.stores[k].ps0), k);
+        if (!c.stores[k].single)
+          write32(ConvertToSingleFTZ(c.stores[k].ps1), k);
+        reference.pending.push_back(static_cast<std::size_t>(ptr - pipe.data()));
+      }
+    }
+
+    Trace fast;
+    {
+      auto state = std::make_unique<PowerPC::PowerPCState>();
+      std::vector<u8> pipe(GPFifo::GATHER_PIPE_EXTRA_SIZE, 0);
+      state->gather_pipe_base_ptr = pipe.data();
+      state->gather_pipe_ptr = pipe.data() + c.preload;
+      for (u32 k = 0; k < count; ++k)
+      {
+        if (CI_GatherPipeAppendPsqFloat(*state, c.stores[k].ps0, c.stores[k].ps1,
+                                        c.stores[k].single))
+        {
+          ScratchUpdateGatherPipe(*state, fast, k);
+        }
+        fast.pending.push_back(
+            static_cast<std::size_t>(state->gather_pipe_ptr - state->gather_pipe_base_ptr));
+      }
+    }
+
+    check(fast.bursts == reference.bursts,
+          fmt::format("{}: psq float stores hand the FIFO byte-identical bursts ({} store(s), "
+                      "preload {}, {} burst(s))",
+                      c.name, count, c.preload, reference.bursts.size()));
+    check(fast.burst_after == reference.burst_after,
+          fmt::format("{}: each burst fires on the same instruction", c.name));
+    check(fast.pending == reference.pending,
+          fmt::format("{}: pipe byte count matches after every instruction", c.name));
   }
 
   out += fmt::format("{}: {} failure(s)\n", failures == 0 ? "PASS" : "FAIL", failures);

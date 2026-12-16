@@ -209,7 +209,10 @@ To instrument: honest preset A/B against develop on WW / Chibi / F-Zero (`ab.py`
 `LoadStoreFast*`, `MicroOpHandlers::*`, `WriteToHardware`; correctness via
 `MAIN_CIR_MICROOP_FUSION_VALIDATE` (ALU ops only — memory micro-ops are not packed under validate
 because the reference double-run cannot repeat an MMIO access), FIFO recordings and savestate
-compares. Not done: gather-pipe `psq_st`.
+compares. Gather-pipe `psq_st` / `psq_stx` (float store type) followed on 2026-12-16: served from the
+cold path by `CI_TryGatherPipePsqStore`, covered by section 3 of the gather-pipe self-test, not yet
+measured on a device (Melee's census has all `psq_st` at 0.04 % of dispatches, so expect it below
+the A/B noise floor there; titles that push matrices or vertices through the pipe in pairs gain more).
 
 ## Method (non-negotiable, it found everything above)
 Same-session A/B on the phone: check `cpu_core_configured` before AND after

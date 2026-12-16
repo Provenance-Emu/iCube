@@ -201,8 +201,10 @@ void Reset();
 // PowerPCState and a scratch pipe, and diffs them: the bytes handed to each burst, the pipe pointer
 // after EVERY store, and the store index at which each burst fires. Also checks the gather-pipe
 // address classifier against the mask MMU::WriteToHardware uses (the Pac-Man World 3 / bug 8386
-// low-bits case included). Pure and self-contained: it touches no live emulation state, allocates its
-// own state, and can be run at any time. Returns one line per check plus a PASS/FAIL summary.
+// low-bits case included), and the float paired-single store kernel (CI_GatherPipeAppendPsqFloat,
+// what psq_st / psq_stx to the pipe run) against the generic path's two Write32 calls. Pure and
+// self-contained: it touches no live emulation state, allocates its own state, and can be run at
+// any time. Returns one line per check plus a PASS/FAIL summary.
 namespace CIRSelfTest
 {
 std::string RunGatherPipeSelfTest();
