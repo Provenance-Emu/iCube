@@ -15,6 +15,7 @@
 #include "Common/Config/Config.h"
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
+#include "Core/Core.h"
 #include "Core/PowerPC/PowerPC.h"
 #include "Core/System.h"  // 2606: PerformanceMetrics lives on Core::System
 #include "VideoCommon/PerformanceMetrics.h"
@@ -129,6 +130,7 @@ static NSString* ICubePerfPercentLabel(float ratio)
 + (NSDictionary<NSString*, NSString*>*)settingsSnapshot
 {
   const bool overclocked = Config::Get(Config::MAIN_OVERCLOCK_ENABLE);
+  const bool viOverclocked = Config::Get(Config::MAIN_VI_OVERCLOCK_ENABLE);
   const float speedLimit = Config::Get(Config::MAIN_EMULATION_SPEED);
 
   return @{
@@ -149,9 +151,16 @@ static NSString* ICubePerfPercentLabel(float ratio)
     @"skip_efb_to_ram" : ICubePerfFlag(Config::Get(Config::GFX_HACK_SKIP_EFB_COPY_TO_RAM)),
     @"overclock" : overclocked ? ICubePerfPercentLabel(Config::Get(Config::MAIN_OVERCLOCK)) :
                                  @"off",
+    @"vi_overclock" :
+            viOverclocked ? ICubePerfPercentLabel(Config::Get(Config::MAIN_VI_OVERCLOCK)) : @"off",
     // 0 is Dolphin's "unlimited".
     @"speed_limit" : speedLimit <= 0.0f ? @"unlimited" : ICubePerfPercentLabel(speedLimit),
   };
+}
+
++ (BOOL)isCoreRunning
+{
+  return Core::IsRunning(Core::System::GetInstance());
 }
 
 @end

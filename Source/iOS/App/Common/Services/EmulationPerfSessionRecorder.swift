@@ -81,6 +81,26 @@ final class EmulationPerfSessionRecorder {
     self.timer = timer
   }
 
+  /// Drops the session being measured without sending it. Called when crash reports are turned off:
+  /// nothing measured before that, or while they stay off, is sent if they are turned on again before
+  /// the game ends. The next game starts a new session.
+  func discard() {
+    lock.lock()
+    defer { lock.unlock() }
+
+    stopTimerLocked()
+    shouldReport = false
+    startedAt = nil
+    frameTimesMs.removeAll(keepingCapacity: false)
+    fpsSamples.removeAll(keepingCapacity: false)
+    speedSamples.removeAll(keepingCapacity: false)
+    gpuFrameMsSamples.removeAll(keepingCapacity: false)
+    gpuUpscaleMsSamples.removeAll(keepingCapacity: false)
+    lastRawFrameTimeMs = -1
+    settingsAtStart = [:]
+    settingsObserved = nil
+  }
+
   func finishAndReportIfSampled() {
     lock.lock()
     let report = shouldReport
@@ -198,6 +218,9 @@ final class EmulationPerfSessionRecorder {
     let lowPower = processInfo.isLowPowerModeEnabled
     // Read while the game still runs: at session end its per-game config layer is already gone.
     let settings = DOLPerfBridge.settingsSnapshot()
+    // Asked after the read: the core stops being "running" before it drops those layers at shutdown,
+    // so a read followed by "still running" saw the game's settings and not the base ones.
+    let settingsAreLive = DOLPerfBridge.isCoreRunning()
 
     lock.lock()
     defer { lock.unlock() }
@@ -206,8 +229,10 @@ final class EmulationPerfSessionRecorder {
     // Device state and settings are observed on every tick, also while the frame time stands still.
     thermalPeak = max(thermalPeak, thermal)
     sawLowPower = sawLowPower || lowPower
-    settingsObserved = EmulationPerfSessionTags.settingsObservation(
-      kept: settingsObserved, latest: settings, atStart: settingsAtStart)
+    if settingsAreLive {
+      settingsObserved = EmulationPerfSessionTags.settingsObservation(
+        kept: settingsObserved, latest: settings, atStart: settingsAtStart)
+    }
 
     if raw > 0, raw != lastRawFrameTimeMs {
       lastRawFrameTimeMs = raw
