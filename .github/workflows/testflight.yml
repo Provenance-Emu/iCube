@@ -179,9 +179,24 @@ jobs:
           # Xcode 26+ ships the Metal compiler as a separate component. The Studio's Xcode 27
           # had none ("cannot execute tool 'metal' due to missing Metal Toolchain"), and every
           # app build compiles shaders. Installed system-wide, so this is a no-op once present.
-          if ! DEVELOPER_DIR="$DEV" xcodebuild -showComponent MetalToolchain | grep -q 'Status: installed'; then
-            DEVELOPER_DIR="$DEV" xcodebuild -downloadComponent MetalToolchain
+          # Ready means `metal` runs, or xcodebuild lists the component as installed. The list
+          # is captured first: piped into `grep -q` under pipefail it reads as "missing"
+          # whenever xcodebuild exits non-zero or is cut off by the closed pipe.
+          # Each runner user (gha, ghrunner) gets its own answer, so the log names the user.
+          metal_ready() {
+            DEVELOPER_DIR="$DEV" xcrun metal --version >/dev/null 2>&1 && return 0
+            METAL_COMPONENT="$(DEVELOPER_DIR="$DEV" xcodebuild -showComponent MetalToolchain 2>&1 || true)"
+            grep -q 'Status: installed' <<<"$METAL_COMPONENT"
+          }
+          if ! metal_ready; then
+            echo "No Metal toolchain for user $(id -un). xcodebuild -showComponent MetalToolchain says:"
+            echo "$METAL_COMPONENT"
+            if ! DEVELOPER_DIR="$DEV" xcodebuild -downloadComponent MetalToolchain || ! metal_ready; then
+              echo "::error::No Metal toolchain for user $(id -un) on this runner, and the download did not fix it. Log in as $(id -un) and run: xcodebuild -downloadComponent MetalToolchain"
+              exit 1
+            fi
           fi
+          echo "Metal toolchain ready for $(id -un). xcrun metal --version: $(DEVELOPER_DIR="$DEV" xcrun metal --version 2>&1 | head -1)"
 
       - uses: actions/checkout@v4
         with:
