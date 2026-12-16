@@ -56,6 +56,14 @@ final class PerfSettingsFingerprintTests: XCTestCase {
     XCTAssertEqual(tags["thermal_peak"], "fair")
   }
 
+  func testASettingChangedAndPutBackStillCountsAsChanged() {
+    let start = ["efb_scale": "1"]
+    let other = ["efb_scale": "3"]
+    XCTAssertEqual(EmulationPerfSessionTags.settingsObservation(kept: nil, latest: start, atStart: start), start)
+    XCTAssertEqual(EmulationPerfSessionTags.settingsObservation(kept: start, latest: other, atStart: start), other)
+    XCTAssertEqual(EmulationPerfSessionTags.settingsObservation(kept: other, latest: start, atStart: start), other)
+  }
+
   func testSlowPercentCountsSamplesBelowTheThreshold() {
     XCTAssertEqual(EmulationPerfSessionTags.slowPercent([], threshold: 0.95), 0)
     XCTAssertEqual(EmulationPerfSessionTags.slowPercent([1.0, 1.0, 0.9, 0.5], threshold: 0.95), 50)

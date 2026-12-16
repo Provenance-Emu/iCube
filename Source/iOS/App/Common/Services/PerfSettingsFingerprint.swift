@@ -42,7 +42,7 @@ enum EmulationPerfSessionTags {
 
   /// - Parameters:
   ///   - settingsAtStart: `DOLPerfBridge.settingsSnapshot()` taken once the game booted.
-  ///   - settingsAtEnd: the same read at the last sample (nil if none); a difference means the numbers mix two setups.
+  ///   - settingsAtEnd: the later read kept by `settingsObservation` (nil if none); a difference means the numbers mix two setups.
   ///   - thermalPeak: highest `ProcessInfo.ThermalState.rawValue` seen while sampling.
   ///   - lowPower: Low Power Mode was on for at least one sample.
   static func build(platform: String, settingsAtStart: [String: String], settingsAtEnd: [String: String]?,
@@ -58,6 +58,14 @@ enum EmulationPerfSessionTags {
       tags[settingsPrefix + key] = value
     }
     return tags
+  }
+
+  /// The later read to compare with the start. The first read that differs from the start is kept,
+  /// so a setting changed and then put back still marks the session as mixed.
+  static func settingsObservation(kept: [String: String]?, latest: [String: String],
+                                  atStart: [String: String]) -> [String: String] {
+    if let kept, kept != atStart { return kept }
+    return latest
   }
 
   static func thermalLabel(_ rawValue: Int) -> String {

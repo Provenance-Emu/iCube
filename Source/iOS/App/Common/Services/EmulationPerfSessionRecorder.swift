@@ -33,7 +33,7 @@ final class EmulationPerfSessionRecorder {
   private var gpuUpscaleMsSamples: [Double] = []
   private var lastRawFrameTimeMs: Double = -1
   private var settingsAtStart: [String: String] = [:]
-  private var settingsLatest: [String: String]?
+  private var settingsObserved: [String: String]?
   private var thermalPeak = 0
   private var sawLowPower = false
 
@@ -61,7 +61,7 @@ final class EmulationPerfSessionRecorder {
     gpuUpscaleMsSamples.removeAll(keepingCapacity: true)
     lastRawFrameTimeMs = -1
     settingsAtStart = [:]
-    settingsLatest = nil
+    settingsObserved = nil
     thermalPeak = 0
     sawLowPower = false
 
@@ -72,8 +72,10 @@ final class EmulationPerfSessionRecorder {
 
     let timer = DispatchSource.makeTimerSource(queue: queue)
     timer.schedule(deadline: .now() + 2.0, repeating: 2.0)
+    // The handler carries its session, so a tick still running when the next game starts is dropped.
+    let session = sessionID
     timer.setEventHandler { [weak self] in
-      self?.sampleOnce()
+      self?.sampleOnce(session: session)
     }
     timer.resume()
     self.timer = timer
@@ -89,7 +91,7 @@ final class EmulationPerfSessionRecorder {
     let gpuFrameMs = gpuFrameMsSamples
     let gpuUpscaleMs = gpuUpscaleMsSamples
     let settings = settingsAtStart
-    let settingsEnd = settingsLatest
+    let settingsEnd = settingsObserved
     let thermal = thermalPeak
     let lowPower = sawLowPower
     let id = sessionID
@@ -103,7 +105,7 @@ final class EmulationPerfSessionRecorder {
     gpuUpscaleMsSamples.removeAll(keepingCapacity: false)
     lastRawFrameTimeMs = -1
     settingsAtStart = [:]
-    settingsLatest = nil
+    settingsObserved = nil
     lock.unlock()
 
     guard report, let started else { return }
@@ -148,8 +150,13 @@ final class EmulationPerfSessionRecorder {
     transaction.setMeasurement(name: "speed.mean", value: NSNumber(value: stats.meanSpeed))
     transaction.setMeasurement(name: "speed.p5", value: NSNumber(value: speedP5))
     transaction.setMeasurement(name: "speed.slow_pct", value: NSNumber(value: slowPercent))
-    transaction.setMeasurement(name: "gpu.frame_ms.mean", value: NSNumber(value: gpuFrameMean))
-    transaction.setMeasurement(name: "gpu.upscale_ms.mean", value: NSNumber(value: gpuUpscaleMean))
+    // No GPU timing (any backend but Metal, or MetalFX off) is no measurement, not a zero.
+    if let gpuFrameMean {
+      transaction.setMeasurement(name: "gpu.frame_ms.mean", value: NSNumber(value: gpuFrameMean))
+    }
+    if let gpuUpscaleMean {
+      transaction.setMeasurement(name: "gpu.upscale_ms.mean", value: NSNumber(value: gpuUpscaleMean))
+    }
     transaction.setMeasurement(name: "session.duration_s", value: NSNumber(value: duration))
     transaction.setMeasurement(name: "session.samples", value: NSNumber(value: stats.totalSamples))
 
@@ -168,14 +175,18 @@ final class EmulationPerfSessionRecorder {
       "emulation.fps", value: stats.meanFps, options: SentryMetricOptions(unit: .generic("fps"), attributes: attributes))
     metrics.distribution("emulation.frametime.p95", value: stats.p95Ms, options: milliseconds)
     metrics.distribution("emulation.frametime.one_percent_low", value: stats.onePercentLowMs, options: milliseconds)
-    metrics.distribution("emulation.gpu.frame", value: gpuFrameMean, options: milliseconds)
-    metrics.distribution("emulation.gpu.upscale", value: gpuUpscaleMean, options: milliseconds)
+    if let gpuFrameMean {
+      metrics.distribution("emulation.gpu.frame", value: gpuFrameMean, options: milliseconds)
+    }
+    if let gpuUpscaleMean {
+      metrics.distribution("emulation.gpu.upscale", value: gpuUpscaleMean, options: milliseconds)
+    }
     metrics.count("emulation.sessions", value: 1, options: SentryMetricOptions(attributes: attributes))
   }
 
   // MARK: - Private
 
-  private func sampleOnce() {
+  private func sampleOnce(session: UUID) {
     let snap = DOLPerfBridge.snapshot()
     let fps = snap["fps"]?.doubleValue ?? 0
     let raw = snap["rawFrameTimeMs"]?.doubleValue ?? 0
@@ -190,7 +201,13 @@ final class EmulationPerfSessionRecorder {
 
     lock.lock()
     defer { lock.unlock() }
-    guard shouldReport else { return }
+    guard shouldReport, session == sessionID else { return }
+
+    // Device state and settings are observed on every tick, also while the frame time stands still.
+    thermalPeak = max(thermalPeak, thermal)
+    sawLowPower = sawLowPower || lowPower
+    settingsObserved = EmulationPerfSessionTags.settingsObservation(
+      kept: settingsObserved, latest: settings, atStart: settingsAtStart)
 
     if raw > 0, raw != lastRawFrameTimeMs {
       lastRawFrameTimeMs = raw
@@ -200,14 +217,11 @@ final class EmulationPerfSessionRecorder {
       // 0 means the backend does not report GPU time (anything but Metal).
       if gpuFrameMs > 0 { gpuFrameMsSamples.append(gpuFrameMs) }
       if gpuUpscaleMs > 0 { gpuUpscaleMsSamples.append(gpuUpscaleMs) }
-      thermalPeak = max(thermalPeak, thermal)
-      sawLowPower = sawLowPower || lowPower
-      settingsLatest = settings
     }
   }
 
-  private func mean(_ samples: [Double]) -> Double {
-    samples.isEmpty ? 0 : samples.reduce(0, +) / Double(samples.count)
+  private func mean(_ samples: [Double]) -> Double? {
+    samples.isEmpty ? nil : samples.reduce(0, +) / Double(samples.count)
   }
 
   private func stopTimerLocked() {
