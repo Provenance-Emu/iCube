@@ -84,8 +84,8 @@ jobs:
     runs-on: ${{ (vars.MACOS_RUNNER_LABELS != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.MACOS_RUNNER_LABELS) || 'xcode-27' }}
     timeout-minutes: 240
     env:
-      XCODE_VERSION: '27.2'
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      XCODE_VERSION: '27.3'
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       # Self-hosted only, and FIRST (before checkout): see build.yml.
       - name: Select Xcode (self-hosted)
