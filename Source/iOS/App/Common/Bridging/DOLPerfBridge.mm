@@ -92,11 +92,13 @@ static NSString* ICubePerfPercentLabel(float ratio)
 
   return @{
     @"gfx_backend" : @(Config::Get(Config::MAIN_GFX_BACKEND).c_str()),
-    @"cpu_core" : [NSString stringWithFormat:@"%d", static_cast<int>(Config::Get(Config::MAIN_CPU_CORE))],
+    @"cpu_core" :
+        [NSString stringWithFormat:@"%d", static_cast<int>(Config::Get(Config::MAIN_CPU_CORE))],
     @"dual_core" : ICubePerfFlag(Config::Get(Config::MAIN_CPU_THREAD)),
     @"efb_scale" : [NSString stringWithFormat:@"%d", Config::Get(Config::GFX_EFB_SCALE)],
     @"shader_mode" : ICubePerfShaderModeLabel(Config::Get(Config::GFX_SHADER_COMPILATION_MODE)),
-    @"msaa" : [NSString stringWithFormat:@"%u", static_cast<unsigned>(Config::Get(Config::GFX_MSAA))],
+    @"msaa" :
+        [NSString stringWithFormat:@"%u", static_cast<unsigned>(Config::Get(Config::GFX_MSAA))],
     @"ssaa" : ICubePerfFlag(Config::Get(Config::GFX_SSAA)),
     @"anisotropy" : [NSString
         stringWithFormat:@"%d", static_cast<int>(Config::Get(Config::GFX_ENHANCE_MAX_ANISOTROPY))],
@@ -105,7 +107,8 @@ static NSString* ICubePerfPercentLabel(float ratio)
     @"metalfx" : ICubePerfFlag(Config::Get(Config::GFX_MTL_METALFX_SPATIAL_UPSCALE)),
     @"vsync" : ICubePerfFlag(Config::Get(Config::GFX_VSYNC)),
     @"skip_efb_to_ram" : ICubePerfFlag(Config::Get(Config::GFX_HACK_SKIP_EFB_COPY_TO_RAM)),
-    @"overclock" : overclocked ? ICubePerfPercentLabel(Config::Get(Config::MAIN_OVERCLOCK)) : @"off",
+    @"overclock" : overclocked ? ICubePerfPercentLabel(Config::Get(Config::MAIN_OVERCLOCK)) :
+                                 @"off",
     // 0 is Dolphin's "unlimited".
     @"speed_limit" : speedLimit <= 0.0f ? @"unlimited" : ICubePerfPercentLabel(speedLimit),
   };
