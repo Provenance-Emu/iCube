@@ -24,7 +24,7 @@ Every other data type: **Data Not Collected**, subject to the RetroAchievements 
 
 - **Crash Data.** Crash reports and stack traces, including app hangs and watchdog terminations (Sentry crash handler, hang tracking).
 - **Performance Data.** Launch and screen-load timings, hang durations, and frame-rate summaries from a sample of play sessions (about 1 in 10) and 20 percent of non-emulation traces (`SentryTelemetryService.swift`: `releaseTraceSampleRate` 0.2, `releaseSessionSampleRate` 0.10). Tracing is off while a game is running.
-- **Other Diagnostic Data.** Device model, OS version, app build, the console family of a play session (GameCube or Wii, not which game), emulation settings tags (`jit`, `cpu_core`, `gfx_backend`), and MetricKit diagnostic payloads. MetricKit is iOS and iPadOS only: `options.enableMetricKit` is compiled out on tvOS.
+- **Other Diagnostic Data.** Device model, OS version, app build, the console family of a play session (GameCube or Wii, not which game), emulation settings tags (`jit`, `cpu_core`, `gfx_backend`, and on a play-session summary the `cfg.*` set from `DOLPerfBridge.settingsSnapshot()`: graphics backend, CPU core, dual core, internal resolution, shader compilation mode, MSAA and SSAA, anisotropy, post-processing on or off, MetalFX, V-Sync, EFB to RAM, CPU and VI clock overrides and speed limit, plus one fingerprint of those values), whether the device was hot or in Low Power Mode during the session, and MetricKit diagnostic payloads. MetricKit is iOS and iPadOS only: `options.enableMetricKit` is compiled out on tvOS.
 
 ## What the App Store build is designed to leave out (basis for "not linked")
 

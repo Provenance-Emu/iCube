@@ -957,7 +957,9 @@ let project = Project(
         // unless the app links with -ObjC, and SentryClient.prepareEvent calls it, so every
         // MetricKit diagnostic crashed the app. CI resolves fresh (Package.resolved is
         // gitignored), so the floor is what keeps 9.29.1 out.
-        .remote(url: "https://github.com/getsentry/sentry-cocoa", requirement: .upToNextMajor(from: "9.29.2")),
+        // Floor 9.32.0: EmulationPerfSessionRecorder uses the options-based Application Metrics API
+        // (`SentrySDK.metrics.distribution(_:value:options:)`), which first shipped in 9.32.0.
+        .remote(url: "https://github.com/getsentry/sentry-cocoa", requirement: .upToNextMajor(from: "9.32.0")),
     ],
     settings: .settings(
         base: projectBase,

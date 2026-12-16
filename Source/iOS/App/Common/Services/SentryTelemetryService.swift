@@ -226,6 +226,18 @@ enum SentryTelemetryService {
         #endif
         return span
       }
+      // Application Metrics (the per-session `emulation.*` points) are a separate pipeline that does not
+      // pass beforeSend, so they need the same consent gate and the same App Store scrub.
+      options.beforeSendMetric = { metric in
+        guard TelemetryConsent.isEnabled() else { return nil }
+        #if APPSTORE
+        var scrubbed = metric
+        for tag in SentryEventScrubber.strippedTags { scrubbed.attributes[tag] = nil }
+        return scrubbed
+        #else
+        return metric
+        #endif
+      }
       #if APPSTORE
       options.enableCaptureFailedRequests = false // failed request URLs can carry user source hosts
       options.enableFileManagerSwizzling = false // file I/O spans carry container paths
@@ -257,13 +269,16 @@ enum SentryTelemetryService {
   /// every event, span and queued envelope), closes the SDK (crash handler and integrations are removed;
   /// later `SentrySDK` calls are no-ops), then deletes the SDK's on-disk state so nothing captured before the
   /// opt-out is sent if the user opts in again. A report already being uploaded by the OS network stack
-  /// cannot be recalled. Turning it on starts the SDK again.
+  /// cannot be recalled. The performance summary of a game in progress is discarded first. Turning it on
+  /// starts the SDK again.
   @MainActor
   static func applyConsent(_ on: Bool) {
     TelemetryConsent.set(on)
     if on {
       configure()
     } else {
+      // A game in progress: its performance summary is dropped, not held for a later opt-in.
+      EmulationPerfSessionRecorder.shared.discard()
       if SentrySDK.isEnabled { SentrySDK.close() }
       removeSDKDiskState()
     }
