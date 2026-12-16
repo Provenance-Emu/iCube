@@ -65,7 +65,7 @@ final class PerfSettingsFingerprintTests: XCTestCase {
   func testPercentileUsesNearestRank() {
     XCTAssertEqual(EmulationPerfSessionTags.percentile([], 0.05), 0)
     XCTAssertEqual(EmulationPerfSessionTags.percentile([0.4], 0.05), 0.4)
-    let samples = (1...100).map { Double($0) / 100 }
+    let samples = (1 ... 100).map { Double($0) / 100 }
     XCTAssertEqual(EmulationPerfSessionTags.percentile(samples.shuffled(), 0.05), 0.05)
     XCTAssertEqual(EmulationPerfSessionTags.percentile(samples, 1), 1)
   }
