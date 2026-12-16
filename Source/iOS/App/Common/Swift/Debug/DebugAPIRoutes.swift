@@ -30,6 +30,8 @@
 //   POST /api/debug/loadstate        body {"slot":N} or {"path":P}, one required -> load a state
 //   GET  /api/debug/screenshot       -> current frame as image/png bytes
 //   GET  /api/debug/build-info       -> SCM rev/branch/app version/configuration
+//   GET  /api/debug/controllers      -> each connected pad: name, category, the profiles the system
+//                                    exposes, its physical-profile elements, remote / wrap decisions
 //   GET  /api/debug/render-state     -> render-relevant config/state snapshot
 //   GET  /api/logs                   -> query {"tail":N=200} -> last N log lines
 //   GET  /api/debug/mem              -> query {"addr":"0x..","len":N=64} -> raw guest RAM as hex
@@ -49,6 +51,8 @@
 // convention.
 
 import Foundation
+import GameController
+import GamepadKit
 #if DEBUG && canImport(CoreMotion)
 import simd
 import UIKit
@@ -125,6 +129,26 @@ private func asJSONInt(_ value: Any?) -> Int? {
   return num.intValue
 }
 
+/// One entry per connected `GCController`, for `/api/debug/controllers`. Main thread.
+private func connectedPadReport() -> [[String: Any]] {
+  GCController.controllers().map { pad in
+    let wrapper = ControllerManager.shared.physicalProfileWrapper(for: pad)
+    let elements = pad.physicalInputProfile.elements.keys.sorted()
+    return [
+      "vendorName": pad.vendorName ?? NSNull(),
+      "productCategory": pad.productCategory,
+      "extendedGamepad": pad.extendedGamepad != nil,
+      "microGamepad": pad.microGamepad != nil,
+      "isMenuRemote": pad.isMenuRemote,
+      "wrapped": wrapper !== pad,
+      "wrapNeeded": PhysicalProfileController.isNeeded(for: pad),
+      "coreBindings": ICubePhysicalProfile.bindings(for: pad).mapValues(\.coreName),
+      "qualifier": TVControllerMappingBridge.qualifiedName(for: pad) as String,
+      "elements": elements,
+    ]
+  }
+}
+
 final class DebugAPIRoutes {
   private var registered = false
   private let snapshots = SettingsSnapshots(directory: SettingsSnapshots.defaultDirectory)
@@ -133,6 +157,13 @@ final class DebugAPIRoutes {
     guard !registered else { return }
 
     DebugPGORoutes.register(on: server)
+
+    // GET /api/debug/controllers — what the system exposes for each pad. A pad that reaches neither
+    // the menus nor the game usually has no extended gamepad; this says which profile it has instead.
+    server.addCustomHandler(forMethod: "GET", path: "/api/debug/controllers") { _, _, _, _ in
+      let pads = Thread.isMainThread ? connectedPadReport() : DispatchQueue.main.sync { connectedPadReport() }
+      return ["ok": true, "data": ["controllers": pads]]
+    }
 
     // GET /api/perf/live — perf getters are any-thread-safe, no MainActor hop.
     server.addCustomHandler(forMethod: "GET", path: "/api/perf/live") { _, _, _, _ in
