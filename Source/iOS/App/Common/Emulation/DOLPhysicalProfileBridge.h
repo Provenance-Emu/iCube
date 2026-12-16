@@ -29,8 +29,8 @@ NS_SWIFT_NAME(PhysicalProfileBridge)
                         productCategory:(nullable NSString*)productCategory;
 
 /// True when a pad the system gives only a micro gamepad is bound through its physical profile by
-/// the core (`PhysicalProfile::PrefersPhysicalProfileOverMicro`): not a remote, usable, with B or Y.
-/// Resolves by name alone.
+/// the core (`PhysicalProfile::PrefersPhysicalProfileOverMicro`): not a remote, usable, with B or
+/// Y. Resolves by name alone.
 + (BOOL)prefersPhysicalProfileOverMicroForElementNames:(NSArray<NSString*>*)names
                                        productCategory:(nullable NSString*)productCategory;
 
