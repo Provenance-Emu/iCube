@@ -48,6 +48,14 @@ if(ANDROID)
   set(CURL_CA_PATH "/system/etc/security/cacerts" CACHE STRING "")
 endif()
 
+if(APPLE)
+  # The Apple 27 SDKs declare pipe2(), available from iOS/tvOS/macOS 27. curl's
+  # check_function_exists() only links against the SDK, so it found pipe2 and Curl_pipe() called
+  # it. With a lower deployment target the symbol is a weak import, which is null on every older
+  # OS: the first curl_easy_perform() jumped to address 0 (Sentry ICUBE-15P). Use pipe() + fcntl().
+  set(HAVE_PIPE2 0)
+endif()
+
 add_subdirectory(curl)
 
 if(UNIX AND NOT MBEDTLS_FOUND)

@@ -71,6 +71,17 @@ ARCHIVE_PLATFORMS = {
 }
 
 
+# The runtime half of @available / __builtin_available. Every other weak import is a function the
+# SDK has and the deployment target lacks: dyld leaves it null on an older OS and the call jumps to
+# address 0. Sentry ICUBE-15P was curl's configure finding pipe2() in the 27 SDK, on iOS 17.
+ALLOWED_WEAK_IMPORTS = {'__availability_version_check'}
+
+
+def unguarded_weak_imports(path):
+    weak = re.findall(r'\(undefined\) weak external (\S+) \(from ', tool('nm', '-m', '-u', path))
+    return sorted(set(weak) - ALLOWED_WEAK_IMPORTS)
+
+
 def slice_layout(key):
     """Name, xcframework identifier and binary path (inside the framework) of one slice."""
     platform, variant = key
@@ -129,6 +140,11 @@ def validate(root, platform, archive=None, dsym=None):
         # nm -gU excludes undefined references: the API must be exported by this binary.
         if not any(re.match(r'^_+ZN', symbol) and owner in symbol and api in symbol for symbol in symbols):
             raise IntegrityError(f'Selected device core does not export current API {owner}::{api}')
+    weak = unguarded_weak_imports(alias)
+    if weak:
+        raise IntegrityError(f'Selected device core weak-imports {", ".join(weak)}: newer than the '
+                             'deployment target, so null on an older OS. Turn the detection off in '
+                             'the dependency\'s build (see Externals/curl/CMakeLists.txt)')
     candidates = [dsym] if dsym else sorted((root / f'build-{sdk}-Release/Source/iOS/Library').glob('*.dSYM'))
     matches = [path for path in candidates if binary_uuid(path) == uuid]
     if not matches:
