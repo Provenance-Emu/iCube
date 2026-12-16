@@ -94,6 +94,19 @@ final class DefaultPadProfileTests: XCTestCase {
     XCTAssertEqual(name(Self.xbox, .gamecube, []), "Xbox Controller")
   }
 
+  // MARK: Clamshell pads
+
+  /// The FlipPad lists D-pad and face buttons but no stick (2026-12-16, on an iPhone).
+  func test_clamshellPads_getTheClamshellProfile() {
+    let flipPadInputs = ["Button A", "Button B", "Button X", "Button Y", "D-Pad Up", "L Shoulder", "R Shoulder",
+                         "L Trigger", "R Trigger", "Menu", "Options", "Home"]
+    for qualifier in ["MFi/0/8BitDo FlipPad", "MFi/1/GameSir Pocket Taco"] {
+      XCTAssertEqual(name(qualifier, .gamecube, flipPadInputs), "Clamshell Controller")
+      XCTAssertEqual(name(qualifier, .wii, flipPadInputs), "Clamshell Controller (No Motion)")
+    }
+    XCTAssertEqual(name(Self.unknownPad, .gamecube, Self.buttons), "Physical Controller")
+  }
+
   // MARK: The bundled files
 
   /// Every name a first bind can load is a bundled profile of that system.
