@@ -38,6 +38,7 @@ NETWORK USE
 - Skins (iPhone, iPad): optional touch-control skins from a catalog of static files on GitHub Pages (provenance-emu.com) and GitHub. A skin is images (PDF, PNG) plus a JSON layout file, with no code.
 - Help pages: Markdown text from our public GitHub repository (raw.githubusercontent.com/Provenance-Emu/icube-wiki), with a bundled fallback. Documentation, not code.
 - Covers: optional GameTDB box art, off by default.
+- App availability: a small JSON file of on/off switches (data.provenance-emu.com/features/features.json), read at most every six hours. It only decides whether the Provenance Plus text names iFly, once iFly is on the App Store. Nothing is uploaded.
 - RetroAchievements (optional, off by default, Settings > Achievements): sign-in sends the username and password once to retroachievements.org, which returns a token. The password is not stored; the username and token stay in the app's settings file on the device (not the Keychain). With achievements on, the game's identifier and progress go to retroachievements.org.
 - Crash reports: anonymous crash and performance reports go to Sentry, on by default, off in Settings > Privacy > Share Crash Reports. They are designed to exclude game names and file paths. Policy: https://icube-emu.com/privacy/
 

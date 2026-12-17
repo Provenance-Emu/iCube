@@ -46,6 +46,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     SaveStateService.installDidStartObserver()
     PauseArbiter.shared.installObservers()
     SharedPlusEntitlement.shared.start()
+    // Whether iFly is on the App Store yet, for the Plus wording. Fetched in the background; never blocks launch.
+    SharedAppAvailability.start()
 
     let started = ServiceManager.shared.application(application, didFinishLaunchingWithOptions: launchOptions)
     TemporaryServerGame.removeAbandoned()
