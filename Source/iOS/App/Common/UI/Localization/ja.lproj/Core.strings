@@ -6151,3 +6151,10 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Still starting…" = "Still starting…";
 "Open the menu to quit." = "Open the menu to quit.";
 "That button belongs to the game here. Hold it to open the menu." = "このボタンはここではゲームの操作に使われます。長押しするとメニューが開きます。";
+
+"Report This Title" = "このタイトルを報告";
+"To report this title, email %@ from another device and include its catalogue ID, %@." = "このタイトルを報告するには、別のデバイスから %@ にメールし、カタログID %@ を記載してください。";
+"Tell us if this title is offensive, broken or uses someone else's work without permission." = "このタイトルが不快な内容を含む、動作しない、または他者の作品を無断で使用している場合はお知らせください。";
+"Report This Mod" = "このModを報告";
+"To report this mod, open %@ in a browser on another device." = "このModを報告するには、別のデバイスのブラウザで %@ を開いてください。";
+"Reports go to GameBanana's moderators. Tell them if this mod is offensive, broken or uses someone else's work without permission." = "報告はGameBananaのモデレーターに届きます。このModが不快な内容を含む、動作しない、または他者の作品を無断で使用している場合はお知らせください。";
