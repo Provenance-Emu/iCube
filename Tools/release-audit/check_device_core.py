@@ -75,11 +75,47 @@ ARCHIVE_PLATFORMS = {
 # SDK has and the deployment target lacks: dyld leaves it null on an older OS and the call jumps to
 # address 0. Sentry ICUBE-15P was curl's configure finding pipe2() in the 27 SDK, on iOS 17.
 ALLOWED_WEAK_IMPORTS = {'__availability_version_check'}
+# Frameworks the core weak-links on purpose, with every use behind @available, so each of their
+# imports is weak. MetalFX: tvOS 27.2, far above the tvOS 17 floor
+# (Source/Core/VideoBackends/Metal/CMakeLists.txt, MTLSpatialUpscaler.mm).
+WEAK_LINKED_FRAMEWORKS = {'MetalFX'}
 
 
 def unguarded_weak_imports(path):
-    weak = re.findall(r'\(undefined\) weak external (\S+) \(from ', tool('nm', '-m', '-u', path))
-    return sorted(set(weak) - ALLOWED_WEAK_IMPORTS)
+    weak = re.findall(r'\(undefined\) weak external (\S+) \(from (\S+)\)', tool('nm', '-m', '-u', path))
+    return sorted({name for name, source in weak
+                   if name not in ALLOWED_WEAK_IMPORTS and source not in WEAK_LINKED_FRAMEWORKS})
+
+
+METALFX_FRAMEWORK = '/System/Library/Frameworks/MetalFX.framework/MetalFX'
+# Archive platform -> the load commands the core may use for MetalFX. The device cores of both
+# platforms must link it: without it the MetalFX Upscaling setting disappears (it went missing on
+# Apple TV more than once). iOS's floor (17) is above MetalFX's (16), so a plain link is fine there.
+# tvOS's floor (17) is far below MetalFX's (27.2): a strong link makes dyld refuse to start the app
+# on an older Apple TV, so it must be weak. The Mac Catalyst core doesn't build MetalFX in.
+METALFX_LOADS = {'ios': {'LC_LOAD_DYLIB', 'LC_LOAD_WEAK_DYLIB'}, 'tvos': {'LC_LOAD_WEAK_DYLIB'}}
+DYLIB_LOAD = re.compile(r'^\s*cmd (LC_(?:LOAD|LOAD_WEAK|LAZY_LOAD|LOAD_UPWARD|REEXPORT)_DYLIB)\s*$\n'
+                        r'^\s*cmdsize \d+\s*$\n^\s*name (.+?) \(offset \d+\)\s*$', re.MULTILINE)
+
+
+def dylib_loads(path):
+    """(load command, install name) of every library the binary links, in load-command order."""
+    return DYLIB_LOAD.findall(tool('otool', '-l', path))
+
+
+def check_metalfx_link(path, platform):
+    allowed = METALFX_LOADS.get(platform)
+    if allowed is None:
+        return
+    commands = [command for command, name in dylib_loads(path) if name == METALFX_FRAMEWORK]
+    if not commands:
+        raise IntegrityError(f'{platform} device core does not link MetalFX, so the MetalFX Upscaling setting '
+                             f'is gone: build it with an SDK that ships MetalFX.framework ({path})')
+    wrong = sorted(set(commands) - allowed)
+    if wrong:
+        raise IntegrityError(f'{platform} device core loads MetalFX with {wrong[0]}; it must be '
+                             f'{" or ".join(sorted(allowed))}. A strong MetalFX link stops dyld from starting '
+                             f'the app on an OS without it (see Source/Core/VideoBackends/Metal/CMakeLists.txt): {path}')
 
 
 def slice_layout(key):
@@ -145,6 +181,7 @@ def validate(root, platform, archive=None, dsym=None):
         raise IntegrityError(f'Selected device core weak-imports {", ".join(weak)}: newer than the '
                              'deployment target, so null on an older OS. Turn the detection off in '
                              'the dependency\'s build (see Externals/curl/CMakeLists.txt)')
+    check_metalfx_link(alias, platform)
     candidates = [dsym] if dsym else sorted((root / f'build-{sdk}-Release/Source/iOS/Library').glob('*.dSYM'))
     matches = [path for path in candidates if binary_uuid(path) == uuid]
     if not matches:
@@ -156,6 +193,7 @@ def validate(root, platform, archive=None, dsym=None):
         if not embedded.is_file():
             raise IntegrityError(f'Archived embedded core missing: {embedded}')
         device_platform(embedded, macho_platform)
+        check_metalfx_link(embedded, platform)
         embedded_uuid = binary_uuid(embedded)
         if embedded_uuid != uuid:
             raise IntegrityError(f'Archived embedded core UUID {embedded_uuid} differs from fresh core/dSYM UUID {uuid}')

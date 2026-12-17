@@ -27,9 +27,12 @@ present it as a power saver or a cheaper alternative to a higher internal resolu
   - a "MetalFX" toggle tile right after the pause menu's Upscaling tile.
   - The Upscaling ladder stays plain scales.
   - The app looks the class up at runtime instead of linking MetalFX.
-- Built only for iOS devices:
-  - The iOS Simulator SDK has no `MetalFX.framework`.
-  - Apple TV GPUs don't support MetalFX, and the tvOS slice must not hard-link it.
+- Built for iOS and tvOS devices (tvOS since December 2026):
+  - Neither simulator SDK has `MetalFX.framework`.
+  - tvOS gained MetalFX in tvOS 27.2 (the SDK declares it there; iCube gates it at tvOS 27.2). The tvOS core weak-links
+    it and checks `@available` before every use, so Apple TVs on older tvOS still launch and never
+    touch it. `Tools/release-audit/check_device_core.py` and `check_embedded_frameworks.py` fail CI
+    if MetalFX is loaded strongly on tvOS.
 - `/api/perf/live` gains `gpuFrameMs` and `gpuUpscaleMs`.
   - `gpuFrameMs` is the GPU time of every Metal command buffer, summed per presented frame and averaged
     over 120 presents. Command buffers overlap on the GPU, so this sum overstates busy time; NSMBW

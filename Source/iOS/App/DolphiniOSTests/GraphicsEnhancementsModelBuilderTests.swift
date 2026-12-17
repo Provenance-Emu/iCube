@@ -47,6 +47,107 @@ final class GraphicsEnhancementsModelBuilderTests: XCTestCase {
     XCTAssertEqual(m.sections[0].items.map(\.id), ["efb-scale", "metalfx-upscale"])
   }
 
+  /// Apple TV runs MetalFX from tvOS 27.2, and the row went missing there more than once. The builder has no platform
+  /// switch: on tvOS the row is built exactly as here whenever the bridge reports support.
+  func test_metalFXRow_isBuiltForAppleTV_whenSupported() {
+    let m = model(state { $0.metalFXSupported = true
+      $0.efbScale = EfbScaleChoice.native.rawValue
+    })
+    let row = m.item(id: "metalfx-upscale")
+    XCTAssertNotNil(row, "the tvOS Enhancements leaf builds the same model")
+    XCTAssertEqual(row?.isEnabled, true)
+    XCTAssertEqual(m.section(containing: "metalfx-upscale")?.id, "internal-resolution")
+  }
+
+  /// The test target runs on iOS only, so guard tvOS in the sources: nothing that shows the MetalFX option, decides
+  /// whether it is supported, or builds the core's MetalFX code may be compiled out of tvOS again.
+  func test_metalFX_isNotCompiledOutOfTVOS() throws {
+    let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let repo = app.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let sources = [
+      "Common/UI/Settings/SwiftUI/Leaves/GraphicsEnhancementsModelBuilder.swift",
+      "Common/UI/Settings/SwiftUI/Leaves/GraphicsEnhancementsView.swift",
+      "Common/Swift/PauseMenuView.swift",
+      "Common/Bridging/DOLConfigBridge.mm",
+    ]
+    var offenders: [String] = []
+    for path in sources {
+      let lines = try String(contentsOf: app.appendingPathComponent(path), encoding: .utf8).components(separatedBy: "\n")
+      var mentions = 0
+      // Code only: a comment about MetalFX left outside an iOS-only #if must not count as the option being built.
+      for (number, line) in lines.enumerated() where line.range(of: "metalfx", options: .caseInsensitive) != nil
+        && !Self.isComment(line) {
+        mentions += 1
+        if Self.tvOSSkipsLine(number, of: lines) { offenders.append("\(path):\(number + 1): \(line.trimmingCharacters(in: .whitespaces))") }
+      }
+      XCTAssertGreaterThan(mentions, 0, "\(path) has no MetalFX code outside comments: update this test")
+    }
+    XCTAssertTrue(offenders.isEmpty, "MetalFX code compiled out of tvOS:\n" + offenders.joined(separator: "\n"))
+
+    // The bridge must check the tvOS version itself: older tvOS can carry an unsupported MetalFX (iFly IFLY-8).
+    let bridge = try String(contentsOf: app.appendingPathComponent("Common/Bridging/DOLConfigBridge.mm"), encoding: .utf8)
+    let supported = try XCTUnwrap(bridge.range(of: "+ (BOOL)gfxMetalFXSpatialUpscaleSupported"))
+    let body = bridge[supported.upperBound...].prefix(1500)
+    XCTAssertNotNil(body.range(of: #"@available\([^)]*tvOS 27\.2"#, options: .regularExpression),
+                    "gfxMetalFXSpatialUpscaleSupported must gate tvOS on @available(tvOS 27.2)")
+
+    // The core builds the upscaler for tvOS devices and weak-links MetalFX there.
+    let cmake = try String(contentsOf: repo.appendingPathComponent("Source/Core/VideoBackends/Metal/CMakeLists.txt"), encoding: .utf8)
+    let lines = cmake.components(separatedBy: "\n")
+    let sourcesLine = try XCTUnwrap(lines.firstIndex { $0.contains("target_sources(videometal PRIVATE MTLSpatialUpscaler.mm") },
+                                    "MTLSpatialUpscaler.mm is no longer built")
+    let condition = try XCTUnwrap(lines[..<sourcesLine].last { $0.trimmingCharacters(in: .whitespaces).hasPrefix("if(") })
+    XCTAssertTrue(condition.contains("tvOS"), "MTLSpatialUpscaler.mm is not built for tvOS: \(condition)")
+    XCTAssertTrue(cmake.contains("\"-weak_framework MetalFX\""), "the tvOS core must weak-link MetalFX")
+  }
+
+  private static func isComment(_ line: String) -> Bool {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    return trimmed.hasPrefix("//") || trimmed.hasPrefix("/*") || trimmed.hasPrefix("*")
+  }
+
+  private enum TVBranch { case skipsTV, onlyTV, either }
+
+  /// Whether tvOS compiles out line `index`: inside `#if os(iOS)` (or another list of non-tvOS platforms), `#if !os(tvOS)`,
+  /// or the `#else` of `#if os(tvOS)`. Any other condition counts as compiled for tvOS.
+  private static func tvOSSkipsLine(_ index: Int, of lines: [String]) -> Bool {
+    // Per open #if: the branch tvOS is in now, and whether an earlier branch was tvOS's (so tvOS skips the rest).
+    var stack: [(branch: TVBranch, tvTaken: Bool)] = []
+    for line in lines[..<index] {
+      let directive = line.trimmingCharacters(in: .whitespaces)
+      let keyword = String(directive.prefix { !$0.isWhitespace && $0 != "(" })
+      let condition = String(directive.dropFirst(keyword.count)).replacingOccurrences(of: " ", with: "")
+      switch keyword {
+      case "#if", "#ifdef":
+        let branch = tvBranch(condition)
+        stack.append((branch, branch == .onlyTV))
+      case "#ifndef":
+        let branch = tvBranch("!" + condition)
+        stack.append((branch, branch == .onlyTV))
+      case "#elseif", "#elif":
+        if let last = stack.popLast() {
+          let branch = last.tvTaken ? .skipsTV : tvBranch(condition)
+          stack.append((branch, last.tvTaken || branch == .onlyTV))
+        }
+      case "#else":
+        if let last = stack.popLast() { stack.append((last.tvTaken ? .skipsTV : .either, true)) }
+      case "#endif":
+        _ = stack.popLast()
+      default:
+        break
+      }
+    }
+    return stack.contains { $0.branch == .skipsTV }
+  }
+
+  private static func tvBranch(_ condition: String) -> TVBranch {
+    if condition == "os(tvOS)" || condition == "TARGET_OS_TV" { return .onlyTV }
+    if condition == "!os(tvOS)" || condition == "!TARGET_OS_TV" || condition == "TARGET_OS_IOS" { return .skipsTV }
+    // os(iOS), or several non-tvOS platforms joined by ||.
+    let nonTV: Set<String> = ["os(iOS)", "os(macOS)", "os(visionOS)", "os(watchOS)", "targetEnvironment(macCatalyst)"]
+    return condition.components(separatedBy: "||").allSatisfy { nonTV.contains($0) } ? .skipsTV : .either
+  }
+
   func test_metalFXRow_stacksOnEveryScale() {
     for scale in [EfbScaleChoice.auto.rawValue, EfbScaleChoice.native.rawValue, 2, 3, 6] {
       let item = model(state { $0.metalFXSupported = true

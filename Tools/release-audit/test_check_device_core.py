@@ -22,6 +22,10 @@ UNDEFINED = '''                 (undefined) external _pipe (from libSystem)
                  (undefined) weak external __availability_version_check (from libSystem)
                  (undefined) external __ZNSt3__119__shared_weak_count4lockEv (from libc++)
 '''
+METALFX = '/System/Library/Frameworks/MetalFX.framework/MetalFX'
+# The weak import a weak-linked MetalFX brings (MTLSpatialUpscaler.mm, every use behind @available).
+METALFX_UNDEFINED = ('                 (undefined) weak external '
+                     '_OBJC_CLASS_$_MTLFXSpatialScalerDescriptor (from MetalFX)\n')
 
 
 class DeviceCoreTests(unittest.TestCase):
@@ -56,6 +60,8 @@ class DeviceCoreTests(unittest.TestCase):
         self.uuids = {}
         self.symbols = SYMBOLS
         self.undefined = UNDEFINED
+        # How each platform's core loads MetalFX (None: not at all), as the build links it.
+        self.metalfx = {'ios': 'LC_LOAD_DYLIB', 'tvos': 'LC_LOAD_WEAK_DYLIB', 'maccatalyst': None}
         for sdk in ('iphoneos', 'appletvos'):
             dsym = self.root / f'build-{sdk}-Release/Source/iOS/Library/libdolphin.dylib.dSYM'
             dsym.mkdir(parents=True)
@@ -70,7 +76,13 @@ class DeviceCoreTests(unittest.TestCase):
     def tool(self, args, **kwargs):
         tool, path = args[1], Path(args[-1])
         if tool == 'otool':
-            return 'Section\n  sectname __text\n   segname __TEXT\n      addr 0x1000\n      size 0x5\n    offset 0\n'
+            platform = next(name for name in ('maccatalyst', 'tvos', 'ios') if name in path.name)
+            loads = ('Load command 9\n          cmd LC_LOAD_DYLIB\n      cmdsize 56\n'
+                     '         name /usr/lib/libSystem.B.dylib (offset 24)\n')
+            if self.metalfx[platform]:
+                loads += (f'Load command 10\n          cmd {self.metalfx[platform]}\n      cmdsize 88\n'
+                          f'         name {METALFX} (offset 24)\n   time stamp 2 Thu Jan  1 00:00:02 1970\n')
+            return loads + 'Section\n  sectname __text\n   segname __TEXT\n      addr 0x1000\n      size 0x5\n    offset 0\n'
         if tool == 'nm':
             return self.undefined if '-u' in args else self.symbols
         if tool == 'vtool':
@@ -100,6 +112,57 @@ class DeviceCoreTests(unittest.TestCase):
         for platform in ('ios', 'tvos'):
             with self.subTest(platform=platform):
                 self.assert_rejected('weak-imports _pipe2', platform=platform)
+
+    def test_weak_metalfx_imports_are_guarded_by_design(self):
+        # tvOS weak-links MetalFX (tvOS 27.2 against a tvOS 17 floor); the core checks @available first.
+        self.undefined += METALFX_UNDEFINED
+        for platform in ('ios', 'tvos'):
+            with self.subTest(platform=platform):
+                self.assertEqual(self.guard.validate(self.root, platform)['platform'], platform)
+        # Only MetalFX's own imports are exempt.
+        self.undefined += '                 (undefined) weak external _pipe2 (from libSystem)\n'
+        self.assert_rejected(r'weak-imports _pipe2:', platform='tvos')
+
+    def test_tvos_core_with_a_strong_metalfx_link_is_rejected(self):
+        # dyld refuses to start the app on an Apple TV whose tvOS has no MetalFX.
+        self.metalfx['tvos'] = 'LC_LOAD_DYLIB'
+        self.assert_rejected('tvos device core loads MetalFX with LC_LOAD_DYLIB', platform='tvos')
+
+    def test_device_core_without_metalfx_is_rejected(self):
+        # The MetalFX Upscaling setting went missing on Apple TV while the tvOS core didn't link it.
+        for platform in ('ios', 'tvos'):
+            with self.subTest(platform=platform):
+                saved = self.metalfx[platform]
+                self.metalfx[platform] = None
+                self.assert_rejected(f'{platform} device core does not link MetalFX', platform=platform)
+                self.metalfx[platform] = saved
+
+    def test_ios_core_may_link_metalfx_either_way(self):
+        for command in ('LC_LOAD_DYLIB', 'LC_LOAD_WEAK_DYLIB'):
+            with self.subTest(command=command):
+                self.metalfx['ios'] = command
+                self.assertEqual(self.guard.validate(self.root, 'ios')['platform'], 'ios')
+
+    def test_archived_tvos_core_is_checked_for_a_weak_metalfx_link_too(self):
+        archive = self.root / 'iCube-tv.xcarchive'
+        embedded = archive / 'Products/Applications/iCube.app/Frameworks/PVlibDolphin-tvos.framework/PVlibDolphin-tvos'
+        embedded.parent.mkdir(parents=True)
+        embedded.write_bytes(b'fresh core, signed')
+        self.assertEqual(self.guard.validate(self.root, 'tvos', archive=archive)['embedded_uuid'], UUID)
+        # Same path name for the fresh alias and the embedded copy, so give the alias its own answer.
+        real_tool = self.tool
+
+        def strong_in_archive(args, **kwargs):
+            if args[1] == 'otool' and Path(args[-1]) == embedded:
+                self.metalfx['tvos'] = 'LC_LOAD_DYLIB'
+                try:
+                    return real_tool(args, **kwargs)
+                finally:
+                    self.metalfx['tvos'] = 'LC_LOAD_WEAK_DYLIB'
+            return real_tool(args, **kwargs)
+
+        with mock.patch.object(self.guard.subprocess, 'check_output', side_effect=strong_in_archive):
+            self.assert_rejected('loads MetalFX with LC_LOAD_DYLIB.*xcarchive', platform='tvos', archive=archive)
 
     def add_mac_slice(self):
         name = 'PVlibDolphin-maccatalyst'

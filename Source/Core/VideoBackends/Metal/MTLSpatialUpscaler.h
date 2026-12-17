@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // iCube: MetalFX spatial upscaling of the XFB to the screen picture at present time. Built only where CMake
-// defines ICUBE_METALFX (iOS): Apple TV GPUs don't support MetalFX, and the tvOS slice must not
-// link the framework.
+// defines ICUBE_METALFX: iOS and tvOS device slices whose SDK ships MetalFX.framework (neither
+// simulator SDK does). On tvOS the framework is weak linked and needs tvOS 27.2, far above the
+// deployment target, so every MetalFX call in MTLSpatialUpscaler.mm sits behind @available and
+// IsSupported() is false on older tvOS. See Source/Core/VideoBackends/Metal/CMakeLists.txt.
 
 #pragma once
 
@@ -28,7 +30,8 @@ public:
   SpatialUpscaler();
   ~SpatialUpscaler();
 
-  // Whether this device can run the MetalFX spatial scaler at all.
+  // Whether this device can run the MetalFX spatial scaler at all: false before iOS 16 / tvOS 27.2
+  // (where MetalFX may be missing, or present but unsupported) and on GPUs MetalFX rejects.
   static bool IsSupported();
 
   // Upscales source_rc of source to out_width x out_height on its own command buffer, after
