@@ -5,8 +5,11 @@ import Foundation
 
 /// Switch for the online mod browser. Every entry point checks it, so a build that cannot ship
 /// the browser (an App Store review objection) drops it by flipping this one constant.
+///
+/// Off for 1.0: the browser has no way to report a mod yet (App Review guideline 4.7.1), so the
+/// first App Store build ships without it. Turn it back on once mods can be reported.
 enum ModBrowser {
-  static let isEnabled = true
+  static let isEnabled = false
 
   /// Where the browser's catalogue comes from; shown on every screen.
   static let attribution = "Mods are provided by GameBanana. iCube does not host or modify them."
