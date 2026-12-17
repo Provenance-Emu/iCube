@@ -86,7 +86,7 @@ final class GraphicsEnhancementsModelBuilderTests: XCTestCase {
     let bridge = try String(contentsOf: app.appendingPathComponent("Common/Bridging/DOLConfigBridge.mm"), encoding: .utf8)
     let supported = try XCTUnwrap(bridge.range(of: "+ (BOOL)gfxMetalFXSpatialUpscaleSupported"))
     let body = bridge[supported.upperBound...].prefix(1500)
-    XCTAssertNotNil(body.range(of: #"@available\([^)]*tvOS 27\.1"#, options: .regularExpression),
+    XCTAssertNotNil(body.range(of: #"@available\([^)]*tvOS 27\.2"#, options: .regularExpression),
                     "gfxMetalFXSpatialUpscaleSupported must gate tvOS on @available(tvOS 27.2)")
 
     // The core builds the upscaler for tvOS devices and weak-links MetalFX there.
