@@ -14,6 +14,7 @@ struct HomebrewDetailView: View {
     } else {
       List {
         Section { Text(L("iCube cannot reach its Homebrew folder, so nothing can be installed.")).foregroundColor(.secondary) }
+        HomebrewReportSection(title: title)
       }
       .navigationTitle(title.name)
     }
@@ -49,7 +50,7 @@ private struct HomebrewDetailContent: View {
       aboutSection
       factsSection
       linksSection
-      reportSection
+      HomebrewReportSection(title: title)
       Section { HomebrewAttribution() }
       TVStorageNoteSection()
     }
@@ -203,31 +204,6 @@ private struct HomebrewDetailContent: View {
     }
   }
 
-  /// Lets a person flag a title for review (App Review guideline 4.7.1).
-  @ViewBuilder
-  private var reportSection: some View {
-    Section {
-      #if os(tvOS)
-      // No mail on tvOS: show the address to write to from another device.
-      VStack(alignment: .leading, spacing: 2) {
-        Text(L("Report This Title"))
-        Text(String(format: L("To report this title, email %@ from another device."), HomebrewBrowser.reportAddress))
-          .icubeText(.detail).foregroundColor(ICubeDesign.color(.textSecondary))
-      }
-      #else
-      if let url = HomebrewBrowser.reportURL(for: title) {
-        Button {
-          openURL(url)
-        } label: {
-          Label(L("Report This Title"), systemImage: "flag")
-        }
-      }
-      #endif
-    } footer: {
-      Text(L("Tell us if this title is offensive, broken or uses someone else's work without permission."))
-    }
-  }
-
   private func factRow(_ name: String, _ value: String) -> some View {
     HStack(alignment: .firstTextBaseline) {
       Text(name)
@@ -252,5 +228,38 @@ private struct HomebrewDetailContent: View {
       Label(label, systemImage: "safari")
     }
     #endif
+  }
+}
+
+/// Lets a person flag a title for review (App Review guideline 4.7.1). Shown whether or not the
+/// title can be installed, since a report needs only the catalogue entry.
+private struct HomebrewReportSection: View {
+  let title: HomebrewTitle
+  #if !os(tvOS)
+  @Environment(\.openURL) private var openURL
+  #endif
+
+  var body: some View {
+    Section {
+      #if os(tvOS)
+      // No mail on tvOS: show the address and the catalogue ID to write from another device.
+      VStack(alignment: .leading, spacing: 2) {
+        Text(L("Report This Title"))
+        Text(String(format: L("To report this title, email %@ from another device and include its catalogue ID, %@."),
+                    HomebrewBrowser.reportAddress, title.slug))
+          .icubeText(.detail).foregroundColor(ICubeDesign.color(.textSecondary))
+      }
+      #else
+      if let url = HomebrewBrowser.reportURL(for: title) {
+        Button {
+          openURL(url)
+        } label: {
+          Label(L("Report This Title"), systemImage: "flag")
+        }
+      }
+      #endif
+    } footer: {
+      Text(L("Tell us if this title is offensive, broken or uses someone else's work without permission."))
+    }
   }
 }

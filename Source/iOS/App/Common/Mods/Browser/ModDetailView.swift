@@ -39,10 +39,28 @@ struct ModDetailView: View {
       case .loaded(let detail):
         content(detail)
       }
+      reportSection
       Section { ModBrowserAttribution() }
     }
     .navigationTitle(summary.name)
     .task { await fetch() }
+  }
+
+  /// Lets a person flag the mod to GameBanana's moderators (App Review guideline 4.7.1). Built from
+  /// the summary's ID, so it shows even when the detail request fails.
+  @ViewBuilder
+  private var reportSection: some View {
+    if let report = ModBrowser.reportURL(forModID: summary.id) {
+      Section {
+        #if os(tvOS)
+        Text(String(format: L("To report this mod, open %@ in a browser on another device."), report.absoluteString)).icubeText(.detail)
+        #else
+        Link(destination: report) { Label(L("Report This Mod"), systemImage: "flag") }
+        #endif
+      } footer: {
+        Text(L("Reports go to GameBanana's moderators. Tell them if this mod is offensive, broken or uses someone else's work without permission."))
+      }
+    }
   }
 
   private func fetch() async {
@@ -84,15 +102,6 @@ struct ModDetailView: View {
         Link(destination: url) { Label(L("Open on GameBanana"), systemImage: "safari") }
         #endif
       }
-      if let report = ModBrowser.reportURL(forModID: detail.summary.id) {
-        #if os(tvOS)
-        Text(String(format: L("To report this mod, open %@ in a browser on another device."), report.absoluteString)).icubeText(.detail)
-        #else
-        Link(destination: report) { Label(L("Report This Mod"), systemImage: "flag") }
-        #endif
-      }
-    } footer: {
-      Text(L("Reports go to GameBanana's moderators. Tell them if this mod is offensive, broken or uses someone else's work without permission."))
     }
   }
 

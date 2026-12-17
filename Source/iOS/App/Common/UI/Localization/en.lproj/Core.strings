@@ -6379,7 +6379,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "That button belongs to the game here. Hold it to open the menu." = "That button belongs to the game here. Hold it to open the menu.";
 
 "Report This Title" = "Report This Title";
-"To report this title, email %@ from another device." = "To report this title, email %@ from another device.";
+"To report this title, email %@ from another device and include its catalogue ID, %@." = "To report this title, email %@ from another device and include its catalogue ID, %@.";
 "Tell us if this title is offensive, broken or uses someone else's work without permission." = "Tell us if this title is offensive, broken or uses someone else's work without permission.";
 "Report This Mod" = "Report This Mod";
 "To report this mod, open %@ in a browser on another device." = "To report this mod, open %@ in a browser on another device.";
