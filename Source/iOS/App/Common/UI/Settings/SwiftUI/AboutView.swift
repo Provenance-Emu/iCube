@@ -152,7 +152,10 @@ struct AboutView: View {
       #endif
     }
     .sheet(isPresented: $showPlus) { PlusPurchaseView() }
-    .onAppear { membershipStatus = SharedPlusEntitlement.shared.statusText }
+    .onAppear {
+      membershipStatus = SharedPlusEntitlement.shared.statusText
+      iFlyAvailable = SharedAppAvailability.iFlyAvailable
+    }
     .onReceive(NotificationCenter.default.publisher(for: .sharedPlusEntitlementDidChange)) { _ in
       membershipStatus = SharedPlusEntitlement.shared.statusText
     }
@@ -203,6 +206,7 @@ struct PlusPurchaseView: View {
     }
     .task {
       status = entitlement.statusText
+      iFlyAvailable = SharedAppAvailability.iFlyAvailable
       await entitlement.loadProduct()
       loaded = true
     }

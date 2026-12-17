@@ -71,7 +71,14 @@ final class SharedAppAvailabilityTests: XCTestCase {
       XCTAssertFalse(SharedAppAvailability.apply(bad, to: defaults, now: now.addingTimeInterval(60)))
       XCTAssertTrue(SharedAppAvailability.isEnabled("iFlyAvailable", in: defaults.data(forKey: SharedAppAvailability.cacheKey)))
     }
-    XCTAssertEqual(defaults.object(forKey: SharedAppAvailability.checkedAtKey) as? Date, now.addingTimeInterval(60))
+  }
+
+  func testFailedFetchRetriesAfterFifteenMinutes() {
+    let failedAt = Date(timeIntervalSince1970: 1_800_000_000)
+    SharedAppAvailability.apply(nil, to: defaults, now: failedAt)
+    let checkedAt = defaults.object(forKey: SharedAppAvailability.checkedAtKey) as? Date
+    XCTAssertFalse(SharedAppAvailability.isStale(checkedAt: checkedAt, now: failedAt.addingTimeInterval(15 * 60 - 1)))
+    XCTAssertTrue(SharedAppAvailability.isStale(checkedAt: checkedAt, now: failedAt.addingTimeInterval(15 * 60)))
   }
 
   func testRefreshesAtMostEverySixHours() {

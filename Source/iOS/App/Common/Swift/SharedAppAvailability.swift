@@ -12,6 +12,8 @@ enum SharedAppAvailability {
   static let featuresURL = URL(string: "https://data.provenance-emu.com/features/features.json")!
   /// The file changes about once per app launch on the store, so a few fetches a day is plenty.
   static let refreshInterval: TimeInterval = 6 * 60 * 60
+  /// After a failed fetch or a bad file, try again this soon instead of waiting the full interval.
+  static let retryAfterFailure: TimeInterval = 15 * 60
   static let cacheKey = "SharedAppAvailability.features"
   static let checkedAtKey = "SharedAppAvailability.checkedAt"
   static let iFlyKey = "iFlyAvailable"
@@ -58,12 +60,16 @@ enum SharedAppAvailability {
     return checkedAt > now || now.timeIntervalSince(checkedAt) >= refreshInterval
   }
 
-  /// Records one check. A good file replaces the cache; no data or a bad file keeps the old one.
+  /// Records one check. A good file replaces the cache; no data or a bad file keeps the old one
+  /// and is recorded so that the next check is due after `retryAfterFailure`, not `refreshInterval`.
   /// Returns whether iFly's availability changed.
   @discardableResult
   static func apply(_ data: Data?, to defaults: UserDefaults, now: Date) -> Bool {
+    guard let data, decode(data) != nil else {
+      defaults.set(now.addingTimeInterval(retryAfterFailure - refreshInterval), forKey: checkedAtKey)
+      return false
+    }
     defaults.set(now, forKey: checkedAtKey)
-    guard let data, decode(data) != nil else { return false }
     let before = isEnabled(iFlyKey, in: defaults.data(forKey: cacheKey))
     defaults.set(data, forKey: cacheKey)
     return before != isEnabled(iFlyKey, in: data)
@@ -84,7 +90,7 @@ enum SharedAppAvailability {
     }
   }
 
-  /// Fetches the file when the last check is stale. Failures keep the cache and wait for the next interval.
+  /// Fetches the file when the last check is stale. Failures keep the cache and retry after `retryAfterFailure`.
   @MainActor
   static func refreshIfStale() async {
     let defaults = UserDefaults.standard

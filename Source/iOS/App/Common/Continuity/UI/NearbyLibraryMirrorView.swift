@@ -14,7 +14,10 @@ struct NearbyLibraryMirrorView: View {
       .sheet(isPresented: $showPlus) { PlusPurchaseView() }
       .task { await manager.refreshTrustedPeers() }
       .continuityLibraryPullPrompt()
-      .onAppear { plusAccess = SharedPlusEntitlement.shared.access }
+      .onAppear {
+        plusAccess = SharedPlusEntitlement.shared.access
+        iFlyAvailable = SharedAppAvailability.iFlyAvailable
+      }
       .onReceive(NotificationCenter.default.publisher(for: .sharedPlusEntitlementDidChange)) { _ in
         plusAccess = SharedPlusEntitlement.shared.access
       }
