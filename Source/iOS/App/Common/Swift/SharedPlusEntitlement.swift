@@ -225,7 +225,7 @@ final class SharedPlusEntitlement: ObservableObject {
     do {
       try await AppStore.sync()
       await refresh()
-      message = hasPurchased ? "Plus is active." : "No Plus purchase was found."
+      message = hasPurchased ? "Provenance Plus is active." : "No Provenance Plus purchase was found."
     } catch {
       message = error.localizedDescription
     }
@@ -254,12 +254,12 @@ final class SharedPlusEntitlement: ObservableObject {
   }
 
   var statusText: String {
-    if ownsLifetime { return "iCube Plus Lifetime is active." }
+    if ownsLifetime { return "Provenance Plus Lifetime is active." }
     let sources = SharedPlusMirrorReader.activeSources(sandbox: sandbox)
-    return sources.isEmpty ? "Plus membership is not recognized on this device" : "Plus recognized via " + sources.joined(separator: " and ")
+    return sources.isEmpty ? "Provenance Plus is not recognized on this device" : "Provenance Plus, bought in " + sources.joined(separator: " and ")
   }
 
-  nonisolated static let restoreGuidance = "Plus turns on Automatic Game Copying. Manual library sharing and patches are free. Plus can be recognized from supported sibling apps on this device."
+  nonisolated static let restoreGuidance = "One purchase unlocks Provenance, iFly and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. A purchase made in Provenance or iFly is recognized when that app is on this device. Manual library sharing and patches are free."
 
   func start() {
     guard observation == nil else { return }

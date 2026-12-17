@@ -45,9 +45,9 @@ enum AboutModelBuilder {
                                   ])
     var sections = [version, icube, dolphin, helpSection, maintenance]
     if let membershipStatus {
-      sections.insert(MenuSection(id: "shared-plus", header: L("Shared Plus Membership"),
+      sections.insert(MenuSection(id: "shared-plus", header: L("Provenance Plus"),
                                   footer: L(SharedPlusEntitlement.restoreGuidance), items: [
-                                    SettingsRow.action("shared-plus-status", L("Shared Plus Membership"), L(membershipStatus), icon: "info.circle", run: openPlus),
+                                    SettingsRow.action("shared-plus-status", L("Provenance Plus"), L(membershipStatus), icon: "info.circle", run: openPlus),
                                   ]), at: 1)
     }
     return MenuModel(sections: sections)
