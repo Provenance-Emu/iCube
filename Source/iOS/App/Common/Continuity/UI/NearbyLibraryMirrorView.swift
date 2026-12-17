@@ -7,6 +7,7 @@ struct NearbyLibraryMirrorView: View {
   @ObservedObject private var mirror = ContinuityManager.shared.libraryMirror
   @State private var plusAccess = SharedPlusEntitlement.Access.unknown
   @State private var showPlus = false
+  @State private var iFlyAvailable = SharedAppAvailability.iFlyAvailable
 
   var body: some View {
     SettingsLeafScreen(model: model, title: L("Automatic Game Copying"), sync: mirror.environmentChanged)
@@ -16,6 +17,9 @@ struct NearbyLibraryMirrorView: View {
       .onAppear { plusAccess = SharedPlusEntitlement.shared.access }
       .onReceive(NotificationCenter.default.publisher(for: .sharedPlusEntitlementDidChange)) { _ in
         plusAccess = SharedPlusEntitlement.shared.access
+      }
+      .onReceive(NotificationCenter.default.publisher(for: .sharedAppAvailabilityDidChange)) { _ in
+        iFlyAvailable = SharedAppAvailability.iFlyAvailable
       }
   }
 
@@ -36,7 +40,7 @@ struct NearbyLibraryMirrorView: View {
       sections.insert(MenuSection(
         id: "plus", header: L("Provenance Plus"),
         footer: L("Your choices here are kept. Copying a game yourself from Nearby stays free."),
-        items: [SettingsRow.action("plus-get", L("Get Provenance Plus"), PlusWording.automaticCopying(),
+        items: [SettingsRow.action("plus-get", L("Get Provenance Plus"), PlusWording.automaticCopying(iFlyAvailable: iFlyAvailable),
                                    icon: "sparkles", run: { showPlus = true })]), at: 0)
     }
     var status = [SettingsRow.caption("status", statusText)]

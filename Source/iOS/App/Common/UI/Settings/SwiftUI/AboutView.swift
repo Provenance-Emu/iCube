@@ -22,6 +22,7 @@ struct AboutView: View {
   @Environment(\.openURL) private var openURL
   @State private var membershipStatus = ""
   @State private var showPlus = false
+  @State private var iFlyAvailable = SharedAppAvailability.iFlyAvailable
   #if os(tvOS)
   @Environment(\.dismiss) private var dismiss
   @Environment(\.settingsPaneBack) private var paneBack
@@ -43,7 +44,8 @@ struct AboutView: View {
       MenuScreen(model: AboutModelBuilder.make(
         appVersion: VersionManager.shared().appVersion.userFacing, coreVersion: VersionManager.shared().coreVersion,
         open: { qrLink = LinkQRCodeItem(url: $0) }, blog: AnyView(DolphinBlogView()), help: AnyView(WikiHelpView()),
-        resetAll: { confirmReset = true }, membershipStatus: membershipStatus, openPlus: openPlus),
+        resetAll: { confirmReset = true }, membershipStatus: membershipStatus, openPlus: openPlus,
+        iFlyAvailable: iFlyAvailable),
       style: .list, onBack: SettingsLeafScreen.backAction(paneBack: paneBack, dismiss: { dismiss() }),
       tvHeader: SettingsLeafScreen.header(title: L("About"), parentTitle: parentTitle), tvInset: .xxl)
         .fullScreenCover(item: $qrLink) { LinkQRCodeView(url: $0.url) }
@@ -79,7 +81,7 @@ struct AboutView: View {
             #else
             Text(L(membershipStatus)).icubeText(.body)
             #endif
-            Text(SharedPlusEntitlement.restoreGuidance).icubeText(.detail).foregroundStyle(ICubeDesign.color(.textSecondary))
+            Text(PlusWording.restoreGuidance(iFlyAvailable: iFlyAvailable)).icubeText(.detail).foregroundStyle(ICubeDesign.color(.textSecondary))
           }
           .multilineTextAlignment(.center)
 
@@ -154,6 +156,9 @@ struct AboutView: View {
     .onReceive(NotificationCenter.default.publisher(for: .sharedPlusEntitlementDidChange)) { _ in
       membershipStatus = SharedPlusEntitlement.shared.statusText
     }
+    .onReceive(NotificationCenter.default.publisher(for: .sharedAppAvailabilityDidChange)) { _ in
+      iFlyAvailable = SharedAppAvailability.iFlyAvailable
+    }
   }
 }
 
@@ -162,15 +167,16 @@ struct PlusPurchaseView: View {
   @ObservedObject private var entitlement = SharedPlusEntitlement.shared
   @State private var loaded = false
   @State private var status = ""
+  @State private var iFlyAvailable = SharedAppAvailability.iFlyAvailable
 
   var body: some View {
     ScrollView {
       VStack(spacing: 20) {
         Text("Provenance Plus Lifetime").icubeText(.section)
         Text(status)
-        Text(PlusWording.unlocks()).icubeText(.body)
+        Text(PlusWording.unlocks(iFlyAvailable: iFlyAvailable)).icubeText(.body)
         Text("In iCube, Provenance Plus turns on Automatic Game Copying: new games on your paired devices are copied to this one while both apps are open.")
-        Text(PlusWording.alreadyHave())
+        Text(PlusWording.alreadyHave(iFlyAvailable: iFlyAvailable))
         Text("Manual library sharing and patches remain free.").foregroundStyle(.secondary)
         if !entitlement.hasPurchased {
           if let product = entitlement.product {
@@ -202,6 +208,9 @@ struct PlusPurchaseView: View {
     }
     .onReceive(NotificationCenter.default.publisher(for: .sharedPlusEntitlementDidChange)) { _ in
       status = entitlement.statusText
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .sharedAppAvailabilityDidChange)) { _ in
+      iFlyAvailable = SharedAppAvailability.iFlyAvailable
     }
   }
 }

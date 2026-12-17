@@ -15,7 +15,8 @@ enum AboutLinks {
 /// Pure: the About leaf as rows. Captions carry the legal text the hand-built screen showed.
 enum AboutModelBuilder {
   static func make(appVersion: String, coreVersion: String, open: @escaping (URL) -> Void,
-                   blog: AnyView, help: AnyView, resetAll: @escaping () -> Void, membershipStatus: String? = nil, openPlus: @escaping () -> Void = {}) -> MenuModel {
+                   blog: AnyView, help: AnyView, resetAll: @escaping () -> Void, membershipStatus: String? = nil, openPlus: @escaping () -> Void = {},
+                   iFlyAvailable: Bool = SharedAppAvailability.iFlyAvailable) -> MenuModel {
     let version = MenuSection(id: "version", header: L("Version"),
                               footer: L("iCube is an unofficial and separately maintained port of Dolphin to iOS. The iCube Project has no relation to Dolphin Team."),
                               items: [
@@ -46,7 +47,7 @@ enum AboutModelBuilder {
     var sections = [version, icube, dolphin, helpSection, maintenance]
     if let membershipStatus {
       sections.insert(MenuSection(id: "shared-plus", header: L("Provenance Plus"),
-                                  footer: SharedPlusEntitlement.restoreGuidance, items: [
+                                  footer: PlusWording.restoreGuidance(iFlyAvailable: iFlyAvailable), items: [
                                     SettingsRow.action("shared-plus-status", L("Provenance Plus"), L(membershipStatus), icon: "info.circle", run: openPlus),
                                   ]), at: 1)
     }
