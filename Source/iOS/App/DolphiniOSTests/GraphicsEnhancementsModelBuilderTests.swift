@@ -74,11 +74,13 @@ final class GraphicsEnhancementsModelBuilderTests: XCTestCase {
     for path in sources {
       let lines = try String(contentsOf: app.appendingPathComponent(path), encoding: .utf8).components(separatedBy: "\n")
       var mentions = 0
-      for (number, line) in lines.enumerated() where line.range(of: "metalfx", options: .caseInsensitive) != nil {
+      // Code only: a comment about MetalFX left outside an iOS-only #if must not count as the option being built.
+      for (number, line) in lines.enumerated() where line.range(of: "metalfx", options: .caseInsensitive) != nil
+        && !Self.isComment(line) {
         mentions += 1
         if Self.tvOSSkipsLine(number, of: lines) { offenders.append("\(path):\(number + 1): \(line.trimmingCharacters(in: .whitespaces))") }
       }
-      XCTAssertGreaterThan(mentions, 0, "\(path) no longer mentions MetalFX: update this test")
+      XCTAssertGreaterThan(mentions, 0, "\(path) has no MetalFX code outside comments: update this test")
     }
     XCTAssertTrue(offenders.isEmpty, "MetalFX code compiled out of tvOS:\n" + offenders.joined(separator: "\n"))
 
@@ -97,6 +99,11 @@ final class GraphicsEnhancementsModelBuilderTests: XCTestCase {
     let condition = try XCTUnwrap(lines[..<sourcesLine].last { $0.trimmingCharacters(in: .whitespaces).hasPrefix("if(") })
     XCTAssertTrue(condition.contains("tvOS"), "MTLSpatialUpscaler.mm is not built for tvOS: \(condition)")
     XCTAssertTrue(cmake.contains("\"-weak_framework MetalFX\""), "the tvOS core must weak-link MetalFX")
+  }
+
+  private static func isComment(_ line: String) -> Bool {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    return trimmed.hasPrefix("//") || trimmed.hasPrefix("/*") || trimmed.hasPrefix("*")
   }
 
   private enum TVBranch { case skipsTV, onlyTV, either }
