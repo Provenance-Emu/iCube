@@ -79,7 +79,7 @@ struct AboutView: View {
             #else
             Text(L(membershipStatus)).icubeText(.body)
             #endif
-            Text(L(SharedPlusEntitlement.restoreGuidance)).icubeText(.detail).foregroundStyle(ICubeDesign.color(.textSecondary))
+            Text(SharedPlusEntitlement.restoreGuidance).icubeText(.detail).foregroundStyle(ICubeDesign.color(.textSecondary))
           }
           .multilineTextAlignment(.center)
 
@@ -168,9 +168,9 @@ struct PlusPurchaseView: View {
       VStack(spacing: 20) {
         Text("Provenance Plus Lifetime").icubeText(.section)
         Text(status)
-        Text("One purchase unlocks Provenance, iFly and iCube.").icubeText(.body)
+        Text(PlusWording.unlocks()).icubeText(.body)
         Text("In iCube, Provenance Plus turns on Automatic Game Copying: new games on your paired devices are copied to this one while both apps are open.")
-        Text("A one-time purchase. Already have Provenance Plus from Provenance or iFly? It is recognized here when that app is on this device.")
+        Text(PlusWording.alreadyHave())
         Text("Manual library sharing and patches remain free.").foregroundStyle(.secondary)
         if !entitlement.hasPurchased {
           if let product = entitlement.product {

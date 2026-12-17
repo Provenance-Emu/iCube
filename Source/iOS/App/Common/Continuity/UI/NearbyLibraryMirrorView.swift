@@ -36,7 +36,7 @@ struct NearbyLibraryMirrorView: View {
       sections.insert(MenuSection(
         id: "plus", header: L("Provenance Plus"),
         footer: L("Your choices here are kept. Copying a game yourself from Nearby stays free."),
-        items: [SettingsRow.action("plus-get", L("Get Provenance Plus"), L("Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance, iFly and iCube."),
+        items: [SettingsRow.action("plus-get", L("Get Provenance Plus"), PlusWording.automaticCopying(),
                                    icon: "sparkles", run: { showPlus = true })]), at: 0)
     }
     var status = [SettingsRow.caption("status", statusText)]

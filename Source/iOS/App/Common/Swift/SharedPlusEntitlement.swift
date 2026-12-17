@@ -259,7 +259,7 @@ final class SharedPlusEntitlement: ObservableObject {
     return sources.isEmpty ? "Provenance Plus is not recognized on this device" : "Provenance Plus, bought in " + sources.joined(separator: " and ")
   }
 
-  nonisolated static let restoreGuidance = "One purchase unlocks Provenance, iFly and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. A purchase made in Provenance or iFly is recognized when that app is on this device. Manual library sharing and patches are free."
+  nonisolated static var restoreGuidance: String { PlusWording.restoreGuidance() }
 
   func start() {
     guard observation == nil else { return }

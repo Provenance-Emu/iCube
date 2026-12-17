@@ -5556,6 +5556,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Provenance Plus" = "Provenance Plus";
 "Get Provenance Plus" = "Get Provenance Plus";
 "Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance, iFly and iCube." = "Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance, iFly and iCube.";
+"Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance and iCube." = "Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance and iCube.";
+"One purchase unlocks Provenance, iFly and iCube." = "One purchase unlocks Provenance, iFly and iCube.";
+"One purchase unlocks Provenance and iCube." = "One purchase unlocks Provenance and iCube.";
+"One purchase unlocks Provenance, iFly and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. A purchase made in Provenance or iFly is recognized when that app is on this device. Manual library sharing and patches are free." = "One purchase unlocks Provenance, iFly and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. A purchase made in Provenance or iFly is recognized when that app is on this device. Manual library sharing and patches are free.";
+"One purchase unlocks Provenance and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. A purchase made in Provenance is recognized when that app is on this device. Manual library sharing and patches are free." = "One purchase unlocks Provenance and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. A purchase made in Provenance is recognized when that app is on this device. Manual library sharing and patches are free.";
+"A one-time purchase. Already have Provenance Plus from Provenance or iFly? It is recognized here when that app is on this device." = "A one-time purchase. Already have Provenance Plus from Provenance or iFly? It is recognized here when that app is on this device.";
+"A one-time purchase. Already have Provenance Plus from Provenance? It is recognized here when that app is on this device." = "A one-time purchase. Already have Provenance Plus from Provenance? It is recognized here when that app is on this device.";
 "Your choices here are kept. Copying a game yourself from Nearby stays free." = "Your choices here are kept. Copying a game yourself from Nearby stays free.";
 "Automatic game copying is paused until Provenance Plus is active." = "Automatic game copying is paused until Provenance Plus is active.";
 "Edits apply to identical files, including renamed copies." = "Edits apply to identical files, including renamed copies.";
