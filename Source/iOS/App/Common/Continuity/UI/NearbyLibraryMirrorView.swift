@@ -34,9 +34,9 @@ struct NearbyLibraryMirrorView: View {
       items: rows.isEmpty ? [SettingsRow.caption("no-peers", L("No paired devices yet."))] : rows)]
     if needsPlus {
       sections.insert(MenuSection(
-        id: "plus", header: L("iCube Plus"),
+        id: "plus", header: L("Provenance Plus"),
         footer: L("Your choices here are kept. Copying a game yourself from Nearby stays free."),
-        items: [SettingsRow.action("plus-get", L("Get iCube Plus"), L("Automatic game copying is part of iCube Plus."),
+        items: [SettingsRow.action("plus-get", L("Get Provenance Plus"), L("Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance, iFly and iCube."),
                                    icon: "sparkles", run: { showPlus = true })]), at: 0)
     }
     var status = [SettingsRow.caption("status", statusText)]
@@ -62,7 +62,7 @@ struct NearbyLibraryMirrorView: View {
   private var statusText: String {
     if needsPlus, !mirror.enabledPeerIDs.isEmpty {
       // A copy that was already running is allowed to finish, so keep showing it.
-      if case .copying = mirror.state {} else { return L("Automatic game copying is paused until iCube Plus is active.") }
+      if case .copying = mirror.state {} else { return L("Automatic game copying is paused until Provenance Plus is active.") }
     }
     switch mirror.state {
     case .disabled: return L("Automatic game copying is off.")

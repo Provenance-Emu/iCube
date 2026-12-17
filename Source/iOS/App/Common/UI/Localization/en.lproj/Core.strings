@@ -5553,11 +5553,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Turn Off Automatic Copying" = "Turn Off Automatic Copying";
 "Use Original Cover" = "Use Original Cover";
 "Waiting for a paired device with both apps open. Copying pauses during gameplay." = "Waiting for a paired device with both apps open. Copying pauses during gameplay.";
-"iCube Plus" = "iCube Plus";
-"Get iCube Plus" = "Get iCube Plus";
-"Automatic game copying is part of iCube Plus." = "Automatic game copying is part of iCube Plus.";
+"Provenance Plus" = "Provenance Plus";
+"Get Provenance Plus" = "Get Provenance Plus";
+"Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance, iFly and iCube." = "Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance, iFly and iCube.";
 "Your choices here are kept. Copying a game yourself from Nearby stays free." = "Your choices here are kept. Copying a game yourself from Nearby stays free.";
-"Automatic game copying is paused until iCube Plus is active." = "Automatic game copying is paused until iCube Plus is active.";
+"Automatic game copying is paused until Provenance Plus is active." = "Automatic game copying is paused until Provenance Plus is active.";
 "Edits apply to identical files, including renamed copies." = "Edits apply to identical files, including renamed copies.";
 "10 recent quick saves. Kept saves, classic slots and automatic resume stay separate." = "10 recent quick saves. Kept saves, classic slots and automatic resume stay separate.";
 "Automatic resume" = "Automatic resume";
@@ -5690,7 +5690,6 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Browse games on a network share." = "Browse games on a network share.";
 "Send games from a browser on the same Wi-Fi." = "Send games from a browser on the same Wi-Fi.";
 "Membership recognized on this device." = "Membership recognized on this device.";
-"Shared Plus Membership" = "Shared Plus Membership";
 "Connection settings unavailable" = "Connection settings unavailable";
 "This version cannot host, join or discover rooms yet. Every game in your library is listed here." = "This version cannot host, join or discover rooms yet. Every game in your library is listed here.";
 "No games in your library yet" = "No games in your library yet";

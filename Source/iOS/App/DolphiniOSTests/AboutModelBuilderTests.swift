@@ -11,11 +11,11 @@ final class AboutModelBuilderTests: XCTestCase {
   }
 
   func test_membershipRowShowsActualStatusWithoutClaimingRecognition() throws {
-    for status in ["Plus membership is not recognized on this device", "Plus recognized via Provenance"] {
+    for status in ["Provenance Plus is not recognized on this device", "Provenance Plus, bought in Provenance"] {
       let model = AboutModelBuilder.make(appVersion: "1", coreVersion: "1", open: { _ in },
                                          blog: AnyView(EmptyView()), help: AnyView(EmptyView()), resetAll: {}, membershipStatus: status)
       let row = try XCTUnwrap(model.item(id: "shared-plus-status"))
-      XCTAssertEqual(row.title, "Shared Plus Membership")
+      XCTAssertEqual(row.title, "Provenance Plus")
       XCTAssertEqual(row.description, status)
       XCTAssertEqual(row.icon, "info.circle")
     }

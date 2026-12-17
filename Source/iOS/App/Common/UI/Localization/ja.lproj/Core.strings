@@ -5570,11 +5570,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Turn Off Automatic Copying" = "自動コピーをオフにする";
 "Use Original Cover" = "元のカバーを使用";
 "Waiting for a paired device with both apps open. Copying pauses during gameplay." = "両方のアプリを開いたペアリング済みデバイスを待っています。ゲームプレイ中はコピーを一時停止します。";
-"iCube Plus" = "iCube Plus";
-"Get iCube Plus" = "iCube Plus を入手";
-"Automatic game copying is part of iCube Plus." = "ゲームの自動コピーは iCube Plus の機能です。";
+"Provenance Plus" = "Provenance Plus";
+"Get Provenance Plus" = "Provenance Plus を入手";
+"Automatic game copying is part of Provenance Plus. One purchase unlocks Provenance, iFly and iCube." = "ゲームの自動コピーは Provenance Plus の機能です。1 回の購入で Provenance、iFly、iCube のすべてが使えるようになります。";
 "Your choices here are kept. Copying a game yourself from Nearby stays free." = "ここでの設定は保持されます。「Nearby」からゲームを手動でコピーする機能は引き続き無料です。";
-"Automatic game copying is paused until iCube Plus is active." = "iCube Plus が有効になるまで、ゲームの自動コピーは一時停止されます。";
+"Automatic game copying is paused until Provenance Plus is active." = "Provenance Plus が有効になるまで、ゲームの自動コピーは一時停止されます。";
 "Edits apply to identical files, including renamed copies." = "同じ内容のファイルには、名前を変更しても編集内容が適用されます。";
 "10 recent quick saves. Kept saves, classic slots and automatic resume stay separate." = "10 recent quick saves. Kept saves, classic slots and automatic resume stay separate.";
 "Automatic resume" = "Automatic resume";
@@ -5635,7 +5635,6 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Browse games on a network share." = "ネットワーク共有のゲームを参照します。";
 "Send games from a browser on the same Wi-Fi." = "同じ Wi-Fi のブラウザからゲームを送信します。";
 "Membership recognized on this device." = "Membership recognized on this device.";
-"Shared Plus Membership" = "Shared Plus Membership";
 "Connection settings unavailable" = "接続設定は利用できません";
 "This version cannot host, join or discover rooms yet. Every game in your library is listed here." = "このバージョンではまだホスト、参加、ルーム検索ができません。ライブラリのすべてのゲームがここに表示されます。";
 "No games in your library yet" = "ライブラリにゲームがまだありません";
