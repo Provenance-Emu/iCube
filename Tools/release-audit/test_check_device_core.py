@@ -114,7 +114,7 @@ class DeviceCoreTests(unittest.TestCase):
                 self.assert_rejected('weak-imports _pipe2', platform=platform)
 
     def test_weak_metalfx_imports_are_guarded_by_design(self):
-        # tvOS weak-links MetalFX (tvOS 27.1 against a tvOS 17 floor); the core checks @available first.
+        # tvOS weak-links MetalFX (tvOS 27.2 against a tvOS 17 floor); the core checks @available first.
         self.undefined += METALFX_UNDEFINED
         for platform in ('ios', 'tvos'):
             with self.subTest(platform=platform):

@@ -445,8 +445,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setGfxEnhanceOutputResampling:(NSInteger)mode;
 
 // MetalFX spatial upscaling of the picture to the screen (Metal backend). Supported is false before
-// iOS 16 / tvOS 27.1, in the simulators and on GPUs without MetalFX; the row and the pause tile are
-// hidden there. Apple TV on tvOS 27.1 or later with a MetalFX-capable GPU shows them.
+// iOS 16 / tvOS 27.2, in the simulators and on GPUs without MetalFX; the row and the pause tile are
+// hidden there. Apple TV on tvOS 27.2 or later with a MetalFX-capable GPU shows them.
 + (BOOL)gfxMetalFXSpatialUpscaleSupported;
 + (BOOL)gfxMetalFXSpatialUpscale;
 + (void)setGfxMetalFXSpatialUpscale:(BOOL)enabled;

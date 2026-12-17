@@ -193,10 +193,10 @@ PLATFORM_NAMES = {1: "macOS", 2: "iOS", 3: "tvOS", 6: "Mac Catalyst"}
 # OS version with it. A strong link to one makes dyld refuse to start the process on an older OS,
 # before any @available check runs, so it must be LC_LOAD_WEAK_DYLIB there. MetalFX on tvOS is the
 # case that matters: the tvOS core weak-links it (Source/Core/VideoBackends/Metal/CMakeLists.txt)
-# for Apple TVs on tvOS 26 and older. Its tvOS version follows the core's @available(tvOS 27.1).
+# for Apple TVs on tvOS 26 and older. Its tvOS version follows the core's @available(tvOS 27.2).
 LATE_OS_FRAMEWORKS: dict[int, dict[str, tuple[int, int]]] = {
     2: {"/System/Library/Frameworks/MetalFX.framework/MetalFX": (16, 0)},
-    3: {"/System/Library/Frameworks/MetalFX.framework/MetalFX": (27, 1)},
+    3: {"/System/Library/Frameworks/MetalFX.framework/MetalFX": (27, 2)},
 }
 
 

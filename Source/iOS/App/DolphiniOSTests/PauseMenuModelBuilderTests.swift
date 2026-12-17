@@ -73,7 +73,7 @@ final class PauseMenuModelBuilderTests: XCTestCase {
     XCTAssertEqual(scales.map(\.1), [1, 2, 3, 4, 6].map { AnyHashable($0) })
   }
 
-  /// Apple TV draws `primaryLayout` (TVPauseGridView). With MetalFX supported (tvOS 27.1+ on a capable GPU) the MetalFX
+  /// Apple TV draws `primaryLayout` (TVPauseGridView). With MetalFX supported (tvOS 27.2+ on a capable GPU) the MetalFX
   /// tile must be on that grid, right after Upscaling; it went missing on Apple TV more than once.
   func test_metalFXTile_isOnTheTVPauseGrid_whenSupported() {
     let unsupported = PauseMenuModelBuilder.primaryLayout(

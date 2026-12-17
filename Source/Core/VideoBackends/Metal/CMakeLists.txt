@@ -57,11 +57,11 @@ target_compile_options(videometal PRIVATE -fno-objc-arc)
 #
 # iOS: MetalFX is iOS 16+, below our iOS 17 floor, so a plain link is safe.
 #
-# tvOS: Apple TV gained MetalFX in tvOS 27 (iFly's flycast core gates it at tvOS 27.1), far above our
+# tvOS: Apple TV gained MetalFX in tvOS 27.2 (the SDK declares MTLFXSpatialScalerDescriptor at tvOS 27.2), far above our
 # tvOS 17 floor, and Apple TVs on tvOS 26 must still launch. So on tvOS:
 #  - the framework is WEAK linked, so PVlibDolphin gets LC_LOAD_WEAK_DYLIB and dyld starts the app
 #    when MetalFX.framework is missing (its symbols are then null instead of a launch crash);
-#  - every MetalFX call in MTLSpatialUpscaler.mm is behind @available(tvOS 27.1), because older
+#  - every MetalFX call in MTLSpatialUpscaler.mm is behind @available(tvOS 27.2), because older
 #    tvOS builds can carry a MetalFX that isn't supported there (iFly's IFLY-8: an Apple TV HD on
 #    26.6.1 hung inside MetalFX);
 #  - MTLSpatialUpscaler.mm is compiled with -fno-autolink. With clang modules on, its

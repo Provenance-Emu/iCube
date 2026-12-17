@@ -22,13 +22,13 @@ SpatialUpscaler::SpatialUpscaler() = default;
 SpatialUpscaler::~SpatialUpscaler() = default;
 
 // Every use of a MetalFX class or protocol below is inside one of these checks. On tvOS MetalFX is
-// weak linked (CMakeLists.txt): before tvOS 27.1 the framework may be missing, so its classes are
+// weak linked (CMakeLists.txt): before tvOS 27.2 the framework may be missing, so its classes are
 // null, or present but unsupported (an Apple TV HD on tvOS 26.6.1 hung inside it in iFly, IFLY-8).
 // The check keeps the core from touching it there. Keep the versions in step with
 // DOLConfigBridge.gfxMetalFXSpatialUpscaleSupported, which decides whether the setting is shown.
 bool SpatialUpscaler::IsSupported()
 {
-  if (@available(iOS 16.0, tvOS 27.1, *))
+  if (@available(iOS 16.0, tvOS 27.2, *))
     return [MTLFXSpatialScalerDescriptor supportsDevice:g_device];
   return false;
 }
@@ -54,9 +54,9 @@ bool SpatialUpscaler::EnsureResources(const AbstractTexture* source, u32 in_widt
   m_output.reset();
   m_failed = true;
 
-  // Not reached before tvOS 27.1 (IsSupported() is false there and no upscaler is made); the check
+  // Not reached before tvOS 27.2 (IsSupported() is false there and no upscaler is made); the check
   // is what lets the compiler see every MetalFX use below as guarded.
-  if (@available(iOS 16.0, tvOS 27.1, *))
+  if (@available(iOS 16.0, tvOS 27.2, *))
   {
     @autoreleasepool
     {
@@ -148,7 +148,7 @@ const AbstractTexture* SpatialUpscaler::Upscale(const AbstractTexture* source,
   if (!EnsureResources(source, in_width, in_height, out_width, out_height))
     return nullptr;
 
-  if (@available(iOS 16.0, tvOS 27.1, *))
+  if (@available(iOS 16.0, tvOS 27.2, *))
   {
     @autoreleasepool
     {

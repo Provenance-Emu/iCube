@@ -29,7 +29,7 @@ present it as a power saver or a cheaper alternative to a higher internal resolu
   - The app looks the class up at runtime instead of linking MetalFX.
 - Built for iOS and tvOS devices (tvOS since December 2026):
   - Neither simulator SDK has `MetalFX.framework`.
-  - tvOS gained MetalFX in tvOS 27 (iCube and iFly gate it at tvOS 27.1). The tvOS core weak-links
+  - tvOS gained MetalFX in tvOS 27.2 (the SDK declares it there; iCube gates it at tvOS 27.2). The tvOS core weak-links
     it and checks `@available` before every use, so Apple TVs on older tvOS still launch and never
     touch it. `Tools/release-audit/check_device_core.py` and `check_embedded_frameworks.py` fail CI
     if MetalFX is loaded strongly on tvOS.

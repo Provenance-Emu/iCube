@@ -206,7 +206,7 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         self._tmp.cleanup()
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
-        self.assertEqual(cef.check_app(self.tv_app(metalfx_weak=False, minos=0x1B0100).app), [])
+        self.assertEqual(cef.check_app(self.tv_app(metalfx_weak=False, minos=0x1B0200).app), [])
 
     def test_universal_binaries_check_every_slice(self):
         b = BundleBuilder(self.root)

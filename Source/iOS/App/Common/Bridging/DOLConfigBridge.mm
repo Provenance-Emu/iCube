@@ -1817,12 +1817,12 @@ static bool HasCurrentRunLayer()
   // The core (PVlibDolphin) links MetalFX on iOS and tvOS devices, weakly on tvOS; the app doesn't
   // link it, so look the class up by name. The class is there only where the core loaded MetalFX,
   // so the simulators (no MetalFX in their SDKs, so no MetalFX in their core) answer NO.
-  // tvOS: MetalFX needs tvOS 27.1. Older tvOS can still carry a MetalFX that isn't supported there
+  // tvOS: MetalFX needs tvOS 27.2. Older tvOS can still carry a MetalFX that isn't supported there
   // (iFly IFLY-8: an Apple TV HD on 26.6.1 hung inside it), so the version check comes first and
   // the class lookup alone isn't trusted. Keep the versions in step with
   // Metal::SpatialUpscaler::IsSupported (Source/Core/VideoBackends/Metal/MTLSpatialUpscaler.mm).
   static BOOL supported = [] {
-    if (@available(iOS 16.0, tvOS 27.1, *))
+    if (@available(iOS 16.0, tvOS 27.2, *))
     {
       Class descriptor = NSClassFromString(@"MTLFXSpatialScalerDescriptor");
       SEL selector = NSSelectorFromString(@"supportsDevice:");

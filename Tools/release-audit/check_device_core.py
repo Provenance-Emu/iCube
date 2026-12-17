@@ -76,7 +76,7 @@ ARCHIVE_PLATFORMS = {
 # address 0. Sentry ICUBE-15P was curl's configure finding pipe2() in the 27 SDK, on iOS 17.
 ALLOWED_WEAK_IMPORTS = {'__availability_version_check'}
 # Frameworks the core weak-links on purpose, with every use behind @available, so each of their
-# imports is weak. MetalFX: tvOS 27.1, far above the tvOS 17 floor
+# imports is weak. MetalFX: tvOS 27.2, far above the tvOS 17 floor
 # (Source/Core/VideoBackends/Metal/CMakeLists.txt, MTLSpatialUpscaler.mm).
 WEAK_LINKED_FRAMEWORKS = {'MetalFX'}
 
@@ -91,7 +91,7 @@ METALFX_FRAMEWORK = '/System/Library/Frameworks/MetalFX.framework/MetalFX'
 # Archive platform -> the load commands the core may use for MetalFX. The device cores of both
 # platforms must link it: without it the MetalFX Upscaling setting disappears (it went missing on
 # Apple TV more than once). iOS's floor (17) is above MetalFX's (16), so a plain link is fine there.
-# tvOS's floor (17) is far below MetalFX's (27.1): a strong link makes dyld refuse to start the app
+# tvOS's floor (17) is far below MetalFX's (27.2): a strong link makes dyld refuse to start the app
 # on an older Apple TV, so it must be weak. The Mac Catalyst core doesn't build MetalFX in.
 METALFX_LOADS = {'ios': {'LC_LOAD_DYLIB', 'LC_LOAD_WEAK_DYLIB'}, 'tvos': {'LC_LOAD_WEAK_DYLIB'}}
 DYLIB_LOAD = re.compile(r'^\s*cmd (LC_(?:LOAD|LOAD_WEAK|LAZY_LOAD|LOAD_UPWARD|REEXPORT)_DYLIB)\s*$\n'

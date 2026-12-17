@@ -47,7 +47,7 @@ final class GraphicsEnhancementsModelBuilderTests: XCTestCase {
     XCTAssertEqual(m.sections[0].items.map(\.id), ["efb-scale", "metalfx-upscale"])
   }
 
-  /// Apple TV runs MetalFX from tvOS 27.1, and the row went missing there more than once. The builder has no platform
+  /// Apple TV runs MetalFX from tvOS 27.2, and the row went missing there more than once. The builder has no platform
   /// switch: on tvOS the row is built exactly as here whenever the bridge reports support.
   func test_metalFXRow_isBuiltForAppleTV_whenSupported() {
     let m = model(state { $0.metalFXSupported = true
@@ -87,7 +87,7 @@ final class GraphicsEnhancementsModelBuilderTests: XCTestCase {
     let supported = try XCTUnwrap(bridge.range(of: "+ (BOOL)gfxMetalFXSpatialUpscaleSupported"))
     let body = bridge[supported.upperBound...].prefix(1500)
     XCTAssertNotNil(body.range(of: #"@available\([^)]*tvOS 27\.1"#, options: .regularExpression),
-                    "gfxMetalFXSpatialUpscaleSupported must gate tvOS on @available(tvOS 27.1)")
+                    "gfxMetalFXSpatialUpscaleSupported must gate tvOS on @available(tvOS 27.2)")
 
     // The core builds the upscaler for tvOS devices and weak-links MetalFX there.
     let cmake = try String(contentsOf: repo.appendingPathComponent("Source/Core/VideoBackends/Metal/CMakeLists.txt"), encoding: .utf8)

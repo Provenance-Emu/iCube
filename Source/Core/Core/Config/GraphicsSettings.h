@@ -208,7 +208,7 @@ extern const Info<bool> GFX_ASYNC_PRESENT;
 // 1 = ForceSync (block on GPU completion for exact same-frame values). Game-INI overridable.
 extern const Info<int> GFX_BBOX_SYNC_MODE;
 // iCube: upscale the XFB to the screen with MetalFX's spatial scaler (Metal backend, iOS devices and
-// Apple TVs on tvOS 27.1+ that support MetalFX) whenever the internal picture is smaller than the
+// Apple TVs on tvOS 27.2+ that support MetalFX) whenever the internal picture is smaller than the
 // screen's. Off by default.
 extern const Info<bool> GFX_MTL_METALFX_SPATIAL_UPSCALE;
 extern const Info<bool> GFX_HACK_FAST_MATH;
