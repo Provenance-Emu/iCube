@@ -73,6 +73,21 @@ final class PauseMenuModelBuilderTests: XCTestCase {
     XCTAssertEqual(scales.map(\.1), [1, 2, 3, 4, 6].map { AnyHashable($0) })
   }
 
+  /// Apple TV draws `primaryLayout` (TVPauseGridView). With MetalFX supported (tvOS 27.1+ on a capable GPU) the MetalFX
+  /// tile must be on that grid, right after Upscaling; it went missing on Apple TV more than once.
+  func test_metalFXTile_isOnTheTVPauseGrid_whenSupported() {
+    let unsupported = PauseMenuModelBuilder.primaryLayout(
+      PauseMenuModelBuilder.make(state: state(), bindings: bindings(), actions: actions()))
+    XCTAssertNil(unsupported.item(id: "metalfx"))
+
+    let grid = PauseMenuModelBuilder.primaryLayout(
+      PauseMenuModelBuilder.make(state: state(metalFX: true), bindings: bindings(), actions: actions()))
+    XCTAssertEqual(grid.section(containing: "metalfx")?.id, "options")
+    let options = grid.sections.first { $0.id == "options" }?.items.map(\.id) ?? []
+    XCTAssertEqual(options.firstIndex(of: "metalfx"), options.firstIndex(of: "upscaling").map { $0 + 1 })
+    guard case .toggle? = grid.item(id: "metalfx")?.role else { return XCTFail("the MetalFX tile is not a toggle") }
+  }
+
   /// A value a settings leaf set off the tile ladder (volume 80, scale 5x) is listed in place, so one press
   /// steps to the next option instead of jumping to 0 % / Native.
   func test_offLadderValues_areListedInPlace_soOnePressSteps() {

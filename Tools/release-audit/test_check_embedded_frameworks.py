@@ -20,13 +20,14 @@ ARM64 = (0x0100000C, 0)
 ARM64E = (0x0100000C, 2)
 X86_64 = (0x01000007, 3)
 PLATFORM_MACOS, PLATFORM_IOS, PLATFORM_CATALYST, PLATFORM_IOS_SIMULATOR = 1, 2, 6, 7
+PLATFORM_TVOS = 3
 
 
 def macho(dylibs=(), weak=(), rpaths=(), arch=ARM64, platform=None, filetype=cef.MH_DYLIB,
-          platforms=(), legacy=()) -> bytes:
+          platforms=(), legacy=(), minos=0x110000) -> bytes:
     commands = []
     for value in ([platform] if platform is not None else []) + list(platforms):
-        commands.append(struct.pack("<IIIIII", cef.LC_BUILD_VERSION, 24, value, 0x110000, 0x110000, 0))
+        commands.append(struct.pack("<IIIIII", cef.LC_BUILD_VERSION, 24, value, minos, 0x110000, 0))
     for cmd in legacy:
         commands.append(struct.pack("<IIII", cmd, 16, 0x0C0000, 0x0C0000))
     for name, cmd in [(d, cef.LC_LOAD_DYLIB) for d in dylibs] + [(d, cef.LC_LOAD_WEAK_DYLIB) for d in weak]:
@@ -66,6 +67,8 @@ def fat(*slices: bytes) -> bytes:
 
 
 SWIFT = "@rpath/libswiftCore.dylib"
+METALFX = "/System/Library/Frameworks/MetalFX.framework/MetalFX"
+CORE = "@rpath/PVlibDolphin-tvos.framework/PVlibDolphin-tvos"
 SYSTEM = "/System/Library/Frameworks/WidgetKit.framework/WidgetKit"
 LAYOUT = "@rpath/PVWidgetsLayout.framework/PVWidgetsLayout"
 UI = "@rpath/PVWidgetsUI.framework/PVWidgetsUI"
@@ -176,6 +179,34 @@ class CheckEmbeddedFrameworksTests(unittest.TestCase):
         b = BundleBuilder(self.root)
         b.main(macho(dylibs=[SWIFT, SYSTEM, "/usr/lib/libSystem.B.dylib"], weak=[LAYOUT]))
         self.assertEqual(cef.check_app(b.app), [])
+
+    def tv_app(self, metalfx_weak: bool, platform=PLATFORM_TVOS, minos=0x110000) -> BundleBuilder:
+        """An app whose embedded core links MetalFX, as iCube's tvOS app embeds PVlibDolphin."""
+        b = BundleBuilder(self.root)
+        b.main(macho(dylibs=[SWIFT, CORE], rpaths=["@executable_path/Frameworks"], platform=platform, minos=minos))
+        core = macho(dylibs=[] if metalfx_weak else [METALFX], weak=[METALFX] if metalfx_weak else [],
+                     platform=platform, minos=minos)
+        b.framework(b.frameworks_dir(b.app), "PVlibDolphin-tvos", core)
+        return b
+
+    def test_tvos_core_must_weak_link_metalfx_below_tvos_27(self):
+        # A strong MetalFX link makes dyld refuse to start iCube on an Apple TV before tvOS 27.
+        problems = cef.check_app(self.tv_app(metalfx_weak=False).app)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("PVlibDolphin-tvos", problems[0])
+        self.assertIn("MetalFX", problems[0])
+        self.assertIn("tvOS 17.0", problems[0])
+
+    def test_tvos_core_weak_linking_metalfx_passes(self):
+        self.assertEqual(cef.check_app(self.tv_app(metalfx_weak=True).app), [])
+
+    def test_strong_metalfx_is_fine_where_the_floor_already_has_it(self):
+        # iOS 17 floor, MetalFX since iOS 16; and a tvOS app whose floor is past MetalFX's.
+        self.assertEqual(cef.check_app(self.tv_app(metalfx_weak=False, platform=PLATFORM_IOS).app), [])
+        self._tmp.cleanup()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.assertEqual(cef.check_app(self.tv_app(metalfx_weak=False, minos=0x1B0100).app), [])
 
     def test_universal_binaries_check_every_slice(self):
         b = BundleBuilder(self.root)

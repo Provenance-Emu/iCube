@@ -8,6 +8,10 @@ shows up days later as a MetricKit report. This check reads the Mach-O load comm
 executable in the bundle and resolves each @rpath, @executable_path and @loader_path library
 the way dyld does, separately for the app and for each extension process.
 
+It also fails a strong link to an OS framework younger than the app's minimum OS
+(LATE_OS_FRAMEWORKS): dyld refuses to start the process on an older OS just the same. The case
+that matters is MetalFX in the tvOS core, which Apple TVs before tvOS 27 don't have.
+
     python3 check_embedded_frameworks.py path/to/App.app      (or path/to/App.xcarchive)
 
 Pure Python, so it runs on any machine and needs neither otool nor Xcode.
@@ -57,6 +61,13 @@ class Image:
     rpaths: list[str] = field(default_factory=list)
     # Every platform the slice declares (a zippered library declares macOS and Catalyst).
     platforms: frozenset[int] = frozenset()
+    # Its minimum OS per declared platform, as (major, minor).
+    min_os: dict[int, tuple[int, int]] = field(default_factory=dict)
+
+
+def _version(packed: int) -> tuple[int, int]:
+    """A Mach-O xxxx.yy.zz version as (major, minor)."""
+    return packed >> 16, (packed >> 8) & 0xFF
 
 
 def _cstring(data: bytes, start: int, end: int) -> str:
@@ -101,10 +112,11 @@ def _parse_thin(data: bytes, offset: int, size: int) -> tuple[Arch, Image] | Non
         elif cmd == LC_BUILD_VERSION:
             if cmdsize < 24:
                 raise ValueError("corrupt LC_BUILD_VERSION")
-            platform, _, _, ntools = struct.unpack_from("<IIII", data, cursor + 8)
+            platform, minos, _, ntools = struct.unpack_from("<IIII", data, cursor + 8)
             if 24 + 8 * ntools > cmdsize:
                 raise ValueError("LC_BUILD_VERSION tools run past the command")
             platforms.add(platform)
+            image.min_os[platform] = _version(minos)
         elif cmd in LEGACY_PLATFORMS:
             if cmdsize != 16:
                 raise ValueError("corrupt version-min command")
@@ -112,6 +124,7 @@ def _parse_thin(data: bytes, offset: int, size: int) -> tuple[Arch, Image] | Non
             if cputype & 0xFFFFFF == CPU_TYPE_X86:
                 platform = LEGACY_SIMULATORS.get(platform, platform)
             legacy.add(platform)
+            image.min_os.setdefault(platform, _version(struct.unpack_from("<I", data, cursor + 8)[0]))
         cursor = command_end
     image.platforms = frozenset(platforms or legacy)
     return (cputype, cpusubtype & ~CPU_SUBTYPE_MASK & 0xFFFFFFFF), image
@@ -173,6 +186,30 @@ def bundle_executable(bundle: Path) -> Path:
             with plist.open("rb") as handle:
                 return exe_dir / plistlib.load(handle)["CFBundleExecutable"]
     raise FileNotFoundError(f"no Info.plist in {bundle}")
+
+
+PLATFORM_NAMES = {1: "macOS", 2: "iOS", 3: "tvOS", 6: "Mac Catalyst"}
+# OS frameworks younger than some OS the app still supports: platform -> install name -> the first
+# OS version with it. A strong link to one makes dyld refuse to start the process on an older OS,
+# before any @available check runs, so it must be LC_LOAD_WEAK_DYLIB there. MetalFX on tvOS is the
+# case that matters: the tvOS core weak-links it (Source/Core/VideoBackends/Metal/CMakeLists.txt)
+# for Apple TVs on tvOS 26 and older. Its tvOS version follows the core's @available(tvOS 27.1).
+LATE_OS_FRAMEWORKS: dict[int, dict[str, tuple[int, int]]] = {
+    2: {"/System/Library/Frameworks/MetalFX.framework/MetalFX": (16, 0)},
+    3: {"/System/Library/Frameworks/MetalFX.framework/MetalFX": (27, 1)},
+}
+
+
+def strong_late_os_framework(name: str, process: Image) -> str | None:
+    """Why a strong link to the OS library `name` stops `process` launching on an OS it supports."""
+    for platform in sorted(process.platforms):
+        first = LATE_OS_FRAMEWORKS.get(platform, {}).get(name)
+        floor = process.min_os.get(platform)
+        if first and floor and floor < first:
+            os_name = PLATFORM_NAMES.get(platform, f"platform {platform}")
+            return (f"{os_name} {first[0]}.{first[1]} first ships it, but the app supports "
+                    f"{os_name} {floor[0]}.{floor[1]}: weak-link it (-weak_framework)")
+    return None
 
 
 def is_os_library(install_name: str) -> bool:
@@ -271,6 +308,9 @@ class Resolver:
             children: list[list[tuple[Path, Image]]] = []
             for name, weak in image.dylibs:
                 if is_os_library(name):
+                    late = None if weak else strong_late_os_framework(name, root)
+                    if late:
+                        problems.append(f"{self._rel(current)} ({arch_name(arch)}) links {name} strongly; {late}")
                     continue
                 shared = name.startswith("@rpath/")
                 if shared and name in loaded:
