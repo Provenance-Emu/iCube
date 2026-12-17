@@ -11,6 +11,12 @@ enum ModBrowser {
   /// Where the browser's catalogue comes from; shown on every screen.
   static let attribution = "Mods are provided by GameBanana. iCube does not host or modify them."
 
+  /// GameBanana's own report form for a mod (the "Report" link on every mod page), so a person can
+  /// flag an objectionable, broken or infringing mod to its moderators (App Review guideline 4.7.1).
+  static func reportURL(forModID id: Int) -> URL? {
+    URL(string: "https://gamebanana.com/support/add?s=Mod.\(id)")
+  }
+
   /// A download above this size asks the user to confirm first.
   static let largeDownloadBytes: Int64 = 500 * 1024 * 1024
 

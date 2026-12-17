@@ -49,6 +49,7 @@ private struct HomebrewDetailContent: View {
       aboutSection
       factsSection
       linksSection
+      reportSection
       Section { HomebrewAttribution() }
       TVStorageNoteSection()
     }
@@ -199,6 +200,31 @@ private struct HomebrewDetailContent: View {
       Section(L("Links")) {
         ForEach(title.links, id: \.self) { linkRow($0.label, $0.url) }
       }
+    }
+  }
+
+  /// Lets a person flag a title for review (App Review guideline 4.7.1).
+  @ViewBuilder
+  private var reportSection: some View {
+    Section {
+      #if os(tvOS)
+      // No mail on tvOS: show the address to write to from another device.
+      VStack(alignment: .leading, spacing: 2) {
+        Text(L("Report This Title"))
+        Text(String(format: L("To report this title, email %@ from another device."), HomebrewBrowser.reportAddress))
+          .icubeText(.detail).foregroundColor(ICubeDesign.color(.textSecondary))
+      }
+      #else
+      if let url = HomebrewBrowser.reportURL(for: title) {
+        Button {
+          openURL(url)
+        } label: {
+          Label(L("Report This Title"), systemImage: "flag")
+        }
+      }
+      #endif
+    } footer: {
+      Text(L("Tell us if this title is offensive, broken or uses someone else's work without permission."))
     }
   }
 
