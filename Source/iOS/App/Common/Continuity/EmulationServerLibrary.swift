@@ -331,7 +331,9 @@ actor EmulationServerLibrary {
     try Task.checkCancellation()
     if response.status == 401 || response.status == 403 { throw ServerError.accessDenied }
     if response.status == 304, let cached { return cached.read }
-    guard response.status == 200, let body = Gzip.inflatedIfCompressed(response.body),
+    // A plain body is held to the same bound as an inflated one; a larger one falls back to paging.
+    guard response.status == 200, response.body.count <= Gzip.maximumInflatedSize,
+          let body = Gzip.inflatedIfCompressed(response.body),
           let snapshot = try? JSONDecoder().decode(Snapshot.self, from: body),
           // A snapshot of another library, or of more than games, is not kept or shown.
           snapshot.libraryId == nil || snapshot.libraryId == library,

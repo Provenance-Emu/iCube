@@ -518,17 +518,25 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
   /// Notes the bytes a transfer has written, unless another transfer has replaced it after a handoff or a restart.
   private func updateWritten(_ bytes: Int64, id: String, by task: URLSessionDownloadTask) -> Bool {
     lock.withLock {
-      guard tasks[id] == nil || tasks[id] === task else { return false }
+      guard ownsRecord(task, id: id) else { return false }
       written[id] = bytes
       return true
     }
+  }
+
+  /// Whether `task` still speaks for the record. A task that a handoff replaced stays in `handedOff` until its own
+  /// completion, so its late callbacks are refused even after its replacement has finished and left `tasks`.
+  /// Call with `lock` held.
+  private func ownsRecord(_ task: URLSessionTask, id: String) -> Bool {
+    if let current = tasks[id] { return current === task }
+    return !handedOff.contains(ObjectIdentifier(task))
   }
 
   /// The file at `location` is deleted when this returns, so it is judged and moved here.
   func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
     guard let id = downloadTask.taskDescription, let record = journal.record(id: id) else { return }
     // A transfer that another one has replaced, after a handoff or a restart, must not overwrite its file.
-    guard lock.withLock({ tasks[id] == nil || tasks[id] === downloadTask }) else { return }
+    guard lock.withLock({ ownsRecord(downloadTask, id: id) }) else { return }
     let size = (try? location.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
     let response = downloadTask.response as? HTTPURLResponse
     if let failure = BackgroundDownloadPolicy.judgeFinishedFile(
