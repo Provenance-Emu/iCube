@@ -47,13 +47,24 @@ typedef NS_ENUM(NSInteger, DOLJitType) {
 {
   if (self = [super init])
   {
-#if TARGET_OS_SIMULATOR
+#if TARGET_OS_SIMULATOR || TARGET_OS_MACCATALYST
     _jitType = DOLJitTypeUnrestricted;
 #else
     _jitType = DOLJitTypeDebugger;
 #endif
 
     self.acquiredJit = false;
+
+#if TARGET_OS_MACCATALYST
+    // macOS needs no debugger: a process may make its own executable memory, and under the
+    // hardened runtime (every App Store / TestFlight Mac build) the code-signing entitlements
+    // decide. No TXM on a Mac, so an acquired JIT boots on the dual-mapped LuckNoTXM path on
+    // macOS 26 and the mprotect path before it.
+    NSString* macReason = nil;
+    self.jitSupported = [self checkIfMacProcessCanJit:&macReason];
+    self.acquisitionError = macReason;
+    self.deviceHasTxm = false;
+#else
 
     // JIT is supported iff the process is debuggable (carries get-task-allow): that
     // is the universal precondition for enabling JIT on iOS. Determined at runtime
@@ -76,6 +87,7 @@ typedef NS_ENUM(NSInteger, DOLJitType) {
       // This is technically untrue on some devices, but it only matters on iOS 26 or above.
       self.deviceHasTxm = false;
     }
+#endif
   }
 
   return self;

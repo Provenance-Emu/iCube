@@ -39,13 +39,21 @@ let projectBase: SettingsDictionary = [
 // outranks the [config=...] conditionals in BundleIdentifier.xcconfig.
 let dfEnt = "DolphiniOS/DolphiniOS.entitlements"
 let appStoreEnt = "DolphiniOS/iCube AppStore.entitlements"
+// The App Store entitlements plus the two hardened-runtime JIT keys. Mac only: the iOS
+// store binary keeps the file above. Dolphin dual-maps its JIT region on macOS 26
+// (LuckNoTXM), which needs allow-unsigned-executable-memory; allow-jit alone is killed
+// on the first call into the region (iFly measured this, 2026-11-15).
+let appStoreCatalystEnt = "DolphiniOS/iCube AppStore-macCatalyst.entitlements"
 
 func appCfg(_ name: String, debug: Bool, bundleId: String, entitlements: String) -> Configuration {
     let xc: Path = "Project/Config/Presets/\(name).xcconfig"
-    let settings: SettingsDictionary = [
+    var settings: SettingsDictionary = [
         "PRODUCT_BUNDLE_IDENTIFIER": .string(bundleId),
         "CODE_SIGN_ENTITLEMENTS": .string(entitlements),
     ]
+    if entitlements == appStoreEnt {
+        settings["CODE_SIGN_ENTITLEMENTS[sdk=macosx*]"] = .string(appStoreCatalystEnt)
+    }
     return debug
         ? .debug(name: .configuration(name), settings: settings, xcconfig: xc)
         : .release(name: .configuration(name), settings: settings, xcconfig: xc)
