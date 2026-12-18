@@ -486,6 +486,7 @@ struct NearbyPeerLibraryView: View {
     if loadedRequest != request {
       entries = []
       hasCatalog = false
+      NearbyLibrariesModel.shared.clearCatalogPlatforms(peerID: peer.id)
     }
     loadedRequest = request
     await controller.load(peer: peer)

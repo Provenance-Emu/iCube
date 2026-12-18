@@ -227,6 +227,11 @@ final class NearbyLibrariesModel: ObservableObject {
     if catalogPlatforms[peerID] != platforms { catalogPlatforms[peerID] = platforms }
   }
 
+  /// A fresh read of a library starts with no platform pills, so none from an earlier visit stay if it fails.
+  func clearCatalogPlatforms(peerID: String) {
+    if catalogPlatforms[peerID] != nil { catalogPlatforms[peerID] = nil }
+  }
+
   func peer(withID id: String) -> Peer? {
     peers.first { $0.id == id }
   }
