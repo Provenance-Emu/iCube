@@ -401,6 +401,8 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
       cancelledInHandoff.remove(id)
       guard let background = self.session else { return id }
       // In front, the ordinary session is used: much faster, and handed to the background session later.
+      // The trade-off: its task dies with the process, so a crash or jetsam while in front loses the bytes so
+      // far (only cancelling a task yields resume data). Leaving the app, the common case, keeps them.
       let session = isInForeground ? foregroundSessionLocked() : background
       let task: URLSessionDownloadTask
       if step == .resume, let data = journal.resumeData(id: id) {
