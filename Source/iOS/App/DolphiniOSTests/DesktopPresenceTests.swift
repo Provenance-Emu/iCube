@@ -103,7 +103,7 @@ final class DesktopPresenceTests: XCTestCase {
   func testRecentGamesAreCappedAndListEachGameIDOnce() {
     var library: [(gameID: String, title: String)] = [(gameID: "G0", title: "Disc 1"), (gameID: "G0", title: "Disc 2")]
     var lastPlayed: [String: Date] = ["G0": now]
-    for index in 1...20 {
+    for index in 1 ... 20 {
       library.append((gameID: "G\(index)", title: "Game \(index)"))
       lastPlayed["G\(index)"] = now.addingTimeInterval(TimeInterval(-index))
     }

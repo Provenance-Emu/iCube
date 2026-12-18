@@ -8,7 +8,6 @@ import XCTest
 @testable import iCube
 
 final class CloseBehaviorTests: XCTestCase {
-
   private var defaults: UserDefaults!
   private let suite = "CloseBehaviorTests"
 

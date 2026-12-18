@@ -62,7 +62,6 @@ public enum DockIconPolicy: Equatable, Sendable {
 
 /// The rules. Free of UIKit and AppKit so they are tested on every platform.
 public enum CloseBehavior {
-
   /// Decides what happens after the last window closed.
   ///
   /// - Parameters:
