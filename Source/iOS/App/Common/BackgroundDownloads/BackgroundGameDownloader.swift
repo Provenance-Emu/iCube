@@ -52,6 +52,8 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   private var foregroundIDs = Set<String>()
   /// Foreground transfers stopped to move to the background session: their cancellation is not a failure.
   private var handingOff = Set<ObjectIdentifier>()
+  /// Records the caller cancelled while their transfer was moving: the move must not start them again.
+  private var cancelledInHandoff = Set<String>()
   /// Keeps iCube running while foreground transfers move to the background session.
   private var handoffAssertion = UIBackgroundTaskIdentifier.invalid
   private var tasks: [String: URLSessionDownloadTask] = [:]
@@ -223,6 +225,7 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   private func continueInBackground(id: String, from old: URLSessionDownloadTask, resumeData: Data?, request: URLRequest?) {
     lock.withLock {
       foregroundIDs.remove(id)
+      guard cancelledInHandoff.remove(id) == nil else { return }
       guard let session, journal.record(id: id)?.state == .running,
             tasks[id] == nil || tasks[id] === old else { return }
       let task: URLSessionDownloadTask
@@ -333,6 +336,7 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
         arrivedFileExists: manager.fileExists(atPath: journal.arrivedFile(id: id).path),
         resumeDataExists: manager.fileExists(atPath: journal.resumeDataFile(id: id).path))
       if step == .adopt || step == .attach { return id }
+      cancelledInHandoff.remove(id)
       guard let background = self.session else { return id }
       // In front, the ordinary session is used: much faster, and handed to the background session later.
       let session = isInForeground ? foregroundSessionLocked() : background
@@ -381,7 +385,15 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   }
 
   private func cancel(_ ids: [String]) {
-    let running = lock.withLock { ids.compactMap { id in tasks[id].map { (id, $0) } } }
+    let running = lock.withLock {
+      ids.compactMap { id -> (String, URLSessionDownloadTask)? in
+        guard let task = tasks[id] else { return nil }
+        // A transfer that is moving to the background session stops here: its cancellation is reported
+        // as one, and the move does not start it again.
+        if handingOff.remove(ObjectIdentifier(task)) != nil { cancelledInHandoff.insert(id) }
+        return (id, task)
+      }
+    }
     for (id, task) in running {
       task.cancel(byProducingResumeData: { [journal] data in
         if let data, journal.record(id: id) != nil { journal.setResumeData(data, id: id) }

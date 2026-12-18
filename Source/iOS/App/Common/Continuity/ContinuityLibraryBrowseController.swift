@@ -29,6 +29,9 @@ final class ContinuityLibraryBrowseController: ObservableObject {
   @Published private(set) var serverGameTotal: Int?
   /// Every server game read so far, by name. It keeps growing while a copy runs, when `phase` is not browsing.
   @Published private(set) var serverEntries: [ContinuityLibraryEntry] = []
+  /// Why the rest of the catalog could not be read while a copy held the status line; the games read so far
+  /// stay listed, and loading again reads the rest.
+  @Published private(set) var serverCatalogFailure: String?
   /// Verified primary file registered by the last successful copy, including
   /// a matching file already on disk. Cleared before the next operation.
   private(set) var copiedFileURLs: [URL] = []
@@ -116,9 +119,16 @@ final class ContinuityLibraryBrowseController: ObservableObject {
         showServerPage(page)
         guard page.hasMore else { return }
       } catch {
-        guard !Task.isCancelled, serverLibrary === library, isShowingCatalog else { return }
-        // The games read so far stay on screen under the failure and its Try Again.
-        showServerFailure(error, from: library)
+        guard !Task.isCancelled, serverLibrary === library else { return }
+        if isShowingCatalog {
+          // The games read so far stay on screen under the failure and its Try Again.
+          showServerFailure(error, from: library)
+        } else {
+          // A copy keeps its status line, so the failure shows beside the list instead.
+          serverCatalogFailure = library.isAccessDenied(error)
+            ? L("The server denied access. Check your access token and library permissions.")
+            : error.localizedDescription
+        }
         return
       }
     }
@@ -149,6 +159,7 @@ final class ContinuityLibraryBrowseController: ObservableObject {
     serverEntryKeys.removeAll()
     isPreloadingServerGames = false
     serverGameTotal = nil
+    serverCatalogFailure = nil
   }
 
   private func showServerPage(_ page: RemoteCatalogPage) {

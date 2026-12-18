@@ -146,6 +146,12 @@ struct NearbyPeerLibraryView: View {
       if hasCatalog, !needsServerAccess, loadedRequest == catalogRequest {
         if controller.isPreloadingServerGames {
           preloadProgress
+        } else if let failure = controller.serverCatalogFailure {
+          HStack {
+            Text(failure).foregroundStyle(.secondary)
+            Button(L("Try Again"), systemImage: "arrow.clockwise") { Task { await load() } }
+              .disabled(isCopying)
+          }
         }
         if visibleEntries.isEmpty, !entries.isEmpty {
           Text(query.isEmpty
