@@ -275,6 +275,8 @@ actor EmulationServerLibrary {
   private static let snapshotRoute = "browse/snapshot"
 
   private struct Snapshot: Decodable {
+    let libraryId: String?
+    let category: String?
     let items: [Row]
     let systemCounts: [Page<Row>.SystemCount]?
   }
@@ -330,7 +332,10 @@ actor EmulationServerLibrary {
     if response.status == 401 || response.status == 403 { throw ServerError.accessDenied }
     if response.status == 304, let cached { return cached.read }
     guard response.status == 200, let body = Gzip.inflatedIfCompressed(response.body),
-          let snapshot = try? JSONDecoder().decode(Snapshot.self, from: body) else { return nil }
+          let snapshot = try? JSONDecoder().decode(Snapshot.self, from: body),
+          // A snapshot of another library, or of more than games, is not kept or shown.
+          snapshot.libraryId == nil || snapshot.libraryId == library,
+          snapshot.category == nil || snapshot.category == "games" else { return nil }
     let etag = response.headers.first { $0.key.caseInsensitiveCompare("ETag") == .orderedSame }?.value
     let read: SnapshotRows = (snapshot.items, snapshot.systemCounts.map(Self.playableCount))
     Self.snapshots[snapshotKey(library)] = etag.map { ($0, read) }

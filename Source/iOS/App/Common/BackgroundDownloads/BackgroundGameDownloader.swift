@@ -504,15 +504,24 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
   func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                   totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
     guard let id = downloadTask.taskDescription else { return }
-    lock.withLock { written[id] = totalBytesWritten }
+    guard updateWritten(totalBytesWritten, id: id, by: downloadTask) else { return }
     report([id])
   }
 
   func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didResumeAtOffset fileOffset: Int64,
                   expectedTotalBytes: Int64) {
     guard let id = downloadTask.taskDescription else { return }
-    lock.withLock { written[id] = fileOffset }
+    guard updateWritten(fileOffset, id: id, by: downloadTask) else { return }
     report([id])
+  }
+
+  /// Notes the bytes a transfer has written, unless another transfer has replaced it after a handoff or a restart.
+  private func updateWritten(_ bytes: Int64, id: String, by task: URLSessionDownloadTask) -> Bool {
+    lock.withLock {
+      guard tasks[id] == nil || tasks[id] === task else { return false }
+      written[id] = bytes
+      return true
+    }
   }
 
   /// The file at `location` is deleted when this returns, so it is judged and moved here.

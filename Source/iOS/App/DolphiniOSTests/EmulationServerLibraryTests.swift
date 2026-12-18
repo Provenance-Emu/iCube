@@ -95,6 +95,16 @@ final class EmulationServerLibraryTests: XCTestCase {
     XCTAssertEqual(pages.count, 1)
   }
 
+  func testSnapshotOfAnotherLibraryFallsBackToPaging() async throws {
+    let transport = SnapshotTransport(snapshotLibrary: "lib2")
+    let server = try EmulationServer(address: "http://snapshot-\(UUID().uuidString).invalid")
+    let library = EmulationServerLibrary(server: server, token: nil, transport: transport)
+    let page = try await library.catalog()
+    XCTAssertEqual(page.entries.map(\.key), ["source:wii1"])
+    let pages = await transport.requests.filter { $0.url.path == "/api/v1/browse" }
+    XCTAssertEqual(pages.count, 1)
+  }
+
   func testFirstPageSkipsRowsThatCannotBePlayed() async throws {
     let transport = FixtureTransport(skipFirstGame: true)
     let server = try EmulationServer(address: "media.local")
@@ -339,9 +349,11 @@ private actor FixtureTransport: ContinuityTransport {
 private actor SnapshotTransport: ContinuityTransport {
   private(set) var requests: [ContinuityRequest] = []
   private let snapshotStatus: Int
+  private let snapshotLibrary: String
 
-  init(snapshotStatus: Int = 200) {
+  init(snapshotStatus: Int = 200, snapshotLibrary: String = "lib1") {
     self.snapshotStatus = snapshotStatus
+    self.snapshotLibrary = snapshotLibrary
   }
 
   func request(_ request: ContinuityRequest) async throws -> ContinuityResponse {
@@ -357,7 +369,7 @@ private actor SnapshotTransport: ContinuityTransport {
       return ContinuityResponse(status: 304, headers: ["ETag": #""v1""#], body: Data())
     case "/api/v1/browse/snapshot":
       let body = """
-      {"version":"v1","libraryId":"lib1","category":"games","itemCount":3,"systemCounts":[
+      {"version":"v1","libraryId":"\(snapshotLibrary)","category":"games","itemCount":3,"systemCounts":[
         {"systemId":"com.provenance.gamecube","count":1},{"systemId":"com.provenance.wii","count":1},
         {"systemId":"com.provenance.jaguar","count":1}],"items":[
         {"entityType":"item","item":{"id":"gc1","title":"GameCube title","systemIdentifier":"com.provenance.gamecube"}},
