@@ -42,7 +42,7 @@ final class ContinuityLibraryBrowseController: ObservableObject {
   /// Reads the server's remaining pages after the first; separate from `operation`, so a copy does not stop it.
   private var preload: Task<Void, Never>?
   /// A catalog that never stops sending pages is broken; reading stops here.
-  private static let maximumPreloadPages = 1_000
+  private static let maximumPreloadPages = 1000
   /// The nearby device being browsed, once it answered.
   private var nearby: ICubeNearbyLibrary?
   private var pinRequest: ContinuityApprovalRequest<String?>?
