@@ -31,15 +31,21 @@ enum GameLaunchRequest {
     }
     let replacingStartup = !canStopForReplacement
     pending = Task { @MainActor in
-      let startupDeadline = Date().addingTimeInterval(startupTimeout)
+      var startupDeadline: Date?
       var stopDeadline: Date?
       while EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
         guard !Task.isCancelled else { return }
-        // Only a boot still in Starting counts; a shutdown already under way keeps waiting.
-        if stopDeadline == nil, TVEmulationBridge.isRunning(), !canStopForReplacement,
-           Date() >= startupDeadline {
-          fileLog.error("[Launch] session did not finish starting within \(Double(startupTimeout), format: .fixed(precision: 0))s")
-          return
+        // Only a boot still in Starting counts, timed from when Starting is first seen; boot
+        // preparation before it and a shutdown already under way keep waiting.
+        if stopDeadline == nil, TVEmulationBridge.isRunning(), !canStopForReplacement {
+          if let startupDeadline {
+            if Date() >= startupDeadline {
+              fileLog.error("[Launch] session did not finish starting within \(Double(startupTimeout), format: .fixed(precision: 0))s")
+              return
+            }
+          } else {
+            startupDeadline = Date().addingTimeInterval(startupTimeout)
+          }
         }
         if let stopDeadline, Date() >= stopDeadline {
           fileLog.error("[Launch] session did not end within \(Double(stopTimeout), format: .fixed(precision: 0))s")
