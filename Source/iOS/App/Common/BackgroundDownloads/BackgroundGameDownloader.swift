@@ -58,6 +58,11 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   private var cancelledInHandoff = Set<String>()
   /// Keeps iCube running while foreground transfers move to the background session.
   private var handoffAssertion = UIBackgroundTaskIdentifier.invalid
+  /// Moves to the background session still under way; the assertion ends when the last one does.
+  private var handoffsUnderWay = 0
+  /// Background transfers started from a foreground transfer's resume data, with the request to start over from
+  /// if the background session will not take that data.
+  private var resumedInHandoff: [ObjectIdentifier: URLRequest] = [:]
   private var tasks: [String: URLSessionDownloadTask] = [:]
   private var written: [String: Int64] = [:]
   private var waiters: [String: [Waiter]] = [:]
@@ -213,6 +218,7 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
       return moving
     }
     guard !moving.isEmpty else { return }
+    handoffsUnderWay += 1
     if handoffAssertion == .invalid {
       handoffAssertion = UIApplication.shared.beginBackgroundTask(withName: "iCube.game-download-handoff") { [weak self] in
         self?.endHandoff()
@@ -228,7 +234,11 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
       })
     }
     group.notify(queue: .main) { [weak self] in
-      MainActor.assumeIsolated { self?.endHandoff() }
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.handoffsUnderWay -= 1
+        if self.handoffsUnderWay == 0 { self.endHandoff() }
+      }
     }
   }
 
@@ -252,6 +262,7 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
         var task: URLSessionDownloadTask?
         if let resumeData {
           task = session.downloadTask(withResumeData: resumeData)
+          if let request, let task { resumedInHandoff[ObjectIdentifier(task)] = request }
         } else if let request {
           task = session.downloadTask(with: request)
           written[id] = 0
@@ -494,6 +505,8 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
   /// The file at `location` is deleted when this returns, so it is judged and moved here.
   func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
     guard let id = downloadTask.taskDescription, let record = journal.record(id: id) else { return }
+    // A transfer that another one has replaced, after a handoff or a restart, must not overwrite its file.
+    guard lock.withLock({ tasks[id] == nil || tasks[id] === downloadTask }) else { return }
     let size = (try? location.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
     let response = downloadTask.response as? HTTPURLResponse
     if let failure = BackgroundDownloadPolicy.judgeFinishedFile(
@@ -515,11 +528,30 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
     }
   }
 
+  /// A background transfer started from a foreground transfer's resume data that failed before any answer came
+  /// back: the background session would not take the data, so the transfer starts over from its request, once.
+  private func restartRejectedResume(of task: URLSessionTask, id: String, after error: any Error) -> Bool {
+    lock.withLock { () -> Bool in
+      guard let request = resumedInHandoff.removeValue(forKey: ObjectIdentifier(task)),
+            task.response == nil, (error as NSError).code != NSURLErrorCancelled,
+            tasks[id] === task, journal.record(id: id)?.state == .running, let session
+      else { return false }
+      let restart = session.downloadTask(with: request)
+      restart.taskDescription = id
+      restart.countOfBytesClientExpectsToReceive = task.countOfBytesClientExpectsToReceive
+      tasks[id] = restart
+      written[id] = 0
+      restart.resume()
+      return true
+    }
+  }
+
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
     guard let id = task.taskDescription else { return }
     // A foreground transfer stopped to move to the background session goes on there; one that finished
     // first is handled as usual.
     if lock.withLock({ handingOff.remove(ObjectIdentifier(task)) != nil }), error != nil { return }
+    if let error, restartRejectedResume(of: task, id: id, after: error) { return }
     let result: Result<URL, any Error>
     if let error {
       let failure = BackgroundDownloadPolicy.judgeError(error)
@@ -545,6 +577,7 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
       }
     }
     let resumed = lock.withLock { () -> [Waiter] in
+      resumedInHandoff.removeValue(forKey: ObjectIdentifier(task))
       if tasks[id] === task {
         tasks.removeValue(forKey: id)
         foregroundIDs.remove(id)
