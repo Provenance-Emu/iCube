@@ -35,7 +35,9 @@ enum GameLaunchRequest {
       var stopDeadline: Date?
       while EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
         guard !Task.isCancelled else { return }
-        if stopDeadline == nil, Date() >= startupDeadline {
+        // Only a boot still in Starting counts; a shutdown already under way keeps waiting.
+        if stopDeadline == nil, TVEmulationBridge.isRunning(), !canStopForReplacement,
+           Date() >= startupDeadline {
           fileLog.error("[Launch] session did not finish starting within \(Double(startupTimeout), format: .fixed(precision: 0))s")
           return
         }
