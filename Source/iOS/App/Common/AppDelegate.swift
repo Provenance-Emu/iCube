@@ -84,13 +84,34 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     guard builder.system == .main else { return }
     // One library window. Allowing more than one scene is only what lets the app outlive it.
     builder.remove(menu: .newScene)
+    let desktop = MacDesktopController.shared
     let importGame = UIKeyCommand(title: L("Import Game…"), action: #selector(importGameFromMenu(_:)),
                                   input: "o", modifierFlags: .command)
-    builder.insertChild(UIMenu(title: "", options: .displayInline, children: [importGame]), atStartOfMenu: .file)
+    builder.insertChild(UIMenu(title: "", options: .displayInline, children: [importGame, desktop.openRecentMenu()]),
+                        atStartOfMenu: .file)
     let settings = UIKeyCommand(title: L("Settings…"), action: #selector(showSettingsFromMenu(_:)),
                                 input: ",", modifierFlags: .command)
     builder.remove(menu: .preferences)
-    builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [settings]), afterMenu: .about)
+    builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [settings, desktop.closeBehaviorMenu()]),
+                          afterMenu: .about)
+    // Brings the library window back, as the menu-bar item's Open iCube does.
+    let showLibrary = UIAction(title: L("iCube Library")) { _ in
+      MainActor.assumeIsolated { MacDesktopController.shared.openMainWindow() }
+    }
+    builder.insertChild(UIMenu(title: "", options: .displayInline, children: [showLibrary]), atStartOfMenu: .window)
+    // The default Help item only says that no help is available; link to the same places as About.
+    let link = { (title: String, url: URL) -> UIAction in
+      UIAction(title: title) { _ in
+        MainActor.assumeIsolated { UIApplication.shared.open(url, options: [:], completionHandler: nil) }
+      }
+    }
+    builder.replaceChildren(ofMenu: .help) { _ in
+      [
+        link(L("iCube Website"), AboutLinks.icube),
+        link(L("iCube on GitHub"), AboutLinks.source),
+        link(L("Report an Issue…"), AboutLinks.source.appendingPathComponent("issues")),
+      ]
+    }
   }
 
   @objc private func importGameFromMenu(_ sender: Any?) {

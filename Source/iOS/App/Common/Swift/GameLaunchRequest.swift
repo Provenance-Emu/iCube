@@ -47,8 +47,48 @@ enum GameLaunchRequest {
     }
   }
 
+  static let launchByGameIDName = NSNotification.Name("DOLLaunchGameByGameID")
+
+  /// Boots the game once a newly opened window's library is listening.
+  static func launchWhenLibraryAppears(gameID: String) {
+    guard !gameID.isEmpty else { return }
+    LibraryObserverQueue.enqueue(launchByGameIDName, userInfo: ["gameID": gameID])
+  }
+
   private static func post(_ gameID: String) {
-    NotificationCenter.default.post(name: NSNotification.Name("DOLLaunchGameByGameID"), object: nil, userInfo: ["gameID": gameID])
+    NotificationCenter.default.post(name: launchByGameIDName, object: nil, userInfo: ["gameID": gameID])
+  }
+}
+
+/// Library notifications asked for while no window shows the library, such as Open Recent or
+/// Import Game from the Mac menu bar with every window closed. The library delivers them once its
+/// observers are registered, instead of the caller guessing how long a new window takes to mount.
+@MainActor
+enum LibraryObserverQueue {
+  /// A request older than this is dropped, so a window that never came up cannot fire it much later.
+  static let expiry: TimeInterval = 15
+
+  private struct Request {
+    let name: Notification.Name
+    let userInfo: [AnyHashable: Any]?
+    let requestedAt: Date
+  }
+
+  private static var queued: [Request] = []
+
+  static func enqueue(_ name: Notification.Name, userInfo: [AnyHashable: Any]? = nil, now: Date = Date()) {
+    queued.append(Request(name: name, userInfo: userInfo, requestedAt: now))
+  }
+
+  /// Called by the library after it registers its observers. Returns the names it posted.
+  @discardableResult
+  static func flush(now: Date = Date(), center: NotificationCenter = .default) -> [Notification.Name] {
+    let ready = queued.filter { now.timeIntervalSince($0.requestedAt) < expiry }
+    queued.removeAll()
+    for request in ready {
+      center.post(name: request.name, object: nil, userInfo: request.userInfo)
+    }
+    return ready.map(\.name)
   }
 }
 

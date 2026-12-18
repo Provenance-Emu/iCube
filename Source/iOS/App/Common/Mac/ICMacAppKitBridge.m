@@ -55,6 +55,36 @@
 + (id<ICNSApplication>)sharedApplication;
 - (void)activateIgnoringOtherApps:(BOOL)flag;
 - (void)terminate:(nullable id)sender;
+- (BOOL)setActivationPolicy:(NSInteger)policy;
+- (NSInteger)activationPolicy;
+@end
+
+@protocol ICNSWorkspace <NSObject>
++ (id<ICNSWorkspace>)sharedWorkspace;
+- (void)openApplicationAtURL:(NSURL*)url
+               configuration:(id)configuration
+           completionHandler:(nullable void (^)(id _Nullable app, NSError* _Nullable error))handler;
+@end
+
+@protocol ICNSWorkspaceOpenConfiguration <NSObject>
++ (instancetype)configuration;
+- (void)setActivates:(BOOL)activates;
+@end
+
+@protocol ICNSButton <NSObject>
+- (void)setTitle:(NSString*)title;
+- (void)setState:(NSInteger)state;
+- (NSInteger)state;
+@end
+
+@protocol ICNSAlert <NSObject>
+- (instancetype)init;
+- (void)setMessageText:(NSString*)text;
+- (void)setInformativeText:(NSString*)text;
+- (id<ICNSButton>)addButtonWithTitle:(NSString*)title;
+- (void)setShowsSuppressionButton:(BOOL)shows;
+- (nullable id<ICNSButton>)suppressionButton;
+- (NSInteger)runModal;
 @end
 
 // NSVariableStatusItemLength
@@ -62,6 +92,11 @@ static const CGFloat ICVariableStatusItemLength = -1.0;
 // NSControlStateValueOn / NSControlStateValueOff
 static const NSInteger ICControlStateOn = 1;
 static const NSInteger ICControlStateOff = 0;
+// NSApplicationActivationPolicyRegular / NSApplicationActivationPolicyAccessory
+static const NSInteger ICActivationPolicyRegular = 0;
+static const NSInteger ICActivationPolicyAccessory = 1;
+// NSAlertFirstButtonReturn
+static const NSInteger ICAlertFirstButtonReturn = 1000;
 
 @implementation ICMacMenuEntry
 
@@ -205,16 +240,87 @@ static const NSInteger ICControlStateOff = 0;
   }
 }
 
++ (void)setShowsDockIcon:(BOOL)showsDockIcon
+{
+  Class<ICNSApplication> application = NSClassFromString(@"NSApplication");
+  if (application == Nil)
+  {
+    return;
+  }
+  NSInteger policy = showsDockIcon ? ICActivationPolicyRegular : ICActivationPolicyAccessory;
+  id<ICNSApplication> app = [application sharedApplication];
+  if ([app activationPolicy] != policy)
+  {
+    [app setActivationPolicy:policy];
+  }
+}
+
 + (void)activateApp
 {
   Class<ICNSApplication> application = NSClassFromString(@"NSApplication");
   [[application sharedApplication] activateIgnoringOtherApps:YES];
 }
 
++ (void)reopenApp
+{
+  Class<ICNSWorkspace> workspace = NSClassFromString(@"NSWorkspace");
+  Class<ICNSWorkspaceOpenConfiguration> configurationClass =
+      NSClassFromString(@"NSWorkspaceOpenConfiguration");
+  if (workspace == Nil || configurationClass == Nil)
+  {
+    [self activateApp];
+    return;
+  }
+  id<ICNSWorkspaceOpenConfiguration> configuration = [configurationClass configuration];
+  [configuration setActivates:YES];
+  [[workspace sharedWorkspace] openApplicationAtURL:NSBundle.mainBundle.bundleURL
+                                      configuration:configuration
+                                  completionHandler:nil];
+}
+
 + (void)terminateApp
 {
   Class<ICNSApplication> application = NSClassFromString(@"NSApplication");
   [[application sharedApplication] terminate:nil];
+}
+
++ (ICMacFirstCloseResult)runFirstClosePromptWithMessage:(NSString*)message
+                                        informativeText:(NSString*)informativeText
+                                        keepButtonTitle:(NSString*)keepButtonTitle
+                                        quitButtonTitle:(NSString*)quitButtonTitle
+                                      hideDockIconTitle:(NSString*)hideDockIconTitle
+                                    hideDockIconDefault:(BOOL)hideDockIconDefault
+                                           hideDockIcon:(nullable BOOL*)hideDockIcon
+{
+  Class alertClass = NSClassFromString(@"NSAlert");
+  if (alertClass == Nil)
+  {
+    return ICMacFirstCloseResultUnavailable;
+  }
+  // A windowless app has to be in the Dock and frontmost for its alert to be seen.
+  [self setShowsDockIcon:YES];
+  [self activateApp];
+  id<ICNSAlert> alert = [(id<ICNSAlert>)[alertClass alloc] init];
+  [alert setMessageText:message];
+  [alert setInformativeText:informativeText];
+  [alert addButtonWithTitle:keepButtonTitle];
+  [alert addButtonWithTitle:quitButtonTitle];
+  // The suppression checkbox is the one checkbox NSAlert offers without an accessory view.
+  [alert setShowsSuppressionButton:YES];
+  id<ICNSButton> checkbox = [alert suppressionButton];
+  [checkbox setTitle:hideDockIconTitle];
+  [checkbox setState:hideDockIconDefault ? ICControlStateOn : ICControlStateOff];
+
+  NSInteger response = [alert runModal];
+  if (response == ICAlertFirstButtonReturn)
+  {
+    if (hideDockIcon != NULL)
+    {
+      *hideDockIcon = checkbox != nil ? [checkbox state] == ICControlStateOn : hideDockIconDefault;
+    }
+    return ICMacFirstCloseResultKeepInMenuBar;
+  }
+  return ICMacFirstCloseResultQuit;
 }
 
 @end
