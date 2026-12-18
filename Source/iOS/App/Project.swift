@@ -916,7 +916,7 @@ let project = Project(
         // One package, two products: EmulatorContentClient and RomMClient (clients/swift and
         // clients/romm-swift there). The RomM client used to be a vendored snapshot under
         // Externals/RomMClient, kept only until the server repo published it as a product.
-        .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.10")),
+        .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.12")),
         .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.6")),
         .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("2.0.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.4")),
@@ -954,7 +954,7 @@ let project = Project(
         .remote(url: "https://github.com/marmelroy/Zip.git", requirement: .upToNextMajor(from: "2.1.2")),
         // 0.8.0 is the first release that resolves to prebuilt frameworks (ZIPFoundation comes
         // with it, from Provenance-Emu/PVDependencies).
-        .remote(url: "https://github.com/Provenance-Emu/SkinKit.git", requirement: .exact("0.17.0")),
+        .remote(url: "https://github.com/Provenance-Emu/SkinKit.git", requirement: .exact("0.17.1")),
         .remote(url: "https://github.com/tsolomko/SWCompression.git", requirement: .upToNextMajor(from: "4.9.0")),
         .remote(url: "https://github.com/OatmealDome/UICollectionViewLeftAlignedLayout", requirement: .upToNextMajor(from: "1.0.0")),
         .remote(url: "https://github.com/rileytestut/AltKit.git", requirement: .upToNextMajor(from: "0.0.2")),
