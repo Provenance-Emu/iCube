@@ -67,7 +67,8 @@ enum MacGameMenu {
       UIKeyCommand(title: L("Quick Save"), action: #selector(AppDelegate.macGameQuickSave(_:)), input: "s", modifierFlags: .command),
       UIKeyCommand(title: L("Quick Load"), action: #selector(AppDelegate.macGameQuickLoad(_:)), input: "l", modifierFlags: .command),
       UIKeyCommand(title: L("Take Screenshot"), action: #selector(AppDelegate.macGameScreenshot(_:)), input: "s", modifierFlags: [.command, .shift]),
-      UIKeyCommand(title: L("Exit Game"), action: #selector(AppDelegate.macGameExit(_:)), input: "q", modifierFlags: [.command, .shift]),
+      // ⌥⌘W, not ⇧⌘Q: macOS keeps ⇧⌘Q for Log Out.
+      UIKeyCommand(title: L("Exit Game"), action: #selector(AppDelegate.macGameExit(_:)), input: "w", modifierFlags: [.command, .alternate]),
     ])
     builder.insertChild(saves, atEndOfMenu: .file)
 
