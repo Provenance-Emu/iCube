@@ -87,6 +87,7 @@ jobs:
         if: ${{ runner.environment != 'github-hosted' }}
         env:
           XCODE_PATH: ${{ vars.XCODE_PATH || '/Applications/Xcode.app' }}
+          CORE_CACHE_ROOT: ${{ vars.ICUBE_CORE_CACHE_ROOT }}
         run: |
           set -euo pipefail
           DEV="$XCODE_PATH/Contents/Developer"
@@ -95,6 +96,9 @@ jobs:
             exit 1
           fi
           echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
+          if [[ -n "$CORE_CACHE_ROOT" ]]; then
+            echo "ICUBE_CORE_CACHE=$CORE_CACHE_ROOT/$(id -un)" >> "$GITHUB_ENV"
+          fi
           # The checkout below runs `git clean -ffdx`, which would wipe a workspace-local
           # .ccache every run; keep the cache outside the workspace so it persists here.
           # (CCACHE_BASEDIR keeps hits valid across workspace paths.)
