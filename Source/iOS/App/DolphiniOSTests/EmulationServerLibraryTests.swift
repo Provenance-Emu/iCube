@@ -354,7 +354,9 @@ private actor SnapshotTransport: ContinuityTransport {
       return ContinuityResponse(status: 304, headers: ["ETag": #""v1""#], body: Data())
     case "/api/v1/browse/snapshot":
       let body = """
-      {"version":"v1","libraryId":"lib1","category":"games","itemCount":3,"systemCounts":[],"items":[
+      {"version":"v1","libraryId":"lib1","category":"games","itemCount":3,"systemCounts":[
+        {"systemId":"com.provenance.gamecube","count":1},{"systemId":"com.provenance.wii","count":1},
+        {"systemId":"com.provenance.jaguar","count":1}],"items":[
         {"entityType":"item","item":{"id":"gc1","title":"GameCube title","systemIdentifier":"com.provenance.gamecube"}},
         {"entityType":"item","item":{"id":"jag1","title":"Jaguar title","systemIdentifier":"com.provenance.jaguar"}},
         {"entityType":"source","source":{"id":"wii1","name":"Wii.rvz","title":"Wii title","systemId":"com.provenance.wii","size":1234,"availability":"local"}}

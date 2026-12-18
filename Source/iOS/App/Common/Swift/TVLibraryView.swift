@@ -791,6 +791,10 @@ struct TVLibraryView: View {
         librarySourcePlatform = .all
         lastServerTab = id.flatMap { nearby.peer(withID: $0) }.flatMap { $0.isServer ? $0.id : nil } ?? ""
       }
+      // A refreshed catalog without the chosen platform, or one still being read, shows all of its games.
+      .onChange(of: librarySourceID.flatMap { nearby.catalogPlatforms[$0] }) { _, platforms in
+        if librarySourcePlatform != .all, platforms?[librarySourcePlatform] == nil { librarySourcePlatform = .all }
+      }
 #endif
       .onChangeCompat(of: showPatchedSeparately) { _, show in
         model.setShowPatchedSeparately(show)

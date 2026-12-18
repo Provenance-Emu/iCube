@@ -224,7 +224,7 @@ final class NearbyLibrariesModel: ObservableObject {
     fetches[peerID]?.cancel()
     fetches[peerID] = nil
     statuses[peerID] = .games(count)
-    if let platforms, catalogPlatforms[peerID] != platforms { catalogPlatforms[peerID] = platforms }
+    if catalogPlatforms[peerID] != platforms { catalogPlatforms[peerID] = platforms }
   }
 
   func peer(withID id: String) -> Peer? {

@@ -390,9 +390,10 @@ struct NearbyPeerLibraryView: View {
     noteCatalog()
   }
 
-  /// The filter bar's count for this library, and its platform pills once the whole catalog is in.
+  /// The filter bar's count for this library, and its platform pills once the whole catalog is in. A server
+  /// catalog that is still being read, or stopped part way, has no pills, so none are left from before.
   private func noteCatalog() {
-    let platforms = controller.isPreloadingServerGames ? nil
+    let platforms = peer.isServer && !controller.isServerCatalogComplete ? nil
       : LibraryPlatformCategory.remoteCounts(entries.map(\.game.platform))
     NearbyLibrariesModel.shared.noteCatalog(peerID: peer.id, count: gameTotal, platforms: platforms)
   }

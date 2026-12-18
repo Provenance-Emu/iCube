@@ -222,26 +222,44 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   }
 
   /// Starts the background transfer that carries on a stopped foreground one, unless it finished or was released.
+  /// When nothing can carry it on, its waiters are answered here, since the stopped task's completion was set aside.
   private func continueInBackground(id: String, from old: URLSessionDownloadTask, resumeData: Data?, request: URLRequest?) {
-    lock.withLock {
+    let stranded: [Waiter]? = lock.withLock {
       foregroundIDs.remove(id)
-      guard cancelledInHandoff.remove(id) == nil else { return }
-      guard let session, journal.record(id: id)?.state == .running,
-            tasks[id] == nil || tasks[id] === old else { return }
-      let task: URLSessionDownloadTask
-      if let resumeData {
-        task = session.downloadTask(withResumeData: resumeData)
-      } else if let request {
-        task = session.downloadTask(with: request)
-        written[id] = 0
-      } else {
-        return
+      // A caller's cancel is reported by the stopped task's own completion.
+      guard cancelledInHandoff.remove(id) == nil else { return nil }
+      // Another transfer, or a release, owns the record now.
+      guard journal.record(id: id) != nil, tasks[id] == nil || tasks[id] === old else { return nil }
+      if let session, journal.record(id: id)?.state == .running {
+        var task: URLSessionDownloadTask?
+        if let resumeData {
+          task = session.downloadTask(withResumeData: resumeData)
+        } else if let request {
+          task = session.downloadTask(with: request)
+          written[id] = 0
+        }
+        if let task {
+          task.taskDescription = id
+          task.countOfBytesClientExpectsToReceive = old.countOfBytesClientExpectsToReceive
+          tasks[id] = task
+          task.resume()
+          return nil
+        }
+        journal.update(id: id, state: .failed(.incomplete))
       }
-      task.taskDescription = id
-      task.countOfBytesClientExpectsToReceive = old.countOfBytesClientExpectsToReceive
-      tasks[id] = task
-      task.resume()
+      if tasks[id] === old { tasks.removeValue(forKey: id) }
+      return waiters.removeValue(forKey: id) ?? []
     }
+    guard let stranded else { return }
+    let result: Result<URL, any Error>
+    switch journal.record(id: id)?.state {
+    case .arrived: result = .success(journal.arrivedFile(id: id))
+    case .failed(let failure): result = .failure(BackgroundDownloadError(failure: failure))
+    case .running: result = .failure(BackgroundDownloadError(failure: .incomplete))
+    case nil: result = .failure(BackgroundDownloadError(failure: .cancelled))
+    }
+    stranded.forEach { $0.resume(with: result) }
+    report([id])
   }
 
   // MARK: - Jobs

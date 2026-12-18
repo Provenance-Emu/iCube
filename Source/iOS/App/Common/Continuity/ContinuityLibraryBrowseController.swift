@@ -25,6 +25,8 @@ final class ContinuityLibraryBrowseController: ObservableObject {
   /// The server's catalog is still being read: the first page is on screen and the rest follows on its own,
   /// so scrolling never waits for a page (as iFly does).
   @Published private(set) var isPreloadingServerGames = false
+  /// The server's last page has been read, so counts taken from `serverEntries` are the whole catalog's.
+  @Published private(set) var isServerCatalogComplete = false
   /// The server's own count of the catalog, when it gives one; the rows read so far may be fewer.
   @Published private(set) var serverGameTotal: Int?
   /// Every server game read so far, by name. It keeps growing while a copy runs, when `phase` is not browsing.
@@ -91,6 +93,7 @@ final class ContinuityLibraryBrowseController: ObservableObject {
         let page = try await library.openCatalog(search: search)
         try Task.checkCancellation()
         self.serverNeedsAuthorization = false
+        self.isServerCatalogComplete = !page.hasMore
         self.showServerPage(page)
         if page.hasMore { self.preloadServerCatalog(library) }
       } catch {
@@ -116,6 +119,7 @@ final class ContinuityLibraryBrowseController: ObservableObject {
       do {
         let page = try await library.continueCatalog()
         guard !Task.isCancelled, serverLibrary === library else { return }
+        isServerCatalogComplete = !page.hasMore
         showServerPage(page)
         guard page.hasMore else { return }
       } catch {
@@ -160,6 +164,7 @@ final class ContinuityLibraryBrowseController: ObservableObject {
     isPreloadingServerGames = false
     serverGameTotal = nil
     serverCatalogFailure = nil
+    isServerCatalogComplete = false
   }
 
   private func showServerPage(_ page: RemoteCatalogPage) {

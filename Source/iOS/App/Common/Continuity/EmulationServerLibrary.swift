@@ -276,30 +276,37 @@ actor EmulationServerLibrary {
 
   private struct Snapshot: Decodable {
     let items: [Row]
+    let systemCounts: [Page<Row>.SystemCount]?
   }
+
+  /// A library's snapshot rows, and its GameCube and Wii count when the server sent one.
+  private typealias SnapshotRows = (rows: [Row], counted: Int?)
 
   /// Set from the server's capabilities each time its libraries are read.
   private var offersSnapshot = false
   /// The last snapshot of each library and its ETag, for `If-None-Match`.
-  private var snapshots: [String: (etag: String, rows: [Row])] = [:]
+  private var snapshots: [String: (etag: String, read: SnapshotRows)] = [:]
 
   /// Every library's catalog in one request each, or nil when this server cannot send it that way.
   private func wholeCatalog(libraries: [String]) async throws -> CatalogPage? {
     guard offersSnapshot else { return nil }
     var entries: [ContinuityLibraryEntry] = []
+    var counted: Int? = 0
     for library in libraries {
       try Task.checkCancellation()
-      guard let rows = try await snapshotRows(of: library) else {
+      guard let read = try await snapshotRows(of: library) else {
         offersSnapshot = false
         return nil
       }
-      entries += self.entries(from: rows)
+      entries += self.entries(from: read.rows)
+      // The server's own count, as the paged catalog gives it; without one, the rows listed.
+      counted = counted.flatMap { sum in read.counted.map { sum + $0 } }
     }
-    return CatalogPage(entries: entries, next: nil, total: entries.count)
+    return CatalogPage(entries: entries, next: nil, total: counted ?? entries.count)
   }
 
   /// The library's rows, from the cache when the server says they have not changed; nil when the snapshot fails.
-  private func snapshotRows(of library: String) async throws -> [Row]? {
+  private func snapshotRows(of library: String) async throws -> SnapshotRows? {
     var request = try request(Self.snapshotRoute, query: [
       URLQueryItem(name: "libraryId", value: library),
       URLQueryItem(name: "category", value: "games"),
@@ -316,12 +323,13 @@ actor EmulationServerLibrary {
     }
     try Task.checkCancellation()
     if response.status == 401 || response.status == 403 { throw ServerError.accessDenied }
-    if response.status == 304, let cached { return cached.rows }
+    if response.status == 304, let cached { return cached.read }
     guard response.status == 200, let body = Gzip.inflatedIfCompressed(response.body),
           let snapshot = try? JSONDecoder().decode(Snapshot.self, from: body) else { return nil }
     let etag = response.headers.first { $0.key.caseInsensitiveCompare("ETag") == .orderedSame }?.value
-    snapshots[library] = etag.map { ($0, snapshot.items) }
-    return snapshot.items
+    let read: SnapshotRows = (snapshot.items, snapshot.systemCounts.map(Self.playableCount))
+    snapshots[library] = etag.map { ($0, read) }
+    return read
   }
 
   func catalogPage(after cursor: CatalogCursor) async throws -> CatalogPage {
