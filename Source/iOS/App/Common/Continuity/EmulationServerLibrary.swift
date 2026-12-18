@@ -58,7 +58,9 @@ actor EmulationServerLibrary {
 
   private struct Capabilities: Decodable {
     struct Version: Decodable { let major: Int }
+    struct Features: Decodable { let librarySnapshot: Bool? }
     let `protocol`: Version
+    let features: Features?
   }
 
   private struct Library: Decodable { let id: String }
@@ -194,6 +196,7 @@ actor EmulationServerLibrary {
   private func libraries() async throws -> [Library] {
     let capabilities: Capabilities = try await read("capabilities", authorized: false)
     guard capabilities.protocol.major == 1 else { throw ServerError.unsupported }
+    offersSnapshot = capabilities.features?.librarySnapshot == true
     return try await pages("browse-libraries")
   }
 
@@ -232,13 +235,14 @@ actor EmulationServerLibrary {
     return total
   }
 
-  private static func browseQuery(library: String, limit: Int) -> [URLQueryItem] {
-    [
+  private static func browseQuery(library: String, limit: Int? = nil) -> [URLQueryItem] {
+    var query = [
       URLQueryItem(name: "libraryId", value: library),
       URLQueryItem(name: "category", value: "games"),
       URLQueryItem(name: "systemIds", value: systemIDs.joined(separator: ",")),
-      URLQueryItem(name: "limit", value: String(limit)),
     ]
+    if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+    return query
   }
 
   private static func playableCount(_ counts: [Page<Row>.SystemCount]?) -> Int {
@@ -250,10 +254,94 @@ actor EmulationServerLibrary {
     try Task.checkCancellation()
     games.removeAll()
     coverPaths.removeAll()
+    let search = search.trimmingCharacters(in: .whitespacesAndNewlines)
+    if search.isEmpty, let whole = try await wholeCatalog(libraries: libraries) { return whole }
+    games.removeAll()
+    coverPaths.removeAll()
     return try await catalogPage(after: CatalogCursor(
       libraries: libraries[...],
-      search: search.trimmingCharacters(in: .whitespacesAndNewlines)
+      search: search
     ))
+  }
+
+  // MARK: - Whole library in one request
+
+  /// A server whose capabilities list `librarySnapshot` (emulator-content-server draft PR 52) sends a library's
+  /// whole catalog in one answer: `GET /api/v1/browse/snapshot?libraryId=<id>&category=games` returns
+  /// `{version, libraryId, category, itemCount, systemCounts, items}`, the rows in the `/api/v1/browse` shape,
+  /// compressed with br or gzip (URLSession inflates it). The snapshot takes no `systemIds`, so the GameCube
+  /// and Wii rows are picked here. Its ETag is sent back in `If-None-Match`; an unchanged library answers 304
+  /// and the rows kept from last time are used. Older servers, and any snapshot that fails, page instead.
+  private static let snapshotRoute = "browse/snapshot"
+
+  private struct Snapshot: Decodable {
+    let libraryId: String?
+    let category: String?
+    let items: [Row]
+    let systemCounts: [Page<Row>.SystemCount]?
+  }
+
+  /// A library's snapshot rows, and its GameCube and Wii count when the server sent one.
+  private typealias SnapshotRows = (rows: [Row], counted: Int?)
+
+  /// Set from the server's capabilities each time its libraries are read.
+  private var offersSnapshot = false
+  /// The last snapshot of each library and its ETag, for `If-None-Match`. Shared by every catalog opened on
+  /// this server with this token, since each visit and each Refresh opens a new one.
+  private static let snapshots = SnapshotCache<SnapshotRows>()
+
+  private func snapshotKey(_ library: String) -> String {
+    [server.id, token ?? "", library].joined(separator: "\n")
+  }
+
+  /// Every library's catalog in one request each, or nil when this server cannot send it that way.
+  private func wholeCatalog(libraries: [String]) async throws -> CatalogPage? {
+    guard offersSnapshot else { return nil }
+    var entries: [ContinuityLibraryEntry] = []
+    var counted: Int? = 0
+    for library in libraries {
+      try Task.checkCancellation()
+      guard let read = try await snapshotRows(of: library) else {
+        offersSnapshot = false
+        return nil
+      }
+      entries += self.entries(from: read.rows)
+      // The server's own count, as the paged catalog gives it; without one, the rows listed.
+      counted = counted.flatMap { sum in read.counted.map { sum + $0 } }
+    }
+    return CatalogPage(entries: entries, next: nil, total: counted ?? entries.count)
+  }
+
+  /// The library's rows, from the cache when the server says they have not changed; nil when the snapshot fails.
+  private func snapshotRows(of library: String) async throws -> SnapshotRows? {
+    var request = try request(Self.snapshotRoute, query: [
+      URLQueryItem(name: "libraryId", value: library),
+      URLQueryItem(name: "category", value: "games"),
+    ])
+    let cached = Self.snapshots[snapshotKey(library)]
+    if let cached { request.headers["If-None-Match"] = cached.etag }
+    let response: ContinuityResponse
+    do {
+      response = try await transport.request(request)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      return nil
+    }
+    try Task.checkCancellation()
+    if response.status == 401 || response.status == 403 { throw ServerError.accessDenied }
+    if response.status == 304, let cached { return cached.read }
+    // A plain body is held to the same bound as an inflated one; a larger one falls back to paging.
+    guard response.status == 200, response.body.count <= Gzip.maximumInflatedSize,
+          let body = Gzip.inflatedIfCompressed(response.body),
+          let snapshot = try? JSONDecoder().decode(Snapshot.self, from: body),
+          // A snapshot of another library, or of more than games, is not kept or shown.
+          snapshot.libraryId == nil || snapshot.libraryId == library,
+          snapshot.category == nil || snapshot.category == "games" else { return nil }
+    let etag = response.headers.first { $0.key.caseInsensitiveCompare("ETag") == .orderedSame }?.value
+    let read: SnapshotRows = (snapshot.items, snapshot.systemCounts.map(Self.playableCount))
+    Self.snapshots[snapshotKey(library)] = etag.map { ($0, read) }
+    return read
   }
 
   func catalogPage(after cursor: CatalogCursor) async throws -> CatalogPage {
@@ -274,35 +362,42 @@ actor EmulationServerLibrary {
         remaining.libraries.removeFirst()
         remaining.seenCursors.removeAll()
       }
-      for row in page.items {
-        let entry: ContinuityLibraryEntry
-        let game: Game
-        if row.entityType == "item", let item = row.item, let platform = Self.platform(item.systemIdentifier) {
-          let cover = row.previewAsset.flatMap { try? "/api/v1/" + contentRoute("files", id: $0.id) }
-          entry = .init(key: "item:" + item.id, game: .init(displayName: item.title, platform: platform),
-                        sizeBytes: 0, hasArtwork: cover != nil)
-          coverPaths[entry.key] = cover
-          game = .item(item)
-        } else if row.entityType == "source", let source = row.source,
-                  source.availability == "local", source.size > 0,
-                  source.groupError == nil, let platform = Self.platform(source.systemId),
-                  Self.supportsSource(source) {
-          let cover = source.artworkAvailable == true ? source.artworkPath.flatMap(Self.coverPath) : nil
-          entry = .init(key: "source:" + source.id, game: .init(displayName: source.title ?? source.name, platform: platform),
-                        sizeBytes: (source.groupFileCount ?? 0) > 1 ? 0 : source.size, hasArtwork: cover != nil)
-          coverPaths[entry.key] = cover
-          game = .source(source)
-        } else {
-          continue
-        }
-        games[entry.key] = game
-        entries.append(entry)
-      }
+      entries.append(contentsOf: self.entries(from: page.items))
     }
     // A library whose first page has not been read has not been counted yet.
     let uncounted = remaining.libraries.count - (remaining.cursor == nil ? 0 : 1)
     return CatalogPage(entries: entries, next: remaining.libraries.isEmpty ? nil : remaining,
                        total: uncounted == 0 ? remaining.counted : nil)
+  }
+
+  /// The GameCube and Wii games among browse rows, remembered so they can be downloaded and their covers read.
+  private func entries(from rows: [Row]) -> [ContinuityLibraryEntry] {
+    var entries: [ContinuityLibraryEntry] = []
+    for row in rows {
+      let entry: ContinuityLibraryEntry
+      let game: Game
+      if row.entityType == "item", let item = row.item, let platform = Self.platform(item.systemIdentifier) {
+        let cover = row.previewAsset.flatMap { try? "/api/v1/" + contentRoute("files", id: $0.id) }
+        entry = .init(key: "item:" + item.id, game: .init(displayName: item.title, platform: platform),
+                      sizeBytes: 0, hasArtwork: cover != nil)
+        coverPaths[entry.key] = cover
+        game = .item(item)
+      } else if row.entityType == "source", let source = row.source,
+                source.availability == "local", source.size > 0,
+                source.groupError == nil, let platform = Self.platform(source.systemId),
+                Self.supportsSource(source) {
+        let cover = source.artworkAvailable == true ? source.artworkPath.flatMap(Self.coverPath) : nil
+        entry = .init(key: "source:" + source.id, game: .init(displayName: source.title ?? source.name, platform: platform),
+                      sizeBytes: (source.groupFileCount ?? 0) > 1 ? 0 : source.size, hasArtwork: cover != nil)
+        coverPaths[entry.key] = cover
+        game = .source(source)
+      } else {
+        continue
+      }
+      games[entry.key] = game
+      entries.append(entry)
+    }
+    return entries
   }
 
   /// The cover, or word that the one the cache holds is current. A cover this catalog has already checked
@@ -781,5 +876,27 @@ enum TemporaryServerGame {
 
   private static func isSessionFolder(_ name: String) -> Bool {
     name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+  }
+}
+
+/// The last few library snapshots read from Emulation Servers, kept for the life of the app.
+private final class SnapshotCache<Rows>: @unchecked Sendable {
+  typealias Entry = (etag: String, read: Rows)
+  private let capacity = 8
+  private let lock = NSLock()
+  private var entries: [String: Entry] = [:]
+  private var order: [String] = []
+
+  subscript(key: String) -> Entry? {
+    get { lock.withLock { entries[key] } }
+    set {
+      lock.withLock {
+        order.removeAll { $0 == key }
+        entries[key] = newValue
+        guard newValue != nil else { return }
+        order.append(key)
+        if order.count > capacity { entries[order.removeFirst()] = nil }
+      }
+    }
   }
 }

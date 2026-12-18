@@ -6406,3 +6406,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Report This Mod" = "Report This Mod";
 "To report this mod, open %@ in a browser on another device." = "To report this mod, open %@ in a browser on another device.";
 "Reports go to GameBanana's moderators. Tell them if this mod is offensive, broken or uses someone else's work without permission." = "Reports go to GameBanana's moderators. Tell them if this mod is offensive, broken or uses someone else's work without permission.";
+"%@ has no %@ games." = "%@ has no %@ games.";
+"Loading games… %1$d of %2$d" = "Loading games… %1$d of %2$d";
+"Loading games… %d so far" = "Loading games… %d so far";
+"Only part of this library could be read." = "Only part of this library could be read.";

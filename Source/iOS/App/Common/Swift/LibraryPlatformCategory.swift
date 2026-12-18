@@ -40,6 +40,25 @@ enum LibraryPlatformCategory: String, CaseIterable, Identifiable, Codable {
   }
 }
 
+extension LibraryPlatformCategory {
+  /// The bucket for another library's game, from its platform slug (`ContinuityLibraryEntry.game.platform`).
+  /// A remote catalog cannot tell WiiWare from Wii discs, so it has no WiiWare bucket.
+  init?(remotePlatform: String) {
+    switch remotePlatform {
+    case "gc": self = .gameCube
+    case "wii": self = .wii
+    default: return nil
+    }
+  }
+
+  /// How many of another library's games each platform holds.
+  static func remoteCounts(_ platforms: [String]) -> [LibraryPlatformCategory: Int] {
+    platforms.reduce(into: [:]) { counts, platform in
+      if let category = LibraryPlatformCategory(remotePlatform: platform) { counts[category, default: 0] += 1 }
+    }
+  }
+}
+
 /// DiscIO::Platform raw values from Source/Core/DiscIO/Enums.h.
 enum DiscIOPlatform: Int {
   case gameCubeDisc = 0
@@ -322,7 +341,9 @@ struct LibrarySourcePill: Identifiable, Equatable {
 /// Other libraries (`sources`: nearby devices, Emulation Servers, RomM) follow
 /// the platform pills, after iFly's nearby pills. Choosing one sets
 /// `sourceSelection` and the library shows that library's games in place;
-/// choosing a platform clears it.
+/// choosing a platform clears it. The chosen library's own platform pills
+/// (`sourcePlatforms`, from its catalog) follow its pill when it holds more
+/// than one platform, as iFly's remote console pills do.
 struct LibrarySearchFilterBar: View {
   @Binding var selection: LibraryPlatformCategory
   @Binding var searchText: String
@@ -333,6 +354,10 @@ struct LibrarySearchFilterBar: View {
   var sources: [LibrarySourcePill] = []
   /// The id of the source the grid shows, or nil for this device's library.
   var sourceSelection: Binding<String?> = .constant(nil)
+  /// The selected source's games per platform, read from its catalog.
+  var sourcePlatforms: [LibraryPlatformCategory: Int] = [:]
+  /// The platform pill chosen within the selected source.
+  var sourcePlatformSelection: Binding<LibraryPlatformCategory> = .constant(.all)
   var onSelectionChange: (() -> Void)?
 
   private static let rowMinHeight: CGFloat = 30
@@ -361,6 +386,28 @@ struct LibrarySearchFilterBar: View {
 
   private var selectedSource: LibrarySourcePill? {
     sources.first { $0.id == sourceSelection.wrappedValue }
+  }
+
+  /// "All" and each platform the selected source holds, when it holds more than one; nothing otherwise.
+  private var sourcePlatformChoices: [LibraryPlatformCategory] {
+    let available = LibraryPlatformCategory.filterCases.filter { (sourcePlatforms[$0] ?? 0) > 0 }
+    return available.count > 1 ? [.all] + available : []
+  }
+
+  private func sourcePlatformCount(_ category: LibraryPlatformCategory) -> Int {
+    category == .all ? sourcePlatforms.values.reduce(0, +) : sourcePlatforms[category] ?? 0
+  }
+
+  private func selectSourcePlatform(_ category: LibraryPlatformCategory) {
+    sourcePlatformSelection.wrappedValue = category
+    onSelectionChange?()
+  }
+
+  /// The selected source's name, with its platform pill when one other than All is chosen.
+  private var selectedSourceTitle: String? {
+    guard let selectedSource else { return nil }
+    let platform = sourcePlatformSelection.wrappedValue
+    return platform == .all ? selectedSource.name : "\(selectedSource.name) · \(platform.displayName)"
   }
 
   private func select(_ category: LibraryPlatformCategory) {
@@ -439,6 +486,9 @@ struct LibrarySearchFilterBar: View {
             ForEach(sources) { source in
               sourcePill(source)
                 .id(source.id)
+              if source.id == sourceSelection.wrappedValue, !sourcePlatformChoices.isEmpty {
+                sourcePlatformPills(of: source)
+              }
             }
           }
         }
@@ -455,6 +505,21 @@ struct LibrarySearchFilterBar: View {
           proxy.scrollTo(id, anchor: .center)
         }
       }
+    }
+  }
+
+  /// The selected library's own platform pills, right after its pill and set apart from it, as in iFly.
+  @ViewBuilder
+  private func sourcePlatformPills(of source: LibrarySourcePill) -> some View {
+    Divider().frame(height: Self.sourceDividerHeight)
+    ForEach(sourcePlatformChoices) { cat in
+      libraryPlatformFilterPill(
+        category: cat, count: sourcePlatformCount(cat), isSelected: sourcePlatformSelection.wrappedValue == cat
+      ) {
+        withAnimation(.easeInOut(duration: 0.2)) { selectSourcePlatform(cat) }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      }
+      .id(source.id + "/" + cat.rawValue)
     }
   }
 
@@ -526,9 +591,24 @@ struct LibrarySearchFilterBar: View {
           }
         }
       }
+      if let selectedSource, !sourcePlatformChoices.isEmpty {
+        Section(selectedSource.name) {
+          ForEach(sourcePlatformChoices) { cat in
+            Button {
+              withAnimation(.easeInOut(duration: 0.2)) { selectSourcePlatform(cat) }
+            } label: {
+              if sourcePlatformSelection.wrappedValue == cat {
+                Label(cat.displayName, systemImage: "checkmark")
+              } else {
+                Text(cat.displayName)
+              }
+            }
+          }
+        }
+      }
     } label: {
       HStack(spacing: 4) {
-        Text(selectedSource?.name ?? selection.displayName)
+        Text(selectedSourceTitle ?? selection.displayName)
           .font(.subheadline.weight(.semibold))
           .lineLimit(1)
           .frame(maxWidth: Self.sourceNameMaxWidth)
@@ -543,7 +623,7 @@ struct LibrarySearchFilterBar: View {
     }
     .buttonStyle(.plain)
     .fixedSize()
-    .accessibilityLabel("\(L("Platform filter")): \(selectedSource?.name ?? selection.displayName)")
+    .accessibilityLabel("\(L("Platform filter")): \(selectedSourceTitle ?? selection.displayName)")
   }
 
   /// Expanded-state full-width text field with leading magnifier and a clear (x).

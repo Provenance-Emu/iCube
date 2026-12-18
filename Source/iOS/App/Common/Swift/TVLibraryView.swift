@@ -610,6 +610,8 @@ struct TVLibraryView: View {
   /// Another library chosen in the bottom filter bar (a nearby device or a server, by
   /// `NearbyLibrariesModel.Peer.id`); the grid shows its games in place. Nil is this device's library.
   @State private var librarySourceID: String?
+  /// The platform pill chosen within that library; back to All whenever another library is chosen.
+  @State private var librarySourcePlatform: LibraryPlatformCategory = .all
   @AppStorage("iCube.library.lastServerTab") private var lastServerTab = ""
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -836,7 +838,12 @@ struct TVLibraryView: View {
         if librarySourceID == nil, ids.contains(lastServerTab) { librarySourceID = lastServerTab }
       }
       .onChange(of: librarySourceID) { _, id in
+        librarySourcePlatform = .all
         lastServerTab = id.flatMap { nearby.peer(withID: $0) }.flatMap { $0.isServer ? $0.id : nil } ?? ""
+      }
+      // A refreshed catalog without the chosen platform, or one still being read, shows all of its games.
+      .onChange(of: librarySourceID.flatMap { nearby.catalogPlatforms[$0] }) { _, platforms in
+        if librarySourcePlatform != .all, platforms?[librarySourcePlatform] == nil { librarySourcePlatform = .all }
       }
 #endif
       .onChangeCompat(of: showPatchedSeparately) { _, show in
@@ -1659,6 +1666,7 @@ struct TVLibraryView: View {
         Group {
           if let peer = nearby.peer(withID: id) {
             NearbyPeerLibraryView(peer: peer, ownedGameIDs: ownedGameIDs, searchText: searchText,
+              platformFilter: librarySourcePlatform,
               onShowStatus: { withAnimation { scroller.scrollTo(NearbyPeerLibraryView.statusID, anchor: .top) } },
               onPlay: { playNearbyGame($0, state: $1) })
               .id(peer.id)
@@ -2601,7 +2609,9 @@ struct TVLibraryView: View {
           games: model.games,
           overrides: platformOverrides,
           sources: librarySourcePills,
-          sourceSelection: $librarySourceID
+          sourceSelection: $librarySourceID,
+          sourcePlatforms: librarySourceID.flatMap { nearby.catalogPlatforms[$0] } ?? [:],
+          sourcePlatformSelection: $librarySourcePlatform
         )
       }
 #else
@@ -2620,6 +2630,9 @@ struct TVLibraryView: View {
   private var libraryNavigationSubtitle: String {
 #if !os(tvOS)
     if let id = librarySourceID, let peer = nearby.peer(withID: id) {
+      if librarySourcePlatform != .all {
+        return "\(peer.name) · \(librarySourcePlatform.displayName)"
+      }
       return "\(peer.name) · \(nearby.subtitle(for: peer))"
     }
 #endif
