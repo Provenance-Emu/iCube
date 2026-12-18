@@ -50,12 +50,21 @@ final class MacDesktopController {
       .store(in: &cancellables)
 
     let center = NotificationCenter.default
-    observers.append(center.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { [weak self] _ in
-      Task { @MainActor in self?.sceneWillConnect() }
+    // Only app windows count: an external display's scene coming or going is not a window opening
+    // or closing, so it neither brings the Dock icon back nor runs the close rules.
+    observers.append(center.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { [weak self] note in
+      let scene = note.object as? UIScene
+      Task { @MainActor in
+        guard let scene, scene.session.role == .windowApplication else { return }
+        self?.sceneWillConnect()
+      }
     })
     observers.append(center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { [weak self] note in
-      let closed = (note.object as? UIScene).map(ObjectIdentifier.init)
-      Task { @MainActor in self?.sceneDidDisconnect(closed) }
+      let scene = note.object as? UIScene
+      Task { @MainActor in
+        guard let scene, scene.session.role == .windowApplication else { return }
+        self?.sceneDidDisconnect(ObjectIdentifier(scene))
+      }
     })
     observers.append(center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
       Task { @MainActor in self?.terminating = true }
@@ -242,9 +251,7 @@ final class MacDesktopController {
   /// Recently played games still in the library, newest first. From the library's last-played
   /// dates (`LastPlayedStore`, stamped at every game boot), less any played before Clear Menu.
   func recentGames() -> [DesktopPresence.RecentGame] {
-    let library = TVLibraryBridge.currentGames()
-      .filter { !$0.isDemoItem }
-      .map { (gameID: $0.gameID, title: $0.title) }
+    let library = DesktopPresence.launchableGames(in: TVLibraryBridge.currentGames().filter { !$0.isDemoItem })
     let clearedAt = UserDefaults.standard.object(forKey: DesktopPresence.openRecentClearedAtKey) as? Date
     return DesktopPresence.recentGames(library: library, lastPlayed: LastPlayedStore.all(), clearedAt: clearedAt)
   }
