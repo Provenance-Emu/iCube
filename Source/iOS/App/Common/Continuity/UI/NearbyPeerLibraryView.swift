@@ -179,7 +179,8 @@ struct NearbyPeerLibraryView: View {
     }
     // A server's remaining pages keep arriving while a copy holds the status area.
     .onChange(of: controller.serverEntries) { _, list in
-      if peer.isServer, hasCatalog { showCatalog(list) }
+      // A reload empties the list before its first page: the games on screen stay until then.
+      if peer.isServer, hasCatalog, !list.isEmpty || controller.isServerCatalogComplete { showCatalog(list) }
     }
     .onChange(of: controller.isPreloadingServerGames) { _, _ in
       if hasCatalog { noteCatalog() }

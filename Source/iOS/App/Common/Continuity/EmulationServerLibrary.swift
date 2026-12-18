@@ -284,8 +284,13 @@ actor EmulationServerLibrary {
 
   /// Set from the server's capabilities each time its libraries are read.
   private var offersSnapshot = false
-  /// The last snapshot of each library and its ETag, for `If-None-Match`.
-  private var snapshots: [String: (etag: String, read: SnapshotRows)] = [:]
+  /// The last snapshot of each library and its ETag, for `If-None-Match`. Shared by every catalog opened on
+  /// this server with this token, since each visit and each Refresh opens a new one.
+  private static let snapshots = SnapshotCache<SnapshotRows>()
+
+  private func snapshotKey(_ library: String) -> String {
+    [server.id, token ?? "", library].joined(separator: "\n")
+  }
 
   /// Every library's catalog in one request each, or nil when this server cannot send it that way.
   private func wholeCatalog(libraries: [String]) async throws -> CatalogPage? {
@@ -311,7 +316,7 @@ actor EmulationServerLibrary {
       URLQueryItem(name: "libraryId", value: library),
       URLQueryItem(name: "category", value: "games"),
     ])
-    let cached = snapshots[library]
+    let cached = Self.snapshots[snapshotKey(library)]
     if let cached { request.headers["If-None-Match"] = cached.etag }
     let response: ContinuityResponse
     do {
@@ -328,7 +333,7 @@ actor EmulationServerLibrary {
           let snapshot = try? JSONDecoder().decode(Snapshot.self, from: body) else { return nil }
     let etag = response.headers.first { $0.key.caseInsensitiveCompare("ETag") == .orderedSame }?.value
     let read: SnapshotRows = (snapshot.items, snapshot.systemCounts.map(Self.playableCount))
-    snapshots[library] = etag.map { ($0, read) }
+    Self.snapshots[snapshotKey(library)] = etag.map { ($0, read) }
     return read
   }
 
@@ -864,5 +869,27 @@ enum TemporaryServerGame {
 
   private static func isSessionFolder(_ name: String) -> Bool {
     name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+  }
+}
+
+/// The last few library snapshots read from Emulation Servers, kept for the life of the app.
+private final class SnapshotCache<Rows>: @unchecked Sendable {
+  typealias Entry = (etag: String, read: Rows)
+  private let capacity = 8
+  private let lock = NSLock()
+  private var entries: [String: Entry] = [:]
+  private var order: [String] = []
+
+  subscript(key: String) -> Entry? {
+    get { lock.withLock { entries[key] } }
+    set {
+      lock.withLock {
+        order.removeAll { $0 == key }
+        entries[key] = newValue
+        guard newValue != nil else { return }
+        order.append(key)
+        if order.count > capacity { entries[order.removeFirst()] = nil }
+      }
+    }
   }
 }

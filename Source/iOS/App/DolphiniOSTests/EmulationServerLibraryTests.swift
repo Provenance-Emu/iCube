@@ -64,13 +64,16 @@ final class EmulationServerLibraryTests: XCTestCase {
 
   func testSnapshotReadsWholeLibraryOnceAndReusesItWhenUnchanged() async throws {
     let transport = SnapshotTransport()
-    let server = try EmulationServer(address: "media.local")
+    // Snapshots are cached per server for the life of the app, so this test has a server of its own.
+    let server = try EmulationServer(address: "http://snapshot-\(UUID().uuidString).invalid")
     let library = EmulationServerLibrary(server: server, token: nil, transport: transport)
     let first = try await library.catalog()
     XCTAssertNil(first.next)
     XCTAssertEqual(first.total, 2)
     XCTAssertEqual(first.entries.map(\.key), ["item:gc1", "source:wii1"])
-    let second = try await library.catalog()
+    // A Refresh opens a new catalog on the same server, and it still asks with the saved ETag.
+    let reopened = EmulationServerLibrary(server: server, token: nil, transport: transport)
+    let second = try await reopened.catalog()
     XCTAssertEqual(second.entries.map(\.key), ["item:gc1", "source:wii1"])
     let snapshots = await transport.requests.filter { $0.url.path == "/api/v1/browse/snapshot" }
     XCTAssertEqual(snapshots.count, 2)
@@ -84,7 +87,7 @@ final class EmulationServerLibraryTests: XCTestCase {
 
   func testFailedSnapshotFallsBackToPaging() async throws {
     let transport = SnapshotTransport(snapshotStatus: 500)
-    let server = try EmulationServer(address: "media.local")
+    let server = try EmulationServer(address: "http://snapshot-\(UUID().uuidString).invalid")
     let library = EmulationServerLibrary(server: server, token: nil, transport: transport)
     let page = try await library.catalog()
     XCTAssertEqual(page.entries.map(\.key), ["source:wii1"])

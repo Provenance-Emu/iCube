@@ -56,6 +56,11 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   private var handingOff = Set<ObjectIdentifier>()
   /// Records the caller cancelled while their transfer was moving: the move must not start them again.
   private var cancelledInHandoff = Set<String>()
+  /// Stopped foreground transfers whose completion came before their resume data: the move answers their
+  /// waiters if it cannot carry them on.
+  private var completedInHandoff = Set<ObjectIdentifier>()
+  /// Stopped foreground transfers already carried on whose completion has not come yet: it is set aside.
+  private var handedOff = Set<ObjectIdentifier>()
   /// Keeps iCube running while foreground transfers move to the background session.
   private var handoffAssertion = UIBackgroundTaskIdentifier.invalid
   /// Moves to the background session still under way; the assertion ends when the last one does.
@@ -253,9 +258,17 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   /// When nothing can carry it on, its waiters are answered here, since the stopped task's completion was set aside.
   private func continueInBackground(id: String, from old: URLSessionDownloadTask, resumeData: Data?, request: URLRequest?) {
     let stranded: [Waiter]? = lock.withLock {
+      let oldID = ObjectIdentifier(old)
+      let completed = completedInHandoff.remove(oldID) != nil
+      if handingOff.remove(oldID) != nil, !completed { handedOff.insert(oldID) }
       foregroundIDs.remove(id)
-      // A caller's cancel is reported by the stopped task's own completion.
-      guard cancelledInHandoff.remove(id) == nil else { return nil }
+      if cancelledInHandoff.remove(id) != nil {
+        // A caller's cancel is reported by the stopped task's own completion, unless that came first.
+        guard completed else { return nil }
+        if journal.record(id: id)?.state == .running { journal.update(id: id, state: .failed(.cancelled)) }
+        if tasks[id] === old { tasks.removeValue(forKey: id) }
+        return waiters.removeValue(forKey: id) ?? []
+      }
       // Another transfer, or a release, owns the record now.
       guard journal.record(id: id) != nil, tasks[id] == nil || tasks[id] === old else { return nil }
       if let session, journal.record(id: id)?.state == .running {
@@ -550,7 +563,14 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
     guard let id = task.taskDescription else { return }
     // A foreground transfer stopped to move to the background session goes on there; one that finished
     // first is handled as usual.
-    if lock.withLock({ handingOff.remove(ObjectIdentifier(task)) != nil }), error != nil { return }
+    let setAside = lock.withLock { () -> Bool in
+      let taskID = ObjectIdentifier(task)
+      guard handingOff.contains(taskID) else { return handedOff.remove(taskID) != nil }
+      // Its resume data has not come yet: the move carries it on, or answers its waiters.
+      completedInHandoff.insert(taskID)
+      return true
+    }
+    if setAside, error != nil { return }
     if let error, restartRejectedResume(of: task, id: id, after: error) { return }
     let result: Result<URL, any Error>
     if let error {
