@@ -136,4 +136,26 @@ final class DesktopPresenceTests: XCTestCase {
     for case .action(let action, _, _, let enabled) in rows where action == wanted { return enabled }
     return nil
   }
+
+  @MainActor
+  func testLibraryQueueDeliversOnceWhenTheLibraryIsListening() {
+    let center = NotificationCenter()
+    let name = Notification.Name("test.queue.launch")
+    let delivered = expectation(forNotification: name, object: nil, notificationCenter: center) { note in
+      note.userInfo?["gameID"] as? String == "GALE01"
+    }
+    let start = Date()
+    LibraryObserverQueue.enqueue(name, userInfo: ["gameID": "GALE01"], now: start)
+    XCTAssertEqual(LibraryObserverQueue.flush(now: start.addingTimeInterval(3), center: center), [name])
+    wait(for: [delivered], timeout: 1)
+    XCTAssertEqual(LibraryObserverQueue.flush(now: start.addingTimeInterval(4), center: center), [])
+  }
+
+  @MainActor
+  func testLibraryQueueDropsStaleRequests() {
+    let start = Date()
+    LibraryObserverQueue.enqueue(Notification.Name("test.queue.stale"), now: start)
+    let late = start.addingTimeInterval(LibraryObserverQueue.expiry + 1)
+    XCTAssertEqual(LibraryObserverQueue.flush(now: late, center: NotificationCenter()), [])
+  }
 }

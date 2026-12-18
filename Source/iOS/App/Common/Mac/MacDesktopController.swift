@@ -21,10 +21,6 @@ final class MacDesktopController {
 
   private static let statusSymbolName = "gamecontroller.fill"
   private static let appName = "iCube"
-  /// Long enough for a newly opened window to mount the library's notification observers; the same
-  /// delay the scene delegate uses for cold-launch links.
-  private static let windowMountDelay: TimeInterval = 0.6
-
   private let store = DesktopPresence.closeBehaviorStore()
   /// Loaded in `start()`.
   private(set) var settings = CloseBehaviorSettings.initial
@@ -97,13 +93,13 @@ final class MacDesktopController {
 
   /// Posts a library notification (Import Game, Settings), opening the window first when there is none.
   func showLibrary(thenPost name: String) {
-    let post = { NotificationCenter.default.post(name: NSNotification.Name(name), object: nil) }
     if hasMainWindow {
       ICMacAppKitBridge.activateApp()
-      post()
+      NotificationCenter.default.post(name: NSNotification.Name(name), object: nil)
     } else {
+      // The new window's library posts it once its observers are registered.
+      LibraryObserverQueue.enqueue(NSNotification.Name(name))
       openMainWindow()
-      DispatchQueue.main.asyncAfter(deadline: .now() + Self.windowMountDelay, execute: post)
     }
   }
 
@@ -266,11 +262,8 @@ final class MacDesktopController {
       GameLaunchRequest.launch(gameID: gameID)
       return
     }
+    GameLaunchRequest.launchWhenLibraryAppears(gameID: gameID)
     openMainWindow()
-    Task { @MainActor in
-      try? await Task.sleep(for: .seconds(Self.windowMountDelay))
-      GameLaunchRequest.launch(gameID: gameID)
-    }
   }
 
   /// File ▸ Open Recent. Read each time it opens. Like Import Game, it is unavailable while a game

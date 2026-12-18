@@ -2729,6 +2729,8 @@ struct TVLibraryView: View {
 #endif
         if let addr = note.userInfo?["address"] as? String { approvalBannerAddr = addr }
       }
+      // Requests made from the Mac menu bar before this window existed.
+      LibraryObserverQueue.flush()
       // First-run onboarding
       if !UserDefaults.standard.bool(forKey: "onboarding_seen_v1") {
         withAnimation { showOnboarding = true }
