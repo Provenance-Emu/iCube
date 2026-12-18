@@ -563,13 +563,16 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
     guard let id = task.taskDescription else { return }
     // A foreground transfer stopped to move to the background session goes on there; one that finished
     // first is handled as usual.
-    let setAside = lock.withLock { () -> Bool in
+    let (setAside, replaced) = lock.withLock { () -> (Bool, Bool) in
       let taskID = ObjectIdentifier(task)
-      guard handingOff.contains(taskID) else { return handedOff.remove(taskID) != nil }
+      // Once the move has run, the record belongs to its replacement, or the move answered the waiters.
+      if handedOff.remove(taskID) != nil { return (true, tasks[id] !== task) }
+      guard handingOff.contains(taskID) else { return (false, false) }
       // Its resume data has not come yet: the move carries it on, or answers its waiters.
       completedInHandoff.insert(taskID)
-      return true
+      return (true, false)
     }
+    if replaced { return }
     if setAside, error != nil { return }
     if let error, restartRejectedResume(of: task, id: id, after: error) { return }
     let result: Result<URL, any Error>
