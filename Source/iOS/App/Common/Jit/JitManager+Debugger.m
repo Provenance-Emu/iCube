@@ -3,6 +3,7 @@
 
 #import "JitManager+Debugger.h"
 
+#import <dlfcn.h>
 #import <math.h>
 #import <sys/sysctl.h>
 #import <sys/utsname.h>
@@ -12,6 +13,7 @@
 #define CS_OPS_STATUS 0
 #define CS_DEBUGGED 0x10000000
 #define CS_GET_TASK_ALLOW 0x00000004
+#define CS_RUNTIME 0x00010000
 
 extern int csops(pid_t pid, unsigned int ops, void* useraddr, size_t usersize);
 
@@ -274,6 +276,70 @@ static const NSInteger kFirstIPadTXMDeviceVersion = 14 * kDeviceVersionMajorScal
               (int)byProbe, [self hardwareIdentifier]);
 
   return byModel || byProbe;
+}
+
+// Reads a boolean entitlement of this process through Security's SecTask API, looked up at
+// run time because its header is macOS-only. Returns -1 when the API can't be found.
+static int ICubeReadMacEntitlement(NSString* key)
+{
+  typedef void* (*CreateFromSelfFn)(CFAllocatorRef);
+  typedef CFTypeRef (*CopyValueFn)(void*, CFStringRef, CFErrorRef*);
+  CreateFromSelfFn createFromSelf = (CreateFromSelfFn)dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
+  CopyValueFn copyValue = (CopyValueFn)dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
+  if (createFromSelf == NULL || copyValue == NULL)
+  {
+    return -1;
+  }
+
+  void* task = createFromSelf(kCFAllocatorDefault);
+  if (task == NULL)
+  {
+    return -1;
+  }
+
+  CFTypeRef value = copyValue(task, (__bridge CFStringRef)key, NULL);
+  CFRelease((CFTypeRef)task);
+  if (value == NULL)
+  {
+    return 0;
+  }
+
+  const bool isBool = CFGetTypeID(value) == CFBooleanGetTypeID();
+  const bool isTrue = isBool && CFBooleanGetValue((CFBooleanRef)value);
+  CFRelease(value);
+  return isTrue ? 1 : 0;
+}
+
+- (bool)checkIfMacProcessCanJit:(NSString* _Nullable* _Nullable)reason
+{
+  int flags = 0;
+  if (csops(getpid(), CS_OPS_STATUS, &flags, sizeof(flags)) != 0 || (flags & CS_RUNTIME) == 0)
+  {
+    // No hardened runtime (a local ad-hoc build): macOS puts no limit on executable memory.
+    return true;
+  }
+
+  int unsignedMemory =
+      ICubeReadMacEntitlement(@"com.apple.security.cs.allow-unsigned-executable-memory");
+  if (unsignedMemory == 1)
+  {
+    return true;
+  }
+
+  if (unsignedMemory == -1)
+  {
+    // Can't read entitlements here; trust the build, which ships the key in every configuration.
+    NSLog(@"JIT: could not read Mac entitlements; assuming allow-unsigned-executable-memory");
+    return true;
+  }
+
+  if (reason != NULL)
+  {
+    *reason = @"This Mac build has the hardened runtime without "
+              @"com.apple.security.cs.allow-unsigned-executable-memory, so Dolphin's JIT would be "
+              @"killed by macOS. Games use the Cached Interpreter.";
+  }
+  return false;
 }
 
 @end
