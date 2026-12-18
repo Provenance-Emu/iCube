@@ -304,9 +304,10 @@ static int ICubeReadMacEntitlement(NSString* key)
     return 0;
   }
 
-  int result = (CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)value)) ? 1 : 0;
+  const bool isBool = CFGetTypeID(value) == CFBooleanGetTypeID();
+  const bool isTrue = isBool && CFBooleanGetValue((CFBooleanRef)value);
   CFRelease(value);
-  return result;
+  return isTrue ? 1 : 0;
 }
 
 - (bool)checkIfMacProcessCanJit:(NSString* _Nullable* _Nullable)reason
@@ -318,7 +319,8 @@ static int ICubeReadMacEntitlement(NSString* key)
     return true;
   }
 
-  int unsignedMemory = ICubeReadMacEntitlement(@"com.apple.security.cs.allow-unsigned-executable-memory");
+  int unsignedMemory =
+      ICubeReadMacEntitlement(@"com.apple.security.cs.allow-unsigned-executable-memory");
   if (unsignedMemory == 1)
   {
     return true;
