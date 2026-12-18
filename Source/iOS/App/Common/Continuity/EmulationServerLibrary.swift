@@ -342,7 +342,7 @@ actor EmulationServerLibrary {
         remaining.libraries.removeFirst()
         remaining.seenCursors.removeAll()
       }
-      entries.append(contentsOf: entries(from: page.items))
+      entries.append(contentsOf: self.entries(from: page.items))
     }
     // A library whose first page has not been read has not been counted yet.
     let uncounted = remaining.libraries.count - (remaining.cursor == nil ? 0 : 1)
