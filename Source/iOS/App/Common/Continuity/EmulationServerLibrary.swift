@@ -58,7 +58,9 @@ actor EmulationServerLibrary {
 
   private struct Capabilities: Decodable {
     struct Version: Decodable { let major: Int }
+    struct Features: Decodable { let librarySnapshot: Bool? }
     let `protocol`: Version
+    let features: Features?
   }
 
   private struct Library: Decodable { let id: String }
@@ -194,6 +196,7 @@ actor EmulationServerLibrary {
   private func libraries() async throws -> [Library] {
     let capabilities: Capabilities = try await read("capabilities", authorized: false)
     guard capabilities.protocol.major == 1 else { throw ServerError.unsupported }
+    offersSnapshot = capabilities.features?.librarySnapshot == true
     return try await pages("browse-libraries")
   }
 
@@ -263,51 +266,62 @@ actor EmulationServerLibrary {
 
   // MARK: - Whole library in one request
 
-  /// ASSUMPTION, NOT YET ON THE SERVER: the Emulation Server is gaining one request that returns a library's
-  /// whole catalog, gzip-compressed, so a client never pages through it. As of emulator-content-server main
-  /// ec6e127 (Dec 17 2026) it has not landed and its route and shape are not settled. iCube assumes:
-  ///
-  ///     GET /api/v1/browse/all?libraryId=<id>&category=games&systemIds=<csv>
-  ///     200 {"items": [<the same rows /api/v1/browse returns>], "systemCounts": [{"systemId", "count"}]}
-  ///
-  /// sent with `Content-Encoding: gzip` (URLSession inflates it) or as a raw gzip body. When the server answers
-  /// anything else, or a body that does not decode, this catalog reads every `/api/v1/browse` page instead and
-  /// stops asking. Update `wholeLibraryRoute` and `WholeLibrary` once the server's endpoint is merged.
-  private static let wholeLibraryRoute = "browse/all"
+  /// A server whose capabilities list `librarySnapshot` (emulator-content-server draft PR 52) sends a library's
+  /// whole catalog in one answer: `GET /api/v1/browse/snapshot?libraryId=<id>&category=games` returns
+  /// `{version, libraryId, category, itemCount, systemCounts, items}`, the rows in the `/api/v1/browse` shape,
+  /// compressed with br or gzip (URLSession inflates it). The snapshot takes no `systemIds`, so the GameCube
+  /// and Wii rows are picked here. Its ETag is sent back in `If-None-Match`; an unchanged library answers 304
+  /// and the rows kept from last time are used. Older servers, and any snapshot that fails, page instead.
+  private static let snapshotRoute = "browse/snapshot"
 
-  private struct WholeLibrary: Decodable {
+  private struct Snapshot: Decodable {
     let items: [Row]
-    let systemCounts: [Page<Row>.SystemCount]?
   }
 
-  /// False once the server has shown it has no whole-library request; paging is used from then on.
-  private var offersWholeLibrary = true
+  /// Set from the server's capabilities each time its libraries are read.
+  private var offersSnapshot = false
+  /// The last snapshot of each library and its ETag, for `If-None-Match`.
+  private var snapshots: [String: (etag: String, rows: [Row])] = [:]
 
   /// Every library's catalog in one request each, or nil when this server cannot send it that way.
   private func wholeCatalog(libraries: [String]) async throws -> CatalogPage? {
-    guard offersWholeLibrary else { return nil }
+    guard offersSnapshot else { return nil }
     var entries: [ContinuityLibraryEntry] = []
     for library in libraries {
       try Task.checkCancellation()
-      let response: ContinuityResponse
-      do {
-        response = try await transport.request(request(Self.wholeLibraryRoute, query: Self.browseQuery(library: library)))
-      } catch is CancellationError {
-        throw CancellationError()
-      } catch {
-        offersWholeLibrary = false
+      guard let rows = try await snapshotRows(of: library) else {
+        offersSnapshot = false
         return nil
       }
-      try Task.checkCancellation()
-      if response.status == 401 || response.status == 403 { throw ServerError.accessDenied }
-      guard response.status == 200, let body = Gzip.inflatedIfCompressed(response.body),
-            let whole = try? JSONDecoder().decode(WholeLibrary.self, from: body) else {
-        offersWholeLibrary = false
-        return nil
-      }
-      entries += self.entries(from: whole.items)
+      entries += self.entries(from: rows)
     }
     return CatalogPage(entries: entries, next: nil, total: entries.count)
+  }
+
+  /// The library's rows, from the cache when the server says they have not changed; nil when the snapshot fails.
+  private func snapshotRows(of library: String) async throws -> [Row]? {
+    var request = try request(Self.snapshotRoute, query: [
+      URLQueryItem(name: "libraryId", value: library),
+      URLQueryItem(name: "category", value: "games"),
+    ])
+    let cached = snapshots[library]
+    if let cached { request.headers["If-None-Match"] = cached.etag }
+    let response: ContinuityResponse
+    do {
+      response = try await transport.request(request)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      return nil
+    }
+    try Task.checkCancellation()
+    if response.status == 401 || response.status == 403 { throw ServerError.accessDenied }
+    if response.status == 304, let cached { return cached.rows }
+    guard response.status == 200, let body = Gzip.inflatedIfCompressed(response.body),
+          let snapshot = try? JSONDecoder().decode(Snapshot.self, from: body) else { return nil }
+    let etag = response.headers.first { $0.key.caseInsensitiveCompare("ETag") == .orderedSame }?.value
+    snapshots[library] = etag.map { ($0, snapshot.items) }
+    return snapshot.items
   }
 
   func catalogPage(after cursor: CatalogCursor) async throws -> CatalogPage {

@@ -18,6 +18,12 @@ extension Notification.Name {
 /// moved into the journal folder (staged, size-checked, renamed) before the delegate returns,
 /// because the system deletes it afterwards; the job that asked for it claims it from there.
 ///
+/// A download started while iCube is in front runs on an ordinary session instead, which is much faster
+/// than a background one (the system schedules background transfers on its own terms, even for one the
+/// user is watching). When iCube leaves the foreground, each such transfer is stopped with its resume
+/// data and carried on by the background session, from where it stopped when the server allows a range
+/// request, or from the start otherwise.
+///
 /// Background transfers carry the headers they were created with. Nothing here refreshes a
 /// credential: a transfer whose token stopped working ends as `accessDenied`, and its resume data
 /// is dropped because it would replay the same header.
@@ -38,6 +44,16 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   private let activationQueue = DispatchQueue(label: "iCube.game-downloads.activation", qos: .utility)
   private let lock = NSLock()
   private var session: URLSession?
+  /// The ordinary session for transfers started while iCube is in front; made when first needed.
+  private var foregroundSession: URLSession?
+  /// iCube is in front, so a new transfer runs on `foregroundSession`.
+  private var isInForeground = false
+  /// Transfers on `foregroundSession`, by record id.
+  private var foregroundIDs = Set<String>()
+  /// Foreground transfers stopped to move to the background session: their cancellation is not a failure.
+  private var handingOff = Set<ObjectIdentifier>()
+  /// Keeps iCube running while foreground transfers move to the background session.
+  private var handoffAssertion = UIBackgroundTaskIdentifier.invalid
   private var tasks: [String: URLSessionDownloadTask] = [:]
   private var written: [String: Int64] = [:]
   private var waiters: [String: [Waiter]] = [:]
@@ -53,6 +69,16 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   init(identifier: String, journal: BackgroundDownloadJournal) {
     self.identifier = identifier
     self.journal = journal
+    super.init()
+    let center = NotificationCenter.default
+    for name in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        self?.setInForeground(true)
+      }
+    }
+    center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.moveToBackground() }
+    }
   }
 
   // MARK: - Session
@@ -81,6 +107,9 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
     // UIKit's background-events handoff still need the state lock during that wait.
     let created = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     lock.withLock { session = created }
+    Task { @MainActor [weak self] in
+      self?.setInForeground(UIApplication.shared.applicationState != .background)
+    }
     created.getAllTasks { [self] all in
       let unknown: [URLSessionTask] = lock.withLock {
         var unknown: [URLSessionTask] = []
@@ -128,6 +157,87 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
         return isReconciled
       }
       if ready { continuation.resume() }
+    }
+  }
+
+  // MARK: - Foreground transfers
+
+  private func setInForeground(_ value: Bool) {
+    lock.withLock { isInForeground = value }
+  }
+
+  /// The ordinary session; call with `lock` held.
+  private func foregroundSessionLocked() -> URLSession {
+    if let foregroundSession { return foregroundSession }
+    let configuration = URLSessionConfiguration.default
+    configuration.httpShouldSetCookies = false
+    configuration.httpCookieAcceptPolicy = .never
+    configuration.urlCredentialStorage = nil
+    configuration.urlCache = nil
+    configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    let queue = OperationQueue()
+    queue.name = "iCube.game-downloads.foreground"
+    queue.maxConcurrentOperationCount = 1
+    let created = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+    foregroundSession = created
+    return created
+  }
+
+  /// iCube left the foreground: each transfer on the ordinary session moves to the background session.
+  @MainActor
+  private func moveToBackground() {
+    let moving: [(String, URLSessionDownloadTask)] = lock.withLock {
+      isInForeground = false
+      let moving = foregroundIDs.compactMap { id in tasks[id].map { (id, $0) } }
+      moving.forEach { handingOff.insert(ObjectIdentifier($0.1)) }
+      return moving
+    }
+    guard !moving.isEmpty else { return }
+    if handoffAssertion == .invalid {
+      handoffAssertion = UIApplication.shared.beginBackgroundTask(withName: "iCube.game-download-handoff") { [weak self] in
+        self?.endHandoff()
+      }
+    }
+    let group = DispatchGroup()
+    for (id, task) in moving {
+      group.enter()
+      let request = task.originalRequest
+      task.cancel(byProducingResumeData: { [weak self] data in
+        self?.continueInBackground(id: id, from: task, resumeData: data, request: request)
+        group.leave()
+      })
+    }
+    group.notify(queue: .main) { [weak self] in
+      MainActor.assumeIsolated { self?.endHandoff() }
+    }
+  }
+
+  @MainActor
+  private func endHandoff() {
+    guard handoffAssertion != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(handoffAssertion)
+    handoffAssertion = .invalid
+  }
+
+  /// Starts the background transfer that carries on a stopped foreground one, unless it finished or was released.
+  private func continueInBackground(id: String, from old: URLSessionDownloadTask, resumeData: Data?, request: URLRequest?) {
+    lock.withLock {
+      foregroundIDs.remove(id)
+      guard let session, journal.record(id: id)?.state == .running,
+            tasks[id] == nil || tasks[id] === old else { return }
+      let task: URLSessionDownloadTask
+      if let resumeData {
+        task = session.downloadTask(withResumeData: resumeData)
+      } else if let request {
+        task = session.downloadTask(with: request)
+        written[id] = 0
+      } else {
+        return
+      }
+      task.taskDescription = id
+      task.countOfBytesClientExpectsToReceive = old.countOfBytesClientExpectsToReceive
+      tasks[id] = task
+      task.resume()
     }
   }
 
@@ -223,7 +333,9 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
         arrivedFileExists: manager.fileExists(atPath: journal.arrivedFile(id: id).path),
         resumeDataExists: manager.fileExists(atPath: journal.resumeDataFile(id: id).path))
       if step == .adopt || step == .attach { return id }
-      guard let session else { return id }
+      guard let background = self.session else { return id }
+      // In front, the ordinary session is used: much faster, and handed to the background session later.
+      let session = isInForeground ? foregroundSessionLocked() : background
       let task: URLSessionDownloadTask
       if step == .resume, let data = journal.resumeData(id: id) {
         // Resume data is good for one attempt; a failure that keeps going writes new data.
@@ -240,6 +352,7 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
       journal.save(BackgroundDownloadRecord(id: id, job: job, url: BackgroundDownloadRecord.storedURL(file.url),
                                             expectedSize: file.expectedSize, state: .running, updatedAt: Date()))
       tasks[id] = task
+      if session === background { foregroundIDs.remove(id) } else { foregroundIDs.insert(id) }
       task.resume()
       return id
     }
@@ -354,6 +467,9 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
     guard let id = task.taskDescription else { return }
+    // A foreground transfer stopped to move to the background session goes on there; one that finished
+    // first is handled as usual.
+    if lock.withLock({ handingOff.remove(ObjectIdentifier(task)) != nil }), error != nil { return }
     let result: Result<URL, any Error>
     if let error {
       let failure = BackgroundDownloadPolicy.judgeError(error)
@@ -379,7 +495,10 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
       }
     }
     let resumed = lock.withLock { () -> [Waiter] in
-      if tasks[id] === task { tasks.removeValue(forKey: id) }
+      if tasks[id] === task {
+        tasks.removeValue(forKey: id)
+        foregroundIDs.remove(id)
+      }
       return waiters.removeValue(forKey: id) ?? []
     }
     resumed.forEach { $0.resume(with: result) }
@@ -401,10 +520,14 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
     DispatchQueue.main.async { completion?() }
   }
 
-  /// Apple documents that tasks in a background session follow redirects without asking, so this is
-  /// not expected to run; `judgeFinishedFile` rejects a transfer that ended on another origin instead.
+  /// Apple documents that tasks in a background session follow redirects without asking, so this runs
+  /// only for the foreground session. It follows a redirect on the same origin, as the background session
+  /// would, and stops at any other; `judgeFinishedFile` rejects a transfer that ended on another origin.
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                   newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-    completionHandler(nil)
+    let from = task.originalRequest?.url
+    let to = request.url
+    let sameOrigin = from != nil && from?.scheme == to?.scheme && from?.host == to?.host && from?.port == to?.port
+    completionHandler(sameOrigin ? request : nil)
   }
 }

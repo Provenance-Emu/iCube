@@ -62,6 +62,36 @@ final class EmulationServerLibraryTests: XCTestCase {
     XCTAssertTrue(requests.last?.url.absoluteString.contains("cursor=opaque%2B") == true)
   }
 
+  func testSnapshotReadsWholeLibraryOnceAndReusesItWhenUnchanged() async throws {
+    let transport = SnapshotTransport()
+    let server = try EmulationServer(address: "media.local")
+    let library = EmulationServerLibrary(server: server, token: nil, transport: transport)
+    let first = try await library.catalog()
+    XCTAssertNil(first.next)
+    XCTAssertEqual(first.total, 2)
+    XCTAssertEqual(first.entries.map(\.key), ["item:gc1", "source:wii1"])
+    let second = try await library.catalog()
+    XCTAssertEqual(second.entries.map(\.key), ["item:gc1", "source:wii1"])
+    let snapshots = await transport.requests.filter { $0.url.path == "/api/v1/browse/snapshot" }
+    XCTAssertEqual(snapshots.count, 2)
+    XCTAssertNil(snapshots.first?.headers["If-None-Match"])
+    XCTAssertEqual(snapshots.last?.headers["If-None-Match"], #""v1""#)
+    let query = snapshots.first.flatMap { URLComponents(url: $0.url, resolvingAgainstBaseURL: false)?.queryItems }
+    XCTAssertNil(query?.first(where: { $0.name == "systemIds" }))
+    let pages = await transport.requests.filter { $0.url.path == "/api/v1/browse" }
+    XCTAssertTrue(pages.isEmpty)
+  }
+
+  func testFailedSnapshotFallsBackToPaging() async throws {
+    let transport = SnapshotTransport(snapshotStatus: 500)
+    let server = try EmulationServer(address: "media.local")
+    let library = EmulationServerLibrary(server: server, token: nil, transport: transport)
+    let page = try await library.catalog()
+    XCTAssertEqual(page.entries.map(\.key), ["source:wii1"])
+    let pages = await transport.requests.filter { $0.url.path == "/api/v1/browse" }
+    XCTAssertEqual(pages.count, 1)
+  }
+
   func testFirstPageSkipsRowsThatCannotBePlayed() async throws {
     let transport = FixtureTransport(skipFirstGame: true)
     let server = try EmulationServer(address: "media.local")
@@ -294,6 +324,51 @@ private actor FixtureTransport: ContinuityTransport {
       throw URLError(.unsupportedURL)
     }
     return ContinuityResponse(status: 200, body: Data(body.utf8))
+  }
+
+  func download(_ request: ContinuityRequest, to destination: URL, resumeOffset: Int64,
+                progress: (@Sendable (Int64, Int64?) -> Void)?) async throws -> Int64 {
+    throw URLError(.unsupportedURL)
+  }
+}
+
+// A server that offers the whole-library snapshot (emulator-content-server draft PR 52).
+private actor SnapshotTransport: ContinuityTransport {
+  private(set) var requests: [ContinuityRequest] = []
+  private let snapshotStatus: Int
+
+  init(snapshotStatus: Int = 200) {
+    self.snapshotStatus = snapshotStatus
+  }
+
+  func request(_ request: ContinuityRequest) async throws -> ContinuityResponse {
+    requests.append(request)
+    switch request.url.path {
+    case "/api/v1/capabilities":
+      return ContinuityResponse(status: 200, body: Data(#"{"protocol":{"major":1},"features":{"librarySnapshot":true}}"#.utf8))
+    case "/api/v1/browse-libraries":
+      return ContinuityResponse(status: 200, body: Data(#"{"items":[{"id":"lib1"}],"nextCursor":null}"#.utf8))
+    case "/api/v1/browse/snapshot" where snapshotStatus != 200:
+      return ContinuityResponse(status: snapshotStatus, body: Data())
+    case "/api/v1/browse/snapshot" where request.headers["If-None-Match"] == #""v1""#:
+      return ContinuityResponse(status: 304, headers: ["ETag": #""v1""#], body: Data())
+    case "/api/v1/browse/snapshot":
+      let body = """
+      {"version":"v1","libraryId":"lib1","category":"games","itemCount":3,"systemCounts":[],"items":[
+        {"entityType":"item","item":{"id":"gc1","title":"GameCube title","systemIdentifier":"com.provenance.gamecube"}},
+        {"entityType":"item","item":{"id":"jag1","title":"Jaguar title","systemIdentifier":"com.provenance.jaguar"}},
+        {"entityType":"source","source":{"id":"wii1","name":"Wii.rvz","title":"Wii title","systemId":"com.provenance.wii","size":1234,"availability":"local"}}
+      ]}
+      """
+      return ContinuityResponse(status: 200, headers: ["ETag": #""v1""#], body: Data(body.utf8))
+    case "/api/v1/browse":
+      let body = """
+      {"items":[{"entityType":"source","source":{"id":"wii1","name":"Wii.rvz","systemId":"com.provenance.wii","size":1234,"availability":"local"}}],"nextCursor":null}
+      """
+      return ContinuityResponse(status: 200, body: Data(body.utf8))
+    default:
+      throw URLError(.unsupportedURL)
+    }
   }
 
   func download(_ request: ContinuityRequest, to destination: URL, resumeOffset: Int64,
