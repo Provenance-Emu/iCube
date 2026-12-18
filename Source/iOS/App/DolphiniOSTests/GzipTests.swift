@@ -26,6 +26,14 @@ final class GzipTests: XCTestCase {
     XCTAssertNil(Gzip.inflatedIfCompressed(damaged))
   }
 
+  /// The same body with a 300-byte extra field (FEXTRA), whose length needs both of its bytes.
+  private let withExtraField = Data(base64Encoded: "H4sIBAAAAAAC/ywBQUIoAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAq1bKLEnNLVayio6tBQAdH0PqDAAAAA==")!
+
+  func testExtraFieldIsSkipped() throws {
+    let inflated = try XCTUnwrap(Gzip.inflatedIfCompressed(withExtraField))
+    XCTAssertEqual(String(decoding: inflated, as: UTF8.self), #"{"items":[]}"#)
+  }
+
   func testDamagedTrailerCRCIsRejected() {
     var damaged = compressed
     damaged[damaged.count - 8] ^= 0xFF

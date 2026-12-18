@@ -185,6 +185,10 @@ struct NearbyPeerLibraryView: View {
     .onChange(of: controller.isPreloadingServerGames) { _, _ in
       if hasCatalog { noteCatalog() }
     }
+    // A reload clears the pills of the catalog before it, even if its first page never comes.
+    .onChange(of: controller.isServerCatalogComplete) { _, _ in
+      if hasCatalog { noteCatalog() }
+    }
     .onChange(of: isCopying) { _, copying in
       if copying { onShowStatus() }
     }

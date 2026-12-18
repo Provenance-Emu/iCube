@@ -33,7 +33,7 @@ enum Gzip {
     var offset = headerLength
     if flags.contains(.extra) {
       guard offset + 2 <= bytes.count else { return nil }
-      offset += 2 + Int(bytes[offset]) + Int(bytes[offset + 1]) << 8
+      offset += 2 + (Int(bytes[offset]) | Int(bytes[offset + 1]) << 8)
     }
     for field in [Flags.name, .comment] where flags.contains(field) {
       guard let end = bytes[min(offset, bytes.count)...].firstIndex(of: 0) else { return nil }
