@@ -273,6 +273,8 @@ struct EmulationScreen: View {
   /// The quick menu's Shaders and Exit tiles hand over to the pause menu on that screen.
   @State private var pauseStartsInShaders = false
   @State private var pauseStartsInExitConfirm = false
+  /// The Mac menu bar's Reset System opens the pause menu on its reset confirmation.
+  @State private var pauseStartsInResetConfirm = false
   /// The TV strip was opened from the quick menu, so closing it returns to the game.
   @State private var bezelStripFromQuickMenu = false
   /// The pause menu opens on the Controllers hub (the no-controller notice's Controllers button).
@@ -467,6 +469,51 @@ struct EmulationScreen: View {
     case .control: break
     }
   }
+
+  #if targetEnvironment(macCatalyst)
+  /// The Mac menu bar's Game menu (`MacGameMenu`), through the same paths as the top bar, the pause menu and the
+  /// paused pill. The menu greys these items out while one of this screen's menus is up; the guard covers a
+  /// shortcut pressed in between.
+  private func handleMacGameMenuCommand(_ command: MacGameMenu.Command) {
+    guard !showPauseMenu, !showQuickMenu, !quitRequestInFlight else { return }
+    switch command {
+    case .showGameMenu: openFromTopBar(.pauseMenu)
+    case .togglePause: toggleUserPauseFromMenuBar()
+    case .reset:
+      // The pause menu's own Reset System confirmation, not an unconfirmed reset.
+      pauseStartsInResetConfirm = true
+      SaveStateService.capturePausePreview()
+      PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
+      showPauseMenu = true
+    case .quickSave: quickSaveFromTopBar()
+    case .quickLoad: quickLoadFromTopBar()
+    case .screenshot:
+      Task { @MainActor in
+        switch await QuickScreenshot.capture() {
+        case .saved: EmulationToast.post(L("Screenshot saved to ScreenShots"))
+        case .pausedNoFrame: EmulationToast.post(L("Resume to take a screenshot"))
+        case .failed: EmulationToast.post(L("Screenshot failed"))
+        }
+      }
+    case .exitGame: openFromTopBar(.exitConfirm)
+    }
+  }
+
+  /// Pause holds the user's own pause token; Resume is the paused pill's Resume.
+  private func toggleUserPauseFromMenuBar() {
+    if TVEmulationBridge.isPaused() {
+      if QuickStateHandoff.shared.hasPendingOperation {
+        QuickStateHandoff.shared.noteGameplayInputBegan()
+      } else {
+        PauseArbiter.shared.userResume()
+        PauseArbiter.shared.resumeIfUnheld()
+      }
+    } else {
+      _ = PauseArbiter.shared.claim(PauseArbiter.Reason.user)
+    }
+    isPaused = TVEmulationBridge.isPaused()
+  }
+  #endif
 
   /// The skin's game screen area on `canvas` (the full screen, safe areas included, exactly as `SkinOverlayView`
   /// lays the skin out), when a skin is replacing the on-screen controller.
@@ -825,6 +872,7 @@ struct EmulationScreen: View {
     #endif
     menu.startsInShaders = pauseStartsInShaders
     menu.startsInExitConfirm = pauseStartsInExitConfirm
+    menu.startsInResetConfirm = pauseStartsInResetConfirm
     menu.startsInControllers = pauseStartsInControllers
     // Offered only where a TV the player chose could show right now (landscape, no skin, this screen).
     if ICubeBezels.offersSwitcher(bezelScreenState(canvas: bezelCanvas)) { menu.onOpenBezels = openBezelStrip }
@@ -1610,6 +1658,7 @@ struct EmulationScreen: View {
           pauseStartsInPerformance = false
           pauseStartsInShaders = false
           pauseStartsInExitConfirm = false
+          pauseStartsInResetConfirm = false
           pauseStartsInControllers = false
         }
         postOverlayVisibility()
@@ -1722,6 +1771,11 @@ struct EmulationScreen: View {
       } message: {
         Text(L("Retry the save or choose Quit Without Saving. Unsaved progress will be lost."))
       }
+      #if targetEnvironment(macCatalyst)
+      .onReceive(NotificationCenter.default.publisher(for: MacGameMenu.commandNotification)) { note in
+        if let command = MacGameMenu.command(in: note) { handleMacGameMenuCommand(command) }
+      }
+      #endif
       // Claim controller ownership for as long as the game is on screen. The
       // library is only *covered*, not dismissed, so SwiftUI never sends it an
       // onDisappear and its raw nav handlers would otherwise keep moving the grid

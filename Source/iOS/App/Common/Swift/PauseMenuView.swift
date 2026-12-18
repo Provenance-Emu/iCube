@@ -38,6 +38,8 @@ internal struct PauseMenuView: View {
   /// The quick menu's Shaders and Exit tiles: open on the shader picker, or on the exit confirmation.
   var startsInShaders = false
   var startsInExitConfirm = false
+  /// The Mac menu bar's Reset System: open on the reset confirmation.
+  var startsInResetConfirm = false
   /// Shows the TV switcher over the paused game. Set by the emulation screen only where a TV could show now; the
   /// screen closes this menu for it, since a cover hides the game the strip previews on. `nil` hides the item.
   var onOpenBezels: (() -> Void)? = nil
@@ -438,6 +440,10 @@ internal struct PauseMenuView: View {
       if startsInExitConfirm && !initialQuickHandoffConsumed {
         initialQuickHandoffConsumed = true
         requestExit()
+      }
+      if startsInResetConfirm && !initialQuickHandoffConsumed {
+        initialQuickHandoffConsumed = true
+        showResetDialog = true
       }
       if startsInControllers && !initialControllersPaneConsumed {
         initialControllersPaneConsumed = true

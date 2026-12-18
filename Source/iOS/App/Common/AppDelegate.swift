@@ -74,6 +74,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     #if targetEnvironment(macCatalyst)
     // After the services: the menu-bar item reads the library-sharing state they set up.
     MacDesktopController.shared.start()
+    MacGameMenu.start()
     #endif
     return started
   }
@@ -99,6 +100,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
       MainActor.assumeIsolated { MacDesktopController.shared.openMainWindow() }
     }
     builder.insertChild(UIMenu(title: "", options: .displayInline, children: [showLibrary]), atStartOfMenu: .window)
+    MacGameMenu.build(with: builder)
     // The default Help item only says that no help is available; link to the same places as About.
     let link = { (title: String, url: URL) -> UIAction in
       UIAction(title: title) { _ in
@@ -127,7 +129,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     if action == #selector(importGameFromMenu(_:)) || action == #selector(showSettingsFromMenu(_:)) {
       return !TVEmulationBridge.isRunning()
     }
+    if let playing = MacGameMenu.canPerform(action) { return playing }
     return super.canPerformAction(action, withSender: sender)
+  }
+
+  /// `super` applies the enabled state; the Game menu's Pause item then follows the game.
+  override func validate(_ command: UICommand) {
+    super.validate(command)
+    MacGameMenu.validate(command)
   }
   #endif
 
