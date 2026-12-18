@@ -2905,7 +2905,7 @@ struct TVLibraryView: View {
              superseded != item.filePath, superseded != navigateTo?.filePath {
             TemporaryServerGame.remove(containing: superseded)
           }
-          let canStop = TVEmulationBridge.isRunning()
+          let canStop = GameLaunchRequest.canStopForReplacement
           replacementAfterStop = PendingGameReplacement(item: item, waitsForStartup: !canStop)
           if canStop { TVEmulationBridge.stop() }
         } else {

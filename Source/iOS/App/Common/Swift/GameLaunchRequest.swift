@@ -15,6 +15,11 @@ enum GameLaunchRequest {
 
   private static var pending: Task<Void, Never>?
 
+  // isRunning() also includes Starting, before CPU initialization can safely accept a stop.
+  static var canStopForReplacement: Bool {
+    TVEmulationBridge.hasSessionStarted(TVEmulationBridge.currentSessionIdentifier())
+  }
+
   static func launch(gameID: String) {
     guard !gameID.isEmpty else { return }
     pending?.cancel()
@@ -22,7 +27,7 @@ enum GameLaunchRequest {
       post(gameID)
       return
     }
-    let replacingStartup = !TVEmulationBridge.isRunning()
+    let replacingStartup = !canStopForReplacement
     pending = Task { @MainActor in
       var stopDeadline: Date?
       while EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
@@ -31,7 +36,7 @@ enum GameLaunchRequest {
           fileLog.error("[Launch] session did not end within \(Double(stopTimeout), format: .fixed(precision: 0))s")
           return
         }
-        if stopDeadline == nil, TVEmulationBridge.isRunning() {
+        if stopDeadline == nil, canStopForReplacement {
           stopDeadline = Date().addingTimeInterval(stopTimeout)
           if replacingStartup {
             TVEmulationBridge.stopWithoutSaving()
