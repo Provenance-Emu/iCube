@@ -555,9 +555,8 @@ extension BackgroundGameDownloader: URLSessionDownloadDelegate {
   /// would, and stops at any other; `judgeFinishedFile` rejects a transfer that ended on another origin.
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                   newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-    let from = task.originalRequest?.url
-    let to = request.url
-    let sameOrigin = from != nil && from?.scheme == to?.scheme && from?.host == to?.host && from?.port == to?.port
-    completionHandler(sameOrigin ? request : nil)
+    guard let from = task.originalRequest?.url, let to = request.url,
+          BackgroundDownloadPolicy.sameOrigin(from, to) else { return completionHandler(nil) }
+    completionHandler(request)
   }
 }

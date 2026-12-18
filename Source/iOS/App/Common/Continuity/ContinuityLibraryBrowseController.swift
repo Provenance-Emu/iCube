@@ -136,6 +136,9 @@ final class ContinuityLibraryBrowseController: ObservableObject {
         return
       }
     }
+    // The page limit was reached: the catalog is not presented as whole.
+    guard !Task.isCancelled, serverLibrary === library else { return }
+    serverCatalogFailure = L("Only part of this library could be read.")
   }
 
   /// The catalog itself is on screen, not a copy or a pairing.
@@ -169,12 +172,37 @@ final class ContinuityLibraryBrowseController: ObservableObject {
 
   private func showServerPage(_ page: RemoteCatalogPage) {
     if let total = page.total { serverGameTotal = total }
-    var entries = serverEntries
-    entries.append(contentsOf: page.entries.filter { serverEntryKeys.insert($0.key).inserted })
-    entries.sort { $0.game.displayName.localizedStandardCompare($1.game.displayName) == .orderedAscending }
+    // Each page is sorted and merged in, so a large catalog is not re-sorted whole for every page.
+    let added = page.entries.filter { serverEntryKeys.insert($0.key).inserted }.sorted(by: Self.byName)
+    let entries = Self.merged(serverEntries, added)
     serverEntries = entries
     // A copy in progress keeps its status; the grid reads `serverEntries`.
     if isShowingCatalog { phase = .browsing(entries) }
+  }
+
+  private static func byName(_ lhs: ContinuityLibraryEntry, _ rhs: ContinuityLibraryEntry) -> Bool {
+    lhs.game.displayName.localizedStandardCompare(rhs.game.displayName) == .orderedAscending
+  }
+
+  /// Two lists already in name order, as one.
+  private static func merged(_ lhs: [ContinuityLibraryEntry], _ rhs: [ContinuityLibraryEntry]) -> [ContinuityLibraryEntry] {
+    guard !lhs.isEmpty, !rhs.isEmpty else { return lhs.isEmpty ? rhs : lhs }
+    var result: [ContinuityLibraryEntry] = []
+    result.reserveCapacity(lhs.count + rhs.count)
+    var left = 0
+    var right = 0
+    while left < lhs.count, right < rhs.count {
+      if byName(rhs[right], lhs[left]) {
+        result.append(rhs[right])
+        right += 1
+      } else {
+        result.append(lhs[left])
+        left += 1
+      }
+    }
+    result += lhs[left...]
+    result += rhs[right...]
+    return result
   }
 
   private func loadDevice(_ device: ICubeNearbyDevice, allowsPairing: Bool) async {
