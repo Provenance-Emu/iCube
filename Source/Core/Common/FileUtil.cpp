@@ -46,6 +46,7 @@
 #include <CoreFoundation/CFBundle.h>
 #include <CoreFoundation/CFString.h>
 #include <CoreFoundation/CFURL.h>
+#include <TargetConditionals.h>
 #include <mach-o/dyld.h>
 #include <sys/param.h>
 #endif
@@ -762,8 +763,14 @@ std::string GetExeDirectory()
 static std::string CreateSysDirectoryPath()
 {
 #define SYS_FOLDER_NAME "Sys"
-// iCube: the app bundles Data/Sys as a top-level "Sys" folder reference, not under Contents/Resources.
-#if defined(_WIN32) || defined(LINUX_LOCAL_DEV) || defined(IPHONEOS)
+// iCube: the app bundles Data/Sys as a "Sys" folder reference in its resources. On iOS, tvOS and
+// "Designed for iPad" on Mac the bundle is flat, so that is <bundle>/Sys. Mac Catalyst builds with
+// IPHONEOS too, but its bundle has the macOS layout, so the folder lands in Contents/Resources/Sys.
+// Using the flat path there made every Sys lookup miss, starting with the IPL fonts at boot
+// ("Trying to access Windows-1252 fonts but they are not loaded").
+#if defined(IPHONEOS) && defined(TARGET_OS_MACCATALYST) && TARGET_OS_MACCATALYST
+#define SYSDATA_DIR "Contents/Resources/" SYS_FOLDER_NAME
+#elif defined(_WIN32) || defined(LINUX_LOCAL_DEV) || defined(IPHONEOS)
 #define SYSDATA_DIR SYS_FOLDER_NAME
 #elif defined __APPLE__
 #define SYSDATA_DIR "Contents/Resources/" SYS_FOLDER_NAME
