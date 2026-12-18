@@ -22,10 +22,13 @@ final class ContinuityLibraryBrowseController: ObservableObject {
 
   @Published private(set) var phase: Phase = .idle
   @Published private(set) var serverNeedsAuthorization = false
-  @Published private(set) var hasMoreServerGames = false
-  @Published private(set) var isLoadingMoreServerGames = false
+  /// The server's catalog is still being read: the first page is on screen and the rest follows on its own,
+  /// so scrolling never waits for a page (as iFly does).
+  @Published private(set) var isPreloadingServerGames = false
   /// The server's own count of the catalog, when it gives one; the rows read so far may be fewer.
   @Published private(set) var serverGameTotal: Int?
+  /// Every server game read so far, by name. It keeps growing while a copy runs, when `phase` is not browsing.
+  @Published private(set) var serverEntries: [ContinuityLibraryEntry] = []
   /// Verified primary file registered by the last successful copy, including
   /// a matching file already on disk. Cleared before the next operation.
   private(set) var copiedFileURLs: [URL] = []
@@ -35,8 +38,11 @@ final class ContinuityLibraryBrowseController: ObservableObject {
 
   private let covers: RemoteCoverCache
   private var serverLibrary: (any RemoteGameCatalog)?
-  private var serverEntries: [ContinuityLibraryEntry] = []
   private var serverEntryKeys = Set<String>()
+  /// Reads the server's remaining pages after the first; separate from `operation`, so a copy does not stop it.
+  private var preload: Task<Void, Never>?
+  /// A catalog that never stops sending pages is broken; reading stops here.
+  private static let maximumPreloadPages = 1_000
   /// The nearby device being browsed, once it answered.
   private var nearby: ICubeNearbyLibrary?
   private var pinRequest: ContinuityApprovalRequest<String?>?
@@ -83,26 +89,46 @@ final class ContinuityLibraryBrowseController: ObservableObject {
         try Task.checkCancellation()
         self.serverNeedsAuthorization = false
         self.showServerPage(page)
+        if page.hasMore { self.preloadServerCatalog(library) }
       } catch {
         self.showServerFailure(error, from: library)
       }
     }
   }
 
-  func loadMoreServerGames() async {
-    guard let library = serverLibrary, hasMoreServerGames, !isLoadingMoreServerGames else { return }
-    await runOperation {
-      self.isLoadingMoreServerGames = true
-      defer {
-        if self.serverLibrary === library { self.isLoadingMoreServerGames = false }
-      }
+  /// Reads the rest of the catalog in the background, adding each page as it arrives.
+  private func preloadServerCatalog(_ library: any RemoteGameCatalog) {
+    preload?.cancel()
+    isPreloadingServerGames = true
+    preload = Task { [weak self] in
+      await self?.readRemainingPages(of: library)
+    }
+  }
+
+  private func readRemainingPages(of library: any RemoteGameCatalog) async {
+    defer {
+      if serverLibrary === library { isPreloadingServerGames = false }
+    }
+    for _ in 0 ..< Self.maximumPreloadPages {
       do {
         let page = try await library.continueCatalog()
-        try Task.checkCancellation()
-        self.showServerPage(page)
+        guard !Task.isCancelled, serverLibrary === library else { return }
+        showServerPage(page)
+        guard page.hasMore else { return }
       } catch {
-        self.showServerFailure(error, from: library)
+        guard !Task.isCancelled, serverLibrary === library, isShowingCatalog else { return }
+        // The games read so far stay on screen under the failure and its Try Again.
+        showServerFailure(error, from: library)
+        return
       }
+    }
+  }
+
+  /// The catalog itself is on screen, not a copy or a pairing.
+  private var isShowingCatalog: Bool {
+    switch phase {
+    case .idle, .loading, .browsing: return true
+    default: return false
     }
   }
 
@@ -117,19 +143,22 @@ final class ContinuityLibraryBrowseController: ObservableObject {
   }
 
   private func resetServerCatalog() {
+    preload?.cancel()
+    preload = nil
     serverEntries = []
     serverEntryKeys.removeAll()
-    hasMoreServerGames = false
-    isLoadingMoreServerGames = false
+    isPreloadingServerGames = false
     serverGameTotal = nil
   }
 
   private func showServerPage(_ page: RemoteCatalogPage) {
-    hasMoreServerGames = page.hasMore
     if let total = page.total { serverGameTotal = total }
-    serverEntries.append(contentsOf: page.entries.filter { serverEntryKeys.insert($0.key).inserted })
-    serverEntries.sort { $0.game.displayName.localizedStandardCompare($1.game.displayName) == .orderedAscending }
-    phase = .browsing(serverEntries)
+    var entries = serverEntries
+    entries.append(contentsOf: page.entries.filter { serverEntryKeys.insert($0.key).inserted })
+    entries.sort { $0.game.displayName.localizedStandardCompare($1.game.displayName) == .orderedAscending }
+    serverEntries = entries
+    // A copy in progress keeps its status; the grid reads `serverEntries`.
+    if isShowingCatalog { phase = .browsing(entries) }
   }
 
   private func loadDevice(_ device: ICubeNearbyDevice, allowsPairing: Bool) async {
@@ -179,6 +208,9 @@ final class ContinuityLibraryBrowseController: ObservableObject {
   }
 
   func cancel() {
+    preload?.cancel()
+    preload = nil
+    isPreloadingServerGames = false
     operation?.cancel()
     operation = nil
     operationID = UUID()

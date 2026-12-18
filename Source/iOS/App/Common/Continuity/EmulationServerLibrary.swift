@@ -232,13 +232,14 @@ actor EmulationServerLibrary {
     return total
   }
 
-  private static func browseQuery(library: String, limit: Int) -> [URLQueryItem] {
-    [
+  private static func browseQuery(library: String, limit: Int? = nil) -> [URLQueryItem] {
+    var query = [
       URLQueryItem(name: "libraryId", value: library),
       URLQueryItem(name: "category", value: "games"),
       URLQueryItem(name: "systemIds", value: systemIDs.joined(separator: ",")),
-      URLQueryItem(name: "limit", value: String(limit)),
     ]
+    if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+    return query
   }
 
   private static func playableCount(_ counts: [Page<Row>.SystemCount]?) -> Int {
@@ -250,10 +251,63 @@ actor EmulationServerLibrary {
     try Task.checkCancellation()
     games.removeAll()
     coverPaths.removeAll()
+    let search = search.trimmingCharacters(in: .whitespacesAndNewlines)
+    if search.isEmpty, let whole = try await wholeCatalog(libraries: libraries) { return whole }
+    games.removeAll()
+    coverPaths.removeAll()
     return try await catalogPage(after: CatalogCursor(
       libraries: libraries[...],
-      search: search.trimmingCharacters(in: .whitespacesAndNewlines)
+      search: search
     ))
+  }
+
+  // MARK: - Whole library in one request
+
+  /// ASSUMPTION, NOT YET ON THE SERVER: the Emulation Server is gaining one request that returns a library's
+  /// whole catalog, gzip-compressed, so a client never pages through it. As of emulator-content-server main
+  /// ec6e127 (Dec 17 2026) it has not landed and its route and shape are not settled. iCube assumes:
+  ///
+  ///     GET /api/v1/browse/all?libraryId=<id>&category=games&systemIds=<csv>
+  ///     200 {"items": [<the same rows /api/v1/browse returns>], "systemCounts": [{"systemId", "count"}]}
+  ///
+  /// sent with `Content-Encoding: gzip` (URLSession inflates it) or as a raw gzip body. When the server answers
+  /// anything else, or a body that does not decode, this catalog reads every `/api/v1/browse` page instead and
+  /// stops asking. Update `wholeLibraryRoute` and `WholeLibrary` once the server's endpoint is merged.
+  private static let wholeLibraryRoute = "browse/all"
+
+  private struct WholeLibrary: Decodable {
+    let items: [Row]
+    let systemCounts: [Page<Row>.SystemCount]?
+  }
+
+  /// False once the server has shown it has no whole-library request; paging is used from then on.
+  private var offersWholeLibrary = true
+
+  /// Every library's catalog in one request each, or nil when this server cannot send it that way.
+  private func wholeCatalog(libraries: [String]) async throws -> CatalogPage? {
+    guard offersWholeLibrary else { return nil }
+    var entries: [ContinuityLibraryEntry] = []
+    for library in libraries {
+      try Task.checkCancellation()
+      let response: ContinuityResponse
+      do {
+        response = try await transport.request(request(Self.wholeLibraryRoute, query: Self.browseQuery(library: library)))
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        offersWholeLibrary = false
+        return nil
+      }
+      try Task.checkCancellation()
+      if response.status == 401 || response.status == 403 { throw ServerError.accessDenied }
+      guard response.status == 200, let body = Gzip.inflatedIfCompressed(response.body),
+            let whole = try? JSONDecoder().decode(WholeLibrary.self, from: body) else {
+        offersWholeLibrary = false
+        return nil
+      }
+      entries += self.entries(from: whole.items)
+    }
+    return CatalogPage(entries: entries, next: nil, total: entries.count)
   }
 
   func catalogPage(after cursor: CatalogCursor) async throws -> CatalogPage {
@@ -274,35 +328,42 @@ actor EmulationServerLibrary {
         remaining.libraries.removeFirst()
         remaining.seenCursors.removeAll()
       }
-      for row in page.items {
-        let entry: ContinuityLibraryEntry
-        let game: Game
-        if row.entityType == "item", let item = row.item, let platform = Self.platform(item.systemIdentifier) {
-          let cover = row.previewAsset.flatMap { try? "/api/v1/" + contentRoute("files", id: $0.id) }
-          entry = .init(key: "item:" + item.id, game: .init(displayName: item.title, platform: platform),
-                        sizeBytes: 0, hasArtwork: cover != nil)
-          coverPaths[entry.key] = cover
-          game = .item(item)
-        } else if row.entityType == "source", let source = row.source,
-                  source.availability == "local", source.size > 0,
-                  source.groupError == nil, let platform = Self.platform(source.systemId),
-                  Self.supportsSource(source) {
-          let cover = source.artworkAvailable == true ? source.artworkPath.flatMap(Self.coverPath) : nil
-          entry = .init(key: "source:" + source.id, game: .init(displayName: source.title ?? source.name, platform: platform),
-                        sizeBytes: (source.groupFileCount ?? 0) > 1 ? 0 : source.size, hasArtwork: cover != nil)
-          coverPaths[entry.key] = cover
-          game = .source(source)
-        } else {
-          continue
-        }
-        games[entry.key] = game
-        entries.append(entry)
-      }
+      entries.append(contentsOf: entries(from: page.items))
     }
     // A library whose first page has not been read has not been counted yet.
     let uncounted = remaining.libraries.count - (remaining.cursor == nil ? 0 : 1)
     return CatalogPage(entries: entries, next: remaining.libraries.isEmpty ? nil : remaining,
                        total: uncounted == 0 ? remaining.counted : nil)
+  }
+
+  /// The GameCube and Wii games among browse rows, remembered so they can be downloaded and their covers read.
+  private func entries(from rows: [Row]) -> [ContinuityLibraryEntry] {
+    var entries: [ContinuityLibraryEntry] = []
+    for row in rows {
+      let entry: ContinuityLibraryEntry
+      let game: Game
+      if row.entityType == "item", let item = row.item, let platform = Self.platform(item.systemIdentifier) {
+        let cover = row.previewAsset.flatMap { try? "/api/v1/" + contentRoute("files", id: $0.id) }
+        entry = .init(key: "item:" + item.id, game: .init(displayName: item.title, platform: platform),
+                      sizeBytes: 0, hasArtwork: cover != nil)
+        coverPaths[entry.key] = cover
+        game = .item(item)
+      } else if row.entityType == "source", let source = row.source,
+                source.availability == "local", source.size > 0,
+                source.groupError == nil, let platform = Self.platform(source.systemId),
+                Self.supportsSource(source) {
+        let cover = source.artworkAvailable == true ? source.artworkPath.flatMap(Self.coverPath) : nil
+        entry = .init(key: "source:" + source.id, game: .init(displayName: source.title ?? source.name, platform: platform),
+                      sizeBytes: (source.groupFileCount ?? 0) > 1 ? 0 : source.size, hasArtwork: cover != nil)
+        coverPaths[entry.key] = cover
+        game = .source(source)
+      } else {
+        continue
+      }
+      games[entry.key] = game
+      entries.append(entry)
+    }
+    return entries
   }
 
   /// The cover, or word that the one the cache holds is current. A cover this catalog has already checked

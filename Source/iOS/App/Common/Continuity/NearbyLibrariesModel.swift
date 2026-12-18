@@ -91,6 +91,8 @@ final class NearbyLibrariesModel: ObservableObject {
 
   @Published private(set) var peers: [Peer] = []
   @Published private(set) var statuses: [String: Status] = [:]
+  /// Each library's games per platform, once its whole catalog has been read: the filter bar's pills for it.
+  @Published private(set) var catalogPlatforms: [String: [LibraryPlatformCategory: Int]] = [:]
 
   @Published private(set) var servers: [EmulationServer] = NearbyLibrariesModel.savedServers()
 
@@ -218,10 +220,11 @@ final class NearbyLibrariesModel: ObservableObject {
 
   /// A browse the user opened read the catalog; keep the count it saw, which
   /// also clears an `.unavailable` left over from before pairing again.
-  func noteCatalog(peerID: String, count: Int) {
+  func noteCatalog(peerID: String, count: Int, platforms: [LibraryPlatformCategory: Int]? = nil) {
     fetches[peerID]?.cancel()
     fetches[peerID] = nil
     statuses[peerID] = .games(count)
+    if let platforms, catalogPlatforms[peerID] != platforms { catalogPlatforms[peerID] = platforms }
   }
 
   func peer(withID id: String) -> Peer? {

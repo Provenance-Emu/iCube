@@ -6180,3 +6180,6 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Report This Mod" = "このModを報告";
 "To report this mod, open %@ in a browser on another device." = "このModを報告するには、別のデバイスのブラウザで %@ を開いてください。";
 "Reports go to GameBanana's moderators. Tell them if this mod is offensive, broken or uses someone else's work without permission." = "報告はGameBananaのモデレーターに届きます。このModが不快な内容を含む、動作しない、または他者の作品を無断で使用している場合はお知らせください。";
+"%@ has no %@ games." = "%@ has no %@ games.";
+"Loading games… %1$d of %2$d" = "Loading games… %1$d of %2$d";
+"Loading games… %d so far" = "Loading games… %d so far";

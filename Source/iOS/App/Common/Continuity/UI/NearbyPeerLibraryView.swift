@@ -24,9 +24,11 @@ struct NearbyPeerLibraryView: View {
   /// tvOS: the first control takes this focus, so the rail can hand focus
   /// into the column.
   var initialFocus: FocusState<Bool>.Binding?
-  /// The library's own search field drives this view, which then shows none of its own: a server searches
-  /// its whole catalog, a device's catalog is filtered here.
+  /// The library's own search field drives this view, which then shows none of its own. Every catalog, a
+  /// server's too, is read whole and searched here.
   var searchText: String?
+  /// The filter bar's platform pill for this library; `.all` shows every game.
+  var platformFilter: LibraryPlatformCategory = .all
   var onShowStatus: () -> Void = {}
   var onPlay: (TVGameItem, URL?) -> Void = { _, _ in }
   static let statusID = "nearby-transfer-status"
@@ -63,38 +65,31 @@ struct NearbyPeerLibraryView: View {
   private struct CatalogRequest: Equatable {
     let peerID: String
     let needsConnection: Bool
-    let search: String
   }
 
   @State private var search = ""
   @State private var loadedRequest: CatalogRequest?
 
   private var catalogRequest: CatalogRequest {
-    CatalogRequest(
-      peerID: peer.id,
-      needsConnection: peer.needsServerConnection,
-      search: peer.isServer ? String(query.unicodeScalars.prefix(Self.maximumSearchLength)) : ""
-    )
+    CatalogRequest(peerID: peer.id, needsConnection: peer.needsServerConnection)
   }
 
   private var query: String {
     (searchText ?? search).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  /// A device sends its whole catalog, so its search happens here.
+  /// Every catalog is read whole, so search and the platform pills filter it here, with no request.
   private var visibleEntries: [ContinuityLibraryEntry] {
-    guard !peer.isServer, !query.isEmpty else { return entries }
-    return entries.filter { $0.game.displayName.localizedCaseInsensitiveContains(query) }
+    guard !query.isEmpty || platformFilter != .all else { return entries }
+    return entries.filter { entry in
+      (platformFilter == .all || LibraryPlatformCategory(remotePlatform: entry.game.platform) == platformFilter) &&
+        (query.isEmpty || entry.game.displayName.localizedCaseInsensitiveContains(query))
+    }
   }
 
   /// The server's count when it gives one; otherwise the rows on screen.
   private var gameTotal: Int {
     peer.isServer ? controller.serverGameTotal ?? entries.count : entries.count
-  }
-
-  private struct PageRequest: Equatable {
-    let loaded: Int
-    let ready: Bool
   }
 
   var body: some View {
@@ -149,6 +144,15 @@ struct NearbyPeerLibraryView: View {
           .disabled(isCopying || controller.phase == .loading)
       }
       if hasCatalog, !needsServerAccess, loadedRequest == catalogRequest {
+        if controller.isPreloadingServerGames {
+          preloadProgress
+        }
+        if visibleEntries.isEmpty, !entries.isEmpty {
+          Text(query.isEmpty
+            ? String(format: L("%@ has no %@ games."), peer.name, platformFilter.displayName)
+            : L("No games match your search."))
+            .foregroundStyle(.secondary)
+        }
         grid.disabled(controller.phase == .loading)
       }
     }
@@ -160,19 +164,19 @@ struct NearbyPeerLibraryView: View {
         return
       }
       guard loadedRequest != request else { return }
-      if loadedRequest?.peerID == request.peerID {
-        do { try await Task.sleep(for: .milliseconds(250)) }
-        catch { return }
-      }
-      guard !Task.isCancelled, request == catalogRequest else { return }
       await load()
     }
     .onChange(of: controller.phase) { _, phase in
       if case .browsing(let list) = phase {
-        entries = list
-        hasCatalog = true
-        NearbyLibrariesModel.shared.noteCatalog(peerID: peer.id, count: gameTotal)
+        showCatalog(list)
       }
+    }
+    // A server's remaining pages keep arriving while a copy holds the status area.
+    .onChange(of: controller.serverEntries) { _, list in
+      if peer.isServer, hasCatalog { showCatalog(list) }
+    }
+    .onChange(of: controller.isPreloadingServerGames) { _, _ in
+      if hasCatalog { noteCatalog() }
     }
     .onChange(of: isCopying) { _, copying in
       if copying { onShowStatus() }
@@ -274,9 +278,7 @@ struct NearbyPeerLibraryView: View {
           Text(String(format: L("%@ isn't sharing any games right now."), peer.name))
             .foregroundStyle(.secondary)
         } else {
-          Text(catalogRequest.search.isEmpty
-            ? L("No GameCube or Wii games are available. Check the server’s library permissions and system labels.")
-            : L("No games match your search."))
+          Text(L("No GameCube or Wii games are available. Check the server’s library permissions and system labels."))
             .foregroundStyle(.secondary)
         }
       }
@@ -361,16 +363,32 @@ struct NearbyPeerLibraryView: View {
         .modifier(FirstFocus(binding: index == 0 && !hasStatusControl ? initialFocus : nil))
         .task { await controller.loadArtwork(for: entry) }
       }
-      // The grid is lazy, so this cell exists only near the end of what is loaded: reaching it reads the next
-      // page, and it stays in place (reading on) while the pages so far do not fill the screen.
-      if controller.hasMoreServerGames {
-        ProgressView()
-          .frame(maxWidth: .infinity, minHeight: Metrics.tileWidth)
-          .task(id: PageRequest(loaded: entries.count, ready: canLoadMore)) {
-            if canLoadMore { await controller.loadMoreServerGames() }
-          }
-      }
     }
+  }
+
+  /// The rest of a server's catalog is on its way; the games read so far can already be scrolled and opened.
+  private var preloadProgress: some View {
+    HStack(spacing: Metrics.headerSpacing) {
+      ProgressView()
+      Text(controller.serverGameTotal.map { String(format: L("Loading games… %1$d of %2$d"), entries.count, $0) }
+        ?? String(format: L("Loading games… %d so far"), entries.count))
+        .icubeText(.detail)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+    }
+  }
+
+  private func showCatalog(_ list: [ContinuityLibraryEntry]) {
+    entries = list
+    hasCatalog = true
+    noteCatalog()
+  }
+
+  /// The filter bar's count for this library, and its platform pills once the whole catalog is in.
+  private func noteCatalog() {
+    let platforms = controller.isPreloadingServerGames ? nil
+      : LibraryPlatformCategory.remoteCounts(entries.map(\.game.platform))
+    NearbyLibrariesModel.shared.noteCatalog(peerID: peer.id, count: gameTotal, platforms: platforms)
   }
 
   private func open(_ entry: ContinuityLibraryEntry) {
@@ -442,13 +460,6 @@ struct NearbyPeerLibraryView: View {
     return false
   }
 
-  private var canLoadMore: Bool {
-    switch controller.phase {
-    case .browsing, .copied: return !copyingSaves
-    default: return false
-    }
-  }
-
   /// The status area holds a focusable control, which then gets first focus
   /// instead of the first cover.
   private var hasStatusControl: Bool {
@@ -465,7 +476,7 @@ struct NearbyPeerLibraryView: View {
       hasCatalog = false
     }
     loadedRequest = request
-    await controller.load(peer: peer, search: request.search)
+    await controller.load(peer: peer)
     if Task.isCancelled, loadedRequest == request { loadedRequest = nil }
   }
 
@@ -584,9 +595,6 @@ struct NearbyPeerLibraryView: View {
   static func gameCount(_ count: Int) -> String {
     count == 1 ? L("1 game") : String(format: L("%d games"), count)
   }
-
-  /// The longest search the server accepts.
-  private static let maximumSearchLength = 256
 
   private enum Metrics {
     #if os(tvOS)
