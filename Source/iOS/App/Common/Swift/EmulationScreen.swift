@@ -656,6 +656,12 @@ struct EmulationScreen: View {
     TVBezelArtworkView(bezel: artwork.bezel, canvas: artwork.canvas, shape: artwork.shape, topInset: artwork.topInset) { loaded in
       bezels.artworkLoaded(loaded, id: artwork.bezel.id)
     }
+    #if targetEnvironment(macCatalyst)
+    // On the Mac the window's title bar is a top safe area during play. The layout puts the artwork on the
+    // whole window, under the title bar, but the artwork view fitted the TV into the space below it: the TV
+    // came out shorter than the frame and the game picture ran past its screen. Fill the frame it is given.
+    .ignoresSafeArea()
+    #endif
     .frame(width: artwork.frame.width, height: artwork.frame.height)
     .position(x: artwork.frame.midX, y: artwork.frame.midY)
     // One TV's artwork never lingers in the next TV's frame.
