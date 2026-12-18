@@ -11,6 +11,8 @@ private let fileLog = ICubeLog.logger("GameLaunchRequest")
 enum GameLaunchRequest {
   private static let pollInterval: TimeInterval = 0.25
   private static let stopTimeout: TimeInterval = 10
+  /// How long a boot may stay in Starting before the replacement gives up.
+  private static let startupTimeout: TimeInterval = 30
   private static let remountDelay: TimeInterval = 0.5
 
   private static var pending: Task<Void, Never>?
@@ -29,9 +31,14 @@ enum GameLaunchRequest {
     }
     let replacingStartup = !canStopForReplacement
     pending = Task { @MainActor in
+      let startupDeadline = Date().addingTimeInterval(startupTimeout)
       var stopDeadline: Date?
       while EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
         guard !Task.isCancelled else { return }
+        if stopDeadline == nil, Date() >= startupDeadline {
+          fileLog.error("[Launch] session did not finish starting within \(Double(startupTimeout), format: .fixed(precision: 0))s")
+          return
+        }
         if let stopDeadline, Date() >= stopDeadline {
           fileLog.error("[Launch] session did not end within \(Double(stopTimeout), format: .fixed(precision: 0))s")
           return
