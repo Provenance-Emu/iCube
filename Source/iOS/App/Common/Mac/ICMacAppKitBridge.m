@@ -316,8 +316,7 @@ static const NSInteger ICAlertFirstButtonReturn = 1000;
   {
     if (hideDockIcon != NULL)
     {
-      *hideDockIcon =
-          checkbox != nil ? [checkbox state] == ICControlStateOn : hideDockIconDefault;
+      *hideDockIcon = checkbox != nil ? [checkbox state] == ICControlStateOn : hideDockIconDefault;
     }
     return ICMacFirstCloseResultKeepInMenuBar;
   }
