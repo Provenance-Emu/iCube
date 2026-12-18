@@ -591,6 +591,9 @@ struct TVLibraryView: View {
 #endif
   @State private var showSettings = false
   @State private var didReloadOnce = false
+  /// The library's notification observers, removed when it disappears so a reopened window does not
+  /// run each handler twice.
+  @State private var libraryObservers: [NSObjectProtocol] = []
   @State private var navigateTo: TVGameItem?
 #if !APPSTORE
   @State private var showUpdateRegions = false
@@ -2675,60 +2678,63 @@ struct TVLibraryView: View {
         DispatchQueue.main.async { model.load() }
       }
 
+      // A reappearing library replaces its observers rather than adding a second set.
+      for token in libraryObservers { NotificationCenter.default.removeObserver(token) }
+      libraryObservers.removeAll()
       // Deep link from Spotlight: launch by GameID
-      NotificationCenter.default.addObserver(
+      libraryObservers.append(NotificationCenter.default.addObserver(
         forName: NSNotification.Name("DOLLaunchGameByGameID"),
         object: nil,
         queue: .main
       ) { note in
         guard let gameID = note.userInfo?["gameID"] as? String else { return }
         spotlightLaunchByGameID(gameID, attempts: 10)
-      }
+      })
 
       // A disc outside the library (a cached patched copy): `DiscPatchFlow.launch(path:)`.
-      NotificationCenter.default.addObserver(forName: .DOLLaunchGameAtPath, object: nil, queue: .main) { note in
+      libraryObservers.append(NotificationCenter.default.addObserver(forName: .DOLLaunchGameAtPath, object: nil, queue: .main) { note in
         if let item = DiscPatchFlow.claimLaunch(note) { selectGame(item) }
-      }
+      })
 
       // The mod browser installed a Riivolution pack: offer "Play with Mods" for its game.
-      NotificationCenter.default.addObserver(forName: .DOLShowModsForGame, object: nil, queue: .main) { note in
+      libraryObservers.append(NotificationCenter.default.addObserver(forName: .DOLShowModsForGame, object: nil, queue: .main) { note in
         guard let gameID = note.userInfo?[ModBrowserPresenter.gameIDKey] as? String else { return }
         Task { @MainActor in
           if let item = ModdedLibrary.baseGame(withGameID: gameID, in: model.allGames) { showModsFor = item }
         }
-      }
+      })
 
       // Quick actions
-      NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLShowImportGame"), object: nil, queue: .main) { _ in
+      libraryObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLShowImportGame"), object: nil, queue: .main) { _ in
 #if os(iOS) || targetEnvironment(macCatalyst)
         showImportSoftwarePicker = true
 #endif
-      }
-      NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLShowSettings"), object: nil, queue: .main) { _ in
+      })
+      libraryObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLShowSettings"), object: nil, queue: .main) { _ in
 #if os(iOS) || targetEnvironment(macCatalyst)
         navigateToSettings = true
 #endif
-      }
-      NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLShowSnackbar"), object: nil, queue: .main) { note in
+      })
+      libraryObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLShowSnackbar"), object: nil, queue: .main) { note in
         if let text = note.userInfo?["text"] as? String { snackbarText = text; withAnimation { snackbarVisible = true };
           DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { snackbarVisible = false } }
         }
-      }
+      })
       // Rescan library when a file import completes
-      NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLImportFileFinishedNotification"), object: nil, queue: .main) { _ in
+      libraryObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLImportFileFinishedNotification"), object: nil, queue: .main) { _ in
         Task { @MainActor in
           LibraryAddedDateStore.recordRecentImportsInSoftwareFolder()
           model.rescan()
         }
-      }
+      })
       // Global DSU approval toast
-      NotificationCenter.default.addObserver(forName: NSNotification.Name("DSUNewClientApproval"), object: nil, queue: .main) { note in
+      libraryObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("DSUNewClientApproval"), object: nil, queue: .main) { note in
 #if os(iOS)
         // The one-tap session asks on its own screen; the banner would only show up behind it.
         if MainActor.assumeIsolated({ PhoneControllerSession.isActive }) { return }
 #endif
         if let addr = note.userInfo?["address"] as? String { approvalBannerAddr = addr }
-      }
+      })
       // Requests made from the Mac menu bar before this window existed.
       LibraryObserverQueue.flush()
       // First-run onboarding
@@ -2739,18 +2745,8 @@ struct TVLibraryView: View {
       }
     }
     .onDisappear {
-      func removeAllObservers() {
-        NotificationCenter.default.removeObserver(self, name: NSNotification.Name("DOLLaunchGameByGameID"), object: nil)
-        NotificationCenter.default.removeObserver(self, name: .DOLLaunchGameAtPath, object: nil)
-        NotificationCenter.default.removeObserver(self, name: .DOLShowModsForGame, object: nil)
-        NotificationCenter.default.removeObserver(self, name: NSNotification.Name("DOLShowImportGame"), object: nil)
-        NotificationCenter.default.removeObserver(self, name: NSNotification.Name("DOLShowSettings"), object: nil)
-        NotificationCenter.default.removeObserver(self, name: NSNotification.Name("GameFileMetadataUpdated"), object: nil)
-        NotificationCenter.default.removeObserver(self, name: NSNotification.Name("DOLShowSnackbar"), object: nil)
-        NotificationCenter.default.removeObserver(self, name: NSNotification.Name("DOLImportFileFinishedNotification"), object: nil)
-        NotificationCenter.default.removeObserver(self, name: NSNotification.Name("DSUNewClientApproval"), object: nil)
-      }
-      removeAllObservers()
+      for token in libraryObservers { NotificationCenter.default.removeObserver(token) }
+      libraryObservers.removeAll()
     }
 #if os(tvOS)
     .fullScreenCover(isPresented: $showSettings) { SettingsRootView().interactiveDismissDisabled(true) }

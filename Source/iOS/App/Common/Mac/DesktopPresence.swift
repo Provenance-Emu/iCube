@@ -78,6 +78,13 @@ enum DesktopPresence {
     let lastPlayed: Date
   }
 
+  /// The library rows Open Recent may list: each game's base game, the one a launch by game ID opens,
+  /// so a patched or preset variant that the library lists first does not lend the menu its title.
+  static func launchableGames<E: ModdedLibraryEntry>(in entries: [E], isModded: ModdedLibrary.Classifier = ModdedLibrary.defaultClassifier)
+    -> [(gameID: String, title: String)] {
+    entries.filter { !isModded($0.filePath) }.map { (gameID: $0.gameID, title: $0.title) }
+  }
+
   /// The games for File ▸ Open Recent, newest first: games still in the library that were played
   /// after the menu was last cleared. Variants sharing a game ID are listed once, under the first
   /// title the library gives.

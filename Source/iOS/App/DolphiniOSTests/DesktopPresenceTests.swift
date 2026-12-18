@@ -113,6 +113,21 @@ final class DesktopPresenceTests: XCTestCase {
     XCTAssertEqual(Set(recent.map(\.gameID)).count, recent.count)
   }
 
+  func testRecentGamesUseTheBaseGameTitleOverAPatchedVariant() {
+    struct Entry: ModdedLibraryEntry {
+      let filePath: String
+      let gameID: String
+      let title: String
+    }
+    let entries = [
+      Entry(filePath: "/patched/Melee 20XX.iso", gameID: "GALE01", title: "Melee 20XX"),
+      Entry(filePath: "/games/Melee.iso", gameID: "GALE01", title: "Melee"),
+    ]
+    let library = DesktopPresence.launchableGames(in: entries) { $0.hasPrefix("/patched/") }
+    let recent = DesktopPresence.recentGames(library: library, lastPlayed: ["GALE01": now], clearedAt: nil)
+    XCTAssertEqual(recent.map(\.title), ["Melee"])
+  }
+
   func testNoRecentGamesWithoutHistory() {
     XCTAssertTrue(DesktopPresence.recentGames(library: [(gameID: "GALE01", title: "Melee")], lastPlayed: [:], clearedAt: nil).isEmpty)
   }
