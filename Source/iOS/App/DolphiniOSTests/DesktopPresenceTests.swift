@@ -3,6 +3,7 @@
 
 import XCTest
 @testable import iCube
+import MacDesktopRules
 
 final class DesktopPresenceTests: XCTestCase {
   private let answeredKeep = CloseBehaviorSettings(keepRunningInMenuBar: true, hideDockIcon: true, hasAnsweredPrompt: true)

@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import MacDesktopRules
 
 /// The rules for the Mac app's menu-bar item: what happens when the last window closes, what the
 /// menus show and which games Open Recent lists. Free of UIKit and AppKit so the rules are tested
 /// on every platform; only the Mac build (`MacDesktopController`) acts on them. The close rules
-/// themselves are the shared `CloseBehavior` (vendored from Provenance's MacDesktopKit).
+/// themselves are the shared `CloseBehavior` from the MacDesktopKit package.
 enum DesktopPresence {
   /// The keep-running switch the Mac build shipped with. Reused as `CloseBehaviorStore`'s keep-running
   /// key, so a user who already set it keeps their value and is not asked on the first close.
