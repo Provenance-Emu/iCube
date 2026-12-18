@@ -20,19 +20,42 @@ private struct KeyCommandHostView: UIViewRepresentable {
   let onDown: () -> Void
   let onEnter: () -> Void
   let onSpace: () -> Void
+  var onPageUp: () -> Void = {}
+  var onPageDown: () -> Void = {}
+  var onHome: () -> Void = {}
+  var onEnd: () -> Void = {}
+  /// False while the search field has the keyboard. On a Mac, turning true again (search left) takes the
+  /// keyboard back, so the arrow keys move the grid's highlight again without a click.
+  var isActive = true
   func makeUIView(context: Context) -> KeyInputView {
     let v = KeyInputView()
+    assignHandlers(to: v)
+    v.wasActive = isActive
+    DispatchQueue.main.async { _ = v.becomeFirstResponder() }
+    return v
+  }
+
+  func updateUIView(_ uiView: KeyInputView, context: Context) {
+    // Fresh closures: the ones made with the view captured the column count of the first layout.
+    assignHandlers(to: uiView)
+#if targetEnvironment(macCatalyst)
+    if isActive && !uiView.wasActive { DispatchQueue.main.async { _ = uiView.becomeFirstResponder() } }
+#endif
+    uiView.wasActive = isActive
+  }
+
+  private func assignHandlers(to v: KeyInputView) {
     v.onLeft = onLeft
     v.onRight = onRight
     v.onUp = onUp
     v.onDown = onDown
     v.onEnter = onEnter
     v.onSpace = onSpace
-    DispatchQueue.main.async { _ = v.becomeFirstResponder() }
-    return v
+    v.onPageUp = onPageUp
+    v.onPageDown = onPageDown
+    v.onHome = onHome
+    v.onEnd = onEnd
   }
-
-  func updateUIView(_ uiView: KeyInputView, context: Context) { }
 }
 #endif // os(iOS) || targetEnvironment(macCatalyst)
 
@@ -70,16 +93,30 @@ private final class KeyInputView: UIView {
   var onDown: (() -> Void)?
   var onEnter: (() -> Void)?
   var onSpace: (() -> Void)?
+  var onPageUp: (() -> Void)?
+  var onPageDown: (() -> Void)?
+  var onHome: (() -> Void)?
+  var onEnd: (() -> Void)?
+  /// `KeyCommandHostView.isActive` at the last update.
+  var wasActive = true
   override var canBecomeFirstResponder: Bool { true }
   override var keyCommands: [UIKeyCommand]? {
-    return [
+    let commands = [
       UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(handleLeft)),
       UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(handleRight)),
       UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(handleUp)),
       UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(handleDown)),
       UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(handleEnter)),
-      UIKeyCommand(input: " ", modifierFlags: [], action: #selector(handleSpace))
+      UIKeyCommand(input: " ", modifierFlags: [], action: #selector(handleSpace)),
+      UIKeyCommand(input: UIKeyCommand.inputPageUp, modifierFlags: [], action: #selector(handlePageUp)),
+      UIKeyCommand(input: UIKeyCommand.inputPageDown, modifierFlags: [], action: #selector(handlePageDown)),
+      UIKeyCommand(input: UIKeyCommand.inputHome, modifierFlags: [], action: #selector(handleHome)),
+      UIKeyCommand(input: UIKeyCommand.inputEnd, modifierFlags: [], action: #selector(handleEnd)),
     ]
+    // Since iOS 15 the scroll view's own arrow, space and page-key scrolling comes first unless asked
+    // otherwise, so on a Mac these keys scrolled the grid instead of moving its highlight.
+    for command in commands { command.wantsPriorityOverSystemBehavior = true }
+    return commands
   }
   @objc private func handleLeft() { onLeft?() }
   @objc private func handleRight() { onRight?() }
@@ -87,6 +124,10 @@ private final class KeyInputView: UIView {
   @objc private func handleDown() { onDown?() }
   @objc private func handleEnter() { onEnter?() }
   @objc private func handleSpace() { onSpace?() }
+  @objc private func handlePageUp() { onPageUp?() }
+  @objc private func handlePageDown() { onPageDown?() }
+  @objc private func handleHome() { onHome?() }
+  @objc private func handleEnd() { onEnd?() }
 }
 
 // MARK: - Retro UI Helpers
@@ -769,6 +810,15 @@ struct TVLibraryView: View {
 #if !os(tvOS)
       .safeAreaInset(edge: .bottom, spacing: 8) {
         libraryBottomChrome
+#if targetEnvironment(macCatalyst)
+          // Escape leaves the search field on a Mac, where the field otherwise keeps the keyboard;
+          // the query stays, as when the field loses focus any other way.
+          .onKeyPress(.escape) {
+            guard searchFieldFocused else { return .ignored }
+            searchFieldFocused = false
+            return .handled
+          }
+#endif
       }
 #endif
 #if !os(tvOS)
@@ -818,6 +868,10 @@ struct TVLibraryView: View {
 
   /// Currently focused game's file path to drive zIndex and animations
   @State private var focusedFilePath: String?
+#if !os(tvOS)
+  /// The card under the mouse (Mac, or an iPad pointer), outlined more faintly than the highlight.
+  @State private var hoveredFilePath: String?
+#endif
 
   @State private var showSources = false
   /// Source picker modal state
@@ -1637,6 +1691,8 @@ struct TVLibraryView: View {
       let count = effectiveColumnCount(autoFit: autoCount)
       let columns = Array(repeating: GridItem(.flexible(), spacing: spacingH), count: count)
       let cardSize = LibraryLayout.cardSize(availableWidth: available, columns: count, spacing: spacingH)
+      // Page Up / Page Down move the highlight by about a screen of rows.
+      let pageStep = count * max(1, Int(proxy.size.height / (cardSize.height + Constants.gridVerticalSpacing)))
       ScrollViewReader { scr in
         ScrollView {
           if usesLibraryDashboardLayout {
@@ -1705,8 +1761,13 @@ struct TVLibraryView: View {
               .id(item.filePath)
               .overlay(
                 RoundedRectangle(cornerRadius: 14)
-                  .stroke(focusedFilePath == item.filePath ? Color.accentColor : Color.clear, lineWidth: 3)
+                  .stroke(focusedFilePath == item.filePath ? Color.accentColor
+                            : hoveredFilePath == item.filePath ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 3)
               )
+              .onHover { inside in
+                if inside { hoveredFilePath = item.filePath }
+                else if hoveredFilePath == item.filePath { hoveredFilePath = nil }
+              }
             }
           }
           // One observer for the grid, not one per card: every card's observer ran on each step.
@@ -1767,7 +1828,12 @@ struct TVLibraryView: View {
           },
           onSpace: {
             showSources = true
-          }
+          },
+          onPageUp: { moveKeyboardFocus(in: displayGames, by: -pageStep) },
+          onPageDown: { moveKeyboardFocus(in: displayGames, by: pageStep) },
+          onHome: { moveKeyboardFocus(in: displayGames, by: -displayGames.count) },
+          onEnd: { moveKeyboardFocus(in: displayGames, by: displayGames.count) },
+          isActive: !searchFieldFocused
         )) : AnyView(EmptyView()))
         .controllerScope(controllerScopeID)
         .onAppear {
@@ -2715,6 +2781,13 @@ struct TVLibraryView: View {
         navigateToSettings = true
 #endif
       })
+#if targetEnvironment(macCatalyst)
+      // Edit > Search (⌘F): open the search field and give it the keyboard, as tapping its button does.
+      libraryObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("ICubeLibraryFocusSearch"), object: nil, queue: .main) { _ in
+        withAnimation(.easeInOut(duration: 0.25)) { isSearchExpanded = true }
+        DispatchQueue.main.async { searchFieldFocused = true }
+      })
+#endif
       libraryObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLShowSnackbar"), object: nil, queue: .main) { note in
         if let text = note.userInfo?["text"] as? String { snackbarText = text; withAnimation { snackbarVisible = true };
           DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { snackbarVisible = false } }
@@ -3601,6 +3674,13 @@ struct TVLibraryView: View {
       }
     }
     navigateTo = item
+  }
+
+  /// Page Up, Page Down, Home and End: the same highlight the arrow keys move, through `games` as the grid shows them.
+  private func moveKeyboardFocus(in games: [TVGameItem], by delta: Int) {
+    guard !games.isEmpty else { return }
+    let index = games.firstIndex(where: { $0.filePath == focusedFilePath }) ?? 0
+    focusedFilePath = games[max(0, min(index + delta, games.count - 1))].filePath
   }
 
   /// Steps the pad's highlight through the games the grid shows (`filteredGames`, the grid's own
