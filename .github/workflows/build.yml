@@ -108,6 +108,7 @@ jobs:
         if: ${{ runner.environment != 'github-hosted' }}
         env:
           XCODE_PATH: ${{ vars.XCODE_PATH || '/Applications/Xcode.app' }}
+          CORE_CACHE_ROOT: ${{ vars.ICUBE_CORE_CACHE_ROOT }}
         run: |
           set -euo pipefail
           DEV="$XCODE_PATH/Contents/Developer"
@@ -116,6 +117,9 @@ jobs:
             exit 1
           fi
           echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
+          if [[ -n "$CORE_CACHE_ROOT" ]]; then
+            echo "ICUBE_CORE_CACHE=$CORE_CACHE_ROOT/$(id -un)" >> "$GITHUB_ENV"
+          fi
           DEVELOPER_DIR="$DEV" xcodebuild -version | grep -E '^Xcode 27([.]|$)'
           # Xcode 26+ ships the Metal compiler as a separate component. The Studio's Xcode 27
           # had none ("cannot execute tool 'metal' due to missing Metal Toolchain"), and every
