@@ -48,6 +48,8 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   private var foregroundSession: URLSession?
   /// iCube is in front, so a new transfer runs on `foregroundSession`.
   private var isInForeground = false
+  /// `isInForeground` has been read from the app or a lifecycle notification at least once.
+  private var isForegroundKnown = false
   /// Transfers on `foregroundSession`, by record id.
   private var foregroundIDs = Set<String>()
   /// Foreground transfers stopped to move to the background session: their cancellation is not a failure.
@@ -109,9 +111,7 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
     // UIKit's background-events handoff still need the state lock during that wait.
     let created = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     lock.withLock { session = created }
-    Task { @MainActor [weak self] in
-      self?.setInForeground(UIApplication.shared.applicationState != .background)
-    }
+    Task { @MainActor [weak self] in self?.learnForegroundState() }
     created.getAllTasks { [self] all in
       let unknown: [URLSessionTask] = lock.withLock {
         var unknown: [URLSessionTask] = []
@@ -165,7 +165,22 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   // MARK: - Foreground transfers
 
   private func setInForeground(_ value: Bool) {
-    lock.withLock { isInForeground = value }
+    lock.withLock {
+      isInForeground = value
+      isForegroundKnown = true
+    }
+  }
+
+  /// Reads the app's state once, unless a lifecycle notification already set it. Runs on the main actor, as the
+  /// notifications do, so it cannot overwrite a newer one.
+  @MainActor
+  private func learnForegroundState() {
+    let inFront = UIApplication.shared.applicationState != .background
+    lock.withLock {
+      guard !isForegroundKnown else { return }
+      isInForeground = inFront
+      isForegroundKnown = true
+    }
   }
 
   /// The ordinary session; call with `lock` held.
@@ -177,6 +192,8 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
     configuration.urlCredentialStorage = nil
     configuration.urlCache = nil
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    // Like the background session, wait out a dropped connection instead of failing at once.
+    configuration.waitsForConnectivity = true
     let queue = OperationQueue()
     queue.name = "iCube.game-downloads.foreground"
     queue.maxConcurrentOperationCount = 1
@@ -190,6 +207,7 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
   private func moveToBackground() {
     let moving: [(String, URLSessionDownloadTask)] = lock.withLock {
       isInForeground = false
+      isForegroundKnown = true
       let moving = foregroundIDs.compactMap { id in tasks[id].map { (id, $0) } }
       moving.forEach { handingOff.insert(ObjectIdentifier($0.1)) }
       return moving
@@ -286,6 +304,8 @@ final class BackgroundGameDownloader: NSObject, GameFileFetching, @unchecked Sen
       throw BackgroundDownloadError(failure: BackgroundDownloadPolicy.judgeStoreError(error))
     }
     if let plan { journal.setPlan(plan, forJob: job.key) }
+    // Pick the session from the app's real state, not the default, if no notification has said yet.
+    if !lock.withLock({ isForegroundKnown }) { await learnForegroundState() }
     let ids = files.map { start($0, for: job) }
     let token = UUID()
     lock.withLock { observers[token] = Observer(ids: ids, progress: progress) }

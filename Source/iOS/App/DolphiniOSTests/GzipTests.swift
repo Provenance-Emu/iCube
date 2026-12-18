@@ -15,6 +15,23 @@ final class GzipTests: XCTestCase {
     XCTAssertEqual(String(decoding: inflated, as: UTF8.self), #"{"items":[]}"#)
   }
 
+  /// The same body with a header CRC (FHCRC) added.
+  private let withHeaderCRC = Data(base64Encoded: "H4sIAgAAAAAC/xKrq1bKLEnNLVayio6tBQAdH0PqDAAAAA==")!
+
+  func testHeaderCRCIsChecked() throws {
+    let inflated = try XCTUnwrap(Gzip.inflatedIfCompressed(withHeaderCRC))
+    XCTAssertEqual(String(decoding: inflated, as: UTF8.self), #"{"items":[]}"#)
+    var damaged = withHeaderCRC
+    damaged[10] ^= 0xFF
+    XCTAssertNil(Gzip.inflatedIfCompressed(damaged))
+  }
+
+  func testDamagedTrailerCRCIsRejected() {
+    var damaged = compressed
+    damaged[damaged.count - 8] ^= 0xFF
+    XCTAssertNil(Gzip.inflatedIfCompressed(damaged))
+  }
+
   func testPlainBodyIsReturnedAsIs() {
     let plain = Data(#"{"items":[]}"#.utf8)
     XCTAssertEqual(Gzip.inflatedIfCompressed(plain), plain)

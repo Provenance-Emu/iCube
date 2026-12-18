@@ -35,12 +35,24 @@ enum Gzip {
       guard let end = bytes[min(offset, bytes.count)...].firstIndex(of: 0) else { return nil }
       offset = end + 1
     }
-    if flags.contains(.headerCRC) { offset += 2 }
+    if flags.contains(.headerCRC) {
+      guard offset + 2 <= bytes.count,
+            UInt16(truncatingIfNeeded: GameCubeBIOS.crc32(of: Data(bytes[..<offset]))) == littleEndian(bytes, at: offset, count: 2)
+      else { return nil }
+      offset += 2
+    }
     guard offset <= bytes.count - trailerLength else { return nil }
     let payload = Data(bytes[offset ..< bytes.count - trailerLength])
     // Apple's zlib algorithm is raw DEFLATE (RFC 1951), which is what a gzip member carries.
     guard let inflated = try? (payload as NSData).decompressed(using: .zlib) as Data else { return nil }
-    let expectedSize = bytes.suffix(4).reversed().reduce(0) { $0 << 8 | UInt32($1) }
-    return UInt32(truncatingIfNeeded: inflated.count) == expectedSize ? inflated : nil
+    let trailer = bytes.count - trailerLength
+    guard GameCubeBIOS.crc32(of: inflated) == littleEndian(bytes, at: trailer, count: 4),
+          UInt32(truncatingIfNeeded: inflated.count) == littleEndian(bytes, at: trailer + 4, count: 4)
+    else { return nil }
+    return inflated
+  }
+
+  private static func littleEndian<T: FixedWidthInteger>(_ bytes: [UInt8], at offset: Int, count: Int) -> T {
+    bytes[offset ..< offset + count].reversed().reduce(0) { $0 << 8 | T($1) }
   }
 }
