@@ -8,11 +8,16 @@ import UIKit
 private let fileLog = ICubeLog.logger("MacDesktopController")
 
 /// Mac only. Owns the menu-bar item and decides what happens when the last window closes, so a
-/// desktop install can keep sharing its library on the local network with no window open.
-/// The rules live in `DesktopPresence`; AppKit is reached through `ICMacAppKitBridge`.
+/// desktop install can keep sharing its library on the local network with no window open. The first
+/// close asks whether to keep running in the menu bar (with a checkbox to hide the Dock icon) and
+/// remembers the answer. Also builds the app menu's close settings and File ▸ Open Recent.
+/// The rules live in `DesktopPresence` and `CloseBehavior`; AppKit is reached through `ICMacAppKitBridge`.
 @MainActor
 final class MacDesktopController {
   static let shared = MacDesktopController()
+
+  static let closeBehaviorMenuIdentifier = UIMenu.Identifier("com.joemattiello.icube.menu.closeBehavior")
+  static let openRecentMenuIdentifier = UIMenu.Identifier("com.joemattiello.icube.menu.openRecent")
 
   private static let statusSymbolName = "gamecontroller.fill"
   private static let appName = "iCube"
@@ -20,6 +25,9 @@ final class MacDesktopController {
   /// delay the scene delegate uses for cold-launch links.
   private static let windowMountDelay: TimeInterval = 0.6
 
+  private let store = DesktopPresence.closeBehaviorStore()
+  /// Loaded in `start()`.
+  private(set) var settings = CloseBehaviorSettings.initial
   private var cancellables: Set<AnyCancellable> = []
   private var observers: [NSObjectProtocol] = []
   private var backgroundActivity: NSObjectProtocol?
@@ -27,16 +35,15 @@ final class MacDesktopController {
   private var hasMenuBarItem = false
   private var started = false
   private var terminating = false
-
-  private var keepRunning: Bool {
-    get { UserDefaults.standard.bool(forKey: DesktopPresence.keepRunningDefaultsKey) }
-    set { UserDefaults.standard.set(newValue, forKey: DesktopPresence.keepRunningDefaultsKey) }
-  }
+  /// The first-close alert is up (or about to be), so further closes do not ask again.
+  private var isPrompting = false
 
   func start() {
     guard !started else { return }
     started = true
-    UserDefaults.standard.register(defaults: [DesktopPresence.keepRunningDefaultsKey: true])
+    // No registered default for the keep-running key: `CloseBehaviorStore` reads a stored value as
+    // "already answered", and a registered one would look stored, so nobody would ever be asked.
+    settings = store.load()
     hasMenuBarItem = ICMacAppKitBridge.installStatusItem(withSymbolName: Self.statusSymbolName, toolTip: Self.appName)
 
     sharingLibrary = ContinuityManager.shared.sharesLibrary
@@ -47,6 +54,9 @@ final class MacDesktopController {
       .store(in: &cancellables)
 
     let center = NotificationCenter.default
+    observers.append(center.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { [weak self] _ in
+      Task { @MainActor in self?.sceneWillConnect() }
+    })
     observers.append(center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { [weak self] note in
       let closed = (note.object as? UIScene).map(ObjectIdentifier.init)
       Task { @MainActor in self?.sceneDidDisconnect(closed) }
@@ -70,6 +80,8 @@ final class MacDesktopController {
   /// Brings the app forward and makes sure it has a window, reusing the closed window's session
   /// when the system kept one so its size and position come back.
   func openMainWindow() {
+    // Back in the Dock first: an accessory app cannot become the active app with a window.
+    ICMacAppKitBridge.setShowsDockIcon(true)
     ICMacAppKitBridge.activateApp()
     let application = UIApplication.shared
     let session = mainWindowScenes().first?.session
@@ -78,6 +90,8 @@ final class MacDesktopController {
       ?? UISceneSessionActivationRequest(role: .windowApplication)
     application.activateSceneSession(for: request) { error in
       fileLog.error("iCube: could not open the main window: \(error.localizedDescription)")
+      // Reopening the app makes UIKit create a window when it has none.
+      DispatchQueue.main.async { ICMacAppKitBridge.reopenApp() }
     }
   }
 
@@ -93,20 +107,201 @@ final class MacDesktopController {
     }
   }
 
+  /// Any window brings the Dock icon back.
+  private func sceneWillConnect() {
+    ICMacAppKitBridge.setShowsDockIcon(true)
+    refresh()
+  }
+
   private func sceneDidDisconnect(_ closed: ObjectIdentifier?) {
-    guard !terminating, mainWindowScenes(excluding: closed).isEmpty else { return }
-    let decision = DesktopPresence.afterLastWindowCloses(
-      keepRunning: keepRunning, gameRunning: TVEmulationBridge.isRunning(), hasMenuBarItem: hasMenuBarItem)
-    switch decision {
+    guard !terminating, !isPrompting, mainWindowScenes(excluding: closed).isEmpty else { return }
+    let action = DesktopPresence.afterLastWindowCloses(
+      settings: settings, gameRunning: TVEmulationBridge.isRunning(), hasMenuBarItem: hasMenuBarItem)
+    switch action {
     case .stayInMenuBar:
+      applyDockPolicy(hasWindow: false)
       refresh()
     case .quit:
-      terminating = true
-      ICMacAppKitBridge.terminateApp()
+      quit()
+    case .ask:
+      // The alert runs a modal loop, so not from inside the scene's teardown.
+      isPrompting = true
+      DispatchQueue.main.async { [weak self] in
+        MainActor.assumeIsolated { self?.runFirstClosePrompt() }
+      }
     }
   }
 
-  // MARK: - Menu
+  private func runFirstClosePrompt() {
+    defer { isPrompting = false }
+    // A window may have come back (a Dock click) before the alert could show.
+    guard !terminating, !hasMainWindow else { return }
+    var hideDockIcon = ObjCBool(settings.hideDockIcon)
+    let result = ICMacAppKitBridge.runFirstClosePrompt(
+      withMessage: L("Keep iCube running in the menu bar?"),
+      informativeText: L("iCube can stay in the menu bar after you close its window, so it can keep sharing your library and opens again quickly. You can change this later from the menu bar item or the iCube menu."),
+      keepButtonTitle: L("Keep in Menu Bar"),
+      quitButtonTitle: L("Quit iCube"),
+      hideDockIconTitle: L("Hide the Dock icon while no window is open"),
+      hideDockIconDefault: settings.hideDockIcon,
+      hideDockIcon: &hideDockIcon)
+    switch result {
+    case .keepInMenuBar:
+      settings = CloseBehavior.settings(settings, answering: .keepInMenuBar(hideDockIcon: hideDockIcon.boolValue))
+      store.save(settings)
+      applyDockPolicy()
+      refresh()
+    case .quit:
+      settings = CloseBehavior.settings(settings, answering: .quit)
+      store.save(settings)
+      if hasMainWindow {
+        refresh()
+      } else {
+        quit()
+      }
+    case .unavailable:
+      // No alert could be shown. Stay in the menu bar with the Dock icon and ask next time.
+      ICMacAppKitBridge.setShowsDockIcon(true)
+      refresh()
+    @unknown default:
+      ICMacAppKitBridge.setShowsDockIcon(true)
+      refresh()
+    }
+  }
+
+  /// The Dock icon hides only while no window is open and the user chose to keep running with it hidden.
+  private func applyDockPolicy(hasWindow: Bool? = nil) {
+    let policy = CloseBehavior.dockIconPolicy(hasWindow: hasWindow ?? hasMainWindow, settings: settings)
+    ICMacAppKitBridge.setShowsDockIcon(policy == .shown)
+  }
+
+  private func quit() {
+    terminating = true
+    ICMacAppKitBridge.terminateApp()
+  }
+
+  // MARK: - Close settings
+
+  func setKeepRunningInMenuBar(_ keepRunning: Bool) {
+    settings.keepRunningInMenuBar = keepRunning
+    settings.hasAnsweredPrompt = true
+    save()
+    // Turned off with no window open: nothing is left to show, so quit as a close would have.
+    if !keepRunning, !hasMainWindow {
+      quit()
+    }
+  }
+
+  func setHideDockIcon(_ hide: Bool) {
+    settings.hideDockIcon = hide
+    settings.hasAnsweredPrompt = true
+    save()
+  }
+
+  /// Shows the first-close alert again on the next close. The current choices stay as its starting point.
+  func askOnNextClose() {
+    store.resetPrompt()
+    settings = store.load()
+    refresh()
+  }
+
+  private func save() {
+    store.save(settings)
+    applyDockPolicy()
+    refresh()
+  }
+
+  /// The app menu's "When the Last Window Closes" submenu. Its checkmarks are read each time it opens.
+  func closeBehaviorMenu() -> UIMenu {
+    let items = UIDeferredMenuElement.uncached { [weak self] completion in
+      MainActor.assumeIsolated {
+        guard let self else { return completion([]) }
+        let settings = self.settings
+        let keep = UIAction(title: L("Keep Running in Menu Bar"), state: settings.keepRunningInMenuBar ? .on : .off) { [weak self] _ in
+          MainActor.assumeIsolated {
+            guard let self else { return }
+            self.setKeepRunningInMenuBar(!self.settings.keepRunningInMenuBar)
+          }
+        }
+        let hide = UIAction(title: L("Hide Dock Icon When Closed"),
+                            attributes: settings.keepRunningInMenuBar ? [] : .disabled,
+                            state: settings.keepRunningInMenuBar && settings.hideDockIcon ? .on : .off) { [weak self] _ in
+          MainActor.assumeIsolated {
+            guard let self else { return }
+            self.setHideDockIcon(!self.settings.hideDockIcon)
+          }
+        }
+        let ask = UIAction(title: L("Ask Again Next Time"),
+                           attributes: settings.hasAnsweredPrompt ? [] : .disabled) { [weak self] _ in
+          MainActor.assumeIsolated { self?.askOnNextClose() }
+        }
+        completion([keep, hide, ask])
+      }
+    }
+    return UIMenu(title: L("When the Last Window Closes"), identifier: Self.closeBehaviorMenuIdentifier, children: [items])
+  }
+
+  // MARK: - Open Recent
+
+  /// Recently played games still in the library, newest first. From the library's last-played
+  /// dates (`LastPlayedStore`, stamped at every game boot), less any played before Clear Menu.
+  func recentGames() -> [DesktopPresence.RecentGame] {
+    let library = TVLibraryBridge.currentGames()
+      .filter { !$0.isDemoItem }
+      .map { (gameID: $0.gameID, title: $0.title) }
+    let clearedAt = UserDefaults.standard.object(forKey: DesktopPresence.openRecentClearedAtKey) as? Date
+    return DesktopPresence.recentGames(library: library, lastPlayed: LastPlayedStore.all(), clearedAt: clearedAt)
+  }
+
+  /// Empties Open Recent only; the library's Recently Played shelf keeps its dates.
+  func clearRecentGames() {
+    UserDefaults.standard.set(Date(), forKey: DesktopPresence.openRecentClearedAtKey)
+  }
+
+  /// Boots a game through the same path as Top Shelf and quick actions, opening the window first
+  /// when there is none.
+  func launchRecentGame(gameID: String) {
+    if hasMainWindow {
+      ICMacAppKitBridge.activateApp()
+      GameLaunchRequest.launch(gameID: gameID)
+      return
+    }
+    openMainWindow()
+    Task { @MainActor in
+      try? await Task.sleep(for: .seconds(Self.windowMountDelay))
+      GameLaunchRequest.launch(gameID: gameID)
+    }
+  }
+
+  /// File ▸ Open Recent. Read each time it opens. Like Import Game, it is unavailable while a game
+  /// runs: the library that boots the game is not on screen then.
+  func openRecentMenu() -> UIMenu {
+    let items = UIDeferredMenuElement.uncached { [weak self] completion in
+      MainActor.assumeIsolated {
+        guard let self else { return completion([]) }
+        let games = self.recentGames()
+        guard !games.isEmpty else {
+          return completion([UIAction(title: L("No Recent Items"), attributes: .disabled) { _ in }])
+        }
+        let attributes: UIMenuElement.Attributes = TVEmulationBridge.isRunning() ? .disabled : []
+        let entries = games.map { game in
+          UIAction(title: game.title, attributes: attributes) { [weak self] _ in
+            MainActor.assumeIsolated { self?.launchRecentGame(gameID: game.gameID) }
+          }
+        }
+        let clear = UIAction(title: L("Clear Menu")) { [weak self] _ in
+          MainActor.assumeIsolated { self?.clearRecentGames() }
+        }
+        completion([
+          UIMenu(title: "", options: .displayInline, children: entries),
+          UIMenu(title: "", options: .displayInline, children: [clear]),
+        ])
+      }
+    }
+    return UIMenu(title: L("Open Recent"), identifier: Self.openRecentMenuIdentifier, children: [items])
+  }
+
+  // MARK: - Menu-bar item
 
   private func sharingChanged(to shares: Bool) {
     sharingLibrary = shares
@@ -116,14 +311,16 @@ final class MacDesktopController {
   private func refresh() {
     updateBackgroundActivity()
     guard hasMenuBarItem else { return }
-    let rows = DesktopPresence.menu(sharingLibrary: sharingLibrary, keepRunning: keepRunning)
+    let rows = DesktopPresence.menu(sharingLibrary: sharingLibrary, settings: settings)
     ICMacAppKitBridge.setStatusMenuEntries(rows.map { row in
       switch row {
       case .separator:
         return ICMacMenuEntry.separator()
       case .status(let text):
         return ICMacMenuEntry(title: text, checked: false, handler: nil)
-      case .action(let action, let title, let checked):
+      case .action(let action, let title, let checked, let enabled):
+        // A row without a handler is shown disabled.
+        guard enabled else { return ICMacMenuEntry(title: title, checked: checked, handler: nil) }
         return ICMacMenuEntry(title: title, checked: checked) { [weak self] in self?.perform(action) }
       }
     })
@@ -137,11 +334,11 @@ final class MacDesktopController {
       let shares = !sharingLibrary
       Task { await ContinuityManager.shared.setSharesLibrary(shares) }
     case .toggleKeepRunning:
-      keepRunning.toggle()
-      refresh()
+      setKeepRunningInMenuBar(!settings.keepRunningInMenuBar)
+    case .toggleHideDockIcon:
+      setHideDockIcon(!settings.hideDockIcon)
     case .quit:
-      terminating = true
-      ICMacAppKitBridge.terminateApp()
+      quit()
     }
   }
 
