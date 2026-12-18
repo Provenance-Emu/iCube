@@ -22,6 +22,27 @@ enum GameLaunchRequest {
     TVEmulationBridge.hasSessionStarted(TVEmulationBridge.currentSessionIdentifier())
   }
 
+  /// Wait through preparation and teardown. Only time the interval the core spends in Starting.
+  static func waitForReplacementStartup() async -> Bool {
+    var deadline: ContinuousClock.Instant?
+    while !canStopForReplacement {
+      guard !Task.isCancelled else { return false }
+      if TVEmulationBridge.isRunning() {
+        let limit = deadline ?? .now.advanced(by: .seconds(startupTimeout))
+        deadline = limit
+        if ContinuousClock.now >= limit {
+          fileLog.error("[Launch] session did not finish starting within \(Double(startupTimeout), format: .fixed(precision: 0))s")
+          return false
+        }
+      } else {
+        if !EmulationState.shared.isActive { break }
+        deadline = nil
+      }
+      try? await Task.sleep(for: .seconds(pollInterval))
+    }
+    return !Task.isCancelled
+  }
+
   static func launch(gameID: String) {
     guard !gameID.isEmpty else { return }
     pending?.cancel()
@@ -31,33 +52,20 @@ enum GameLaunchRequest {
     }
     let replacingStartup = !canStopForReplacement
     pending = Task { @MainActor in
-      var startupDeadline: Date?
-      var stopDeadline: Date?
+      guard await waitForReplacementStartup() else { return }
+      if canStopForReplacement {
+        if replacingStartup {
+          TVEmulationBridge.stopWithoutSaving()
+        } else {
+          TVEmulationBridge.stop()
+        }
+      }
+      let stopDeadline = ContinuousClock.now.advanced(by: .seconds(stopTimeout))
       while EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
         guard !Task.isCancelled else { return }
-        // Only a boot still in Starting counts, timed from when Starting is first seen; boot
-        // preparation before it and a shutdown already under way keep waiting.
-        if stopDeadline == nil, TVEmulationBridge.isRunning(), !canStopForReplacement {
-          if let startupDeadline {
-            if Date() >= startupDeadline {
-              fileLog.error("[Launch] session did not finish starting within \(Double(startupTimeout), format: .fixed(precision: 0))s")
-              return
-            }
-          } else {
-            startupDeadline = Date().addingTimeInterval(startupTimeout)
-          }
-        }
-        if let stopDeadline, Date() >= stopDeadline {
+        if ContinuousClock.now >= stopDeadline {
           fileLog.error("[Launch] session did not end within \(Double(stopTimeout), format: .fixed(precision: 0))s")
           return
-        }
-        if stopDeadline == nil, canStopForReplacement {
-          stopDeadline = Date().addingTimeInterval(stopTimeout)
-          if replacingStartup {
-            TVEmulationBridge.stopWithoutSaving()
-          } else {
-            TVEmulationBridge.stop()
-          }
         }
         try? await Task.sleep(for: .seconds(pollInterval))
       }
@@ -115,9 +123,12 @@ enum LibraryObserverQueue {
 /// A replacement belongs to the exact selected file (two variants can share a game ID).
 /// The previous core and its navigation destination can finish in either order.
 struct PendingGameReplacement {
+  let id = UUID()
   let item: TVGameItem
   var waitsForStartup: Bool
   var sessionEnded = false
+
+  var startupRequestID: UUID? { waitsForStartup ? id : nil }
 
   func destination(outgoingScreenPresented: Bool) -> TVGameItem? {
     sessionEnded && !outgoingScreenPresented ? item : nil
