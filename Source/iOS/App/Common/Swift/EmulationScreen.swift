@@ -926,7 +926,7 @@ struct EmulationScreen: View {
         guard !showPauseMenu, ownsRunningGame else { continue }
         let perf = DOLPerfBridge.snapshot()
         budget.sample(fps: perf["fps"]?.doubleValue ?? 0, gpuMS: perf["gpuFrameMs"]?.doubleValue ?? 0,
-                      speed: perf["speed"]?.doubleValue ?? 0)
+                      speed: perf["speed"]?.doubleValue ?? 0, limitPercent: DOLConfigBridge.mainEmulationSpeedPercent())
         if reduceOutput != budget.reduced { reduceOutput = budget.reduced }
       }
     }

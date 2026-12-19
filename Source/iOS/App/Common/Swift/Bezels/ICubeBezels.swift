@@ -307,16 +307,17 @@ struct PresentationBudget {
   private var healthy = 0
   private(set) var reduced = false
 
-  mutating func sample(fps: Double, gpuMS: Double, speed: Double) {
+  mutating func sample(fps: Double, gpuMS: Double, speed: Double, limitPercent: Int = 100) {
     guard fps > 0, speed > 0, gpuMS > 0 else {
       slow = 0
       healthy = 0
       return
     }
-    // FPS falls with emulation speed. Estimate the game's full-speed frame budget.
-    let utilization = gpuMS * fps / (1000 * speed)
-    slow = speed < 0.97 && utilization > 0.95 ? slow + 1 : 0
-    healthy = speed >= 0.99 && utilization < 0.5 ? healthy + 1 : 0
+    // Budget for intentional slow motion. Fast-forward and unlimited still target normal speed.
+    let target = limitPercent > 0 ? min(1, Double(limitPercent) / 100) : 1
+    let utilization = gpuMS * fps * target / (1000 * speed)
+    slow = speed < 0.97 * target && utilization > 0.95 ? slow + 1 : 0
+    healthy = speed >= 0.99 * target && utilization < 0.5 ? healthy + 1 : 0
     if slow >= 3 { reduced = true }
     if healthy >= 30 { reduced = false }
   }

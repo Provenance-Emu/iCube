@@ -22,6 +22,8 @@ final class ShaderSettingsModelBuilderTests: XCTestCase {
 
   func testOutputBudgetRequiresSustainedGPUCostAndRespectsFixedModes() {
     var budget = PresentationBudget()
+    for _ in 0 ..< 4 { budget.sample(fps: 45, gpuMS: 23, speed: 0.75, limitPercent: 75) }
+    XCTAssertFalse(budget.reduced)
     for _ in 0 ..< 2 { budget.sample(fps: 45, gpuMS: 21, speed: 0.75) }
     XCTAssertFalse(budget.reduced)
     budget.sample(fps: 45, gpuMS: 21, speed: 0.75)
