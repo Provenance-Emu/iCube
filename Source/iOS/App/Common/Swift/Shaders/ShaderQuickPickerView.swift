@@ -75,7 +75,7 @@ struct ShaderQuickPickerView: View {
   @State private var expandedCategories: Set<String> = []
   @State private var isLoading = true
   @State private var enabled: Bool = UserDefaults.standard.bool(forKey: "shader_enabled")
-  @State private var currentPath: String? = UserDefaults.standard.string(forKey: "shader_preset_path")
+  @State private var currentPath: String? = ShaderQuickApply.currentPath
   @State private var favorites: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "shader_favorites") ?? [])
   @State private var mru: [String] = UserDefaults.standard.stringArray(forKey: "shader_mru") ?? []
   @State private var heroImage: UIImage?
