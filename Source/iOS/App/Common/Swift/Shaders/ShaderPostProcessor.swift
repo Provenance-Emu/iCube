@@ -10,6 +10,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   @objc static let shared = DOLShaderPostProcessor()
   override private init() {
     super.init()
+    NotificationCenter.default.addObserver(self, selector: #selector(resetRenderStats(_:)),
+                                           name: Notification.Name("DOLEmulationWillStartNotification"), object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(_shaderSettingsChanged(_:)), name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
   }
 
@@ -21,6 +23,17 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   private var scaleChanges = 0
   private var hostLoads = 0
   private var hostErrors = 0
+
+  @objc private func resetRenderStats(_ note: Notification) {
+    stateLock.withLock {
+      lastRoute = "—"
+      coreOutput = ""
+      lastScale = nil
+      scaleChanges = 0
+      hostLoads = 0
+      hostErrors = 0
+    }
+  }
 
   // Optional callback from newer cores. Sample on the video thread, never from SwiftUI.
   @objc(recordEFBScale:picture:)
@@ -445,7 +458,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     guard let device else { return }
     let bezelRequested = bezel?.isRequested == true
-    func record(_ route: String, copies: Int) {
+    func record(_ route: String, crop: Bool = false) {
       guard diagnostics else { return }
       stateLock.withLock {
         let label: String
@@ -453,7 +466,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
         else if activeFilter === bezelPictureFilter { label = "Built-in" }
         else { label = cachedPresetPath.map { ShaderQuickApply.displayName(forPath: $0) } ?? "—" }
         let passes = activeFilter === filter && activeFilter != nil ? " · " + String(library?.shader.passes.count ?? 0) + "p" : ""
-        lastRoute = route + " · blits " + String(copies) + "\n" + String(label.prefix(30)) + passes
+        lastRoute = route + (crop ? " · crop" : "") + "\n" + String(label.prefix(30)) + passes
       }
     }
     let dst = drawable.texture
@@ -502,13 +515,13 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       let rect = (activeFilter == nil ? picture : nil) ?? CGRect(x: 0, y: 0, width: game.width, height: game.height)
       let flip = UserDefaults.standard.bool(forKey: "shader_flip_vertical")
       if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb, flip: flip) {
-        if diagnostics { record(bezel.renderSummary, copies: crop == nil ? 0 : 1) }
+        if diagnostics { record(bezel.renderSummary, crop: crop != nil) }
         return
       }
     }
 
     guard let filter = activeFilter, !bezelRequested else {
-      record("Copy", copies: 1)
+      record("Copy")
       copyFrame(source, to: dst, commandBuffer: cb)
       return
     }
@@ -582,7 +595,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     #endif
 
-    record("Filter", copies: (cropped ? 1 : 0) + (preCopyEnabled && !preCopyDebugDisabled ? 1 : 0))
+    record(preCopyEnabled && !preCopyDebugDisabled ? "Filter + compat" : "Filter", crop: cropped)
     // Invoke the filter
     /// Default to no vertical flip to match OpenEmu orientation assumptions
     let flip = (UserDefaults.standard.object(forKey: "shader_flip_vertical") as? Bool) ?? false

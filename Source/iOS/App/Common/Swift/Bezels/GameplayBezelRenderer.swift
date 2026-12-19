@@ -89,9 +89,10 @@ final class GameplayBezelRenderer: @unchecked Sendable {
 
   var renderSummary: String {
     lock.withLock {
-      guard let tube, let request else { return "TV" }
+      guard let tube, let loaded else { return "TV" }
+      let lit = loaded.scene.presetID == TVBezelShader.ambientID || loaded.scene.presetID == Self.plainRoomLightID
       return "TV " + String(tube.width) + "×" + String(tube.height)
-        + (request.lightsRoom ? " · Light" : " · Unlit") + " #" + String(generation)
+        + (lit ? " · Light" : " · Unlit") + " #" + String(generation)
     }
   }
 
