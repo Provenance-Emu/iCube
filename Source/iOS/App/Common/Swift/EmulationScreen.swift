@@ -2618,7 +2618,8 @@ struct EmulationScreen: View {
                     isOn: Binding(get: { showVBlankQuick }, set: { v in performanceControls.apply(.hudStatistic(.vblank, v)) }))
       hudToggleCell("Perf Graph", systemImage: "chart.xyaxis.line",
                     isOn: Binding(get: { showGraphsQuick }, set: { v in performanceControls.apply(.hudStatistic(.graphs, v)) }))
-      hudToggleCell(L("Render Diagnostics"), systemImage: "display", isOn: $renderDiagnostics)
+      hudToggleCell(L("Render Diagnostics"), systemImage: "display",
+                    isOn: Binding(get: { renderDiagnostics }, set: { v in performanceControls.apply(.hudStatistic(.rendering, v)) }))
       // Dolphin's deep engine HUD (GFX_OVERLAY_STATS / g_ActiveConfig.bOverlayStats).
       hudToggleCell("Overlay Stats", systemImage: "list.bullet.rectangle",
                     isOn: Binding(get: { overlayStatsQuick }, set: { v in performanceControls.apply(.hudStatistic(.overlayStats, v)) }))
