@@ -68,6 +68,21 @@ final class SkinLibraryTests: XCTestCase {
     XCTAssertEqual(skin.directory.standardizedFileURL, root.appendingPathComponent(Self.fixtureIdentifier).standardizedFileURL)
   }
 
+  func testAddingSkinDoesNotReopenUnrelatedManifests() throws {
+    let library = SkinLibrary(rootURL: root)
+    let existing = try library.importSkin(from: makeArchive())
+    // Simulate a temporarily unavailable manifest. A full scan would drop this library entry.
+    let manifest = existing.directory.appendingPathComponent("info.json")
+    let saved = scratch.appendingPathComponent("saved.json")
+    try FileManager.default.moveItem(at: manifest, to: saved)
+    defer { try? FileManager.default.moveItem(at: saved, to: manifest) }
+
+    let added = try library.importSkin(from: makeArchive(identifier: "org.example.second"))
+    XCTAssertEqual(library.skins.count, 2)
+    XCTAssertTrue(library.skins.contains(existing))
+    XCTAssertTrue(library.skins.contains(added))
+  }
+
   func testImportAcceptsInfoOneFolderDeep() throws {
     let library = SkinLibrary(rootURL: root)
     _ = try library.importSkin(from: makeArchive(nested: true))
