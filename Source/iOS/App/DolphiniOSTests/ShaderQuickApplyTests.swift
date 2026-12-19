@@ -6,6 +6,16 @@ import XCTest
 @testable import iCube
 
 final class ShaderQuickApplyTests: XCTestCase {
+  func testHostRoutingSkipsOffAndFailedPresets() {
+    let request = DOLShaderPostProcessor.hostRequest
+    XCTAssertNil(request(false, "crt", nil))
+    XCTAssertNil(request(true, nil, nil))
+    XCTAssertNil(request(true, "", nil))
+    XCTAssertNil(request(true, "crt", "crt"))
+    XCTAssertEqual(request(true, "other", "crt"), "other")
+    XCTAssertEqual(request(true, "crt", nil), "crt")
+  }
+
   func test_displayName_isFileNameWithoutExtension() {
     XCTAssertEqual(ShaderQuickApply.displayName(forPath: "/Shaders/crt/crt-royale.slangp"), "crt-royale")
   }
