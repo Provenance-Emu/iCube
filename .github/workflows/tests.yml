@@ -267,6 +267,15 @@ jobs:
           simctl() {
             python3 -c 'import subprocess, sys; subprocess.run(["xcrun", "simctl", *sys.argv[1:]], timeout=60, check=True)' "$@"
           }
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            # Each registration handles one job at a time. Reap only that registration's
+            # previously abandoned devices after cancellation or a job-level timeout.
+            owner="$(printf '%s' "$GITHUB_REPOSITORY/$RUNNER_NAME" | shasum -a 256 | cut -c1-20)"
+            prefix="iCube-CI-$owner-"
+            simctl list devices -j | jq -r --arg prefix "$prefix" '.devices[][] |
+              select(.name | startswith($prefix)) | .udid' |
+              while IFS= read -r stale; do simctl delete "$stale"; done
+          fi
           picked="$(simctl list devices available -j | jq -r --arg sdk "$sdk" '
             def verparts: capture("iOS-(?<a>[0-9]+)-(?<b>[0-9]+)") | [(.a|tonumber),(.b|tonumber)];
             ($sdk | split(".") | map(tonumber)) as $max
@@ -277,7 +286,7 @@ jobs:
             | sort_by(.ver) | reverse
             | map(.key as $runtime | .value[]
                   | select(.name | startswith("iPhone"))
-                  | select(.deviceTypeIdentifier != null)
+                  | select(.deviceTypeIdentifier != null and (.name | startswith("iCube-CI-") | not))
                   | [$runtime, .deviceTypeIdentifier, .udid, .name])
             | .[0] // empty | @tsv
           ')"
@@ -290,7 +299,7 @@ jobs:
           # Studio registrations share one CoreSimulator service. Never boot or shut
           # down a sibling job's destination. A GitHub-hosted VM is already isolated.
           if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
-            name="iCube-CI-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$(uuidgen)"
+            name="${prefix}$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$(uuidgen)"
             # If create times out or publishing its ID fails, recover only our unique name.
             cleanup_unreported() {
               simctl list devices -j | jq -r --arg name "$name" '.devices[][] | select(.name == $name) | .udid' |
