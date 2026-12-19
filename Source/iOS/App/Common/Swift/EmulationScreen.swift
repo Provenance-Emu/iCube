@@ -321,6 +321,22 @@ struct EmulationScreen: View {
   /// Aspect Ratio is "Stretch to Window": inside a TV the picture covers the whole tube.
   @State private var bezelStretchesPicture = false
 
+  @AppStorage(PresentationQuality.key) private var quality = PresentationQuality.automatic
+  @State private var reduceOutput = false
+  @State private var capOwner = UUID()
+  @MainActor private static var activeCapOwner: UUID?
+
+  private func releaseOutputCap() {
+    guard Self.activeCapOwner == capOwner else { return }
+    Self.activeCapOwner = nil
+    EmulationCoordinator.shared().presentationScaleCap = 0
+  }
+
+  private func outputCap(scene: Bool, filter: String?) -> CGFloat {
+    let automatic = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad, scene: scene, filterPath: filter)
+    return quality.cap(automatic: automatic < displayScale ? automatic : 0, underLoad: reduceOutput)
+  }
+
   @Environment(\.displayScale) private var displayScale
   @ObservedObject private var shaderProcessor = DOLShaderPostProcessor.shared
   @AppStorage("shader_enabled") private var hostShaderEnabled = false
@@ -626,7 +642,8 @@ struct EmulationScreen: View {
         let frame = ICubeBezels.aspectFit(aspect: sceneCanvas.width / sceneCanvas.height, in: CGRect(origin: .zero, size: canvas))
         let viewport = CGRect(x: frame.minX / canvas.width, y: frame.minY / canvas.height,
                               width: frame.width / canvas.width, height: frame.height / canvas.height)
-        let sceneScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad, scene: true, filterPath: nil)
+        let cap = outputCap(scene: true, filter: nil)
+        let sceneScale = cap > 0 ? min(cap, displayScale) : displayScale
         let scene = GameplayBezelRenderer.Request(
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
@@ -910,6 +927,19 @@ struct EmulationScreen: View {
       if renderDiagnostics && !showPerfOverlay { RenderHUD().allowsHitTesting(false) }
     }
     .overlay { BootStallOverlay(hidden: bootStallOverlayHidden, onQuit: quitStalledBoot) }
+    .task(id: quality) {
+      reduceOutput = false
+      guard quality == .automatic else { return }
+      var budget = PresentationBudget()
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        guard !showPauseMenu, ownsRunningGame else { continue }
+        let perf = DOLPerfBridge.snapshot()
+        budget.sample(fps: perf["fps"]?.doubleValue ?? 0, gpuMS: perf["gpuFrameMs"]?.doubleValue ?? 0,
+                      speed: perf["speed"]?.doubleValue ?? 0, limitPercent: DOLConfigBridge.mainEmulationSpeedPercent())
+        if reduceOutput != budget.reduced { reduceOutput = budget.reduced }
+      }
+    }
     .onReceive(performanceControls.$state) { syncPerformanceMirrors($0) }
     .onChange(of: showPerfOverlay) { _, visible in
       if visible { refreshPerfOverlayState() }
@@ -1029,10 +1059,19 @@ struct EmulationScreen: View {
           .position(x: picture.midX, y: picture.midY)
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
+      .onAppear {
+        Self.activeCapOwner = capOwner
+        EmulationCoordinator.shared().presentationScaleCap = outputCap(scene: stage?.scene != nil, filter: nil)
+      }
+      .onChange(of: outputCap(scene: stage?.scene != nil, filter: nil)) { _, cap in
+        guard Self.activeCapOwner == capOwner else { return }
+        EmulationCoordinator.shared().presentationScaleCap = cap
+      }
       .onChange(of: proxy.size, initial: true) { _, size in bezels.screenState = bezelScreenState(canvas: size) }
       .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
       .onDisappear {
         bezels.clearPresentation()
+        releaseOutputCap()
       }
     }
     .ignoresSafeArea()
@@ -1333,8 +1372,7 @@ struct EmulationScreen: View {
       let surface = stage?.surface ?? picture
       let hostPath = bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil
       let filterPath = (stage?.pictureShader ?? .host).renderScalePath(hostPath: hostPath)
-      let renderScale = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad,
-                                                scene: stage?.scene != nil, filterPath: filterPath)
+      let renderScale = outputCap(scene: stage?.scene != nil, filter: filterPath)
 
       ZStack {
         if stage != nil {
@@ -1353,12 +1391,17 @@ struct EmulationScreen: View {
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
       .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
-      .onChange(of: renderScale < displayScale, initial: true) { _, enabled in
-        EmulationCoordinator.shared().usesBezelRenderScale = enabled
+      .onAppear {
+        Self.activeCapOwner = capOwner
+        EmulationCoordinator.shared().presentationScaleCap = renderScale
+      }
+      .onChange(of: renderScale) { _, cap in
+        guard Self.activeCapOwner == capOwner else { return }
+        EmulationCoordinator.shared().presentationScaleCap = cap
       }
       .onDisappear {
         bezels.clearPresentation()
-        EmulationCoordinator.shared().usesBezelRenderScale = false
+        releaseOutputCap()
       }
     }
     .onChange(of: UIDevice.current.orientation) {

@@ -6413,3 +6413,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Loading games… %1$d of %2$d" = "Loading games… %1$d of %2$d";
 "Loading games… %d so far" = "Loading games… %d so far";
 "Only part of this library could be read." = "Only part of this library could be read.";
+
+"Presentation Quality" = "Presentation Quality";
+
+"Performance (1×)" = "Performance (1×)";
+
+"Balanced (up to 1.5×)" = "Balanced (up to 1.5×)";
+
+"Native Display" = "Native Display";
+
+"Limits output pixels independently of internal resolution." = "Limits output pixels independently of internal resolution.";

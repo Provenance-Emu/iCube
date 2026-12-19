@@ -277,3 +277,49 @@ enum ICubeBezels {
     return CGRect(x: picture.midX - size.width / 2, y: picture.midY - size.height / 2, width: size.width, height: size.height)
   }
 }
+
+/// Presentation pixels per point, independent of the game's internal EFB setting.
+enum PresentationQuality: String, CaseIterable {
+  case automatic, performance, balanced, native
+  static let key = "icube.presentationQuality"
+
+  var title: String {
+    switch self {
+    case .automatic: L("Automatic")
+    case .performance: L("Performance (1×)")
+    case .balanced: L("Balanced (up to 1.5×)")
+    case .native: L("Native Display")
+    }
+  }
+
+  func cap(automatic: CGFloat, underLoad: Bool) -> CGFloat {
+    switch self {
+    case .automatic: underLoad ? 1 : automatic
+    case .performance: 1
+    case .balanced: 1.5
+    case .native: 0
+    }
+  }
+}
+
+struct PresentationBudget {
+  private var slow = 0
+  private var healthy = 0
+  private(set) var reduced = false
+
+  mutating func sample(fps: Double, gpuMS: Double, speed: Double, limitPercent: Int = 100) {
+    guard fps > 0, speed > 0, gpuMS > 0 else {
+      slow = 0
+      healthy = 0
+      return
+    }
+    // Budget for intentional slow motion. Fast-forward and unlimited still target normal speed.
+    let target = limitPercent > 0 ? min(1, Double(limitPercent) / 100) : 1
+    // Measure observed GPU work per wall second. CPU stalls must not inflate this ratio.
+    let utilization = gpuMS * fps / 1000
+    slow = speed < 0.97 * target && utilization > 0.9 ? slow + 1 : 0
+    healthy = speed >= 0.99 * target && utilization < 0.5 ? healthy + 1 : 0
+    if slow >= 3 { reduced = true }
+    if healthy >= 30 { reduced = false }
+  }
+}
