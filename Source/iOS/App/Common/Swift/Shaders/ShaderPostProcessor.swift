@@ -17,6 +17,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   private var diagnostics = false
   private var lastRoute = "—"
   private var coreOutput = ""
+  private var lastScale: UInt?
+  private var scaleChanges = 0
   private var hostLoads = 0
   private var hostErrors = 0
 
@@ -24,9 +26,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   @objc(recordEFBScale:picture:)
   func recordEFBScale(_ scale: UInt, picture: CGSize) {
     stateLock.withLock {
+      if let lastScale, lastScale != scale { scaleChanges += 1 }
+      lastScale = scale
       guard coreSampleRequested else { return }
       coreSampleRequested = false
-      coreOutput = String(format: "EFB %lu× · %.0f×%.0f px\n", scale, picture.width, picture.height)
+      coreOutput = String(format: "EFB %lu× · %.0f×%.0f px · Δ%ld\n", scale, picture.width, picture.height, scaleChanges)
     }
   }
 
@@ -89,16 +93,16 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   @objc var wantsPostProcessing: Bool {
     let requested = requestsProcessing
-    if diagnostics && !requested {
-      stateLock.withLock { lastRoute = "Direct" }
+    stateLock.withLock {
+      diagnostics = sampleRequested
+      sampleRequested = false
+      if diagnostics && !requested { lastRoute = "Direct" }
     }
     return requested
   }
 
   private var requestsProcessing: Bool {
     stateLock.withLock {
-      diagnostics = sampleRequested
-      sampleRequested = false
       guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
       if bezelRenderer.isReady { return true }
       switch bezelPictureShader {
