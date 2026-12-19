@@ -125,7 +125,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   @objc private func _shaderSettingsChanged(_ note: Notification) {
     // Flag a reload for the next frame to avoid mutating while GPU encoders are active
-    stateLock.withLock { needsReload = true }
+    stateLock.withLock {
+      needsReload = true
+      // Off bypasses renderSource, so publish the absence of a filter here.
+      if ShaderQuickApply.currentPath?.isEmpty != false { cachedPresetPath = nil }
+    }
   }
 
   /// Public API for C++/ObjC callers to force a reload at runtime
@@ -145,7 +149,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     // Only flag it: the video thread owns `library` and clears it in `renderSource` on its next
     // frame. Clearing it here as well raced that thread's own assignment.
-    stateLock.withLock { needsReload = true }
+    stateLock.withLock {
+      needsReload = true
+      // Off bypasses renderSource, so publish the absence of a filter here.
+      if ShaderQuickApply.currentPath?.isEmpty != false { cachedPresetPath = nil }
+    }
   }
 
   @objc func configureWithDevice(_ device: MTLDevice) {
