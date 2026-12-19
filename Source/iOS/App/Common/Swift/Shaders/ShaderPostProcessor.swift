@@ -597,13 +597,17 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     #endif
 
-    record(preCopyEnabled && !preCopyDebugDisabled ? "Filter + compat" : "Filter", crop: cropped)
     // Invoke the filter
     /// Default to no vertical flip to match OpenEmu orientation assumptions
     let flip = (UserDefaults.standard.object(forKey: "shader_flip_vertical") as? Bool) ?? false
     // The core draws its messages and counters into the frame before the filters run; some sit in the bars.
-    filter.render(sourceTexture: filterSource, commandBuffer: cb, renderPassDescriptor: rpd, flipVertically: flip,
-                  background: cropped ? source : nil)
+    let rendered = filter.render(sourceTexture: filterSource, commandBuffer: cb, renderPassDescriptor: rpd,
+                                 flipVertically: flip, background: cropped ? source : nil)
+    if rendered {
+      record(preCopyEnabled && !preCopyDebugDisabled ? "Filter + compat" : "Filter", crop: cropped)
+    } else {
+      record("Filter failed", crop: cropped)
+    }
   }
 
   /// Copies `rect` of `source` into a texture of its own, which the filter chain takes as the whole picture.
