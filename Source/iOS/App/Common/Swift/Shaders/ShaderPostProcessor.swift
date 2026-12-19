@@ -39,6 +39,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   func useBezelRenderer(_ renderer: GameplayBezelRenderer, pictureShader: ICubeBezels.PictureShader) -> Bool {
     stateLock.withLock {
       guard bezelRenderer !== renderer || bezelPictureShader != pictureShader else { return false }
+      copyFailed = false
       bezelRenderer = renderer
       bezelPictureShader = pictureShader
       loadedBezelPictureShader = nil
@@ -62,6 +63,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   @objc var wantsPostProcessing: Bool {
     stateLock.withLock {
+      if copyFailed { return false }
       guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
       if bezelRenderer.isReady { return true }
       switch bezelPictureShader {
@@ -76,7 +78,10 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     stateLock.withLock { bezelRenderer?.pictureInViewport ?? .null }
   }
 
-  private var needsReload: Bool = false
+  private var copyFailed = false
+  private var needsReload: Bool = false {
+    didSet { if needsReload { copyFailed = false } }
+  }
   /// `library`, `cachedPresetPath` and `needsReload` are written by the video thread in
   /// `renderSource` and read or flagged from the main thread by the pickers. Two threads
   /// assigning `library` at once released the old container twice (ICUBE-GV, ICUBE-N7).
@@ -143,6 +148,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if self.device?.registryID != device.registryID {
       self.device = device
       fallbackCompositor = nil
+      copyFailed = false
       do {
         filter = try FilterChain(iCubeDevice: device)
       } catch {
@@ -390,15 +396,27 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   private func copyFrame(_ source: MTLTexture, to target: MTLTexture, commandBuffer: MTLCommandBuffer) {
     if fallbackCompositor?.pixelFormat != target.pixelFormat {
-      fallbackCompositor = try? MetalPictureCompositor(device: target.device, pixelFormat: target.pixelFormat)
+      do {
+        fallbackCompositor = try MetalPictureCompositor(device: target.device, pixelFormat: target.pixelFormat)
+      } catch {
+        stateLock.withLock { copyFailed = true }
+        report(String(format: L("Screen filters are unavailable: %@"), error.localizedDescription))
+        return
+      }
     }
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = target
     pass.colorAttachments[0].loadAction = .dontCare
     pass.colorAttachments[0].storeAction = .store
     let bounds = CGRect(x: 0, y: 0, width: target.width, height: target.height)
-    fallbackCompositor?.render(source, sourceRect: bounds, destination: bounds, commandBuffer: commandBuffer,
-                               renderPassDescriptor: pass)
+    guard let fallbackCompositor,
+          fallbackCompositor.render(source, sourceRect: bounds, destination: bounds, commandBuffer: commandBuffer,
+                                    renderPassDescriptor: pass) else {
+      // Request the core's direct drawable route on subsequent frames until a reload.
+      stateLock.withLock { copyFailed = true }
+      report(String(format: L("Screen filters are unavailable: %@"), "MetalPictureCompositor.render"))
+      return
+    }
   }
 
   @objc func renderSource(_ source: MTLTexture, commandBuffer cb: MTLCommandBuffer, drawable: CAMetalDrawable) {
