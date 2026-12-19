@@ -110,7 +110,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     stateLock.withLock {
       diagnostics = sampleRequested
       sampleRequested = false
-      if diagnostics && !requested { lastRoute = "Direct" }
+      // A failed offscreen allocation presents directly without calling renderSource.
+      if diagnostics { lastRoute = "Direct" }
     }
     return requested
   }
