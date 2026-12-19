@@ -57,6 +57,11 @@ struct ScaleTransition
   unsigned int candidate = 0;
   unsigned int observations = 0;
 
+  constexpr bool NeedsObservation(bool waiting_for_drawable) const
+  {
+    return observations != 0 && !waiting_for_drawable;
+  }
+
   constexpr unsigned int Observe(unsigned int current, unsigned int pixels, unsigned int native)
   {
     if (!pixels || !native)

@@ -73,6 +73,7 @@ static_assert([] {
   return transition.Observe(2, 961, 480) == 2 && transition.Observe(2, 960, 480) == 2 &&
          transition.Observe(2, 1440, 480) == 2 && transition.Observe(2, 700, 480) == 2 &&
          transition.Observe(2, 1080, 480) == 2 && transition.Observe(2, 1080, 480) == 2 &&
+         transition.NeedsObservation(false) && !transition.NeedsObservation(true) &&
          transition.Observe(2, 1080, 480) == 3 && transition.observations == 0;
 }());
 static_assert(NeedsUpscale(640, 480, 1280, 960, 0, 0));

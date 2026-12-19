@@ -191,7 +191,7 @@ void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
       (m_last_xfb_width != fb_width || m_last_xfb_height != fb_height ||
        m_icube_native_xfb_height != native_frame_height || m_surface_resized.IsSet() ||
        m_surface_changed.IsSet() || picture_refresh || retry_picture ||
-       m_scale_transition.observations != 0 ||
+       m_scale_transition.NeedsObservation(m_icube_retry_picture_measurement) ||
        AutoIntegralScale() != g_framebuffer_manager->GetEFBScale());
   m_icube_native_xfb_height = native_frame_height;
   bool is_duplicate = FetchXFB(xfb_addr, fb_width, fb_stride, fb_height, ticks);

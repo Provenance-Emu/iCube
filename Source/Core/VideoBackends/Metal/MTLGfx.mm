@@ -51,19 +51,6 @@ static DOLShaderPostProcessor* GetPostProcessor()
   return nil;
 }
 
-Metal::Gfx::Gfx(MRCOwned<CAMetalLayer*> layer) : m_layer(std::move(layer))
-{
-  UpdateActiveConfig();
-#ifndef IPHONEOS
-  [m_layer setDisplaySyncEnabled:g_ActiveConfig.bVSyncActive];
-#endif
-
-  SetupSurface();
-  g_state_tracker->FlushEncoders();
-}
-
-Metal::Gfx::~Gfx() = default;
-
 namespace
 {
 // Presents per reported GPU-time average.
@@ -82,6 +69,24 @@ void ReportGPUTimes()
   Core::System::GetInstance().GetPerfMetrics().SetGPUFrameTimes(frame_ms, upscale_ms);
 }
 }  // namespace
+
+Metal::Gfx::Gfx(MRCOwned<CAMetalLayer*> layer) : m_layer(std::move(layer))
+{
+  // A new game must not inherit a partial timing window or the last game's GPU load.
+  s_gpu_ns.store(0);
+  s_upscale_ns.store(0);
+  s_gpu_time_presents = 0;
+  Core::System::GetInstance().GetPerfMetrics().SetGPUFrameTimes(0, 0);
+  UpdateActiveConfig();
+#ifndef IPHONEOS
+  [m_layer setDisplaySyncEnabled:g_ActiveConfig.bVSyncActive];
+#endif
+
+  SetupSurface();
+  g_state_tracker->FlushEncoders();
+}
+
+Metal::Gfx::~Gfx() = default;
 
 void Metal::AddGPUTime(id<MTLCommandBuffer> buffer, bool upscale)
 {
