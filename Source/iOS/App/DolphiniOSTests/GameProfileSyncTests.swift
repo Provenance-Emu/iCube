@@ -112,4 +112,16 @@ final class GameProfileSyncTests: XCTestCase {
     XCTAssertTrue(store.hasSavedProfile(for: "LOCAL"))
     XCTAssertEqual(store.profile(for: "LOCAL")?.irMode, 3)
   }
+
+  func testShaderOverlayEndsWithoutChangingGlobalSelection() {
+    let session = SessionShader()
+    session.begin(game: "A", preset: "crt")
+    session.clear(game: "B")
+    XCTAssertEqual(session.path, "crt")
+    session.begin(game: "B", preset: nil)
+    XCTAssertNil(session.path)
+    session.begin(game: "C", preset: "soft")
+    session.clear()
+    XCTAssertNil(session.path)
+  }
 }

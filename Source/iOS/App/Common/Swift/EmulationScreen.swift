@@ -322,8 +322,14 @@ struct EmulationScreen: View {
   @State private var bezelStretchesPicture = false
 
   @Environment(\.displayScale) private var displayScale
-  @AppStorage("shader_enabled") private var bezelHasPictureFilter = false
+  @ObservedObject private var shaderProcessor = DOLShaderPostProcessor.shared
+  @AppStorage("shader_enabled") private var hostShaderEnabled = false
+  private var bezelHasPictureFilter: Bool {
+    hostShaderEnabled && shaderProcessor.activePresetPath != nil && shaderProcessor.activePresetPath == ShaderQuickApply.currentPath
+  }
+
   @AppStorage(ICubeBezels.screenEffectKey) private var bezelScreenEffect = ICubeBezels.ScreenEffect.automatic
+  @AppStorage(RoomLightPreset.fullSizeKey) private var fullSizeRoomLight = false
   @AppStorage(ICubeBezels.seatKey) private var bezelSeat = TVBezelSeat.back.rawValue
 
   // iOS top overlay
@@ -404,6 +410,7 @@ struct EmulationScreen: View {
   @State private var adaptiveClockQuick: Bool = false
   @State private var viSkipModeQuick: Int = 2 // TriState: 0=Off, 1=On, 2=Auto
   @State private var showGraphsQuick: Bool = false
+  @AppStorage(RenderHUD.key) private var renderDiagnostics = false
   @State private var overlayStatsQuick: Bool = false
   @State private var stateCopied: Bool = false
   // Resolver step #3 badge: set while an auto controller (adaptive clock, on
@@ -437,7 +444,6 @@ struct EmulationScreen: View {
   /// The pad being edited: the one on screen when editing began.
   @State private var layoutEditPadKind: TouchOverlayPadKind = .gameCube
 
-  @ObservedObject private var shaderProcessor = DOLShaderPostProcessor.shared
   /// The picture is on an external display, where no TV is drawn around it.
   @State private var renderHostOnExternalDisplay = false
   private static let topRevealStripHeight: CGFloat = 80
@@ -624,7 +630,8 @@ struct EmulationScreen: View {
         let scene = GameplayBezelRenderer.Request(
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
-          lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture)
+          lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture,
+          fullSizeLight: lightsRoom && fullSizeRoomLight)
         if !bezels.sceneUnavailable.contains(scene.variant) {
           return BezelStage(scene: scene, pictureShader: pictureShader, artwork: nil, picture: bounds, surface: bounds)
         }
@@ -898,6 +905,9 @@ struct EmulationScreen: View {
       #else
       iosScreen
       #endif
+    }
+    .overlay(alignment: .topTrailing) {
+      if renderDiagnostics && !showPerfOverlay { RenderHUD().allowsHitTesting(false) }
     }
     .overlay { BootStallOverlay(hidden: bootStallOverlayHidden, onQuit: quitStalledBoot) }
     .onReceive(performanceControls.$state) { syncPerformanceMirrors($0) }
@@ -2614,6 +2624,8 @@ struct EmulationScreen: View {
                     isOn: Binding(get: { showVBlankQuick }, set: { v in performanceControls.apply(.hudStatistic(.vblank, v)) }))
       hudToggleCell("Perf Graph", systemImage: "chart.xyaxis.line",
                     isOn: Binding(get: { showGraphsQuick }, set: { v in performanceControls.apply(.hudStatistic(.graphs, v)) }))
+      hudToggleCell(L("Render Diagnostics"), systemImage: "display",
+                    isOn: Binding(get: { renderDiagnostics }, set: { v in performanceControls.apply(.hudStatistic(.rendering, v)) }))
       // Dolphin's deep engine HUD (GFX_OVERLAY_STATS / g_ActiveConfig.bOverlayStats).
       hudToggleCell("Overlay Stats", systemImage: "list.bullet.rectangle",
                     isOn: Binding(get: { overlayStatsQuick }, set: { v in performanceControls.apply(.hudStatistic(.overlayStats, v)) }))

@@ -12,7 +12,7 @@ enum MetalTriState: Int, CaseIterable {
 
 /// Every Bool setting on the screen, named like the old `@State` var. One case per row keeps `Change` from growing 24 cases.
 enum GraphicsAdvancedFlag: CaseIterable {
-  case showFPS, showVPS, showSpeed, showFrameTimes, showVBlankTimes, showGraphs, logRenderTime, speedColors
+  case showFPS, showVPS, showSpeed, showFrameTimes, showVBlankTimes, showGraphs, renderDiagnostics, logRenderTime, speedColors
   case overlayStats, validationLayer
   case hiresTextures, prefetchTextures, disableEfbToVRAM, graphicsMods
   case cropPicture, progressiveScan
@@ -27,6 +27,7 @@ enum GraphicsAdvancedFlag: CaseIterable {
     case .showFrameTimes: return \.showFrameTimes
     case .showVBlankTimes: return \.showVBlankTimes
     case .showGraphs: return \.showGraphs
+    case .renderDiagnostics: return \.renderDiagnostics
     case .logRenderTime: return \.logRenderTime
     case .speedColors: return \.speedColors
     case .overlayStats: return \.overlayStats
@@ -57,6 +58,7 @@ struct GraphicsAdvancedState: Equatable {
   var showFrameTimes = false
   var showVBlankTimes = false
   var showGraphs = false
+  var renderDiagnostics = false
   var logRenderTime = false
   var speedColors = false
   var overlayStats = false

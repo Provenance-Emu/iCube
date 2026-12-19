@@ -10,7 +10,52 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   @objc static let shared = DOLShaderPostProcessor()
   override private init() {
     super.init()
+    NotificationCenter.default.addObserver(self, selector: #selector(resetRenderStats(_:)),
+                                           name: Notification.Name("DOLEmulationWillStartNotification"), object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(_shaderSettingsChanged(_:)), name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
+  }
+
+  private var sampleRequested = false
+  private var diagnostics = false
+  private var lastRoute = "—"
+  private var coreOutput = ""
+  private var lastScale: UInt?
+  private var scaleChanges = 0
+  private var hostLoads = 0
+  private var hostErrors = 0
+
+  @objc private func resetRenderStats(_ note: Notification) {
+    stateLock.withLock {
+      lastRoute = "—"
+      coreOutput = ""
+      lastScale = nil
+      scaleChanges = 0
+      hostLoads = 0
+      hostErrors = 0
+    }
+  }
+
+  // Optional callback from newer cores. Sample on the video thread, never from SwiftUI.
+  @objc(recordEFBScale:picture:)
+  func recordEFBScale(_ scale: UInt, picture: CGSize) {
+    stateLock.withLock {
+      if let lastScale, lastScale != scale { scaleChanges += 1 }
+      lastScale = scale
+      guard coreSampleRequested else { return }
+      coreSampleRequested = false
+      coreOutput = String(format: "EFB %lu× · %.0f×%.0f px · Δ%ld\n", scale, picture.width, picture.height, scaleChanges)
+    }
+  }
+
+  private var coreSampleRequested = false
+
+  func sampleRenderSummary() -> String {
+    // A preset may still be compiling under this lock. Never hold up the HUD or controls.
+    guard stateLock.try() else { return "…" }
+    defer { stateLock.unlock() }
+    sampleRequested = true
+    coreSampleRequested = true
+    return coreOutput + lastRoute + " · loads " + String(hostLoads) + " / errors " + String(hostErrors)
   }
 
   private var device: MTLDevice?
@@ -62,16 +107,41 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if changed { TVEmulationBridge.redrawPausedFrame() }
   }
 
+  private var failedHostPath: String?
+
+  static func hostRequest(enabled: Bool, path: String?, failed: String?) -> String? {
+    guard enabled, let path, !path.isEmpty, path != failed else { return nil }
+    return path
+  }
+
+  private var hostRequest: String? {
+    let defaults = UserDefaults.standard
+    return Self.hostRequest(enabled: defaults.bool(forKey: "shader_enabled"),
+                            path: ShaderQuickApply.currentPath,
+                            failed: needsReload ? nil : failedHostPath)
+  }
+
   @objc var wantsPostProcessing: Bool {
+    let requested = requestsProcessing
+    stateLock.withLock {
+      diagnostics = sampleRequested
+      sampleRequested = false
+      // A failed offscreen allocation presents directly without calling renderSource.
+      if diagnostics { lastRoute = "Direct" }
+    }
+    return requested
+  }
+
+  private var requestsProcessing: Bool {
     stateLock.withLock {
       if copyRetryAfter > 0 {
         copyRetryAfter -= 1
         return false
       }
-      guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
+      guard let bezelRenderer else { return hostRequest != nil }
       if bezelRenderer.isReady { return true }
       switch bezelPictureShader {
-      case .host: return UserDefaults.standard.bool(forKey: "shader_enabled")
+      case .host: return hostRequest != nil
       case .off: return false
       case .builtIn: return loadedBezelPictureShader != bezelPictureShader || bezelPictureFilter != nil
       }
@@ -121,7 +191,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   @objc private func _shaderSettingsChanged(_ note: Notification) {
     // Flag a reload for the next frame to avoid mutating while GPU encoders are active
-    stateLock.withLock { needsReload = true }
+    stateLock.withLock {
+      needsReload = true
+      // Off bypasses renderSource, so publish the absence of a filter here.
+      if ShaderQuickApply.currentPath?.isEmpty != false { cachedPresetPath = nil }
+    }
   }
 
   /// Public API for C++/ObjC callers to force a reload at runtime
@@ -134,6 +208,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   /// Apply a new preset path immediately and flag a reload (accepts bundle-relative or absolute)
   @objc func applyPresetPath(_ path: String?) {
+    ShaderQuickApply.session.clear()
     if let p = path, !p.isEmpty {
       UserDefaults.standard.set(p, forKey: "shader_preset_path")
     } else {
@@ -141,7 +216,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     // Only flag it: the video thread owns `library` and clears it in `renderSource` on its next
     // frame. Clearing it here as well raced that thread's own assignment.
-    stateLock.withLock { needsReload = true }
+    stateLock.withLock {
+      needsReload = true
+      // Off bypasses renderSource, so publish the absence of a filter here.
+      if ShaderQuickApply.currentPath?.isEmpty != false { cachedPresetPath = nil }
+    }
   }
 
   @objc func configureWithDevice(_ device: MTLDevice) {
@@ -151,6 +230,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   /// `configureWithDevice` for a caller that already holds `stateLock`.
   private func configureLocked(_ device: MTLDevice) {
     if self.device?.registryID != device.registryID {
+      failedHostPath = nil
       self.device = device
       fallbackCompositor = nil
       copyRetryAfter = 0
@@ -178,22 +258,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
     let fm = FileManager.default
     let bundleURL = Bundle.main.bundleURL
-    let bundlePath = bundleURL.path
-
-    // Helper to persist a normalized relative path back to defaults
-    func saveRelativeIfUnderBundle(_ absolutePath: String) {
-      if absolutePath.hasPrefix(bundlePath), let range = absolutePath.range(of: ".app/") {
-        let suffix = String(absolutePath[range.upperBound...])
-        UserDefaults.standard.set(suffix, forKey: "shader_preset_path")
-        // print("[Shaders] Swift: normalized preset path -> relative='\(suffix)'")
-      }
-    }
-
+    // Resolving a legacy bundle path must not persist a game override or a parameter preview.
     // 1) Handle file URL
     if p.hasPrefix("file://"), let url = URL(string: p) {
       let absPath = url.path
       if fm.fileExists(atPath: absPath) {
-        saveRelativeIfUnderBundle(absPath)
         return URL(fileURLWithPath: absPath)
       }
       // Try to rebuild against current bundle if previous bundle path changed
@@ -201,7 +270,6 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
         let suffix = String(absPath[dotApp.upperBound...])
         let rebuilt = bundleURL.appendingPathComponent(suffix)
         if fm.fileExists(atPath: rebuilt.path) {
-          UserDefaults.standard.set(suffix, forKey: "shader_preset_path")
           // print("[Shaders] Swift: rebuilt preset path from old bundle -> 'file://\(rebuilt.path)'")
           return rebuilt
         }
@@ -211,14 +279,12 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     // 2) Handle absolute POSIX path
     if p.hasPrefix("/") {
       if fm.fileExists(atPath: p) {
-        saveRelativeIfUnderBundle(p)
         return URL(fileURLWithPath: p)
       }
       if let dotApp = p.range(of: ".app/") {
         let suffix = String(p[dotApp.upperBound...])
         let rebuilt = bundleURL.appendingPathComponent(suffix)
         if fm.fileExists(atPath: rebuilt.path) {
-          UserDefaults.standard.set(suffix, forKey: "shader_preset_path")
           // print("[Shaders] Swift: rebuilt preset path from old bundle -> 'file://\(rebuilt.path)'")
           return rebuilt
         }
@@ -250,9 +316,9 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       // print("[Shaders] Swift: disabled -> clearing")
       return
     }
-    let p = UserDefaults.standard.string(forKey: "shader_preset_path") ?? ""
+    let p = ShaderQuickApply.currentPath ?? ""
     // print("[Shaders] Swift: preset path='\(p)'")
-    guard !p.isEmpty else {
+    guard !p.isEmpty, failedHostPath != p else {
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
@@ -263,14 +329,17 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if p == cachedPresetPath, filter.hasShader {
       return
     }
+    // The video thread must not retry file I/O or pipeline creation on every frame.
+    // A different selection, reload or device change permits another attempt.
+    defer { failedHostPath = filter.hasShader ? nil : p }
     guard let url = resolvePresetURL(from: p) else {
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
+      hostErrors += 1
       report(String(format: L("Shader preset not found: %@"), p))
       return
     }
-    _ = FileManager.default.fileExists(atPath: url.path)
     // print("[Shaders] Swift: preset exists checked")
     do {
       let data = try Data(contentsOf: url)
@@ -280,6 +349,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       try filter.setCompiledShader(container)
       filter.hasShader = true
       cachedPresetPath = p
+      hostLoads += 1
       // Restore persisted parameter values for this preset
       restorePersistedParameters(forPresetPath: p)
       clearError()
@@ -298,6 +368,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       try filter.setCompiledShader(container)
       filter.hasShader = true
       cachedPresetPath = p
+      hostLoads += 1
       // Restore persisted parameter values for this preset
       restorePersistedParameters(forPresetPath: p)
       clearError()
@@ -310,6 +381,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
+      hostErrors += 1
       report(String(format: L("Couldn't load shader %@: %@"),
                     URL(fileURLWithPath: p).deletingPathExtension().lastPathComponent, "\(error)"))
     }
@@ -365,6 +437,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     switch shader {
     case .host:
       if needsReload {
+        failedHostPath = nil
         library = nil
         cachedPresetPath = nil
         filter?.hasShader = false
@@ -399,7 +472,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   // cannot be a blit destination. Keep a fallback pipeline across frames.
   private var fallbackCompositor: MetalPictureCompositor?
 
-  private func copyFrame(_ source: MTLTexture, to target: MTLTexture, commandBuffer: MTLCommandBuffer) {
+  private func copyFrame(_ source: MTLTexture, to target: MTLTexture, commandBuffer: MTLCommandBuffer) -> Bool {
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = target
     pass.colorAttachments[0].loadAction = .dontCare
@@ -419,7 +492,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
         fallbackCompositor = try MetalPictureCompositor(device: target.device, pixelFormat: target.pixelFormat)
       } catch {
         recover(error.localizedDescription)
-        return
+        return false
       }
     }
     let bounds = CGRect(x: 0, y: 0, width: target.width, height: target.height)
@@ -427,8 +500,9 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
           fallbackCompositor.render(source, sourceRect: bounds, destination: bounds, commandBuffer: commandBuffer,
                                     renderPassDescriptor: pass) else {
       recover("MetalPictureCompositor.render")
-      return
+      return false
     }
+    return true
   }
 
   @objc func renderSource(_ source: MTLTexture, commandBuffer cb: MTLCommandBuffer, drawable: CAMetalDrawable) {
@@ -440,6 +514,17 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     guard let device else { return }
     let bezelRequested = bezel?.isRequested == true
+    func record(_ route: String, crop: Bool = false) {
+      guard diagnostics else { return }
+      stateLock.withLock {
+        let label: String
+        if activeFilter == nil || route == "Copy" { label = "—" }
+        else if activeFilter === bezelPictureFilter { label = "Built-in" }
+        else { label = cachedPresetPath.map { ShaderQuickApply.displayName(forPath: $0) } ?? "—" }
+        let passes = activeFilter === filter && activeFilter != nil ? " · " + String(library?.shader.passes.count ?? 0) + "p" : ""
+        lastRoute = route + (crop ? " · crop" : "") + "\n" + String(label.prefix(30)) + passes
+      }
+    }
     let dst = drawable.texture
     let srcSize = CGSize(width: source.width, height: source.height)
     let dstSize = CGSize(width: dst.width, height: dst.height)
@@ -485,13 +570,16 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       let game = crop ?? source
       let rect = (activeFilter == nil ? picture : nil) ?? CGRect(x: 0, y: 0, width: game.width, height: game.height)
       let flip = UserDefaults.standard.bool(forKey: "shader_flip_vertical")
-      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb, flip: flip) {
+      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb,
+                      flip: flip, sample: diagnostics) {
+        if diagnostics { record(bezel.renderSummary, crop: crop != nil) }
         return
       }
     }
 
     guard let filter = activeFilter, !bezelRequested else {
-      copyFrame(source, to: dst, commandBuffer: cb)
+      let copied = copyFrame(source, to: dst, commandBuffer: cb)
+      record(copied ? "Copy" : "Copy failed")
       return
     }
 
@@ -524,7 +612,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     #if DEBUG
     // Debug bypass: show the source without applying the compiled shader
     if UserDefaults.standard.bool(forKey: "shader_bypass") {
-      copyFrame(source, to: dst, commandBuffer: cb)
+      let copied = copyFrame(source, to: dst, commandBuffer: cb)
+      record(copied ? "Copy" : "Copy failed")
       return
     }
 
@@ -566,8 +655,14 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     /// Default to no vertical flip to match OpenEmu orientation assumptions
     let flip = (UserDefaults.standard.object(forKey: "shader_flip_vertical") as? Bool) ?? false
     // The core draws its messages and counters into the frame before the filters run; some sit in the bars.
-    filter.render(sourceTexture: filterSource, commandBuffer: cb, renderPassDescriptor: rpd, flipVertically: flip,
-                  background: drawBackground ? source : nil)
+    let rendered = filter.render(sourceTexture: filterSource, commandBuffer: cb, renderPassDescriptor: rpd,
+                                 flipVertically: flip, background: drawBackground ? source : nil)
+    if rendered {
+      record(preCopyEnabled && !preCopyDebugDisabled ? "Filter + compat" : "Filter", crop: cropped)
+    } else {
+      let copied = copyFrame(source, to: dst, commandBuffer: cb)
+      record(copied ? "Filter failed → Copy" : "Filter + copy failed", crop: cropped)
+    }
   }
 
   /// Copies `rect` of `source` into a texture of its own, which the filter chain takes as the whole picture.

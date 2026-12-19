@@ -12,10 +12,11 @@ enum PerfHUDToggle {
     var vps = false
     var speed = false
     var graphs = false
+    var rendering = false
     var overlayStats = false
     var vblank = false
 
-    var isOn: Bool { fps || vps || speed || graphs || overlayStats || vblank }
+    var isOn: Bool { fps || vps || speed || graphs || rendering || overlayStats || vblank }
   }
 
   /// What switching the HUD on draws.
@@ -25,7 +26,7 @@ enum PerfHUDToggle {
 
   static func read() -> Flags {
     Flags(fps: DOLConfigBridge.gfxShowFPS(), vps: DOLConfigBridge.gfxShowVPS(), speed: DOLConfigBridge.gfxShowSpeed(),
-          graphs: DOLConfigBridge.gfxShowGraphs(), overlayStats: DOLConfigBridge.gfxOverlayStats(), vblank: DOLConfigBridge.gfxShowVTimes())
+          graphs: DOLConfigBridge.gfxShowGraphs(), rendering: UserDefaults.standard.bool(forKey: RenderHUD.key), overlayStats: DOLConfigBridge.gfxOverlayStats(), vblank: DOLConfigBridge.gfxShowVTimes())
   }
 
   static var isOn: Bool { read().isOn }
@@ -36,12 +37,13 @@ enum PerfHUDToggle {
     DOLConfigBridge.setGfxShowVPS(wanted.vps)
     DOLConfigBridge.setGfxShowSpeed(wanted.speed)
     DOLConfigBridge.setGfxShowGraphs(wanted.graphs)
+    Stat.rendering.set(wanted.rendering)
     DOLConfigBridge.setGfxOverlayStats(wanted.overlayStats)
     DOLConfigBridge.setGfxShowVTimes(wanted.vblank)
   }
 
   enum Stat: String, CaseIterable {
-    case fps, vps, speed, vblank, graphs, overlayStats
+    case fps, vps, speed, vblank, graphs, rendering, overlayStats
 
     var title: String {
       switch self {
@@ -50,6 +52,7 @@ enum PerfHUDToggle {
       case .speed: return L("Speed")
       case .vblank: return "VBlank"
       case .graphs: return L("Perf Graph")
+      case .rendering: return L("Render Diagnostics")
       case .overlayStats: return L("Overlay Stats")
       }
     }
@@ -61,6 +64,7 @@ enum PerfHUDToggle {
       case .speed: return \.speed
       case .vblank: return \.vblank
       case .graphs: return \.graphs
+      case .rendering: return \.rendering
       case .overlayStats: return \.overlayStats
       }
     }
@@ -72,6 +76,7 @@ enum PerfHUDToggle {
       case .speed: DOLConfigBridge.setGfxShowSpeed(on)
       case .vblank: DOLConfigBridge.setGfxShowVTimes(on)
       case .graphs: DOLConfigBridge.setGfxShowGraphs(on)
+      case .rendering: UserDefaults.standard.set(on, forKey: RenderHUD.key)
       case .overlayStats: DOLConfigBridge.setGfxOverlayStats(on)
       }
     }
