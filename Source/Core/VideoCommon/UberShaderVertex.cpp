@@ -473,6 +473,8 @@ float3 load_input_float3_rawtex(uint vtx_offset, uint attr_offset) {{
     // cause an additional pixel offset. Due to a higher pixel density we need to correct this
     // by converting our clip-space position into the Wii's screen-space.
     // Acquire the right pixel and then convert it back.
+    if (api_type == APIType::Metal)
+      out.Write("if (use_vertex_rounding != 0u)\n");
     out.Write("if (o.pos.w == 1.0f)\n"
               "{{\n");
 

@@ -60,6 +60,7 @@ struct alignas(16) PixelShaderConstants
   LogicOp logic_op_mode;
   // For custom shaders...
   u32 time_ms;
+  u32 use_custom_texture_sizes;  // Previously tail padding.
 };
 
 struct alignas(16) VertexShaderConstants
@@ -88,7 +89,8 @@ struct alignas(16) VertexShaderConstants
   std::array<float4, 64> posttransformmatrices;
   float4 pixelcentercorrection;
   std::array<float, 2> viewport;  // .xy
-  std::array<float, 2> pad2;      // .zw
+  u32 use_vertex_rounding;        // .z
+  u32 pad2;                       // .w
 
   // .x - texMtxInfo, .y - postMtxInfo, [0..1].z = color, [0..1].w = alpha
   std::array<uint4, 8> xfmem_pack1;
