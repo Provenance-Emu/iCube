@@ -35,7 +35,14 @@ struct RenderHUD: View {
     let speed = (perf["speed"]?.doubleValue ?? 0) * 100
     let summary = String(format: "%.1f FPS · %.0f%% · GPU %@", perf["fps"]?.doubleValue ?? 0, speed, gpu)
     let surface = String(format: "%.0f×%.0f @%.2f · EFB %@", size.width, size.height, host.currentRenderSurfaceScale(), scale)
-    let thermal = String(describing: ProcessInfo.processInfo.thermalState)
-    return [summary, surface, "MetalFX " + fx + " · " + thermal, DOLShaderPostProcessor.shared.renderSummary].joined(separator: "\n")
+    let thermal: String
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: thermal = "Nominal"
+    case .fair: thermal = "Fair"
+    case .serious: thermal = "Serious"
+    case .critical: thermal = "Critical"
+    @unknown default: thermal = "—"
+    }
+    return [summary, surface, "MetalFX " + fx + " · " + thermal, DOLShaderPostProcessor.shared.sampleRenderSummary()].joined(separator: "\n")
   }
 }

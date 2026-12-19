@@ -13,6 +13,33 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     NotificationCenter.default.addObserver(self, selector: #selector(_shaderSettingsChanged(_:)), name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
   }
 
+  private var sampleRequested = false
+  private var diagnostics = false
+  private var lastRoute = "—"
+  private var coreOutput = ""
+  private var hostLoads = 0
+  private var hostErrors = 0
+
+  // Optional callback from newer cores. Sample on the video thread, never from SwiftUI.
+  @objc(recordEFBScale:picture:)
+  func recordEFBScale(_ scale: UInt, picture: CGSize) {
+    stateLock.withLock {
+      guard coreSampleRequested else { return }
+      coreSampleRequested = false
+      coreOutput = String(format: "EFB %lu× · %.0f×%.0f px\n", scale, picture.width, picture.height)
+    }
+  }
+
+  private var coreSampleRequested = false
+
+  func sampleRenderSummary() -> String {
+    stateLock.withLock {
+      sampleRequested = true
+      coreSampleRequested = true
+      return coreOutput + lastRoute + " · loads " + String(hostLoads) + " / errors " + String(hostErrors)
+    }
+  }
+
   private var device: MTLDevice?
   private var filter: FilterChain?
   private var library: CompiledShaderContainer?
@@ -60,31 +87,18 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if changed { TVEmulationBridge.redrawPausedFrame() }
   }
 
-  private var diagnostics = false
-  private var nextSample: TimeInterval = 0
-  private var lastRoute = "—"
-  private var hostAttempts = 0
-  private var hostErrors = 0
-
-  var renderSummary: String {
-    stateLock.withLock {
-      lastRoute + " · loads " + String(hostAttempts) + " / errors " + String(hostErrors)
-    }
-  }
-
   @objc var wantsPostProcessing: Bool {
-    let enabled = UserDefaults.standard.bool(forKey: RenderHUD.key)
     let requested = requestsProcessing
-    if enabled {
-      stateLock.withLock { if !requested { lastRoute = "Direct" } }
+    if diagnostics && !requested {
+      stateLock.withLock { lastRoute = "Direct" }
     }
-    diagnostics = enabled && ProcessInfo.processInfo.systemUptime >= nextSample
-    if diagnostics { nextSample = ProcessInfo.processInfo.systemUptime + 0.25 }
     return requested
   }
 
   private var requestsProcessing: Bool {
     stateLock.withLock {
+      diagnostics = sampleRequested
+      sampleRequested = false
       guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
       if bezelRenderer.isReady { return true }
       switch bezelPictureShader {
@@ -274,12 +288,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if p == cachedPresetPath, filter.hasShader {
       return
     }
-    hostAttempts += 1
-    defer { if !filter.hasShader { hostErrors += 1 } }
     guard let url = resolvePresetURL(from: p) else {
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
+      hostErrors += 1
       report(String(format: L("Shader preset not found: %@"), p))
       return
     }
@@ -293,6 +306,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       try filter.setCompiledShader(container)
       filter.hasShader = true
       cachedPresetPath = p
+      hostLoads += 1
       // Restore persisted parameter values for this preset
       restorePersistedParameters(forPresetPath: p)
       clearError()
@@ -311,6 +325,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       try filter.setCompiledShader(container)
       filter.hasShader = true
       cachedPresetPath = p
+      hostLoads += 1
       // Restore persisted parameter values for this preset
       restorePersistedParameters(forPresetPath: p)
       clearError()
@@ -323,6 +338,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
+      hostErrors += 1
       report(String(format: L("Couldn't load shader %@: %@"),
                     URL(fileURLWithPath: p).deletingPathExtension().lastPathComponent, "\(error)"))
     }
@@ -432,7 +448,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
         if activeFilter == nil || route == "Copy" { label = "—" }
         else if activeFilter === bezelPictureFilter { label = "Built-in" }
         else { label = cachedPresetPath.map { ShaderQuickApply.displayName(forPath: $0) } ?? "—" }
-        lastRoute = route + " · blits " + String(copies) + "\n" + String(label.prefix(30))
+        let passes = activeFilter === filter && activeFilter != nil ? " · " + String(library?.shader.passes.count ?? 0) + "p" : ""
+        lastRoute = route + " · blits " + String(copies) + "\n" + String(label.prefix(30)) + passes
       }
     }
     let dst = drawable.texture
