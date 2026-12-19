@@ -3,6 +3,7 @@
 
 import Combine
 import Metal
+import PVSlangRuntime
 import SkinKitBezelsUI
 import XCTest
 
@@ -179,6 +180,30 @@ final class GameplayBezelTests: XCTestCase {
       id == TVBezelShader.ambientID ? nil : GameplayBezelRenderer.presetURL(id)
     }
     XCTAssertEqual(loaded?.scene.presetID, TVBezelShader.bezelOnlyID)
+  }
+
+  func testLightingPassesShrinkButRestoreTheOriginalPicture() throws {
+    for request in try [sceneRequest(lightsRoom: true), vgaMonitorRequest(lightsRoom: true, effect: .none)] {
+      let scene = try XCTUnwrap(GameplayBezelRenderer.makeScene(request) { _ in true })
+      let url = try XCTUnwrap(GameplayBezelRenderer.presetURL(scene.presetID))
+      let preset = try ZipCompiledShaderContainer.Decoder(url: url)
+      defer { preset.removeExtractedFiles() }
+      let lean = try XCTUnwrap(RoomLightPreset(base: preset, scene: scene))
+      let ratio = try XCTUnwrap(TVBezelRoomLightPasses.tubeOverScene(scene))
+      for pass in lean.shader.passes.prefix(3) {
+        XCTAssertEqual(pass.scaleX, .source(scale: 0.5))
+        XCTAssertEqual(pass.scaleY, .source(scale: 0.5))
+      }
+      XCTAssertEqual(lean.shader.passes[3].scaleX, .viewport(scale: ratio.width))
+      XCTAssertEqual(lean.shader.passes[3].scaleY, .viewport(scale: ratio.height))
+      XCTAssertEqual(lean.shader.passes[4].scaleX, preset.shader.passes[4].scaleX)
+      XCTAssertNil(RoomLightPreset(base: lean, scene: scene))
+      var stretched = request
+      stretched.stretchesPicture.toggle()
+      XCTAssertTrue(request.sharesResources(with: stretched))
+      stretched.fullSizeLight = true
+      XCTAssertFalse(request.sharesResources(with: stretched))
+    }
   }
 
   func testPackagedRoomLightPresetLoadsWithSkinKitBorder() throws {

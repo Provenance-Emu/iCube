@@ -122,6 +122,7 @@ struct BezelLibrarySettings: View {
   var game: ExternalDisplayGameContext?
   var onMatch: () -> Void = {}
 
+  @AppStorage(RoomLightPreset.fullSizeKey) private var fullSizeLight = false
   @BezelSetting(\.lightsRoom) private var roomLightPreference
   @BezelSetting(\.chosenBezel) private var chosenBezel
   @AppStorage(ICubeBezels.screenEffectKey) private var screenEffect = ICubeBezels.ScreenEffect.automatic
@@ -160,6 +161,9 @@ struct BezelLibrarySettings: View {
         set: { roomLightPreference = $0 }
       ))
       .accessibilityHint(L("Lights the room around a built-in TV with colors from the picture."))
+      if roomLightPreference ?? TVBezelRoomLight.isOn {
+        Toggle(L("Full-Resolution Room Light"), isOn: $fullSizeLight)
+      }
       BezelArtworkPreference(gameID: game?.gameID, showsGlobalPreference: false, onMatch: onMatch)
       HStack(spacing: 12) {
         Text(L("Seat"))

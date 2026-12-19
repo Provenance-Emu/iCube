@@ -22,8 +22,15 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     var screenEffect: ICubeBezels.ScreenEffect = .automatic
     /// The picture covers the whole tube ("Stretch to Window"); otherwise it is fitted to its own shape.
     var stretchesPicture = false
+    var fullSizeLight = false
+
+    func sharesResources(with other: Request) -> Bool {
+      bezel == other.bezel && canvas == other.canvas && pixelWidth == other.pixelWidth &&
+        shape == other.shape && variant == other.variant
+    }
 
     struct Variant: Hashable, Sendable {
+      let fullSizeLight: Bool
       let bezelID: String
       let screenEffect: ICubeBezels.ScreenEffect
       let lightsRoom: Bool
@@ -31,7 +38,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     }
 
     var variant: Variant {
-      .init(bezelID: bezel.id, screenEffect: screenEffect, lightsRoom: lightsRoom, flatGlass: flatGlass)
+      .init(fullSizeLight: fullSizeLight, bezelID: bezel.id, screenEffect: screenEffect, lightsRoom: lightsRoom, flatGlass: flatGlass)
     }
 
     /// Whether the scene loaded for `self` can stay on screen while `next`'s loads: the same TV in the same
@@ -56,6 +63,10 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   private var generation = 0
   private var request: Request?
   private var loaded: Loaded?
+  private var loadedRequest: Request?
+  // Only one stateless reflection scene. Never replay a temporal feedback chain or a
+  // previous game's picture. Release it on dismissal, geometry changes or GPU failure.
+  private var reflectionScene: (Request, Loaded)?
   private var dropped = false
   /// `request` could not be loaded or drawn. It stays the request, so the same one is not loaded again on every
   /// layout pass, but it no longer counts as requested: the screen filter and the image path take over.
@@ -102,12 +113,22 @@ final class GameplayBezelRenderer: @unchecked Sendable {
 
   @MainActor
   func update(_ next: Request?, redrawImmediately: Bool = true, didLoad: @escaping @MainActor @Sendable () -> Void) -> Bool {
+    var reused = false
     let token = lock.withLock { () -> Int? in
       guard request != next, !dropped else { return nil }
       generation += 1
       let keepsScene = next.flatMap { request?.keepsScene(until: $0) } ?? false
       request = next
-      if !keepsScene {
+      if let next, let (cached, resources) = reflectionScene, cached.sharesResources(with: next) {
+        loaded = resources
+        loadedRequest = cached
+        reflectionScene = nil
+        reused = true
+      } else if let next, loaded != nil, loadedRequest?.sharesResources(with: next) == true {
+        reused = true
+      } else if !keepsScene {
+        reflectionScene = nil
+        loadedRequest = nil
         loaded = nil
         tube = nil
         picture = nil
@@ -119,12 +140,28 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     guard let token else { return false }
     if redrawImmediately { TVEmulationBridge.redrawPausedFrame() }
     guard let next else { return true }
+    if reused {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.lock.withLock({ self.generation == token && !self.dropped }) else { return }
+        didLoad()
+      }
+      return true
+    }
     Self.loadQueue.async { [weak self] in
       guard let self, self.lock.withLock({ self.generation == token && !self.dropped }) else { return }
       let loaded = self.loader(next)
       DispatchQueue.main.async {
         let accepted = self.lock.withLock {
           guard self.generation == token, !self.dropped else { return false }
+          if let old = self.loadedRequest, let resources = self.loaded,
+             resources.scene.presetID == TVBezelShader.bezelOnlyID,
+             !old.lightsRoom, next.lightsRoom, old.pixelWidth == next.pixelWidth,
+             old.keepsScene(until: next), loaded != nil {
+            self.reflectionScene = (old, resources)
+          } else {
+            self.reflectionScene = nil
+          }
+          self.loadedRequest = loaded == nil ? nil : next
           self.loaded = loaded
           // A scene that did not load must not keep the screen filter off or the image path away.
           self.requestFailed = loaded == nil
@@ -171,7 +208,11 @@ final class GameplayBezelRenderer: @unchecked Sendable {
         textures[TVBezelShader.borderTextureName] = try MTKTextureLoader(device: device).newTexture(
           data: png, options: [.SRGB: false, .generateMipmaps: false])
       }
-      try chain.setCompiledShader(container, textures: textures)
+      if request.lightsRoom, !request.fullSizeLight, let lean = RoomLightPreset(base: container, scene: scene) {
+        try chain.setCompiledShader(lean, textures: textures)
+      } else {
+        try chain.setCompiledShader(container, textures: textures)
+      }
       chain.setDefaultFilteringLinear(true)
       for (name, value) in scene.values {
         chain.setValue(CGFloat(value), forParameterName: name)
@@ -189,12 +230,6 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     lock.withLock {
       guard !dropped, let request, let (scene, chain, plain) = loaded else { return false }
       let size = CGSize(width: target.width, height: target.height)
-      // SwiftUI and the Metal layer can deliver a rotation on different frames.
-      guard abs(size.width / size.height - request.surfaceAspect) < 0.02 else { return false }
-      let viewport = CGRect(x: request.viewport.minX * size.width, y: request.viewport.minY * size.height,
-                            width: request.viewport.width * size.width, height: request.viewport.height * size.height)
-        .integral.intersection(CGRect(origin: .zero, size: size))
-      guard !viewport.isEmpty else { return false }
       var encoded = false
       defer {
         if encoded {
@@ -206,6 +241,12 @@ final class GameplayBezelRenderer: @unchecked Sendable {
           if encodeFailures >= Self.encodeFailureLimit { giveUpLocked(request) }
         }
       }
+      // SwiftUI and the Metal layer can deliver a rotation on different frames.
+      guard abs(size.width / size.height - request.surfaceAspect) < 0.02 else { return false }
+      let viewport = CGRect(x: request.viewport.minX * size.width, y: request.viewport.minY * size.height,
+                            width: request.viewport.width * size.width, height: request.viewport.height * size.height)
+        .integral.intersection(CGRect(origin: .zero, size: size))
+      guard !viewport.isEmpty else { return false }
       let tubeInDrawable = CGRect(x: viewport.minX + scene.tubeRect.minX / scene.canvas.width * viewport.width,
                                   y: viewport.minY + scene.tubeRect.minY / scene.canvas.height * viewport.height,
                                   width: scene.tubeRect.width / scene.canvas.width * viewport.width,
@@ -286,6 +327,8 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   /// Call with `lock` held, on the video thread: the scene cannot be drawn. The request stops counting as
   /// requested and the session is told, so the screen falls back to the TV as an image.
   private func giveUpLocked(_ request: Request) {
+    reflectionScene = nil
+    loadedRequest = nil
     loaded = nil
     tube = nil
     picture = nil
@@ -317,6 +360,8 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       dropped = true
       request = nil
       requestFailed = false
+      reflectionScene = nil
+      loadedRequest = nil
       loaded = nil
       tube = nil
       picture = nil
