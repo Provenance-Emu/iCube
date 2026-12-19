@@ -397,26 +397,33 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   private var fallbackCompositor: MetalPictureCompositor?
 
   private func copyFrame(_ source: MTLTexture, to target: MTLTexture, commandBuffer: MTLCommandBuffer) {
-    if fallbackCompositor?.pixelFormat != target.pixelFormat {
-      do {
-        fallbackCompositor = try MetalPictureCompositor(device: target.device, pixelFormat: target.pixelFormat)
-      } catch {
-        stateLock.withLock { copyFailed = true }
-        report(String(format: L("Screen filters are unavailable: %@"), error.localizedDescription))
-        return
-      }
-    }
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = target
     pass.colorAttachments[0].loadAction = .dontCare
     pass.colorAttachments[0].storeAction = .store
+    func recover(_ reason: String) {
+      // The core has already chosen offscreen rendering for this frame. Never present
+      // undefined contents. Future frames draw directly until the next reload.
+      pass.colorAttachments[0].loadAction = .clear
+      pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+      commandBuffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+      stateLock.withLock { copyFailed = true }
+      report(String(format: L("Screen filters are unavailable: %@"), reason))
+    }
+
+    if fallbackCompositor?.pixelFormat != target.pixelFormat {
+      do {
+        fallbackCompositor = try MetalPictureCompositor(device: target.device, pixelFormat: target.pixelFormat)
+      } catch {
+        recover(error.localizedDescription)
+        return
+      }
+    }
     let bounds = CGRect(x: 0, y: 0, width: target.width, height: target.height)
     guard let fallbackCompositor,
           fallbackCompositor.render(source, sourceRect: bounds, destination: bounds, commandBuffer: commandBuffer,
                                     renderPassDescriptor: pass) else {
-      // Request the core's direct drawable route on subsequent frames until a reload.
-      stateLock.withLock { copyFailed = true }
-      report(String(format: L("Screen filters are unavailable: %@"), "MetalPictureCompositor.render"))
+      recover("MetalPictureCompositor.render")
       return
     }
   }
