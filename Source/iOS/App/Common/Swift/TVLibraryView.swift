@@ -3591,7 +3591,6 @@ struct TVLibraryView: View {
 
   /// Actually launch the game (called after low storage warning is dismissed)
   private func proceedWithGameLaunch(_ item: TVGameItem) {
-    GameProfiles.shared.applyProfileIfAvailable(for: item)
     if EmulationState.shared.isActive || TVEmulationBridge.isRunning() {
       model.pendingSelection = item
       model.showReplaceAlert = true
@@ -3669,7 +3668,6 @@ struct TVLibraryView: View {
       }
       return
     }
-    GameProfiles.shared.applyProfileIfAvailable(for: item)
     if let url = URL(string: item.filePath), Self.isRemoteURL(item.filePath) {
       if let webdav = getMatchingWebDAVSource(for: url), webdav.isPreCachingEnabled {
         let remoteItem = RemoteLibraryItem(url: url, name: item.title, size: 0)

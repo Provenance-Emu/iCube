@@ -124,12 +124,12 @@ struct TVSoftwarePropertiesView: View, Identifiable {
               }
               // Shader preset chooser with preview
               HStack {
-                NavigationLink(destination: ShaderPickerView(selectedPresetPath: Binding(get: { UserDefaults.standard.string(forKey: "shader_preset_path") }, set: { UserDefaults.standard.set($0, forKey: "shader_preset_path")
+                NavigationLink(destination: ShaderPickerView(selectedPresetPath: Binding(get: { ShaderQuickApply.currentPath }, set: { UserDefaults.standard.set($0, forKey: "shader_preset_path")
                   NotificationCenter.default.post(name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
                 }))) {
                   Text(L("Shader Preset"))
                   Spacer()
-                  Text(UserDefaults.standard.string(forKey: "shader_preset_path")?.split(separator: "/").last.map(String.init) ?? L("None")).foregroundStyle(.secondary)
+                  Text(ShaderQuickApply.currentPath?.split(separator: "/").last.map(String.init) ?? L("None")).foregroundStyle(.secondary)
                 }
               }
               Divider()

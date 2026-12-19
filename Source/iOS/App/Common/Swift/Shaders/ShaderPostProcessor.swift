@@ -124,6 +124,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   /// Apply a new preset path immediately and flag a reload (accepts bundle-relative or absolute)
   @objc func applyPresetPath(_ path: String?) {
+    ShaderQuickApply.session.clear()
     if let p = path, !p.isEmpty {
       UserDefaults.standard.set(p, forKey: "shader_preset_path")
     } else {
@@ -166,22 +167,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
     let fm = FileManager.default
     let bundleURL = Bundle.main.bundleURL
-    let bundlePath = bundleURL.path
-
-    // Helper to persist a normalized relative path back to defaults
-    func saveRelativeIfUnderBundle(_ absolutePath: String) {
-      if absolutePath.hasPrefix(bundlePath), let range = absolutePath.range(of: ".app/") {
-        let suffix = String(absolutePath[range.upperBound...])
-        UserDefaults.standard.set(suffix, forKey: "shader_preset_path")
-        // print("[Shaders] Swift: normalized preset path -> relative='\(suffix)'")
-      }
-    }
-
+    // Resolving a legacy bundle path must not persist a game override or a parameter preview.
     // 1) Handle file URL
     if p.hasPrefix("file://"), let url = URL(string: p) {
       let absPath = url.path
       if fm.fileExists(atPath: absPath) {
-        saveRelativeIfUnderBundle(absPath)
         return URL(fileURLWithPath: absPath)
       }
       // Try to rebuild against current bundle if previous bundle path changed
@@ -189,7 +179,6 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
         let suffix = String(absPath[dotApp.upperBound...])
         let rebuilt = bundleURL.appendingPathComponent(suffix)
         if fm.fileExists(atPath: rebuilt.path) {
-          UserDefaults.standard.set(suffix, forKey: "shader_preset_path")
           // print("[Shaders] Swift: rebuilt preset path from old bundle -> 'file://\(rebuilt.path)'")
           return rebuilt
         }
@@ -199,14 +188,12 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     // 2) Handle absolute POSIX path
     if p.hasPrefix("/") {
       if fm.fileExists(atPath: p) {
-        saveRelativeIfUnderBundle(p)
         return URL(fileURLWithPath: p)
       }
       if let dotApp = p.range(of: ".app/") {
         let suffix = String(p[dotApp.upperBound...])
         let rebuilt = bundleURL.appendingPathComponent(suffix)
         if fm.fileExists(atPath: rebuilt.path) {
-          UserDefaults.standard.set(suffix, forKey: "shader_preset_path")
           // print("[Shaders] Swift: rebuilt preset path from old bundle -> 'file://\(rebuilt.path)'")
           return rebuilt
         }
@@ -238,7 +225,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       // print("[Shaders] Swift: disabled -> clearing")
       return
     }
-    let p = UserDefaults.standard.string(forKey: "shader_preset_path") ?? ""
+    let p = ShaderQuickApply.currentPath ?? ""
     // print("[Shaders] Swift: preset path='\(p)'")
     guard !p.isEmpty else {
       filter.hasShader = false
