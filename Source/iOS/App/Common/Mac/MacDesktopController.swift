@@ -3,6 +3,7 @@
 
 #if targetEnvironment(macCatalyst)
 import Combine
+import MacDesktopRules
 import UIKit
 
 private let fileLog = ICubeLog.logger("MacDesktopController")

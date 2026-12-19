@@ -413,6 +413,7 @@ let iCube = Target.target(
         .package(product: "GamepadKit"),
         .package(product: "PVSlangRuntime"),
         .package(product: "PVLogging"),
+        .package(product: "MacDesktopRules"),
         // Streaming IPS/BPS/UPS/PPF/xdelta3 patcher behind the disc patching flow.
         .package(product: "PVPatchEngine"),
         // WS-5 CloudKit sync. PVCloudSync depends on PVSyncRules (the shared
@@ -655,6 +656,7 @@ let iCubeTests = Target.target(
         .package(product: "GamepadKit"),
         .package(product: "PVSlangRuntime"),
         .package(product: "PVLogging"),
+        .package(product: "MacDesktopRules"),
         // Cloud safety tests exercise the coordinator with real scanner/index types.
         .package(product: "PVCloudSync"),
         .package(product: "PVSignedCloudEntitlements"),
@@ -930,6 +932,10 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.4.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVHashing.git", requirement: .exact("1.0.1")),
         .remote(url: "https://github.com/Provenance-Emu/PVLogging.git", requirement: .exact("1.0.1")),
+        // What closing the last Mac window does (menu bar, Dock icon, first-close prompt). Shared
+        // with Provenance, iFly and the Drobo apps; iCube's settings are in Common/Mac/DesktopPresence.swift.
+        // Pinned to a commit until the repo has a tagged release.
+        .remote(url: "https://github.com/Provenance-Emu/MacDesktopKit.git", requirement: .revision("92ba750c111106dce663c995a84ec6b26e544e42")),
         .remote(url: "https://github.com/Provenance-Emu/PVLibrarySnapshot.git", requirement: .exact("1.2.0")),
         // SystemIdentifier and per-system metadata, and game metadata + artwork lookup keyed on it.
         // Shared with Provenance and iFly; both resolve to prebuilt frameworks. PVLookup ships no
@@ -954,7 +960,7 @@ let project = Project(
         .remote(url: "https://github.com/marmelroy/Zip.git", requirement: .upToNextMajor(from: "2.1.2")),
         // 0.8.0 is the first release that resolves to prebuilt frameworks (ZIPFoundation comes
         // with it, from Provenance-Emu/PVDependencies).
-        .remote(url: "https://github.com/Provenance-Emu/SkinKit.git", requirement: .exact("0.17.0")),
+        .remote(url: "https://github.com/Provenance-Emu/SkinKit.git", requirement: .exact("0.17.1")),
         .remote(url: "https://github.com/tsolomko/SWCompression.git", requirement: .upToNextMajor(from: "4.9.0")),
         .remote(url: "https://github.com/OatmealDome/UICollectionViewLeftAlignedLayout", requirement: .upToNextMajor(from: "1.0.0")),
         .remote(url: "https://github.com/rileytestut/AltKit.git", requirement: .upToNextMajor(from: "0.0.2")),

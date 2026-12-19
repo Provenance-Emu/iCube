@@ -2905,7 +2905,7 @@ struct TVLibraryView: View {
              superseded != item.filePath, superseded != navigateTo?.filePath {
             TemporaryServerGame.remove(containing: superseded)
           }
-          let canStop = TVEmulationBridge.isRunning()
+          let canStop = GameLaunchRequest.canStopForReplacement
           replacementAfterStop = PendingGameReplacement(item: item, waitsForStartup: !canStop)
           if canStop { TVEmulationBridge.stop() }
         } else {
@@ -2919,12 +2919,18 @@ struct TVLibraryView: View {
       }
       Button(L("Cancel")) { cancelReplacement() }
     } message: { Text(L("Do you want to stop the current game and launch the new one?")) }
-      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLEmulationDidStartNotification"), object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { _ in
-        guard replacementAfterStop?.waitsForStartup == true else { return }
-        replacementAfterStop?.waitsForStartup = false
-        // This boot has not played. Its DidStart resume may still be queued;
-        // saving the initial frame here would replace the player's resume state.
-        TVEmulationBridge.stopWithoutSaving()
+      .task(id: replacementAfterStop?.startupRequestID) {
+        guard let id = replacementAfterStop?.startupRequestID else { return }
+        let ready = await GameLaunchRequest.waitForReplacementStartup()
+        guard !Task.isCancelled, replacementAfterStop?.startupRequestID == id else { return }
+        if !ready {
+          discardQueuedReplacement()
+          if model.pendingSelection == nil { cancelPendingGameLaunch(nil) }
+        } else if GameLaunchRequest.canStopForReplacement {
+          replacementAfterStop?.waitsForStartup = false
+          // A startup replacement must preserve the player's existing resume state.
+          TVEmulationBridge.stopWithoutSaving()
+        }
       }
       .onReceive(NotificationCenter.default.publisher(for: EmulationState.didEndName, object: EmulationCoordinator.shared()).receive(on: DispatchQueue.main)) { note in
         guard EmulationState.shared.matchesBoot(note), replacementAfterStop != nil else { return }
@@ -3497,12 +3503,16 @@ struct TVLibraryView: View {
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.dialogButtonGrace, execute: cleanup)
   }
 
-  private func cancelReplacement() {
+  private func discardQueuedReplacement() {
     if let queued = replacementAfterStop?.item.filePath,
        queued != model.pendingSelection?.filePath, queued != navigateTo?.filePath {
       TemporaryServerGame.remove(containing: queued)
     }
     replacementAfterStop = nil
+  }
+
+  private func cancelReplacement() {
+    discardQueuedReplacement()
     cancelPendingGameLaunch(model.pendingSelection)
     model.pendingSelection = nil
   }
