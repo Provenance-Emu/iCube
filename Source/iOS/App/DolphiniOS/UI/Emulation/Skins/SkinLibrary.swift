@@ -145,14 +145,25 @@ final class SkinLibrary: ObservableObject {
 
     let destination = rootURL.appendingPathComponent(info.identifier, isDirectory: true)
     try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
-    if fileManager.fileExists(atPath: destination.path) {
+    let replacing = fileManager.fileExists(atPath: destination.path)
+    if replacing {
       _ = try fileManager.replaceItemAt(destination, withItemAt: skinFolder)
     } else {
       try fileManager.moveItem(at: skinFolder, to: destination)
     }
 
     let installed = InstalledSkin(id: info.identifier, name: info.name, gameType: info.gameType, directory: destination)
-    skins = Self.scan(rootURL)
+    // The launch-time bundled import already has validated metadata. Reopening every other
+    // skin here can stall the main actor for seconds. Keep the full reconciliation on replacement
+    // for case-insensitive volumes where the on-disk spelling of an identifier may differ.
+    if replacing {
+      skins = Self.scan(rootURL)
+    } else {
+      var updated = skins.filter { $0.id != installed.id }
+      let index = updated.firstIndex { installed.name.localizedCaseInsensitiveCompare($0.name) == .orderedAscending }
+      updated.insert(installed, at: index ?? updated.endIndex)
+      skins = updated
+    }
     migrateLegacyFamilySelections()
     announceChange()
     return installed
