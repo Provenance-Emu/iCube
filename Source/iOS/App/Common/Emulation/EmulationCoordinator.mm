@@ -800,7 +800,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   _metalLayer.frame = _renderHost.layer.bounds;
   const CGFloat scale = [self currentRenderSurfaceScale];
   _metalLayer.contentsScale = scale;
-  const CGSize newDrawable = CGSizeMake(round(size.width * scale), round(size.height * scale));
+  const CGSize newDrawable = CGSizeMake(floor(size.width * scale), floor(size.height * scale));
   const bool changed = !CGSizeEqualToSize(_lastDrawableSize, newDrawable);
   _metalLayer.drawableSize = newDrawable;
   // Apply HDR/EDR preference dynamically

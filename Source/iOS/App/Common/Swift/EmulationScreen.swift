@@ -323,6 +323,14 @@ struct EmulationScreen: View {
 
   @AppStorage(PresentationQuality.key) private var quality = PresentationQuality.automatic
   @State private var reduceOutput = false
+  @State private var capOwner = UUID()
+  @MainActor private static var activeCapOwner: UUID?
+
+  private func releaseOutputCap() {
+    guard Self.activeCapOwner == capOwner else { return }
+    Self.activeCapOwner = nil
+    EmulationCoordinator.shared().presentationScaleCap = 0
+  }
 
   private func outputCap(scene: Bool, filter: String?) -> CGFloat {
     let automatic = ICubeBezels.renderScale(displayScale: displayScale, builtInPad: builtInPad, scene: scene, filterPath: filter)
@@ -1041,14 +1049,19 @@ struct EmulationScreen: View {
           .position(x: picture.midX, y: picture.midY)
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
-      .onChange(of: outputCap(scene: stage?.scene != nil, filter: nil), initial: true) { _, cap in
+      .onAppear {
+        Self.activeCapOwner = capOwner
+        EmulationCoordinator.shared().presentationScaleCap = outputCap(scene: stage?.scene != nil, filter: nil)
+      }
+      .onChange(of: outputCap(scene: stage?.scene != nil, filter: nil)) { _, cap in
+        guard Self.activeCapOwner == capOwner else { return }
         EmulationCoordinator.shared().presentationScaleCap = cap
       }
       .onChange(of: proxy.size, initial: true) { _, size in bezels.screenState = bezelScreenState(canvas: size) }
       .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
       .onDisappear {
         bezels.clearPresentation()
-        EmulationCoordinator.shared().presentationScaleCap = 0
+        releaseOutputCap()
       }
     }
     .ignoresSafeArea()
@@ -1368,12 +1381,17 @@ struct EmulationScreen: View {
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
       .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
-      .onChange(of: renderScale, initial: true) { _, cap in
+      .onAppear {
+        Self.activeCapOwner = capOwner
+        EmulationCoordinator.shared().presentationScaleCap = renderScale
+      }
+      .onChange(of: renderScale) { _, cap in
+        guard Self.activeCapOwner == capOwner else { return }
         EmulationCoordinator.shared().presentationScaleCap = cap
       }
       .onDisappear {
         bezels.clearPresentation()
-        EmulationCoordinator.shared().presentationScaleCap = 0
+        releaseOutputCap()
       }
     }
     .onChange(of: UIDevice.current.orientation) {
