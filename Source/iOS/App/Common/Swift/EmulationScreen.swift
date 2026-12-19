@@ -901,7 +901,7 @@ struct EmulationScreen: View {
       #endif
     }
     .overlay(alignment: .topTrailing) {
-      if renderDiagnostics { RenderHUD().allowsHitTesting(false) }
+      if renderDiagnostics && !showPerfOverlay { RenderHUD().allowsHitTesting(false) }
     }
     .overlay { BootStallOverlay(hidden: bootStallOverlayHidden, onQuit: quitStalledBoot) }
     .onReceive(performanceControls.$state) { syncPerformanceMirrors($0) }

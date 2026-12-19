@@ -35,7 +35,10 @@ struct RenderHUD: View {
     let gpu = Self.milliseconds(perf["gpuFrameMs"]?.doubleValue ?? 0)
     let fx = settings["metalfx"] == "on" ? Self.milliseconds(perf["gpuUpscaleMs"]?.doubleValue ?? 0) : "Off"
     let speed = (perf["speed"]?.doubleValue ?? 0) * 100
-    let summary = String(format: "%.1f FPS · %.0f%% · GPU %@", perf["fps"]?.doubleValue ?? 0, speed, gpu)
+    let fps = perf["fps"]?.doubleValue ?? 0
+    let rate = fps > 0 ? String(format: "%.1f FPS", fps) : "— FPS"
+    let progress = speed > 0 ? String(format: "%.0f%%", speed) : "—"
+    let summary = rate + " · " + progress + " · GPU " + gpu
     let surface = String(format: "%.0f×%.0f @%.2f · Set %@", size.width, size.height, host.currentRenderSurfaceScale(), scale)
     let thermal: String
     switch ProcessInfo.processInfo.thermalState {

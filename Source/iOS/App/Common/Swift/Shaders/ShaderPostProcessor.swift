@@ -516,7 +516,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       let game = crop ?? source
       let rect = (activeFilter == nil ? picture : nil) ?? CGRect(x: 0, y: 0, width: game.width, height: game.height)
       let flip = UserDefaults.standard.bool(forKey: "shader_flip_vertical")
-      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb, flip: flip) {
+      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb,
+                      flip: flip, sample: diagnostics) {
         if diagnostics { record(bezel.renderSummary, crop: crop != nil) }
         return
       }

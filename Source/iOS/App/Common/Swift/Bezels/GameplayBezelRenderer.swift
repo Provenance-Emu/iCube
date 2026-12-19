@@ -87,14 +87,8 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   static let supportsRoomLight = MTLCreateSystemDefaultDevice() != nil && presetURL(TVBezelShader.ambientID) != nil
   static let supportsPlainRoomLight = MTLCreateSystemDefaultDevice() != nil && presetURL(plainRoomLightID) != nil
 
-  var renderSummary: String {
-    lock.withLock {
-      guard let tube, let loaded else { return "TV" }
-      let lit = loaded.scene.presetID == TVBezelShader.ambientID || loaded.scene.presetID == Self.plainRoomLightID
-      return "TV " + String(tube.width) + "×" + String(tube.height)
-        + (lit ? " · Light" : " · Unlit") + " #" + String(generation)
-    }
-  }
+  private var encodedSummary = "TV"
+  var renderSummary: String { lock.withLock { encodedSummary } }
 
   var isRequested: Bool { lock.withLock { request != nil && !dropped && !requestFailed } }
   var isReady: Bool { lock.withLock { loaded != nil } }
@@ -185,7 +179,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
 
   /// Runs on Dolphin's video thread. A requested but unavailable scene leaves the source frame intact.
   func render(game: MTLTexture, sourceRect: CGRect, target: MTLTexture, pictureFilter: FilterChain?,
-              commandBuffer: MTLCommandBuffer, flip: Bool) -> Bool {
+              commandBuffer: MTLCommandBuffer, flip: Bool, sample: Bool = false) -> Bool {
     lock.withLock {
       guard !dropped, let request, let (scene, chain, plain) = loaded else { return false }
       let size = CGSize(width: target.width, height: target.height)
@@ -252,6 +246,11 @@ final class GameplayBezelRenderer: @unchecked Sendable {
                          requireCompleteFrame: true) else { return false }
 
       picture = Self.projectPicture(gameRect, tubeSize: tubeSize, aperture: tubeInDrawable, drawableSize: size)
+      if sample {
+        let lit = scene.presetID == TVBezelShader.ambientID || scene.presetID == Self.plainRoomLightID
+        encodedSummary = "TV " + String(tube.width) + "×" + String(tube.height)
+          + (lit ? " · Light" : " · Unlit") + " #" + String(generation)
+      }
       pictureCommandBuffer = commandBuffer
       commandBuffer.addCompletedHandler { [weak self] buffer in
         guard let error = buffer.error else { return }
