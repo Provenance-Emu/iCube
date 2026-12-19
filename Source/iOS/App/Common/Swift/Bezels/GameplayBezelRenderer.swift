@@ -221,23 +221,23 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     lock.withLock {
       guard !dropped, let request, let (scene, chain, plain) = loaded else { return false }
       let size = CGSize(width: target.width, height: target.height)
-      var encoded = false
-      defer {
-        if encoded {
-          encodeFailures = 0
-        } else {
-          // One frame that could not be encoded is retried on the next: the scene stays loaded.
-          picture = nil
-          encodeFailures += 1
-          if encodeFailures >= Self.encodeFailureLimit { giveUpLocked(request) }
-        }
-      }
+      picture = nil
       // SwiftUI and the Metal layer can deliver a rotation on different frames.
       guard abs(size.width / size.height - request.surfaceAspect) < 0.02 else { return false }
       let viewport = CGRect(x: request.viewport.minX * size.width, y: request.viewport.minY * size.height,
                             width: request.viewport.width * size.width, height: request.viewport.height * size.height)
         .integral.intersection(CGRect(origin: .zero, size: size))
       guard !viewport.isEmpty else { return false }
+      var encoded = false
+      defer {
+        if encoded {
+          encodeFailures = 0
+        } else {
+          // One frame that could not be encoded is retried on the next: the scene stays loaded.
+          encodeFailures += 1
+          if encodeFailures >= Self.encodeFailureLimit { giveUpLocked(request) }
+        }
+      }
       let tubeInDrawable = CGRect(x: viewport.minX + scene.tubeRect.minX / scene.canvas.width * viewport.width,
                                   y: viewport.minY + scene.tubeRect.minY / scene.canvas.height * viewport.height,
                                   width: scene.tubeRect.width / scene.canvas.width * viewport.width,

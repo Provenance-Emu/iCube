@@ -2691,6 +2691,7 @@ static NSString* BaseLayerKeyName(const Config::Location& location)
     @"ui_frame_cap",
     @"ui_gfx_backend",
     @"fast_forward_speed_percent",
+    @"icube.fullSizeRoomLight",
   ];
   for (NSString* k in gameplayKeys)
   {
