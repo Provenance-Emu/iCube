@@ -87,6 +87,15 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   static let supportsRoomLight = MTLCreateSystemDefaultDevice() != nil && presetURL(TVBezelShader.ambientID) != nil
   static let supportsPlainRoomLight = MTLCreateSystemDefaultDevice() != nil && presetURL(plainRoomLightID) != nil
 
+  var renderSummary: String {
+    lock.withLock {
+      guard let tube, let loaded else { return "TV" }
+      let lit = loaded.scene.presetID == TVBezelShader.ambientID || loaded.scene.presetID == Self.plainRoomLightID
+      return "TV " + String(tube.width) + "×" + String(tube.height)
+        + (lit ? " · Light" : " · Unlit") + " #" + String(generation)
+    }
+  }
+
   var isRequested: Bool { lock.withLock { request != nil && !dropped && !requestFailed } }
   var isReady: Bool { lock.withLock { loaded != nil } }
   var pictureInViewport: CGRect? { lock.withLock { picture } }

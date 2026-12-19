@@ -1,0 +1,48 @@
+// Copyright 2026 iCube Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import SwiftUI
+
+/// Display-only. No preset names or frame samples enter telemetry or preferences.
+struct RenderHUD: View {
+  nonisolated static let key = "icube.renderDiagnostics"
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+      Text(verbatim: report())
+        .font(.caption2.monospaced())
+        .foregroundStyle(.primary)
+        .padding(.horizontal)
+        .background(.background)
+        .padding()
+        .accessibilityHidden(true)
+    }
+  }
+
+  nonisolated static func milliseconds(_ value: Double) -> String {
+    value.isFinite && value > 0 ? String(format: "%.2f ms", value) : "—"
+  }
+
+  private func report() -> String {
+    let perf = DOLPerfBridge.snapshot()
+    let settings = DOLPerfBridge.settingsSnapshot()
+    let host = EmulationCoordinator.shared()
+    let size = host.renderDrawableSize
+    let resolution = settings["efb_scale"] ?? "?"
+    let scale = resolution == "0" ? "Auto" : resolution + "×"
+    let gpu = Self.milliseconds(perf["gpuFrameMs"]?.doubleValue ?? 0)
+    let fx = settings["metalfx"] == "on" ? Self.milliseconds(perf["gpuUpscaleMs"]?.doubleValue ?? 0) : "Off"
+    let speed = (perf["speed"]?.doubleValue ?? 0) * 100
+    let summary = String(format: "%.1f FPS · %.0f%% · GPU %@", perf["fps"]?.doubleValue ?? 0, speed, gpu)
+    let surface = String(format: "%.0f×%.0f @%.2f · Set %@", size.width, size.height, host.currentRenderSurfaceScale(), scale)
+    let thermal: String
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: thermal = "Nominal"
+    case .fair: thermal = "Fair"
+    case .serious: thermal = "Serious"
+    case .critical: thermal = "Critical"
+    @unknown default: thermal = "—"
+    }
+    return [summary, surface, "MetalFX " + fx + " · " + thermal, DOLShaderPostProcessor.shared.sampleRenderSummary()].joined(separator: "\n")
+  }
+}

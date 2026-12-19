@@ -35,6 +35,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// (i.e. the backbuffer_scale the video backend uses). Accounts for the force-scale-1 preference,
 /// so it is NOT always UIScreen.scale. Use this to convert UIKit points to backbuffer pixels.
 - (CGFloat)currentRenderSurfaceScale;
+@property(nonatomic, readonly) CGSize renderDrawableSize;
 
 /// UIScreen hosting the Metal render surface (external display when connected, else main).
 - (UIScreen*)activeRenderScreen;

@@ -409,6 +409,7 @@ struct EmulationScreen: View {
   @State private var adaptiveClockQuick: Bool = false
   @State private var viSkipModeQuick: Int = 2 // TriState: 0=Off, 1=On, 2=Auto
   @State private var showGraphsQuick: Bool = false
+  @AppStorage(RenderHUD.key) private var renderDiagnostics = false
   @State private var overlayStatsQuick: Bool = false
   @State private var stateCopied: Bool = false
   // Resolver step #3 badge: set while an auto controller (adaptive clock, on
@@ -902,6 +903,9 @@ struct EmulationScreen: View {
       #else
       iosScreen
       #endif
+    }
+    .overlay(alignment: .topTrailing) {
+      if renderDiagnostics { RenderHUD().allowsHitTesting(false) }
     }
     .overlay { BootStallOverlay(hidden: bootStallOverlayHidden, onQuit: quitStalledBoot) }
     .onReceive(performanceControls.$state) { syncPerformanceMirrors($0) }
@@ -2618,6 +2622,7 @@ struct EmulationScreen: View {
                     isOn: Binding(get: { showVBlankQuick }, set: { v in performanceControls.apply(.hudStatistic(.vblank, v)) }))
       hudToggleCell("Perf Graph", systemImage: "chart.xyaxis.line",
                     isOn: Binding(get: { showGraphsQuick }, set: { v in performanceControls.apply(.hudStatistic(.graphs, v)) }))
+      hudToggleCell(L("Render Diagnostics"), systemImage: "display", isOn: $renderDiagnostics)
       // Dolphin's deep engine HUD (GFX_OVERLAY_STATS / g_ActiveConfig.bOverlayStats).
       hudToggleCell("Overlay Stats", systemImage: "list.bullet.rectangle",
                     isOn: Binding(get: { overlayStatsQuick }, set: { v in performanceControls.apply(.hudStatistic(.overlayStats, v)) }))
