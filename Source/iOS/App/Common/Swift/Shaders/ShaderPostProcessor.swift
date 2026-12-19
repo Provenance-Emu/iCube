@@ -244,13 +244,28 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   private func ensurePresetLoaded() {
     guard let filter else { return }
-    guard let p = hostRequest else {
+    let enabled = UserDefaults.standard.bool(forKey: "shader_enabled")
+    // print("[Shaders] Swift: ensurePresetLoaded enabled=\(enabled)")
+    guard enabled else {
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
+      // print("[Shaders] Swift: disabled -> clearing")
       return
     }
-    if p == cachedPresetPath, filter.hasShader { return }
+    let p = ShaderQuickApply.currentPath ?? ""
+    // print("[Shaders] Swift: preset path='\(p)'")
+    guard !p.isEmpty, failedHostPath != p else {
+      filter.hasShader = false
+      library = nil
+      cachedPresetPath = nil
+      // print("[Shaders] Swift: no preset path set")
+      return
+    }
+    // Reload if path changed OR we currently have no shader loaded
+    if p == cachedPresetPath, filter.hasShader {
+      return
+    }
     // The video thread must not retry file I/O or pipeline creation on every frame.
     // A different selection, reload or device change permits another attempt.
     defer { failedHostPath = filter.hasShader ? nil : p }
