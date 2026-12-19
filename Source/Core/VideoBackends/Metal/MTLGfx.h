@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <Metal/Metal.h>
 #include <QuartzCore/QuartzCore.h>
 
@@ -18,7 +20,10 @@ class Texture;
 
 // iCube: adds a completed command buffer's GPU time to the per-frame totals Gfx reports to
 // PerformanceMetrics::SetGPUFrameTimes. upscale marks the MetalFX share. Any thread.
-void AddGPUTime(id<MTLCommandBuffer> buffer, bool upscale);
+struct GPUTimeWindow;
+std::shared_ptr<GPUTimeWindow> CurrentGPUTimeWindow();
+void AddGPUTime(const std::shared_ptr<GPUTimeWindow>& window, id<MTLCommandBuffer> buffer,
+                bool upscale);
 
 class Gfx final : public ::AbstractGfx
 {

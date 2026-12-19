@@ -51,12 +51,18 @@ static DOLShaderPostProcessor* GetPostProcessor()
   return nil;
 }
 
+// Each completion owns its original window, even if the next game has already started.
+struct Metal::GPUTimeWindow
+{
+  std::atomic<u64> gpu_ns{0};
+  std::atomic<u64> upscale_ns{0};
+};
+
 namespace
 {
 // Presents per reported GPU-time average.
 constexpr u32 GPU_TIME_WINDOW = 120;
-std::atomic<u64> s_gpu_ns{0};
-std::atomic<u64> s_upscale_ns{0};
+std::shared_ptr<Metal::GPUTimeWindow> s_window = std::make_shared<Metal::GPUTimeWindow>();
 u32 s_gpu_time_presents = 0;  // Presenting thread only.
 
 void ReportGPUTimes()
@@ -64,8 +70,8 @@ void ReportGPUTimes()
   if (++s_gpu_time_presents < GPU_TIME_WINDOW)
     return;
   s_gpu_time_presents = 0;
-  const double frame_ms = static_cast<double>(s_gpu_ns.exchange(0)) / 1e6 / GPU_TIME_WINDOW;
-  const double upscale_ms = static_cast<double>(s_upscale_ns.exchange(0)) / 1e6 / GPU_TIME_WINDOW;
+  const double frame_ms = static_cast<double>(s_window->gpu_ns.exchange(0)) / 1e6 / GPU_TIME_WINDOW;
+  const double upscale_ms = static_cast<double>(s_window->upscale_ns.exchange(0)) / 1e6 / GPU_TIME_WINDOW;
   Core::System::GetInstance().GetPerfMetrics().SetGPUFrameTimes(frame_ms, upscale_ms);
 }
 }  // namespace
@@ -73,8 +79,7 @@ void ReportGPUTimes()
 Metal::Gfx::Gfx(MRCOwned<CAMetalLayer*> layer) : m_layer(std::move(layer))
 {
   // A new game must not inherit a partial timing window or the last game's GPU load.
-  s_gpu_ns.store(0);
-  s_upscale_ns.store(0);
+  s_window = std::make_shared<GPUTimeWindow>();
   s_gpu_time_presents = 0;
   Core::System::GetInstance().GetPerfMetrics().SetGPUFrameTimes(0, 0);
   UpdateActiveConfig();
@@ -88,15 +93,21 @@ Metal::Gfx::Gfx(MRCOwned<CAMetalLayer*> layer) : m_layer(std::move(layer))
 
 Metal::Gfx::~Gfx() = default;
 
-void Metal::AddGPUTime(id<MTLCommandBuffer> buffer, bool upscale)
+std::shared_ptr<Metal::GPUTimeWindow> Metal::CurrentGPUTimeWindow()
+{
+  return s_window;
+}
+
+void Metal::AddGPUTime(const std::shared_ptr<GPUTimeWindow>& window, id<MTLCommandBuffer> buffer,
+                       bool upscale)
 {
   const double seconds = [buffer GPUEndTime] - [buffer GPUStartTime];
   if (!(seconds > 0))
     return;
   const u64 ns = static_cast<u64>(seconds * 1e9);
-  s_gpu_ns.fetch_add(ns, std::memory_order_relaxed);
+  window->gpu_ns.fetch_add(ns, std::memory_order_relaxed);
   if (upscale)
-    s_upscale_ns.fetch_add(ns, std::memory_order_relaxed);
+    window->upscale_ns.fetch_add(ns, std::memory_order_relaxed);
 }
 
 bool Metal::Gfx::IsHeadless() const

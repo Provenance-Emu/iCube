@@ -181,7 +181,13 @@ void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
                        u32 native_frame_height, u64 ticks, TimePoint presentation_time)
 {
   // Consume the request with the duplicate-frame decision. A later request survives this present.
-  const bool picture_refresh = IsICubeAutoResolution() && s_icube_picture_changed.TestAndClear();
+  const bool picture_refresh = s_icube_picture_changed.TestAndClear();
+  if (picture_refresh || m_last_xfb_width != fb_width || m_last_xfb_height != fb_height ||
+      m_icube_native_xfb_height != native_frame_height)
+  {
+    m_icube_bezel_picture_width = 0;
+    m_icube_bezel_picture_height = 0;
+  }
   // Under GPU pressure leave duplicate skipping enabled on most fields while awaiting a drawable.
   constexpr u64 picture_retry_interval = 8;
   const bool retry_picture =
@@ -1065,7 +1071,7 @@ void Presenter::Present(PresentInfo* present_info)
   if (USE_ICUBE_AUTO_RESOLUTION)
   {
     m_icube_drawable_height = 0;
-    if (m_surface_resized.IsSet() || m_surface_changed.IsSet())
+    if (m_surface_resized.IsSet() || m_surface_changed.IsSet() || s_icube_picture_changed.IsSet())
     {
       m_icube_bezel_picture_width = 0;
       m_icube_bezel_picture_height = 0;
@@ -1237,6 +1243,15 @@ void Presenter::DoState(PointerWrap& p)
   p.Do(m_last_xfb_stride);
   p.Do(m_last_xfb_height);
 
+  if (p.IsReadMode())
+  {
+    m_scale_transition = {};
+    m_icube_native_xfb_height = 0;
+    m_icube_bezel_picture_width = 0;
+    m_icube_bezel_picture_height = 0;
+    m_icube_retry_picture_measurement = false;
+  }
+
   // If we're loading and there is a last XFB, re-display it.
   if (p.IsReadMode() && m_last_xfb_stride != 0)
   {
@@ -1250,8 +1265,6 @@ void Presenter::DoState(PointerWrap& p)
 
     // The save state stores the texture height but does not record whether it was a field.
     // Keep the current scale until the next live swap supplies fresh native geometry.
-    m_scale_transition = {};
-    m_icube_native_xfb_height = 0;
     ImmediateSwap(m_last_xfb_addr, m_last_xfb_width, m_last_xfb_stride, m_last_xfb_height, true);
   }
 }
