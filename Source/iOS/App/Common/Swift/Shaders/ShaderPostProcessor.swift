@@ -60,12 +60,26 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if changed { TVEmulationBridge.redrawPausedFrame() }
   }
 
+  private var failedHostPath: String?
+
+  static func hostRequest(enabled: Bool, path: String?, failed: String?) -> String? {
+    guard enabled, let path, !path.isEmpty, path != failed else { return nil }
+    return path
+  }
+
+  private var hostRequest: String? {
+    let defaults = UserDefaults.standard
+    return Self.hostRequest(enabled: defaults.bool(forKey: "shader_enabled"),
+                            path: defaults.string(forKey: "shader_preset_path"),
+                            failed: needsReload ? nil : failedHostPath)
+  }
+
   @objc var wantsPostProcessing: Bool {
     stateLock.withLock {
-      guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
+      guard let bezelRenderer else { return hostRequest != nil }
       if bezelRenderer.isReady { return true }
       switch bezelPictureShader {
-      case .host: return UserDefaults.standard.bool(forKey: "shader_enabled")
+      case .host: return hostRequest != nil
       case .off: return false
       case .builtIn: return loadedBezelPictureShader != bezelPictureShader || bezelPictureFilter != nil
       }
@@ -141,6 +155,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   /// `configureWithDevice` for a caller that already holds `stateLock`.
   private func configureLocked(_ device: MTLDevice) {
     if self.device?.registryID != device.registryID {
+      failedHostPath = nil
       self.device = device
       do {
         filter = try FilterChain(iCubeDevice: device)
@@ -229,28 +244,16 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   private func ensurePresetLoaded() {
     guard let filter else { return }
-    let enabled = UserDefaults.standard.bool(forKey: "shader_enabled")
-    // print("[Shaders] Swift: ensurePresetLoaded enabled=\(enabled)")
-    guard enabled else {
+    guard let p = hostRequest else {
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
-      // print("[Shaders] Swift: disabled -> clearing")
       return
     }
-    let p = UserDefaults.standard.string(forKey: "shader_preset_path") ?? ""
-    // print("[Shaders] Swift: preset path='\(p)'")
-    guard !p.isEmpty else {
-      filter.hasShader = false
-      library = nil
-      cachedPresetPath = nil
-      // print("[Shaders] Swift: no preset path set")
-      return
-    }
-    // Reload if path changed OR we currently have no shader loaded
-    if p == cachedPresetPath, filter.hasShader {
-      return
-    }
+    if p == cachedPresetPath, filter.hasShader { return }
+    // The video thread must not retry file I/O or pipeline creation on every frame.
+    // A different selection, reload or device change permits another attempt.
+    defer { failedHostPath = filter.hasShader ? nil : p }
     guard let url = resolvePresetURL(from: p) else {
       filter.hasShader = false
       library = nil
@@ -258,7 +261,6 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       report(String(format: L("Shader preset not found: %@"), p))
       return
     }
-    _ = FileManager.default.fileExists(atPath: url.path)
     // print("[Shaders] Swift: preset exists checked")
     do {
       let data = try Data(contentsOf: url)
@@ -353,6 +355,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     switch shader {
     case .host:
       if needsReload {
+        failedHostPath = nil
         library = nil
         cachedPresetPath = nil
         filter?.hasShader = false

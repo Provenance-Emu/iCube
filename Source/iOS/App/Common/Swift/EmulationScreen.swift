@@ -322,7 +322,12 @@ struct EmulationScreen: View {
   @State private var bezelStretchesPicture = false
 
   @Environment(\.displayScale) private var displayScale
-  @AppStorage("shader_enabled") private var bezelHasPictureFilter = false
+  @ObservedObject private var shaderProcessor = DOLShaderPostProcessor.shared
+  @AppStorage("shader_enabled") private var hostShaderEnabled = false
+  @AppStorage("shader_preset_path") private var selectedHostPath = ""
+  private var bezelHasPictureFilter: Bool {
+    hostShaderEnabled && !selectedHostPath.isEmpty && shaderProcessor.activePresetPath == selectedHostPath
+  }
   @AppStorage(ICubeBezels.screenEffectKey) private var bezelScreenEffect = ICubeBezels.ScreenEffect.automatic
   @AppStorage(ICubeBezels.seatKey) private var bezelSeat = TVBezelSeat.back.rawValue
 
@@ -437,7 +442,6 @@ struct EmulationScreen: View {
   /// The pad being edited: the one on screen when editing began.
   @State private var layoutEditPadKind: TouchOverlayPadKind = .gameCube
 
-  @ObservedObject private var shaderProcessor = DOLShaderPostProcessor.shared
   /// The picture is on an external display, where no TV is drawn around it.
   @State private var renderHostOnExternalDisplay = false
   private static let topRevealStripHeight: CGFloat = 80
