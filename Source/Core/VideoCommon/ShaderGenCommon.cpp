@@ -19,7 +19,11 @@ ShaderHostConfig ShaderHostConfig::GetCurrent()
   bits.stereo = g_ActiveConfig.stereo_mode != StereoMode::Off;
   bits.wireframe = g_ActiveConfig.bWireFrame;
   bits.per_pixel_lighting = g_ActiveConfig.bEnablePixelLighting;
-  bits.vertex_rounding = g_ActiveConfig.UseVertexRounding();
+  // Metal compiles support for both scales. Uniforms select the active behavior so changing
+  // only the EFB scale never invalidates all the GX pipelines.
+  const bool metal = g_backend_info.api_type == APIType::Metal;
+  bits.vertex_rounding =
+      metal ? g_ActiveConfig.bVertexRounding : g_ActiveConfig.UseVertexRounding();
   bits.fast_depth_calc = g_ActiveConfig.bFastDepthCalc;
   bits.bounding_box = g_ActiveConfig.bBBoxEnable;
   bits.backend_dual_source_blend = g_backend_info.bSupportsDualSourceBlend;
@@ -40,7 +44,8 @@ ShaderHostConfig ShaderHostConfig::GetCurrent()
   bits.enable_validation_layer = g_ActiveConfig.bEnableValidationLayer;
   bits.manual_texture_sampling = !g_ActiveConfig.bFastTextureSampling;
   bits.manual_texture_sampling_custom_texture_sizes =
-      g_ActiveConfig.ManualTextureSamplingWithCustomTextureSizes();
+      g_ActiveConfig.ManualTextureSamplingWithCustomTextureSizes() ||
+      (metal && !g_ActiveConfig.bFastTextureSampling && g_ActiveConfig.bCopyEFBScaled);
   bits.backend_sampler_lod_bias = g_backend_info.bSupportsLodBiasInSampler;
   bits.backend_dynamic_vertex_loader = g_backend_info.bSupportsDynamicVertexLoader;
   bits.backend_vs_point_line_expand = g_ActiveConfig.UseVSForLinePointExpand();

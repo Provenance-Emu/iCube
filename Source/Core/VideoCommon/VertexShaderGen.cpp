@@ -850,6 +850,8 @@ ShaderCode GenerateVertexShaderCode(APIType api_type, const ShaderHostConfig& ho
     // we need to correct this by converting our
     // clip-space position into the Wii's screen-space
     // acquire the right pixel and then convert it back
+    if (api_type == APIType::Metal)
+      out.Write("if (use_vertex_rounding != 0u)\n");
     out.Write("if (o.pos.w == 1.0f)\n"
               "{{\n"
 

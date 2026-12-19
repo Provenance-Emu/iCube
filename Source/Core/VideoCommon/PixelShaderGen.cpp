@@ -382,6 +382,7 @@ void WritePixelShaderCommonHeader(ShaderCode& out, APIType api_type,
             "\tbool  logic_op_enable;\n"
             "\tuint  logic_op_mode;\n"
             "\tuint  time_ms;\n"
+            "\tuint  use_custom_texture_sizes;\n"
             "}};\n\n");
   out.Write("#define bpmem_combiners(i) (bpmem_pack1[(i)].xy)\n"
             "#define bpmem_tevind(i) (bpmem_pack1[(i)].z)\n"
@@ -487,7 +488,30 @@ int4 readTextureLinear(in sampler2DArray tex, uint2 uv1, uint2 uv2, int layer, i
 }}
 )");
 
-    if (host_config.manual_texture_sampling_custom_texture_sizes)
+    const bool custom_sizes = host_config.manual_texture_sampling_custom_texture_sizes;
+    const bool dynamic_sizes = custom_sizes && api_type == APIType::Metal;
+    if (!custom_sizes || dynamic_sizes)
+    {
+      out.Write(R"(
+uint {}(int coord, uint wrap, int size) {{
+  switch (wrap) {{
+    case {:s}:
+    default: // confirmed that clamp is used for invalid (3) via hardware test
+      return uint(clamp(coord, 0, size - 1));
+    case {:s}:
+      return uint(coord & (size - 1));
+    case {:s}:
+      if ((coord & size) != 0) {{
+        coord = ~coord;
+      }}
+      return uint(coord & (size - 1));
+  }}
+}}
+)",
+                dynamic_sizes ? "WrapNativeCoord" : "WrapCoord", WrapMode::Clamp, WrapMode::Repeat,
+                WrapMode::Mirror);
+    }
+    if (custom_sizes)
     {
       // This is slower, and doesn't result in the same odd behavior that happens on console when
       // wrapping with non-power-of-2 sizes, but it's fine for custom textures to have non-console
@@ -506,6 +530,11 @@ int SafeModulo(int dividend, int divisor) {{
 }}
 
 uint WrapCoord(int coord, uint wrap, int size) {{
+)");
+      if (dynamic_sizes)
+        out.Write(
+            "  if (use_custom_texture_sizes == 0u) return WrapNativeCoord(coord, wrap, size);\n");
+      out.Write(R"(
   switch (wrap) {{
     case {:s}:
     default: // confirmed that clamp is used for invalid (3) via hardware test
@@ -517,26 +546,6 @@ uint WrapCoord(int coord, uint wrap, int size) {{
         coord = ~coord;
       }}
       return uint(SafeModulo(coord, size));  // coord % size
-  }}
-}}
-)",
-                WrapMode::Clamp, WrapMode::Repeat, WrapMode::Mirror);
-    }
-    else
-    {
-      out.Write(R"(
-uint WrapCoord(int coord, uint wrap, int size) {{
-  switch (wrap) {{
-    case {:s}:
-    default: // confirmed that clamp is used for invalid (3) via hardware test
-      return uint(clamp(coord, 0, size - 1));
-    case {:s}:
-      return uint(coord & (size - 1));
-    case {:s}:
-      if ((coord & size) != 0) {{
-        coord = ~coord;
-      }}
-      return uint(coord & (size - 1));
   }}
 }}
 )",
@@ -595,17 +604,22 @@ uint WrapCoord(int coord, uint wrap, int size) {{
               BitfieldExtract<&SamplerState::TM1::min_lod>("texmode1"),
               BitfieldExtract<&SamplerState::TM1::max_lod>("texmode1"));
 
+    out.Write(R"(
+  int size_s = )" I_TEXDIMS R"([texmap].x;
+  int size_t = )" I_TEXDIMS R"([texmap].y;
+)");
     if (host_config.manual_texture_sampling_custom_texture_sizes)
     {
-      out.Write(R"(
-  int native_size_s = )" I_TEXDIMS R"([texmap].x;
-  int native_size_t = )" I_TEXDIMS R"([texmap].y;
-)");
+      if (api_type == APIType::Metal)
+        out.Write("  if (use_custom_texture_sizes != 0u)\n");
+      out.Write("  {{\n");
 
       out.Write(R"(
   int3 size = textureSize(tex, 0);
-  int size_s = size.x;
-  int size_t = size.y;
+  int native_size_s = size_s;
+  int native_size_t = size_t;
+  size_s = size.x;
+  size_t = size.y;
   int num_layers = size.z;
 )");
       if (g_backend_info.bSupportsTextureQueryLevels)
@@ -627,13 +641,7 @@ uint WrapCoord(int coord, uint wrap, int size) {{
   uv.y = (uv.y * size_t) / native_size_t;
   // Clamp layer as well (texture() automatically clamps, but texelFetch() doesn't)
   layer = clamp(layer, 0, num_layers - 1);
-)");
-    }
-    else
-    {
-      out.Write(R"(
-  int size_s = )" I_TEXDIMS R"([texmap].x;
-  int size_t = )" I_TEXDIMS R"([texmap].y;
+  }}
 )");
     }
 

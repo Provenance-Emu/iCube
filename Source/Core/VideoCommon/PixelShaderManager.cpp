@@ -83,6 +83,13 @@ void PixelShaderManager::Dirty()
 
 void PixelShaderManager::SetConstants()
 {
+  const bool custom_sizes = g_ActiveConfig.ManualTextureSamplingWithCustomTextureSizes();
+  if (constants.use_custom_texture_sizes != custom_sizes)
+  {
+    constants.use_custom_texture_sizes = custom_sizes;
+    dirty = true;
+  }
+
   if (m_fog_range_adjusted_changed)
   {
     // set by two components, so keep changed flag here

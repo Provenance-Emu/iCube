@@ -334,7 +334,10 @@ void VertexShaderManager::SetConstants(std::span<const std::string> textures,
     dirty = true;
   }
 
-  if (xf_state_manager.DidViewportChange())
+  // A scale switch can leave the emulated viewport untouched. Refresh its pixel-center
+  // correction alongside the shader flag, including after loading an older save state.
+  const bool bUseVertexRounding = g_ActiveConfig.UseVertexRounding();
+  if (xf_state_manager.DidViewportChange() || constants.use_vertex_rounding != bUseVertexRounding)
   {
     xf_state_manager.ResetViewportChange();
 
@@ -344,7 +347,7 @@ void VertexShaderManager::SetConstants(std::span<const std::string> textures,
     // NOTE: If we ever emulate antialiasing, the sample locations set by
     // BP registers 0x01-0x04 need to be considered here.
     const float pixel_center_correction = 7.0f / 12.0f - 0.5f;
-    const bool bUseVertexRounding = g_ActiveConfig.UseVertexRounding();
+    constants.use_vertex_rounding = bUseVertexRounding;
     const float viewport_width = bUseVertexRounding ?
                                      (2.f * xfmem.viewport.wd) :
                                      g_framebuffer_manager->EFBToScaledXf(2.f * xfmem.viewport.wd);
