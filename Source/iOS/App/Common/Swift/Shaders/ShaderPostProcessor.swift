@@ -82,6 +82,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   private var needsReload: Bool = false {
     didSet { if needsReload { copyFailed = false } }
   }
+
   /// `library`, `cachedPresetPath` and `needsReload` are written by the video thread in
   /// `renderSource` and read or flagged from the main thread by the pickers. Two threads
   /// assigning `library` at once released the old container twice (ICUBE-GV, ICUBE-N7).
