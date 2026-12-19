@@ -7,10 +7,12 @@ import SwiftUI
 struct RenderHUD: View {
   nonisolated static let key = "icube.renderDiagnostics"
 
+  @Environment(\.icube) private var icube
+
   var body: some View {
     TimelineView(.periodic(from: .now, by: 0.5)) { _ in
       Text(verbatim: report())
-        .font(.caption2.monospaced())
+        .font(icube.font(.tag))
         .foregroundStyle(.primary)
         .padding(.horizontal)
         .background(.background)
