@@ -142,6 +142,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   private func configureLocked(_ device: MTLDevice) {
     if self.device?.registryID != device.registryID {
       self.device = device
+      fallbackCompositor = nil
       do {
         filter = try FilterChain(iCubeDevice: device)
       } catch {
@@ -383,12 +384,21 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
   }
 
+  // The host layer uses framebufferOnly. A drawable may be a render target but
+  // cannot be a blit destination. Keep a fallback pipeline across frames.
+  private var fallbackCompositor: MetalPictureCompositor?
+
   private func copyFrame(_ source: MTLTexture, to target: MTLTexture, commandBuffer: MTLCommandBuffer) {
-    guard let blit = commandBuffer.makeBlitCommandEncoder() else { return }
-    blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-              sourceSize: MTLSize(width: source.width, height: source.height, depth: 1),
-              to: target, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
-    blit.endEncoding()
+    if fallbackCompositor?.pixelFormat != target.pixelFormat {
+      fallbackCompositor = try? MetalPictureCompositor(device: target.device, pixelFormat: target.pixelFormat)
+    }
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = target
+    pass.colorAttachments[0].loadAction = .dontCare
+    pass.colorAttachments[0].storeAction = .store
+    let bounds = CGRect(x: 0, y: 0, width: target.width, height: target.height)
+    fallbackCompositor?.render(source, sourceRect: bounds, destination: bounds, commandBuffer: commandBuffer,
+                               renderPassDescriptor: pass)
   }
 
   @objc func renderSource(_ source: MTLTexture, commandBuffer cb: MTLCommandBuffer, drawable: CAMetalDrawable) {
@@ -476,17 +486,15 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     #else
     let preCopyDebugDisabled = false
     #endif
-    if preCopyEnabled, !preCopyDebugDisabled {
-      let preMarker = cb.makeBlitCommandEncoder()
-      preMarker?.label = "PostProcess preCopy"
-      preMarker?.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: .init(x: 0, y: 0, z: 0), sourceSize: .init(width: source.width, height: source.height, depth: 1), to: dst, destinationSlice: 0, destinationLevel: 0, destinationOrigin: .init(x: 0, y: 0, z: 0))
-      preMarker?.endEncoding()
-    }
+    // A cropped frame already draws this background to preserve the OSD. Draw it
+    // at most once, inside the final render pass, never before a clear/discard.
+    let drawBackground = ShaderPictureGeometry.needsBackground(cropped: cropped, compatibility: preCopyEnabled,
+                                                               debugDisabled: preCopyDebugDisabled)
 
     #if DEBUG
     // Debug bypass: show the source without applying the compiled shader
     if UserDefaults.standard.bool(forKey: "shader_bypass") {
-      // print("[Shaders] Swift: bypass enabled -> showing source only")
+      copyFrame(source, to: dst, commandBuffer: cb)
       return
     }
 
@@ -529,7 +537,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     let flip = (UserDefaults.standard.object(forKey: "shader_flip_vertical") as? Bool) ?? false
     // The core draws its messages and counters into the frame before the filters run; some sit in the bars.
     filter.render(sourceTexture: filterSource, commandBuffer: cb, renderPassDescriptor: rpd, flipVertically: flip,
-                  background: cropped ? source : nil)
+                  background: drawBackground ? source : nil)
   }
 
   /// Copies `rect` of `source` into a texture of its own, which the filter chain takes as the whole picture.
