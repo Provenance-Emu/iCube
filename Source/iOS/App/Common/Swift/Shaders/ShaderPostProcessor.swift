@@ -10,7 +10,52 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   @objc static let shared = DOLShaderPostProcessor()
   override private init() {
     super.init()
+    NotificationCenter.default.addObserver(self, selector: #selector(resetRenderStats(_:)),
+                                           name: Notification.Name("DOLEmulationWillStartNotification"), object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(_shaderSettingsChanged(_:)), name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
+  }
+
+  private var sampleRequested = false
+  private var diagnostics = false
+  private var lastRoute = "—"
+  private var coreOutput = ""
+  private var lastScale: UInt?
+  private var scaleChanges = 0
+  private var hostLoads = 0
+  private var hostErrors = 0
+
+  @objc private func resetRenderStats(_ note: Notification) {
+    stateLock.withLock {
+      lastRoute = "—"
+      coreOutput = ""
+      lastScale = nil
+      scaleChanges = 0
+      hostLoads = 0
+      hostErrors = 0
+    }
+  }
+
+  // Optional callback from newer cores. Sample on the video thread, never from SwiftUI.
+  @objc(recordEFBScale:picture:)
+  func recordEFBScale(_ scale: UInt, picture: CGSize) {
+    stateLock.withLock {
+      if let lastScale, lastScale != scale { scaleChanges += 1 }
+      lastScale = scale
+      guard coreSampleRequested else { return }
+      coreSampleRequested = false
+      coreOutput = String(format: "EFB %lu× · %.0f×%.0f px · Δ%ld\n", scale, picture.width, picture.height, scaleChanges)
+    }
+  }
+
+  private var coreSampleRequested = false
+
+  func sampleRenderSummary() -> String {
+    // A preset may still be compiling under this lock. Never hold up the HUD or controls.
+    guard stateLock.try() else { return "…" }
+    defer { stateLock.unlock() }
+    sampleRequested = true
+    coreSampleRequested = true
+    return coreOutput + lastRoute + " · loads " + String(hostLoads) + " / errors " + String(hostErrors)
   }
 
   private var device: MTLDevice?
@@ -61,6 +106,17 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   }
 
   @objc var wantsPostProcessing: Bool {
+    let requested = requestsProcessing
+    stateLock.withLock {
+      diagnostics = sampleRequested
+      sampleRequested = false
+      // A failed offscreen allocation presents directly without calling renderSource.
+      if diagnostics { lastRoute = "Direct" }
+    }
+    return requested
+  }
+
+  private var requestsProcessing: Bool {
     stateLock.withLock {
       guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
       if bezelRenderer.isReady { return true }
@@ -242,6 +298,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
+      hostErrors += 1
       report(String(format: L("Shader preset not found: %@"), p))
       return
     }
@@ -255,6 +312,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       try filter.setCompiledShader(container)
       filter.hasShader = true
       cachedPresetPath = p
+      hostLoads += 1
       // Restore persisted parameter values for this preset
       restorePersistedParameters(forPresetPath: p)
       clearError()
@@ -273,6 +331,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       try filter.setCompiledShader(container)
       filter.hasShader = true
       cachedPresetPath = p
+      hostLoads += 1
       // Restore persisted parameter values for this preset
       restorePersistedParameters(forPresetPath: p)
       clearError()
@@ -285,6 +344,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       filter.hasShader = false
       library = nil
       cachedPresetPath = nil
+      hostErrors += 1
       report(String(format: L("Couldn't load shader %@: %@"),
                     URL(fileURLWithPath: p).deletingPathExtension().lastPathComponent, "\(error)"))
     }
@@ -387,6 +447,17 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     guard let device else { return }
     let bezelRequested = bezel?.isRequested == true
+    func record(_ route: String, crop: Bool = false) {
+      guard diagnostics else { return }
+      stateLock.withLock {
+        let label: String
+        if activeFilter == nil || route == "Copy" { label = "—" }
+        else if activeFilter === bezelPictureFilter { label = "Built-in" }
+        else { label = cachedPresetPath.map { ShaderQuickApply.displayName(forPath: $0) } ?? "—" }
+        let passes = activeFilter === filter && activeFilter != nil ? " · " + String(library?.shader.passes.count ?? 0) + "p" : ""
+        lastRoute = route + (crop ? " · crop" : "") + "\n" + String(label.prefix(30)) + passes
+      }
+    }
     let dst = drawable.texture
     let srcSize = CGSize(width: source.width, height: source.height)
     let dstSize = CGSize(width: dst.width, height: dst.height)
@@ -432,12 +503,15 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       let game = crop ?? source
       let rect = (activeFilter == nil ? picture : nil) ?? CGRect(x: 0, y: 0, width: game.width, height: game.height)
       let flip = UserDefaults.standard.bool(forKey: "shader_flip_vertical")
-      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb, flip: flip) {
+      if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb,
+                      flip: flip, sample: diagnostics) {
+        if diagnostics { record(bezel.renderSummary, crop: crop != nil) }
         return
       }
     }
 
     guard let filter = activeFilter, !bezelRequested else {
+      record("Copy")
       copyFrame(source, to: dst, commandBuffer: cb)
       return
     }
@@ -515,8 +589,13 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     /// Default to no vertical flip to match OpenEmu orientation assumptions
     let flip = (UserDefaults.standard.object(forKey: "shader_flip_vertical") as? Bool) ?? false
     // The core draws its messages and counters into the frame before the filters run; some sit in the bars.
-    filter.render(sourceTexture: filterSource, commandBuffer: cb, renderPassDescriptor: rpd, flipVertically: flip,
-                  background: cropped ? source : nil)
+    let rendered = filter.render(sourceTexture: filterSource, commandBuffer: cb, renderPassDescriptor: rpd,
+                                 flipVertically: flip, background: cropped ? source : nil)
+    if rendered {
+      record(preCopyEnabled && !preCopyDebugDisabled ? "Filter + compat" : "Filter", crop: cropped)
+    } else {
+      record("Filter failed", crop: cropped)
+    }
   }
 
   /// Copies `rect` of `source` into a texture of its own, which the filter chain takes as the whole picture.

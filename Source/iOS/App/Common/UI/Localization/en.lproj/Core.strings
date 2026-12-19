@@ -4279,6 +4279,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Outputs in HDR on capable displays. Most games are SDR, so the effect is subtle; harmless to leave off." = "Outputs in HDR on capable displays. Most games are SDR, so the effect is subtle; harmless to leave off.";
 "Outputs the XFB earlier in the pipeline.\n\nReduces display latency, but may cause jitter or timing issues in VI-sensitive titles.\n\niOS note: latency/pacing tweak; negligible framerate effect. Default ON.\n\nIf unsure, leave this enabled." = "Outputs the XFB earlier in the pipeline.\n\nReduces display latency, but may cause jitter or timing issues in VI-sensitive titles.\n\niOS note: latency/pacing tweak; negligible framerate effect. Default ON.\n\nIf unsure, leave this enabled.";
 "Outputs the frame earlier in the pipeline for lower latency. Recommended on; turn off if a game shows glitches." = "Outputs the frame earlier in the pipeline for lower latency. Recommended on; turn off if a game shows glitches.";
+"Shows GPU time, resolution, shader and bezel details during gameplay." = "Shows GPU time, resolution, shader and bezel details during gameplay.";
+"Render Diagnostics" = "Render Diagnostics";
 "Overlay Stats" = "Overlay Stats";
 "Override Region Mismatch" = "Override Region Mismatch";
 "Override VBI Frequency" = "Override VBI Frequency";

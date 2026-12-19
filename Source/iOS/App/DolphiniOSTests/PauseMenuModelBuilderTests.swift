@@ -163,15 +163,16 @@ final class PauseMenuModelBuilderTests: XCTestCase {
     XCTAssertEqual(calls, ["close", "touch"])
   }
 
-  func test_perfHUDSubmenuHasSixIndependentLiveToggles() {
+  func test_perfHUDSubmenuHasSevenIndependentLiveToggles() {
     var flags = PerfHUDToggle.Flags()
     var writes = 0
     let model = PauseMenuModelBuilder.perfHUDModel(read: { flags }, write: { stat, on in
       flags[keyPath: stat.keyPath] = on
       writes += 1
     })
-    XCTAssertEqual(model.allItems.count, 6)
+    XCTAssertEqual(model.allItems.count, 7)
     XCTAssertEqual(model.focusRequest, "hud-fps")
+    XCTAssertNotNil(model.item(id: "hud-rendering"))
     for item in model.allItems {
       guard case .toggle(let binding) = item.role else { return XCTFail("HUD choice must be a toggle") }
       XCTAssertFalse(binding.wrappedValue)

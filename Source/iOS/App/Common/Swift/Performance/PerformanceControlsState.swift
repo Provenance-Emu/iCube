@@ -29,7 +29,7 @@ enum PerformanceVISkipMode: Int, CaseIterable {
 }
 
 enum PerformanceHUDStatistic: String, CaseIterable {
-  case fps, vps, speed, vblank, graphs, overlayStats
+  case fps, vps, speed, vblank, graphs, rendering, overlayStats
 
   var title: String {
     switch self {
@@ -38,6 +38,7 @@ enum PerformanceHUDStatistic: String, CaseIterable {
     case .speed: return "Speed"
     case .vblank: return "VBlank"
     case .graphs: return "Perf Graph"
+    case .rendering: return "Render Diagnostics"
     case .overlayStats: return "Overlay Stats"
     }
   }
@@ -49,6 +50,7 @@ enum PerformanceHUDStatistic: String, CaseIterable {
     case .speed: return \.speed
     case .vblank: return \.vblank
     case .graphs: return \.graphs
+    case .rendering: return \.rendering
     case .overlayStats: return \.overlayStats
     }
   }
@@ -60,9 +62,10 @@ struct PerformanceHUDState: Equatable {
   var speed = false
   var vblank = false
   var graphs = false
+  var rendering = false
   var overlayStats = false
 
-  var isEnabled: Bool { fps || vps || speed || vblank || graphs || overlayStats }
+  var isEnabled: Bool { fps || vps || speed || vblank || graphs || rendering || overlayStats }
 }
 
 struct PerformanceControlsState: Equatable {

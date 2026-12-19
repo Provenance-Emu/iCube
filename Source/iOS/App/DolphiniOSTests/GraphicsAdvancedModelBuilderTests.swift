@@ -31,6 +31,7 @@ final class GraphicsAdvancedModelBuilderTests: XCTestCase {
     ("show-frame-times", .showFrameTimes),
     ("show-vblank-times", .showVBlankTimes),
     ("show-graphs", .showGraphs),
+    ("render-diagnostics", .renderDiagnostics),
     ("log-render-time", .logRenderTime),
     ("speed-colors", .speedColors),
     ("overlay-stats", .overlayStats),
@@ -63,7 +64,7 @@ final class GraphicsAdvancedModelBuilderTests: XCTestCase {
   }
 
   func test_rowOrder() {
-    let expected = ["show-fps", "show-vps", "show-speed", "show-frame-times", "show-vblank-times", "show-graphs", "log-render-time", "speed-colors",
+    let expected = ["show-fps", "show-vps", "show-speed", "show-frame-times", "show-vblank-times", "show-graphs", "render-diagnostics", "log-render-time", "speed-colors",
                     "overlay-stats", "api-validation-layer",
                     "compiler-threads", "precompiler-threads",
                     "load-custom-textures", "prefetch-custom-textures", "disable-efb-copy-to-vram", "graphics-mods",
