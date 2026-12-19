@@ -315,8 +315,9 @@ struct PresentationBudget {
     }
     // Budget for intentional slow motion. Fast-forward and unlimited still target normal speed.
     let target = limitPercent > 0 ? min(1, Double(limitPercent) / 100) : 1
-    let utilization = gpuMS * fps * target / (1000 * speed)
-    slow = speed < 0.97 * target && utilization > 0.95 ? slow + 1 : 0
+    // Measure observed GPU work per wall second. CPU stalls must not inflate this ratio.
+    let utilization = gpuMS * fps / 1000
+    slow = speed < 0.97 * target && utilization > 0.9 ? slow + 1 : 0
     healthy = speed >= 0.99 * target && utilization < 0.5 ? healthy + 1 : 0
     if slow >= 3 { reduced = true }
     if healthy >= 30 { reduced = false }
