@@ -324,10 +324,10 @@ struct EmulationScreen: View {
   @Environment(\.displayScale) private var displayScale
   @ObservedObject private var shaderProcessor = DOLShaderPostProcessor.shared
   @AppStorage("shader_enabled") private var hostShaderEnabled = false
-  @AppStorage("shader_preset_path") private var selectedHostPath = ""
   private var bezelHasPictureFilter: Bool {
-    hostShaderEnabled && !selectedHostPath.isEmpty && shaderProcessor.activePresetPath == selectedHostPath
+    hostShaderEnabled && shaderProcessor.activePresetPath != nil && shaderProcessor.activePresetPath == ShaderQuickApply.currentPath
   }
+
   @AppStorage(ICubeBezels.screenEffectKey) private var bezelScreenEffect = ICubeBezels.ScreenEffect.automatic
   @AppStorage(ICubeBezels.seatKey) private var bezelSeat = TVBezelSeat.back.rawValue
 

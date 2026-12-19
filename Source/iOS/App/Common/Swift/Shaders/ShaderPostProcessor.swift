@@ -70,7 +70,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   private var hostRequest: String? {
     let defaults = UserDefaults.standard
     return Self.hostRequest(enabled: defaults.bool(forKey: "shader_enabled"),
-                            path: defaults.string(forKey: "shader_preset_path"),
+                            path: ShaderQuickApply.currentPath,
                             failed: needsReload ? nil : failedHostPath)
   }
 
