@@ -31,6 +31,7 @@ enum GraphicsAdvancedModelBuilder {
                                    flag("show-frame-times", L("Show Frame Times"), .showFrameTimes, L("Per-frame render time in milliseconds. Useful for spotting hitches.")),
                                    flag("show-vblank-times", L("Show VBlank Times"), .showVBlankTimes, L("Time between emulated vertical-blank interrupts.")),
                                    flag("show-graphs", L("Show Graphs"), .showGraphs, L("Draws the timing stats as live graphs instead of numbers.")),
+                                   flag("render-diagnostics", L("Render Diagnostics"), .renderDiagnostics, L("Shows GPU time, resolution, shader and bezel details during gameplay.")),
                                    flag("log-render-time", L("Log Render Time to File"), .logRenderTime, L("Writes per-frame render times to a log file for offline analysis.")),
                                    flag("speed-colors", L("Speed Colors"), .speedColors, L("Color-codes the speed readout (green = full speed, red = slow).")),
                                  ])
