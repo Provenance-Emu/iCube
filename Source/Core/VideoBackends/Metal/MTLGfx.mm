@@ -699,12 +699,12 @@ void Metal::Gfx::PresentBackbuffer()
         if ([hud respondsToSelector:@selector(recordEFBScale:picture:)])
         {
           const auto rect = g_presenter->GetTargetRectangle();
-          const CGSize size = bezel_picture_height ?
-                                  CGSizeMake(bezel_picture_width, bezel_picture_height) :
-                                  CGRectIntersection(CGRectMake(rect.left, rect.top,
-                                                                rect.GetWidth(), rect.GetHeight()),
-                                                     CGRectMake(0, 0, dst.width, dst.height))
-                                      .size;
+          using VideoCommon::ICubeAutoResolution::PictureHeight;
+          const CGSize size =
+              CGSizeMake(PictureHeight(rect.left, rect.right, static_cast<u32>(dst.width),
+                                       bezel_picture_width),
+                         PictureHeight(rect.top, rect.bottom, static_cast<u32>(dst.height),
+                                       bezel_picture_height));
           [hud recordEFBScale:g_framebuffer_manager->GetEFBScale() picture:size];
         }
       }
