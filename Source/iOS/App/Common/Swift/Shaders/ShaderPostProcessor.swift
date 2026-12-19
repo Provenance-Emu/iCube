@@ -50,11 +50,12 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   private var coreSampleRequested = false
 
   func sampleRenderSummary() -> String {
-    stateLock.withLock {
-      sampleRequested = true
-      coreSampleRequested = true
-      return coreOutput + lastRoute + " · loads " + String(hostLoads) + " / errors " + String(hostErrors)
-    }
+    // A preset may still be compiling under this lock. Never hold up the HUD or controls.
+    guard stateLock.try() else { return "…" }
+    defer { stateLock.unlock() }
+    sampleRequested = true
+    coreSampleRequested = true
+    return coreOutput + lastRoute + " · loads " + String(hostLoads) + " / errors " + String(hostErrors)
   }
 
   private var device: MTLDevice?
