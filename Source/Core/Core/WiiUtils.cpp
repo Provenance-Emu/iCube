@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -90,7 +91,10 @@ static bool ImportWAD(IOS::HLE::Kernel& ios, const DiscIO::VolumeWAD& wad,
     {
       const std::vector<u8> data = wad.GetContent(content.index);
 
-      if (es.ImportContentBegin(context, title_id, content.id) < 0 ||
+      // GetContent returns an empty vector on a failed read. Reject incomplete input before
+      // starting the import and before narrowing the transfer length to the ES interface.
+      if (data.size() < content.size || data.size() > std::numeric_limits<u32>::max() ||
+          es.ImportContentBegin(context, title_id, content.id) < 0 ||
           es.ImportContentData(context, 0, data.data(), static_cast<u32>(data.size())) < 0 ||
           es.ImportContentEnd(context, 0) < 0)
       {
