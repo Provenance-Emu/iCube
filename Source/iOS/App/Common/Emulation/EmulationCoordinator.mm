@@ -655,11 +655,11 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   }
 }
 
-- (void)setUsesBezelRenderScale:(BOOL)enabled
+- (void)setPresentationScaleCap:(CGFloat)cap
 {
-  if (_usesBezelRenderScale == enabled)
+  if (_presentationScaleCap == cap)
     return;
-  _usesBezelRenderScale = enabled;
+  _presentationScaleCap = cap;
   [self updateMetalLayerFrame];
 }
 
@@ -683,13 +683,10 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   }
   UIScreen* screen = [self activeRenderScreen];
   CGFloat surfaceScale = screen.scale;
-  const BOOL iPadBezel = _usesBezelRenderScale &&
-                         UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad &&
-                         screen == UIScreen.mainScreen;
-  if (iPadBezel || (forceScaleOneOnNonProMotion && screen.maximumFramesPerSecond <= 60))
-  {
+  if (_presentationScaleCap > 0)
+    surfaceScale = MIN(surfaceScale, _presentationScaleCap);
+  if (forceScaleOneOnNonProMotion && screen.maximumFramesPerSecond <= 60)
     surfaceScale = 1.0;
-  }
   _cachedRenderSurfaceScale = surfaceScale;
   return surfaceScale;
 }
@@ -803,7 +800,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   _metalLayer.frame = _renderHost.layer.bounds;
   const CGFloat scale = [self currentRenderSurfaceScale];
   _metalLayer.contentsScale = scale;
-  const CGSize newDrawable = CGSizeMake(size.width * scale, size.height * scale);
+  const CGSize newDrawable = CGSizeMake(round(size.width * scale), round(size.height * scale));
   const bool changed = !CGSizeEqualToSize(_lastDrawableSize, newDrawable);
   _metalLayer.drawableSize = newDrawable;
   // Apply HDR/EDR preference dynamically

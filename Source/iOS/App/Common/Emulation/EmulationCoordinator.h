@@ -28,8 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Expose the current main display view used for rendering
 - (nullable UIView*)mainDisplayView;
 
-/// Draw viewport-sized bezel passes at one pixel per point on the built-in iPad display.
-@property(nonatomic) BOOL usesBezelRenderScale;
+/// Optional presentation pixel density limit. Zero follows the active display.
+@property(nonatomic) CGFloat presentationScaleCap;
 
 /// The scale that feeds the render surface's drawableSize and `wsi.render_surface_scale`
 /// (i.e. the backbuffer_scale the video backend uses). Accounts for the force-scale-1 preference,

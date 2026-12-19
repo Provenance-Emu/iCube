@@ -224,6 +224,7 @@ struct ShaderSettingsView: View {
   @State private var enabled: Bool = false
   @State private var presetPath: String?
   @State private var flipVertically: Bool = false
+  @AppStorage(PresentationQuality.key) private var quality = PresentationQuality.automatic
   @AppStorage("shader_precopy_enabled") private var compatPreCopyEnabled: Bool = false
   #if os(tvOS)
   @Environment(\.dismiss) private var dismiss
@@ -249,7 +250,7 @@ struct ShaderSettingsView: View {
     let isDebug = false
     #endif
     let snapshot = ShaderSettingsSnapshot(enabled: enabled, presetLabel: presetLabel, flipVertically: flipVertically,
-                                          preCopy: compatPreCopyEnabled, lastError: DOLShaderPostProcessor.shared.lastError, isDebug: isDebug)
+                                          preCopy: compatPreCopyEnabled, lastError: DOLShaderPostProcessor.shared.lastError, isDebug: isDebug, quality: quality)
     let model = ShaderSettingsModelBuilder.make(snapshot, picker: AnyView(ShaderPickerView(selectedPresetPath: $presetPath)), debugTools: debugTools) { change in
       switch change {
       case .enabled(let on):
@@ -260,6 +261,7 @@ struct ShaderSettingsView: View {
         flipVertically = on
         UserDefaults.standard.set(on, forKey: "shader_flip_vertical")
         NotificationCenter.default.post(name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
+      case .quality(let value): quality = value
       case .preCopy(let on):
         compatPreCopyEnabled = on
       }
@@ -304,6 +306,9 @@ struct ShaderSettingsView: View {
       }
 
       Section(header: Text(L("Advanced")), footer: Text(L("Compatibility options for specific devices or shaders. Most people never need these."))) {
+        Picker(L("Presentation Quality"), selection: $quality) {
+          ForEach(PresentationQuality.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
         Toggle(L("Flip vertically"), isOn: $flipVertically)
           .onChange(of: flipVertically) { _, new in
             UserDefaults.standard.set(new, forKey: "shader_flip_vertical")
