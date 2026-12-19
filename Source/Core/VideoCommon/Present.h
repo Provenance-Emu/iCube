@@ -6,6 +6,7 @@
 #include "Common/Flag.h"
 #include "Common/MathUtil.h"
 
+#include "VideoCommon/ICubeAutoResolution.h"
 #include "VideoCommon/OnScreenUIKeyMap.h"
 #include "VideoCommon/TextureCacheBase.h"
 #include "VideoCommon/TextureConfig.h"
@@ -55,7 +56,8 @@ public:
   float GetBackbufferScale() const { return m_backbuffer_scale; }
   u32 AutoIntegralScale() const;
   // The Metal backend reports the actual drawable and the successfully composited aperture.
-  void SetICubeDrawablePicture(u32 drawable_height, u32 bezel_picture_height);
+  void SetICubeDrawablePicture(u32 drawable_height, u32 bezel_picture_width,
+                               u32 bezel_picture_height);
   static void RequestICubePictureRefresh();
   AbstractTextureFormat GetBackbufferFormat() const { return m_backbuffer_format; }
   void SetSuggestedWindowSize(int width, int height);
@@ -208,6 +210,8 @@ private:
 
   std::atomic_bool m_immediate_swap_happened_this_field{};
 
+  ICubeAutoResolution::ScaleTransition m_scale_transition;
+  u32 m_icube_bezel_picture_width = 0;
   u32 m_icube_drawable_height = 0;
   u32 m_icube_bezel_picture_height = 0;
   u32 m_icube_native_xfb_height = 0;
