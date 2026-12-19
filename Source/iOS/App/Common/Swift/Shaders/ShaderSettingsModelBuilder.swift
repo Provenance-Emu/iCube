@@ -10,9 +10,10 @@ struct ShaderSettingsSnapshot {
   var preCopy: Bool
   var lastError: String?
   var isDebug: Bool
+  var quality: PresentationQuality = .automatic
 }
 
-enum ShaderSettingsChange: Equatable { case enabled(Bool), flipVertically(Bool), preCopy(Bool) }
+enum ShaderSettingsChange: Equatable { case enabled(Bool), flipVertically(Bool), preCopy(Bool), quality(PresentationQuality) }
 
 /// Pure: the Shaders leaf as rows. The preset picker and the debug tools are pushed views.
 enum ShaderSettingsModelBuilder {
@@ -32,6 +33,8 @@ enum ShaderSettingsModelBuilder {
                   footer: L("Note: Some shaders can reduce performance. Heavier effects may cause slowdowns depending on your device."), items: main),
       MenuSection(id: "advanced", header: L("Advanced"),
                   footer: L("Compatibility options for specific devices or shaders. Most people never need these."), items: [
+                    SettingsRow.picker("quality", L("Presentation Quality"), PresentationQuality.allCases.map { ($0.title, $0) }, s.quality,
+                                       L("Limits output pixels independently of internal resolution."), set: { apply(.quality($0)) }),
                     SettingsRow.toggle("flip", L("Flip vertically"), s.flipVertically, L("Flips the shader output for presets that render upside down."), icon: "arrow.up.and.down", set: { apply(.flipVertically($0)) }),
                     SettingsRow.toggle("precopy", L("Enable pre-copy (compat)"), s.preCopy, L("Copies the frame before the shader runs. Fixes a few presets on some devices."), icon: "doc.on.doc", set: { apply(.preCopy($0)) }),
                   ]),
