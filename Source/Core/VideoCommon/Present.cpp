@@ -191,6 +191,7 @@ void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
       (m_last_xfb_width != fb_width || m_last_xfb_height != fb_height ||
        m_icube_native_xfb_height != native_frame_height || m_surface_resized.IsSet() ||
        m_surface_changed.IsSet() || picture_refresh || retry_picture ||
+       m_scale_transition.observations != 0 ||
        AutoIntegralScale() != g_framebuffer_manager->GetEFBScale());
   m_icube_native_xfb_height = native_frame_height;
   bool is_duplicate = FetchXFB(xfb_addr, fb_width, fb_stride, fb_height, ticks);
@@ -716,9 +717,11 @@ MathUtil::Rectangle<int> Presenter::GetICubeNativePicture() const
   return {crop.left, crop.top, native.right - crop.right, native.bottom - crop.bottom};
 }
 
-void Presenter::SetICubeDrawablePicture(u32 drawable_height, u32 bezel_picture_height)
+void Presenter::SetICubeDrawablePicture(u32 drawable_height, u32 bezel_picture_width,
+                                        u32 bezel_picture_height)
 {
   m_icube_drawable_height = drawable_height;
+  m_icube_bezel_picture_width = bezel_picture_width;
   m_icube_bezel_picture_height = bezel_picture_height;
 }
 
@@ -739,7 +742,15 @@ void Presenter::UpdateICubeAutoResolution(const MathUtil::Rectangle<int>& target
   if (output_height == 0)
     return;
 
-  m_icube_auto_scale = ICubeAutoResolution::IntegralScale(output_height, m_icube_native_xfb_height);
+  if (!IsICubeAutoResolution())
+  {
+    m_scale_transition = {};
+    m_icube_auto_scale =
+        ICubeAutoResolution::IntegralScale(output_height, m_icube_native_xfb_height);
+    return;
+  }
+  m_icube_auto_scale =
+      m_scale_transition.Observe(m_icube_auto_scale, output_height, m_icube_native_xfb_height);
   if (IsICubeAutoResolution() && AutoIntegralScale() != g_framebuffer_manager->GetEFBScale())
   {
     g_framebuffer_manager->RecreateEFBFramebuffer(EFB_SCALE_AUTO_INTEGRAL);
@@ -1035,8 +1046,9 @@ const AbstractTexture* Presenter::UpscaleXFBForPresent()
   MathUtil::Rectangle<int> target_rc = GetTargetRectangle();
   MathUtil::Rectangle<int> source_rc = AdjustForCustomCrop(m_xfb_rect);
   AdjustRectanglesToFitBounds(&target_rc, &source_rc, m_backbuffer_width, m_backbuffer_height);
-  if (source_rc.GetWidth() <= 0 || source_rc.GetHeight() <= 0 ||
-      target_rc.GetWidth() <= source_rc.GetWidth() || target_rc.GetHeight() <= source_rc.GetHeight())
+  if (!ICubeAutoResolution::NeedsUpscale(source_rc.GetWidth(), source_rc.GetHeight(),
+                                         target_rc.GetWidth(), target_rc.GetHeight(),
+                                         m_icube_bezel_picture_width, m_icube_bezel_picture_height))
   {
     return nullptr;
   }
@@ -1053,7 +1065,11 @@ void Presenter::Present(PresentInfo* present_info)
   if (USE_ICUBE_AUTO_RESOLUTION)
   {
     m_icube_drawable_height = 0;
-    m_icube_bezel_picture_height = 0;
+    if (m_surface_resized.IsSet() || m_surface_changed.IsSet())
+    {
+      m_icube_bezel_picture_width = 0;
+      m_icube_bezel_picture_height = 0;
+    }
   }
 
   if (g_gfx->IsHeadless() || (!m_onscreen_ui && !m_xfb_entry))
@@ -1085,6 +1101,9 @@ void Presenter::Present(PresentInfo* present_info)
   g_gfx->BeginUtilityDrawing();
   // iCube: the upscaler encodes its own passes, so it runs before the backbuffer pass opens.
   m_upscaled_xfb = UpscaleXFBForPresent();
+  // The last encoded aperture is only a hint for MetalFX. Auto must measure this frame.
+  m_icube_bezel_picture_width = 0;
+  m_icube_bezel_picture_height = 0;
   const bool backbuffer_bound = g_gfx->BindBackbuffer({{0.0f, 0.0f, 0.0f, 1.0f}});
   MathUtil::Rectangle<int> render_target_rc;
 
@@ -1231,6 +1250,7 @@ void Presenter::DoState(PointerWrap& p)
 
     // The save state stores the texture height but does not record whether it was a field.
     // Keep the current scale until the next live swap supplies fresh native geometry.
+    m_scale_transition = {};
     m_icube_native_xfb_height = 0;
     ImmediateSwap(m_last_xfb_addr, m_last_xfb_width, m_last_xfb_stride, m_last_xfb_height, true);
   }

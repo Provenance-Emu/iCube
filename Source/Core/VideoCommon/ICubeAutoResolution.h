@@ -50,6 +50,49 @@ constexpr unsigned int IntegralScale(unsigned int picture_height, unsigned int n
   return picture_height / native_height + (picture_height % native_height != 0);
 }
 
+// Keep the exact fit calculation above. Only commit transitions after three matching
+// presentations, with a two-pixel tolerance for rounded aperture edges on the way up.
+struct ScaleTransition
+{
+  unsigned int candidate = 0;
+  unsigned int observations = 0;
+
+  constexpr unsigned int Observe(unsigned int current, unsigned int pixels, unsigned int native)
+  {
+    if (!pixels || !native)
+      return current;
+    const auto desired = IntegralScale(pixels, native);
+    if (desired == current || (desired > current && pixels - current * native <= 2))
+    {
+      *this = {};
+      return current;
+    }
+    if (candidate != desired)
+    {
+      candidate = desired;
+      observations = 0;
+    }
+    if (++observations < 3)
+      return current;
+    *this = {};
+    return desired;
+  }
+};
+
+// MetalFX requires an enlargement on both axes. The full backbuffer can be substantially
+// larger than the picture that actually reaches a TV tube.
+constexpr bool NeedsUpscale(int source_width, int source_height, int target_width,
+                            int target_height, unsigned int aperture_width,
+                            unsigned int aperture_height)
+{
+  if (source_width <= 0 || source_height <= 0 || target_width <= source_width ||
+      target_height <= source_height)
+    return false;
+  return !aperture_width || !aperture_height ||
+         (aperture_width > static_cast<unsigned int>(source_width) &&
+          aperture_height > static_cast<unsigned int>(source_height));
+}
+
 constexpr unsigned int CappedScale(unsigned int scale, int configured_max, unsigned int texture_max)
 {
   return std::min(

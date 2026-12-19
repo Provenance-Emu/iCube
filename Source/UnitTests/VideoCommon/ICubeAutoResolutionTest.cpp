@@ -68,6 +68,19 @@ static_assert(BezelPictureHeight(0.2, 0.8, 1600) == 960);
 static_assert(BezelPictureHeight(0.2, 0.800125, 1600) == 961);
 static_assert(IntegralScale(BezelPictureHeight(0.2, 0.800125, 1600), 480) == 3);
 
+static_assert([] {
+  ScaleTransition transition;
+  return transition.Observe(2, 961, 480) == 2 && transition.Observe(2, 960, 480) == 2 &&
+         transition.Observe(2, 1440, 480) == 2 && transition.Observe(2, 700, 480) == 2 &&
+         transition.Observe(2, 1080, 480) == 2 && transition.Observe(2, 1080, 480) == 2 &&
+         transition.Observe(2, 1080, 480) == 3 && transition.observations == 0;
+}());
+static_assert(NeedsUpscale(640, 480, 1280, 960, 0, 0));
+static_assert(!NeedsUpscale(640, 480, 1280, 960, 640, 480));
+static_assert(!NeedsUpscale(640, 480, 1280, 960, 720, 472));
+static_assert(NeedsUpscale(640, 480, 1280, 960, 960, 720));
+static_assert(!NeedsUpscale(640, 480, 640, 480, 960, 720));
+
 static_assert(CappedScale(3, 2, 6) == 2);
 static_assert(CappedScale(3, 6, 2) == 2);
 static_assert(CappedScale(3, 0, 6) == 1);

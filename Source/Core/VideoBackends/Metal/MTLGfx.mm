@@ -39,6 +39,7 @@
        commandBuffer:(id<MTLCommandBuffer>)cb
             drawable:(id<CAMetalDrawable>)drawable;
 - (CGRect)bezelPictureInViewportEncodedOn:(id<MTLCommandBuffer>)commandBuffer;
+- (void)recordEFBScale:(NSUInteger)scale picture:(CGSize)picture;
 @end
 
 // This backend also builds for hosts that do not link the iCube app.
@@ -643,6 +644,7 @@ void Metal::Gfx::PresentBackbuffer()
       id<MTLCommandBuffer> cb = g_state_tracker->GetRenderCmdBuf();
       id<MTLTexture> source = [m_backbuffer->PassDesc() colorAttachments][0].texture;
       id<MTLTexture> dst = [m_drawable texture];
+      u32 bezel_picture_width = 0;
       u32 bezel_picture_height = 0;
       // The bound attachment records the routing decision for this frame, even when
       // a picker changes the request between BindBackbuffer and PresentBackbuffer.
@@ -661,6 +663,9 @@ void Metal::Gfx::PresentBackbuffer()
             // The renderer returns a standardized rectangle, or a null rectangle with zero size.
             if (picture.size.height > 0)
             {
+              bezel_picture_width = VideoCommon::ICubeAutoResolution::BezelPictureHeight(
+                  picture.origin.x, picture.origin.x + picture.size.width,
+                  static_cast<u32>(dst.width));
               bezel_picture_height = VideoCommon::ICubeAutoResolution::BezelPictureHeight(
                   picture.origin.y, picture.origin.y + picture.size.height,
                   static_cast<u32>(dst.height));
@@ -683,7 +688,26 @@ void Metal::Gfx::PresentBackbuffer()
       }
 
       if (g_presenter)
-        g_presenter->SetICubeDrawablePicture(static_cast<u32>(dst.height), bezel_picture_height);
+        g_presenter->SetICubeDrawablePicture(static_cast<u32>(dst.height), bezel_picture_width,
+                                             bezel_picture_height);
+
+      // Sample on the render thread so the HUD never dereferences a live core pointer.
+      static thread_local unsigned int hud_counter = 0;
+      if (++hud_counter % 16 == 0 && g_framebuffer_manager && g_presenter)
+      {
+        DOLShaderPostProcessor* hud = GetPostProcessor();
+        if ([hud respondsToSelector:@selector(recordEFBScale:picture:)])
+        {
+          const auto rect = g_presenter->GetTargetRectangle();
+          using VideoCommon::ICubeAutoResolution::PictureHeight;
+          const CGSize size =
+              CGSizeMake(PictureHeight(rect.left, rect.right, static_cast<u32>(dst.width),
+                                       bezel_picture_width),
+                         PictureHeight(rect.top, rect.bottom, static_cast<u32>(dst.height),
+                                       bezel_picture_height));
+          [hud recordEFBScale:g_framebuffer_manager->GetEFBScale() picture:size];
+        }
+      }
 
       // PresentDrawable refuses to allow Dolphin to present faster than the display's refresh rate
       // when windowed (or fullscreen with vsync enabled, but that's more understandable).
