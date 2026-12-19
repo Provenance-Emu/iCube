@@ -100,6 +100,15 @@ class GroupAssignmentTests(unittest.TestCase):
         self.assertEqual(self.client.call.call_count, 2)
         self.sleep.assert_called_once_with(15)
 
+    def test_group_endpoint_can_lag_beyond_initial_retries(self):
+        missing = subject.ApiError(404, "There is no resource of type 'builds' with id 'build-id'")
+        self.client.call.side_effect = [missing] * 5 + [{}]
+
+        self.assign_group()
+
+        self.assertEqual(self.find_build.call_count, 5)
+        self.assertEqual(self.client.call.call_count, 6)
+
     def test_persisted_assignment_after_server_error_needs_no_second_post(self):
         self.observed["_groups"].add("Testers")
         self.client.call.side_effect = subject.ApiError(500, "UNEXPECTED_ERROR")
