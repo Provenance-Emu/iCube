@@ -39,7 +39,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   func useBezelRenderer(_ renderer: GameplayBezelRenderer, pictureShader: ICubeBezels.PictureShader) -> Bool {
     stateLock.withLock {
       guard bezelRenderer !== renderer || bezelPictureShader != pictureShader else { return false }
-      copyFailed = false
+      copyRetryAfter = 0
       bezelRenderer = renderer
       bezelPictureShader = pictureShader
       loadedBezelPictureShader = nil
@@ -52,7 +52,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   func removeBezelRenderer(_ renderer: GameplayBezelRenderer) {
     let changed = stateLock.withLock {
       guard bezelRenderer === renderer else { return false }
-      copyFailed = false
+      copyRetryAfter = 0
       bezelRenderer = nil
       bezelPictureShader = .host
       loadedBezelPictureShader = nil
@@ -64,7 +64,10 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   @objc var wantsPostProcessing: Bool {
     stateLock.withLock {
-      if copyFailed { return false }
+      if copyRetryAfter > 0 {
+        copyRetryAfter -= 1
+        return false
+      }
       guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
       if bezelRenderer.isReady { return true }
       switch bezelPictureShader {
@@ -79,9 +82,9 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     stateLock.withLock { bezelRenderer?.pictureInViewport ?? .null }
   }
 
-  private var copyFailed = false
+  private var copyRetryAfter = 0
   private var needsReload: Bool = false {
-    didSet { if needsReload { copyFailed = false } }
+    didSet { if needsReload { copyRetryAfter = 0 } }
   }
 
   /// `library`, `cachedPresetPath` and `needsReload` are written by the video thread in
@@ -150,7 +153,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if self.device?.registryID != device.registryID {
       self.device = device
       fallbackCompositor = nil
-      copyFailed = false
+      copyRetryAfter = 0
       do {
         filter = try FilterChain(iCubeDevice: device)
       } catch {
@@ -403,11 +406,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     pass.colorAttachments[0].storeAction = .store
     func recover(_ reason: String) {
       // The core has already chosen offscreen rendering for this frame. Never present
-      // undefined contents. Future frames draw directly until the next reload.
+      // undefined contents. Retry after a short direct interval so even a new device can re-enter.
       pass.colorAttachments[0].loadAction = .clear
       pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
       commandBuffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
-      stateLock.withLock { copyFailed = true }
+      stateLock.withLock { copyRetryAfter = 120 }
       report(String(format: L("Screen filters are unavailable: %@"), reason))
     }
 
