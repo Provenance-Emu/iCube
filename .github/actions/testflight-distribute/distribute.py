@@ -226,7 +226,10 @@ def assign_group(client: Client, group: dict, app_id: str, build_number: str,
                  platform: str, build_id: str) -> None:
     name = group["attributes"]["name"]
     missing_build = f"There is no resource of type 'builds' with id '{build_id}'"
-    for delay in (*GROUP_ASSIGNMENT_RETRY_DELAYS, None):
+    # The group endpoint can lag the builds endpoint for more than four minutes.
+    # Give only the verified missing-build response a longer propagation window.
+    delays = (*GROUP_ASSIGNMENT_RETRY_DELAYS, *(120,) * 13, None)
+    for attempt, delay in enumerate(delays):
         try:
             client.call("POST", f"/v1/betaGroups/{group['id']}/relationships/builds",
                         {"data": [{"type": "builds", "id": build_id}]})
@@ -243,7 +246,8 @@ def assign_group(client: Client, group: dict, app_id: str, build_number: str,
             if observed and observed["id"] == build_id and name in observed["_groups"]:
                 print(f"already in {name!r}")
                 return
-            if not retryable or delay is None:
+            if (not retryable or delay is None
+                    or (exc.status >= 500 and attempt >= len(GROUP_ASSIGNMENT_RETRY_DELAYS))):
                 raise
             print(f"assigning {name!r}: HTTP {exc.status}; retrying in {delay}s", flush=True)
             time.sleep(delay)
