@@ -268,15 +268,6 @@ struct ShaderSettingsView: View {
     return MenuScreen(model: model, style: .list, onBack: SettingsLeafScreen.backAction(paneBack: paneBack, dismiss: { dismiss() }),
                       tvHeader: SettingsLeafScreen.header(title: L("Shaders"), parentTitle: parentTitle), tvInset: .xxl)
       .onAppear { sync() }
-      .onChange(of: presetPath) { _, p in
-        if let p {
-          UserDefaults.standard.set(ShaderLibrary.normalizedPath(p), forKey: "shader_preset_path")
-        } else {
-          UserDefaults.standard.removeObject(forKey: "shader_preset_path")
-        }
-        NotificationCenter.default.post(name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
-        DOLShaderPostProcessor.shared.applyPresetPath(p)
-      }
   }
   #endif
 
@@ -321,17 +312,6 @@ struct ShaderSettingsView: View {
     }
     .navigationTitle(L("Shaders"))
     .onAppear { sync() }
-    .onChange(of: presetPath) { _, p in
-      if let p {
-        let pathToStore = ShaderLibrary.normalizedPath(p)
-        UserDefaults.standard.set(pathToStore, forKey: "shader_preset_path")
-      } else {
-        UserDefaults.standard.removeObject(forKey: "shader_preset_path")
-      }
-      NotificationCenter.default.post(name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
-      // Immediate apply while running
-      DOLShaderPostProcessor.shared.applyPresetPath(p)
-    }
   }
 
   private var presetLabel: String {
@@ -340,6 +320,8 @@ struct ShaderSettingsView: View {
     return URL(fileURLWithPath: presetPath).deletingPathExtension().lastPathComponent
   }
 
+  // Only picker actions persist a selection. Initial sync may read a temporary
+  // profile and must never turn that read into a global write.
   private func sync() {
     enabled = UserDefaults.standard.bool(forKey: "shader_enabled")
     presetPath = ShaderQuickApply.currentPath
