@@ -257,13 +257,17 @@ jobs:
       # simulator unambiguously, while any `name=` makes xcodebuild re-resolve
       # against OS:latest (a DIFFERENT runtime than the one just validated).
       - name: Pick an available iPhone simulator
+        timeout-minutes: 3
         id: pick_sim
         run: |
           set -euo pipefail
           command -v jq >/dev/null || brew install jq
           sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
           echo "iphonesimulator SDK for the pinned Xcode: $sdk"
-          picked="$(xcrun simctl list devices available -j | jq -r --arg sdk "$sdk" '
+          simctl() {
+            python3 -c 'import subprocess, sys; subprocess.run(["xcrun", "simctl", *sys.argv[1:]], timeout=60, check=True)' "$@"
+          }
+          picked="$(simctl list devices available -j | jq -r --arg sdk "$sdk" '
             def verparts: capture("iOS-(?<a>[0-9]+)-(?<b>[0-9]+)") | [(.a|tonumber),(.b|tonumber)];
             ($sdk | split(".") | map(tonumber)) as $max
             | .devices | to_entries
@@ -271,21 +275,26 @@ jobs:
             | map(. + {ver: (.key | verparts)})
             | map(select(.ver[0] < $max[0] or (.ver[0] == $max[0] and .ver[1] <= $max[1])))
             | sort_by(.ver) | reverse
-            | map({
-                name: ([.value[] | select(.name | startswith("iPhone"))][0].name // ""),
-                udid: ([.value[] | select(.name | startswith("iPhone"))][0].udid // "")
-              })
-            | map(select(.name != ""))
-            | .[0]
-            | if . == null then empty else "\(.name)|\(.udid)" end
+            | map(.key as $runtime | .value[]
+                  | select(.name | startswith("iPhone"))
+                  | select(.deviceTypeIdentifier != null)
+                  | [$runtime, .deviceTypeIdentifier, .udid, .name])
+            | .[0] // empty | @tsv
           ')"
           if [ -z "$picked" ]; then
             echo "::error::No available iPhone simulator found with an iOS runtime <= $sdk"
-            xcrun simctl list devices available
+            simctl list devices available
             exit 1
           fi
-          name="${picked%%|*}"
-          udid="${picked##*|}"
+          IFS=$'\t' read -r runtime type udid name <<< "$picked"
+          # Studio registrations share one CoreSimulator service. Never boot or shut
+          # down a sibling job's destination. A GitHub-hosted VM is already isolated.
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            name="iCube-CI-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            udid="$(simctl create "$name" "$type" "$runtime")"
+            [[ "$udid" =~ ^[0-9a-fA-F-]{36}$ ]]
+            echo "owned=$udid" >> "$GITHUB_OUTPUT"
+          fi
           # id ONLY: any name= in the specifier makes xcodebuild add OS:latest, and the
           # runner's latest runtime (26.5) is newer than the one picked above, so a
           # name+id destination never matched ("Unable to find a device ...").
@@ -447,10 +456,15 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      # The Studio is persistent: don't leave the simulator this job booted running.
-      # (Not deleted -- the job picked an existing device, it did not create one.)
-      - name: Shut down the test simulator (self-hosted)
-        if: ${{ always() && runner.environment != 'github-hosted' && steps.pick_sim.outputs.dest != '' }}
+      - name: Remove only this job's disposable simulator
+        if: ${{ always() && steps.pick_sim.outputs.owned != '' }}
+        timeout-minutes: 3
         env:
-          DEST: ${{ steps.pick_sim.outputs.dest }}
-        run: xcrun simctl shutdown "${DEST##*id=}" 2>/dev/null || true
+          OWNED_UDID: ${{ steps.pick_sim.outputs.owned }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          device = os.environ["OWNED_UDID"]
+          for action in ("shutdown", "delete"):
+              subprocess.run(["xcrun", "simctl", action, device], timeout=60, check=action == "delete")
+          PY
