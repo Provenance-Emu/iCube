@@ -200,12 +200,18 @@ final class PerformanceControlsTests: XCTestCase {
     XCTAssertEqual(writes, [.cpuEnabled(true), .cpuPercent(100)])
   }
 
+  func testMissingGPUReadingsAreNotDisplayedAsFree() {
+    XCTAssertEqual(RenderHUD.milliseconds(0), "—")
+    XCTAssertEqual(RenderHUD.milliseconds(.nan), "—")
+    XCTAssertTrue(RenderHUD.milliseconds(12).hasSuffix(" ms"))
+  }
+
   func testHUDMasterAndPerStatisticChangesUseTypedWriters() {
     var writes: [PerformanceControlChange] = []
     let controller = PerformanceControlsController(read: { PerformanceControlsState() }, apply: { writes.append($0) })
     controller.apply(.hudEnabled(true))
     for statistic in PerformanceHUDStatistic.allCases { controller.apply(.hudStatistic(statistic, true)) }
-    XCTAssertEqual(writes.count, 7)
+    XCTAssertEqual(writes.count, 8)
     XCTAssertEqual(writes.first, .hudEnabled(true))
     XCTAssertEqual(writes.last, .hudStatistic(.overlayStats, true))
   }
@@ -226,7 +232,7 @@ final class PerformanceControlsTests: XCTestCase {
     guard case .stepper(let percent)? = model.item(id: "performance-cpu-percent")?.role else { return XCTFail("CPU needs a bounded adjustment") }
     XCTAssertEqual(percent.range, 1 ... 400)
     XCTAssertFalse(model.item(id: "performance-cpu-percent")!.isEnabled)
-    XCTAssertEqual(model.allItems.filter { $0.id.hasPrefix("performance-hud-") }.count, 7)
+    XCTAssertEqual(model.allItems.filter { $0.id.hasPrefix("performance-hud-") }.count, 8)
   }
 
   func testAnisotropyChoicesOfferOnlyValuesTheBackendCanRepresent() {

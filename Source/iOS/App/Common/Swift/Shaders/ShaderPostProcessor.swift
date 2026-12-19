@@ -60,7 +60,30 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if changed { TVEmulationBridge.redrawPausedFrame() }
   }
 
+  private var diagnostics = false
+  private var nextSample: TimeInterval = 0
+  private var lastRoute = "—"
+  private var hostAttempts = 0
+  private var hostErrors = 0
+
+  var renderSummary: String {
+    stateLock.withLock {
+      lastRoute + " · loads " + String(hostAttempts) + " / errors " + String(hostErrors)
+    }
+  }
+
   @objc var wantsPostProcessing: Bool {
+    let enabled = UserDefaults.standard.bool(forKey: RenderHUD.key)
+    let requested = requestsProcessing
+    if enabled {
+      stateLock.withLock { if !requested { lastRoute = "Direct" } }
+    }
+    diagnostics = enabled && ProcessInfo.processInfo.systemUptime >= nextSample
+    if diagnostics { nextSample = ProcessInfo.processInfo.systemUptime + 0.25 }
+    return requested
+  }
+
+  private var requestsProcessing: Bool {
     stateLock.withLock {
       guard let bezelRenderer else { return UserDefaults.standard.bool(forKey: "shader_enabled") }
       if bezelRenderer.isReady { return true }
@@ -251,6 +274,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if p == cachedPresetPath, filter.hasShader {
       return
     }
+    hostAttempts += 1
+    defer { if !filter.hasShader { hostErrors += 1 } }
     guard let url = resolvePresetURL(from: p) else {
       filter.hasShader = false
       library = nil
@@ -400,6 +425,16 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     guard let device else { return }
     let bezelRequested = bezel?.isRequested == true
+    func record(_ route: String, copies: Int) {
+      guard diagnostics else { return }
+      stateLock.withLock {
+        let label: String
+        if activeFilter == nil || route == "Copy" { label = "—" }
+        else if activeFilter === bezelPictureFilter { label = "Built-in" }
+        else { label = cachedPresetPath.map { ShaderQuickApply.displayName(forPath: $0) } ?? "—" }
+        lastRoute = route + " · blits " + String(copies) + "\n" + String(label.prefix(30))
+      }
+    }
     let dst = drawable.texture
     let srcSize = CGSize(width: source.width, height: source.height)
     let dstSize = CGSize(width: dst.width, height: dst.height)
@@ -446,11 +481,13 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       let rect = (activeFilter == nil ? picture : nil) ?? CGRect(x: 0, y: 0, width: game.width, height: game.height)
       let flip = UserDefaults.standard.bool(forKey: "shader_flip_vertical")
       if bezel.render(game: game, sourceRect: rect, target: dst, pictureFilter: activeFilter, commandBuffer: cb, flip: flip) {
+        if diagnostics { record(bezel.renderSummary, copies: crop == nil ? 0 : 1) }
         return
       }
     }
 
     guard let filter = activeFilter, !bezelRequested else {
+      record("Copy", copies: 1)
       copyFrame(source, to: dst, commandBuffer: cb)
       return
     }
@@ -524,6 +561,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
     #endif
 
+    record("Filter", copies: (cropped ? 1 : 0) + (preCopyEnabled && !preCopyDebugDisabled ? 1 : 0))
     // Invoke the filter
     /// Default to no vertical flip to match OpenEmu orientation assumptions
     let flip = (UserDefaults.standard.object(forKey: "shader_flip_vertical") as? Bool) ?? false

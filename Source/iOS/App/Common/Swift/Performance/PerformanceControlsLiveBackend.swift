@@ -28,7 +28,7 @@ extension PerformanceControlsController {
     snapshot.hud = PerformanceHUDState(
       fps: DOLConfigBridge.gfxShowFPS(), vps: DOLConfigBridge.gfxShowVPS(),
       speed: DOLConfigBridge.gfxShowSpeed(), vblank: DOLConfigBridge.gfxShowVTimes(),
-      graphs: DOLConfigBridge.gfxShowGraphs(), overlayStats: DOLConfigBridge.gfxOverlayStats())
+      graphs: DOLConfigBridge.gfxShowGraphs(), rendering: UserDefaults.standard.bool(forKey: RenderHUD.key), overlayStats: DOLConfigBridge.gfxOverlayStats())
     return snapshot
   }
 
@@ -58,6 +58,7 @@ extension PerformanceControlsController {
       case .speed: DOLConfigBridge.setGfxShowSpeed(value)
       case .vblank: DOLConfigBridge.setGfxShowVTimes(value)
       case .graphs: DOLConfigBridge.setGfxShowGraphs(value)
+      case .rendering: PerfHUDToggle.Stat.rendering.set(value)
       case .overlayStats: DOLConfigBridge.setGfxOverlayStats(value)
       }
     }

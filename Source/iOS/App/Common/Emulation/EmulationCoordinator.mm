@@ -663,6 +663,11 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   [self updateMetalLayerFrame];
 }
 
+- (CGSize)renderDrawableSize
+{
+  return _metalLayer.drawableSize;
+}
+
 - (CGFloat)currentRenderSurfaceScale
 {
   NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
