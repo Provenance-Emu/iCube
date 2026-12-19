@@ -52,6 +52,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   func removeBezelRenderer(_ renderer: GameplayBezelRenderer) {
     let changed = stateLock.withLock {
       guard bezelRenderer === renderer else { return false }
+      copyFailed = false
       bezelRenderer = nil
       bezelPictureShader = .host
       loadedBezelPictureShader = nil
