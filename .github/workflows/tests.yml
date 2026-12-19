@@ -375,6 +375,14 @@ jobs:
           import json, os, sys
 
           must_run = set(filter(None, os.environ.get("MUST_RUN_SUITES", "").split(",")))
+          expected = set("""
+            testHostRoutingSkipsOffAndFailedPresets
+            testShaderOverlayEndsWithoutChangingGlobalSelection
+            testMissingGPUReadingsAreNotDisplayedAsFree
+            testOutputBudgetRequiresSustainedGPUCostAndRespectsFixedModes
+            testLightingPassesShrinkButRestoreTheOriginalPicture
+            testCompatibilitySharesTheExistingBackground
+          """.split())
           skipped, failed = [], []
 
           def messages(node):
@@ -391,6 +399,10 @@ jobs:
                   suite = node.get("name", suite)
               if kind == "Test Case":
                   result = node.get("result")
+                  method = node.get("name", "").split("(")[0]
+                  if method in expected and result == "Passed":
+                      print("Verified " + method)
+                      expected.remove(method)
                   if result == "Skipped":
                       skipped.append((suite, node.get("name", "?"), " ".join(messages(node))[:300]))
                   elif result == "Failed":
@@ -401,6 +413,8 @@ jobs:
           for root in json.load(open(sys.argv[1])).get("testNodes", []):
               walk(root, "")
 
+          if expected:
+              sys.exit("Missing passes in the integration suite: " + str(sorted(expected)))
           lines = [f"### Failed tests: {len(failed)}", ""]
           for suite, name, msgs in failed:
               lines.append(f"- `{suite}.{name}`")
