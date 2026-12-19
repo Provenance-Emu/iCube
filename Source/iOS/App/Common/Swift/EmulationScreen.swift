@@ -324,6 +324,7 @@ struct EmulationScreen: View {
   @Environment(\.displayScale) private var displayScale
   @AppStorage("shader_enabled") private var bezelHasPictureFilter = false
   @AppStorage(ICubeBezels.screenEffectKey) private var bezelScreenEffect = ICubeBezels.ScreenEffect.automatic
+  @AppStorage(RoomLightPreset.fullSizeKey) private var fullSizeRoomLight = false
   @AppStorage(ICubeBezels.seatKey) private var bezelSeat = TVBezelSeat.back.rawValue
 
   // iOS top overlay
@@ -624,7 +625,8 @@ struct EmulationScreen: View {
         let scene = GameplayBezelRenderer.Request(
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
-          lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture)
+          lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture,
+          fullSizeLight: lightsRoom && fullSizeRoomLight)
         if !bezels.sceneUnavailable.contains(scene.variant) {
           return BezelStage(scene: scene, pictureShader: pictureShader, artwork: nil, picture: bounds, surface: bounds)
         }
