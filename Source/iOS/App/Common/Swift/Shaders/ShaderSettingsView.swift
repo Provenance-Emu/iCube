@@ -100,6 +100,7 @@ struct ShaderPickerView: View {
     ScrollViewReader { proxy in
       List {
         SelectRow(label: L("None"), checked: selectedPresetPath == nil) {
+          ShaderQuickApply.session.clear()
           selectedPresetPath = nil
           UserDefaults.standard.removeObject(forKey: "shader_preset_path")
           NotificationCenter.default.post(name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
@@ -341,7 +342,7 @@ struct ShaderSettingsView: View {
 
   private func sync() {
     enabled = UserDefaults.standard.bool(forKey: "shader_enabled")
-    presetPath = UserDefaults.standard.string(forKey: "shader_preset_path")
+    presetPath = ShaderQuickApply.currentPath
     flipVertically = (UserDefaults.standard.object(forKey: "shader_flip_vertical") as? Bool) ?? false
   }
 }
@@ -351,7 +352,7 @@ struct ShaderSettingsView: View {
 struct ShaderParameterEditor: View {
   @State private var params: [Compiled.Parameter] = []
   @State private var values: [Int: CGFloat] = [:]
-  @State private var currentPresetPath: String? = UserDefaults.standard.string(forKey: "shader_preset_path")
+  @State private var currentPresetPath: String? = ShaderQuickApply.currentPath
   @State private var isLoadingPreset: Bool = false
   @State private var groups: [(id: String, title: String, indices: [Int])] = []
   @State private var selectedGroup: String = "ALL"

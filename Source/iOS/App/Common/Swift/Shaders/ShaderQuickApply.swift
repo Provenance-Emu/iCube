@@ -12,7 +12,8 @@ enum ShaderQuickApply {
   static let enabledKey = "shader_enabled"
   static let mruLimit = 10
 
-  static var currentPath: String? { UserDefaults.standard.string(forKey: presetPathKey) }
+  static let session = SessionShader()
+  static var currentPath: String? { session.path ?? UserDefaults.standard.string(forKey: presetPathKey) }
 
   static var activePath: String? { UserDefaults.standard.bool(forKey: enabledKey) ? currentPath : nil }
 
@@ -31,6 +32,7 @@ enum ShaderQuickApply {
   /// Applies to the live pipeline and persists. `nil` is "None": clears the preset without touching
   /// `shader_enabled` (turning one shader off is not disabling the feature).
   static func apply(path: String?) {
+    session.clear()
     let defaults = UserDefaults.standard
     guard let path, !path.isEmpty else {
       defaults.removeObject(forKey: presetPathKey)
@@ -52,4 +54,30 @@ enum ShaderQuickApply {
     if list.count > mruLimit { list = Array(list.prefix(mruLimit)) }
     defaults.set(list, forKey: mruKey)
   }
+}
+
+/// A profile is an in-memory overlay. Explicit picker actions return to the global preference.
+final class SessionShader: NSObject, @unchecked Sendable {
+  private let lock = NSLock()
+  private var selection: (game: String, path: String)?
+
+  override init() {
+    super.init()
+    NotificationCenter.default.addObserver(self, selector: #selector(didEnd(_:)),
+                                           name: Notification.Name("DOLEmulationDidEndNotification"), object: nil)
+  }
+
+  var path: String? { lock.withLock { selection?.path } }
+
+  func begin(game: String, preset: String?) {
+    lock.withLock { selection = preset.map { (game, $0) } }
+  }
+
+  func clear(game: String? = nil) {
+    lock.withLock {
+      if game == nil || selection?.game == game { selection = nil }
+    }
+  }
+
+  @objc private func didEnd(_ note: Notification) { clear() }
 }

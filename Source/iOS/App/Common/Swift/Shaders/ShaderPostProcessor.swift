@@ -124,6 +124,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   /// Apply a new preset path immediately and flag a reload (accepts bundle-relative or absolute)
   @objc func applyPresetPath(_ path: String?) {
+    ShaderQuickApply.session.clear()
     if let p = path, !p.isEmpty {
       UserDefaults.standard.set(p, forKey: "shader_preset_path")
     } else {
@@ -238,7 +239,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
       // print("[Shaders] Swift: disabled -> clearing")
       return
     }
-    let p = UserDefaults.standard.string(forKey: "shader_preset_path") ?? ""
+    let p = ShaderQuickApply.currentPath ?? ""
     // print("[Shaders] Swift: preset path='\(p)'")
     guard !p.isEmpty else {
       filter.hasShader = false

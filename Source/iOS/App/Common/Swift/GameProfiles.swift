@@ -187,9 +187,7 @@ final class GameProfiles {
     // Reset runtime-affecting settings to defaults that won’t surprise the user
     // Do not change global user prefs except those we might have overridden
     DOLConfigBridge.setGfxWidescreenHack(false)
-    // Clear shader preset to None and notify so UI/backend can refresh
-    UserDefaults.standard.removeObject(forKey: "shader_preset_path")
-    NotificationCenter.default.post(name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
+    ShaderQuickApply.session.clear(game: gameID)
   }
 
   /// Builds a profile from the current global settings the user has configured
@@ -201,7 +199,7 @@ final class GameProfiles {
     #else
     let opacity: Float? = nil
     #endif
-    let preset = UserDefaults.standard.string(forKey: "shader_preset_path")
+    let preset = ShaderQuickApply.currentPath
     // Attempt to capture current Wii IR sensitivity if available
     let wiimoteSens = DOLConfigBridge.sysconfSensorBarSensitivity()
     return GameProfile(
@@ -221,36 +219,16 @@ final class GameProfiles {
     setProfile(snap, for: gameID)
   }
 
-  /// Pre-boot part of a per-game profile: only app-side preferences. Dolphin config values are
-  /// applied by `applyRuntimeOverrides(for:)` once the title is running, into the CurrentRun
-  /// layer. Writing them here went through `SetBaseOrCurrent`, which lands in the persisted Base
-  /// config before a boot (no CurrentRun layer yet) — one game's profile silently became every
-  /// other game's global setting, with nothing ever restoring the previous values.
+  /// Live edits from the running game's properties. A pending library selection owns no overrides.
   func applyProfileIfAvailable(for item: TVGameItem) {
-    if UserDefaults.standard.object(forKey: "profiles_enabled") as? Bool == false { return }
-    let gameID = item.gameID
-    guard let profile = profile(for: gameID) else { return }
-    // A title is already running (Properties sheet from the pause menu): apply live.
-    if TVEmulationBridge.isRunning() {
-      applyConfigOverrides(profile)
-    }
-    // Shader preset intent
-    if let preset = profile.shaderPresetPath {
-      let current = UserDefaults.standard.string(forKey: "shader_preset_path")
-      if current != preset {
-        UserDefaults.standard.set(preset, forKey: "shader_preset_path")
-        NotificationCenter.default.post(name: Notification.Name("DOLShaderSettingsDidChange"), object: nil)
-      }
-    }
+    if TVEmulationBridge.isRunning() { applyRuntimeOverrides(for: item) }
   }
 
-  /// Runtime part of a per-game profile. Call once the title is running (emulation-did-start):
-  /// BootManager clears the CurrentRun layer at boot, so these must be written after it, and
-  /// they vanish with the title instead of leaking into the global config.
   func applyRuntimeOverrides(for item: TVGameItem) {
-    if UserDefaults.standard.object(forKey: "profiles_enabled") as? Bool == false { return }
-    guard let profile = profile(for: item.gameID) else { return }
-    applyConfigOverrides(profile)
+    let enabled = UserDefaults.standard.object(forKey: "profiles_enabled") as? Bool != false
+    let current = enabled ? profile(for: item.gameID) : nil
+    ShaderQuickApply.session.begin(game: item.gameID, preset: current?.shaderPresetPath)
+    if let current { applyConfigOverrides(current) }
   }
 
   private func applyConfigOverrides(_ profile: GameProfile) {
@@ -295,7 +273,7 @@ final class GameProfiles {
     }
     #endif
     // shader
-    let presetNow = UserDefaults.standard.string(forKey: "shader_preset_path") ?? "-"
+    let presetNow = ShaderQuickApply.currentPath ?? "-"
     if let pr = profile.shaderPresetPath, pr != presetNow { rows.append((L("Shader Preset"), (pr as NSString).lastPathComponent, (presetNow as NSString).lastPathComponent)) }
     return rows
   }
