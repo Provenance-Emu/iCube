@@ -64,6 +64,9 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   private var request: Request?
   private var loaded: Loaded?
   private var loadedRequest: Request?
+  // Only one stateless reflection scene. Never replay a temporal feedback chain or a
+  // previous game's picture. Release it on dismissal, geometry changes or GPU failure.
+  private var reflectionScene: (Request, Loaded)?
   private var dropped = false
   /// `request` could not be loaded or drawn. It stays the request, so the same one is not loaded again on every
   /// layout pass, but it no longer counts as requested: the screen filter and the image path take over.
@@ -107,9 +110,16 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       generation += 1
       let keepsScene = next.flatMap { request?.keepsScene(until: $0) } ?? false
       request = next
-      if let next, loaded != nil, loadedRequest?.sharesResources(with: next) == true {
+      if let next, let (cached, resources) = reflectionScene, cached.sharesResources(with: next) {
+        loaded = resources
+        loadedRequest = cached
+        reflectionScene = nil
+        reused = true
+      } else if let next, loaded != nil, loadedRequest?.sharesResources(with: next) == true {
         reused = true
       } else if !keepsScene {
+        reflectionScene = nil
+        loadedRequest = nil
         loaded = nil
         tube = nil
         picture = nil
@@ -134,6 +144,14 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       DispatchQueue.main.async {
         let accepted = self.lock.withLock {
           guard self.generation == token, !self.dropped else { return false }
+          if let old = self.loadedRequest, let resources = self.loaded,
+             resources.scene.presetID == TVBezelShader.bezelOnlyID,
+             !old.lightsRoom, next.lightsRoom, old.pixelWidth == next.pixelWidth,
+             old.keepsScene(until: next), loaded != nil {
+            self.reflectionScene = (old, resources)
+          } else {
+            self.reflectionScene = nil
+          }
           self.loadedRequest = loaded == nil ? nil : next
           self.loaded = loaded
           // A scene that did not load must not keep the screen filter off or the image path away.
@@ -300,6 +318,8 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   /// Call with `lock` held, on the video thread: the scene cannot be drawn. The request stops counting as
   /// requested and the session is told, so the screen falls back to the TV as an image.
   private func giveUpLocked(_ request: Request) {
+    reflectionScene = nil
+    loadedRequest = nil
     loaded = nil
     tube = nil
     picture = nil
@@ -331,6 +351,8 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       dropped = true
       request = nil
       requestFailed = false
+      reflectionScene = nil
+      loadedRequest = nil
       loaded = nil
       tube = nil
       picture = nil
