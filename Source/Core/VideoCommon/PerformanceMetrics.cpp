@@ -48,6 +48,7 @@ std::atomic<bool> s_adaptive_clock_active{false};
 
 void PerformanceMetrics::Reset()
 {
+  SetGPUFrameTimes(0, 0);
   m_fps_counter.Reset();
   m_vps_counter.Reset();
 

@@ -39,6 +39,7 @@
        commandBuffer:(id<MTLCommandBuffer>)cb
             drawable:(id<CAMetalDrawable>)drawable;
 - (CGRect)bezelPictureInViewportEncodedOn:(id<MTLCommandBuffer>)commandBuffer;
+- (void)recordEFBScale:(NSUInteger)scale picture:(CGSize)picture;
 @end
 
 // This backend also builds for hosts that do not link the iCube app.
@@ -50,8 +51,37 @@ static DOLShaderPostProcessor* GetPostProcessor()
   return nil;
 }
 
+// Each completion owns its original window, even if the next game has already started.
+struct Metal::GPUTimeWindow
+{
+  std::atomic<u64> gpu_ns{0};
+  std::atomic<u64> upscale_ns{0};
+};
+
+namespace
+{
+// Presents per reported GPU-time average.
+constexpr u32 GPU_TIME_WINDOW = 120;
+std::shared_ptr<Metal::GPUTimeWindow> s_window = std::make_shared<Metal::GPUTimeWindow>();
+u32 s_gpu_time_presents = 0;  // Presenting thread only.
+
+void ReportGPUTimes()
+{
+  if (++s_gpu_time_presents < GPU_TIME_WINDOW)
+    return;
+  s_gpu_time_presents = 0;
+  const double frame_ms = static_cast<double>(s_window->gpu_ns.exchange(0)) / 1e6 / GPU_TIME_WINDOW;
+  const double upscale_ms = static_cast<double>(s_window->upscale_ns.exchange(0)) / 1e6 / GPU_TIME_WINDOW;
+  Core::System::GetInstance().GetPerfMetrics().SetGPUFrameTimes(frame_ms, upscale_ms);
+}
+}  // namespace
+
 Metal::Gfx::Gfx(MRCOwned<CAMetalLayer*> layer) : m_layer(std::move(layer))
 {
+  // A new game must not inherit a partial timing window or the last game's GPU load.
+  s_window = std::make_shared<GPUTimeWindow>();
+  s_gpu_time_presents = 0;
+  Core::System::GetInstance().GetPerfMetrics().SetGPUFrameTimes(0, 0);
   UpdateActiveConfig();
 #ifndef IPHONEOS
   [m_layer setDisplaySyncEnabled:g_ActiveConfig.bVSyncActive];
@@ -63,34 +93,21 @@ Metal::Gfx::Gfx(MRCOwned<CAMetalLayer*> layer) : m_layer(std::move(layer))
 
 Metal::Gfx::~Gfx() = default;
 
-namespace
+std::shared_ptr<Metal::GPUTimeWindow> Metal::CurrentGPUTimeWindow()
 {
-// Presents per reported GPU-time average.
-constexpr u32 GPU_TIME_WINDOW = 120;
-std::atomic<u64> s_gpu_ns{0};
-std::atomic<u64> s_upscale_ns{0};
-u32 s_gpu_time_presents = 0;  // Presenting thread only.
-
-void ReportGPUTimes()
-{
-  if (++s_gpu_time_presents < GPU_TIME_WINDOW)
-    return;
-  s_gpu_time_presents = 0;
-  const double frame_ms = static_cast<double>(s_gpu_ns.exchange(0)) / 1e6 / GPU_TIME_WINDOW;
-  const double upscale_ms = static_cast<double>(s_upscale_ns.exchange(0)) / 1e6 / GPU_TIME_WINDOW;
-  Core::System::GetInstance().GetPerfMetrics().SetGPUFrameTimes(frame_ms, upscale_ms);
+  return s_window;
 }
-}  // namespace
 
-void Metal::AddGPUTime(id<MTLCommandBuffer> buffer, bool upscale)
+void Metal::AddGPUTime(const std::shared_ptr<GPUTimeWindow>& window, id<MTLCommandBuffer> buffer,
+                       bool upscale)
 {
   const double seconds = [buffer GPUEndTime] - [buffer GPUStartTime];
   if (!(seconds > 0))
     return;
   const u64 ns = static_cast<u64>(seconds * 1e9);
-  s_gpu_ns.fetch_add(ns, std::memory_order_relaxed);
+  window->gpu_ns.fetch_add(ns, std::memory_order_relaxed);
   if (upscale)
-    s_upscale_ns.fetch_add(ns, std::memory_order_relaxed);
+    window->upscale_ns.fetch_add(ns, std::memory_order_relaxed);
 }
 
 bool Metal::Gfx::IsHeadless() const
@@ -643,6 +660,7 @@ void Metal::Gfx::PresentBackbuffer()
       id<MTLCommandBuffer> cb = g_state_tracker->GetRenderCmdBuf();
       id<MTLTexture> source = [m_backbuffer->PassDesc() colorAttachments][0].texture;
       id<MTLTexture> dst = [m_drawable texture];
+      u32 bezel_picture_width = 0;
       u32 bezel_picture_height = 0;
       // The bound attachment records the routing decision for this frame, even when
       // a picker changes the request between BindBackbuffer and PresentBackbuffer.
@@ -661,6 +679,9 @@ void Metal::Gfx::PresentBackbuffer()
             // The renderer returns a standardized rectangle, or a null rectangle with zero size.
             if (picture.size.height > 0)
             {
+              bezel_picture_width = VideoCommon::ICubeAutoResolution::BezelPictureHeight(
+                  picture.origin.x, picture.origin.x + picture.size.width,
+                  static_cast<u32>(dst.width));
               bezel_picture_height = VideoCommon::ICubeAutoResolution::BezelPictureHeight(
                   picture.origin.y, picture.origin.y + picture.size.height,
                   static_cast<u32>(dst.height));
@@ -683,7 +704,26 @@ void Metal::Gfx::PresentBackbuffer()
       }
 
       if (g_presenter)
-        g_presenter->SetICubeDrawablePicture(static_cast<u32>(dst.height), bezel_picture_height);
+        g_presenter->SetICubeDrawablePicture(static_cast<u32>(dst.height), bezel_picture_width,
+                                             bezel_picture_height);
+
+      // Sample on the render thread so the HUD never dereferences a live core pointer.
+      static thread_local unsigned int hud_counter = 0;
+      if (++hud_counter % 16 == 0 && g_framebuffer_manager && g_presenter)
+      {
+        DOLShaderPostProcessor* hud = GetPostProcessor();
+        if ([hud respondsToSelector:@selector(recordEFBScale:picture:)])
+        {
+          const auto rect = g_presenter->GetTargetRectangle();
+          using VideoCommon::ICubeAutoResolution::PictureHeight;
+          const CGSize size =
+              CGSizeMake(PictureHeight(rect.left, rect.right, static_cast<u32>(dst.width),
+                                       bezel_picture_width),
+                         PictureHeight(rect.top, rect.bottom, static_cast<u32>(dst.height),
+                                       bezel_picture_height));
+          [hud recordEFBScale:g_framebuffer_manager->GetEFBScale() picture:size];
+        }
+      }
 
       // PresentDrawable refuses to allow Dolphin to present faster than the display's refresh rate
       // when windowed (or fullscreen with vsync enabled, but that's more understandable).

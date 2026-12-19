@@ -179,7 +179,8 @@ const AbstractTexture* SpatialUpscaler::Upscale(const AbstractTexture* source,
       [scaler setInputContentHeight:in_height];
       [scaler encodeToCommandBuffer:cmdbuf];
 
-      [cmdbuf addCompletedHandler:^(id<MTLCommandBuffer> buf) { AddGPUTime(buf, true); }];
+      const auto window = CurrentGPUTimeWindow();
+      [cmdbuf addCompletedHandler:^(id<MTLCommandBuffer> buf) { AddGPUTime(window, buf, true); }];
       [cmdbuf commit];
     }
   }

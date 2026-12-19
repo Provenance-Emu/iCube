@@ -437,9 +437,9 @@ void Metal::StateTracker::FlushEncoders()
     return;
 
   [m_current_render_cmdbuf
-      addCompletedHandler:[backref = m_backref, draw = m_current_draw,
+      addCompletedHandler:[backref = m_backref, draw = m_current_draw, window = CurrentGPUTimeWindow(),
                            q = std::move(m_current_perf_query)](id<MTLCommandBuffer> buf) {
-        AddGPUTime(buf, false);  // iCube: GPU frame time
+        AddGPUTime(window, buf, false);  // iCube: GPU frame time
         std::lock_guard<std::mutex> guard(backref->mtx);
         if (StateTracker* tracker = backref->state_tracker)
         {
