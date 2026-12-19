@@ -10,6 +10,10 @@ import CoreGraphics
 /// beside it. A filter given the whole frame treats the bars as picture: a preset that draws its own
 /// TV shrinks the game to fit bars and all, and one that assumes a 4:3 source zooms in and crops.
 enum ShaderPictureGeometry {
+  static func needsBackground(cropped: Bool, compatibility: Bool, debugDisabled: Bool) -> Bool {
+    cropped || (compatibility && !debugDisabled)
+  }
+
   /// The picture's rectangle inside a frame of `textureSize` pixels, or `nil` when the filters should take
   /// the whole frame: the picture already fills it, or `reported` is not usable.
   ///

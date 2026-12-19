@@ -10,6 +10,15 @@ import XCTest
 /// the frame has black bars; a preset that draws its own TV then shrank the game, and one that assumes a 4:3
 /// source zoomed in and cropped it.
 final class ShaderPictureGeometryTests: XCTestCase {
+  func testCompatibilitySharesTheExistingBackground() {
+    let background = ShaderPictureGeometry.needsBackground
+    XCTAssertFalse(background(false, false, false))
+    XCTAssertTrue(background(false, true, false))
+    XCTAssertFalse(background(false, true, true))
+    XCTAssertTrue(background(true, true, true))
+    XCTAssertTrue(background(true, false, false))
+  }
+
   private let wideFrame = CGSize(width: 2556, height: 1179)
 
   func testAPictureWithBarsBesideItIsCutOut() {

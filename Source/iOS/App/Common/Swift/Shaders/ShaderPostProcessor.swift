@@ -84,6 +84,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   func useBezelRenderer(_ renderer: GameplayBezelRenderer, pictureShader: ICubeBezels.PictureShader) -> Bool {
     stateLock.withLock {
       guard bezelRenderer !== renderer || bezelPictureShader != pictureShader else { return false }
+      copyRetryAfter = 0
       bezelRenderer = renderer
       bezelPictureShader = pictureShader
       loadedBezelPictureShader = nil
@@ -96,6 +97,7 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
   func removeBezelRenderer(_ renderer: GameplayBezelRenderer) {
     let changed = stateLock.withLock {
       guard bezelRenderer === renderer else { return false }
+      copyRetryAfter = 0
       bezelRenderer = nil
       bezelPictureShader = .host
       loadedBezelPictureShader = nil
@@ -132,6 +134,10 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
 
   private var requestsProcessing: Bool {
     stateLock.withLock {
+      if copyRetryAfter > 0 {
+        copyRetryAfter -= 1
+        return false
+      }
       guard let bezelRenderer else { return hostRequest != nil }
       if bezelRenderer.isReady { return true }
       switch bezelPictureShader {
@@ -146,7 +152,11 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     stateLock.withLock { bezelRenderer?.pictureInViewport ?? .null }
   }
 
-  private var needsReload: Bool = false
+  private var copyRetryAfter = 0
+  private var needsReload: Bool = false {
+    didSet { if needsReload { copyRetryAfter = 0 } }
+  }
+
   /// `library`, `cachedPresetPath` and `needsReload` are written by the video thread in
   /// `renderSource` and read or flagged from the main thread by the pickers. Two threads
   /// assigning `library` at once released the old container twice (ICUBE-GV, ICUBE-N7).
@@ -222,6 +232,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     if self.device?.registryID != device.registryID {
       failedHostPath = nil
       self.device = device
+      fallbackCompositor = nil
+      copyRetryAfter = 0
       do {
         filter = try FilterChain(iCubeDevice: device)
       } catch {
@@ -456,12 +468,41 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
   }
 
-  private func copyFrame(_ source: MTLTexture, to target: MTLTexture, commandBuffer: MTLCommandBuffer) {
-    guard let blit = commandBuffer.makeBlitCommandEncoder() else { return }
-    blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-              sourceSize: MTLSize(width: source.width, height: source.height, depth: 1),
-              to: target, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
-    blit.endEncoding()
+  // The host layer uses framebufferOnly. A drawable may be a render target but
+  // cannot be a blit destination. Keep a fallback pipeline across frames.
+  private var fallbackCompositor: MetalPictureCompositor?
+
+  private func copyFrame(_ source: MTLTexture, to target: MTLTexture, commandBuffer: MTLCommandBuffer) -> Bool {
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = target
+    pass.colorAttachments[0].loadAction = .dontCare
+    pass.colorAttachments[0].storeAction = .store
+    func recover(_ reason: String) {
+      // The core has already chosen offscreen rendering for this frame. Never present
+      // undefined contents. Retry after a short direct interval so even a new device can re-enter.
+      pass.colorAttachments[0].loadAction = .clear
+      pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
+      commandBuffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+      stateLock.withLock { copyRetryAfter = 120 }
+      report(String(format: L("Screen filters are unavailable: %@"), reason))
+    }
+
+    if fallbackCompositor?.pixelFormat != target.pixelFormat {
+      do {
+        fallbackCompositor = try MetalPictureCompositor(device: target.device, pixelFormat: target.pixelFormat)
+      } catch {
+        recover(error.localizedDescription)
+        return false
+      }
+    }
+    let bounds = CGRect(x: 0, y: 0, width: target.width, height: target.height)
+    guard let fallbackCompositor,
+          fallbackCompositor.render(source, sourceRect: bounds, destination: bounds, commandBuffer: commandBuffer,
+                                    renderPassDescriptor: pass) else {
+      recover("MetalPictureCompositor.render")
+      return false
+    }
+    return true
   }
 
   @objc func renderSource(_ source: MTLTexture, commandBuffer cb: MTLCommandBuffer, drawable: CAMetalDrawable) {
@@ -537,8 +578,8 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
 
     guard let filter = activeFilter, !bezelRequested else {
-      record("Copy")
-      copyFrame(source, to: dst, commandBuffer: cb)
+      let copied = copyFrame(source, to: dst, commandBuffer: cb)
+      record(copied ? "Copy" : "Copy failed")
       return
     }
 
@@ -563,17 +604,16 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     #else
     let preCopyDebugDisabled = false
     #endif
-    if preCopyEnabled, !preCopyDebugDisabled {
-      let preMarker = cb.makeBlitCommandEncoder()
-      preMarker?.label = "PostProcess preCopy"
-      preMarker?.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: .init(x: 0, y: 0, z: 0), sourceSize: .init(width: source.width, height: source.height, depth: 1), to: dst, destinationSlice: 0, destinationLevel: 0, destinationOrigin: .init(x: 0, y: 0, z: 0))
-      preMarker?.endEncoding()
-    }
+    // A cropped frame already draws this background to preserve the OSD. Draw it
+    // at most once, inside the final render pass, never before a clear/discard.
+    let drawBackground = ShaderPictureGeometry.needsBackground(cropped: cropped, compatibility: preCopyEnabled,
+                                                               debugDisabled: preCopyDebugDisabled)
 
     #if DEBUG
     // Debug bypass: show the source without applying the compiled shader
     if UserDefaults.standard.bool(forKey: "shader_bypass") {
-      // print("[Shaders] Swift: bypass enabled -> showing source only")
+      let copied = copyFrame(source, to: dst, commandBuffer: cb)
+      record(copied ? "Copy" : "Copy failed")
       return
     }
 
@@ -616,11 +656,12 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     let flip = (UserDefaults.standard.object(forKey: "shader_flip_vertical") as? Bool) ?? false
     // The core draws its messages and counters into the frame before the filters run; some sit in the bars.
     let rendered = filter.render(sourceTexture: filterSource, commandBuffer: cb, renderPassDescriptor: rpd,
-                                 flipVertically: flip, background: cropped ? source : nil)
+                                 flipVertically: flip, background: drawBackground ? source : nil)
     if rendered {
       record(preCopyEnabled && !preCopyDebugDisabled ? "Filter + compat" : "Filter", crop: cropped)
     } else {
-      record("Filter failed", crop: cropped)
+      let copied = copyFrame(source, to: dst, commandBuffer: cb)
+      record(copied ? "Filter failed → Copy" : "Filter + copy failed", crop: cropped)
     }
   }
 
