@@ -257,7 +257,7 @@ jobs:
       # simulator unambiguously, while any `name=` makes xcodebuild re-resolve
       # against OS:latest (a DIFFERENT runtime than the one just validated).
       - name: Pick an available iPhone simulator
-        timeout-minutes: 3
+        timeout-minutes: 6
         id: pick_sim
         run: |
           set -euo pipefail
@@ -290,10 +290,17 @@ jobs:
           # Studio registrations share one CoreSimulator service. Never boot or shut
           # down a sibling job's destination. A GitHub-hosted VM is already isolated.
           if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
-            name="iCube-CI-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            name="iCube-CI-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$(uuidgen)"
+            # If create times out or publishing its ID fails, recover only our unique name.
+            cleanup_unreported() {
+              simctl list devices -j | jq -r --arg name "$name" '.devices[][] | select(.name == $name) | .udid' |
+                while IFS= read -r orphan; do simctl delete "$orphan"; done
+            }
+            trap cleanup_unreported EXIT
             udid="$(simctl create "$name" "$type" "$runtime")"
             [[ "$udid" =~ ^[0-9a-fA-F-]{36}$ ]]
             echo "owned=$udid" >> "$GITHUB_OUTPUT"
+            trap - EXIT
           fi
           # id ONLY: any name= in the specifier makes xcodebuild add OS:latest, and the
           # runner's latest runtime (26.5) is newer than the one picked above, so a
@@ -465,6 +472,10 @@ jobs:
           python3 - <<'PY'
           import os, subprocess
           device = os.environ["OWNED_UDID"]
-          for action in ("shutdown", "delete"):
-              subprocess.run(["xcrun", "simctl", action, device], timeout=60, check=action == "delete")
+          try:
+              subprocess.run(["xcrun", "simctl", "shutdown", device], timeout=60, check=False)
+          except subprocess.TimeoutExpired:
+              print("::warning::Simulator shutdown timed out, attempting deletion")
+          finally:
+              subprocess.run(["xcrun", "simctl", "delete", device], timeout=60, check=True)
           PY
