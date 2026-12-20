@@ -14,6 +14,52 @@ struct SyncProgress: Equatable {
   var total: Int
 }
 
+/// One run only. Count successful payload operations, not planned sizes or filesystem overhead.
+@MainActor
+final class SyncTransferLedger {
+  struct Totals {
+    var uploaded: Int64 = 0
+    var downloaded: Int64 = 0
+    var written: Int64 = 0
+    var writes = 0
+    var matchingWrites = 0
+
+    var summary: String {
+      "up \(uploaded) B, down \(downloaded) B, wrote \(written) B (\(writes) writes, \(matchingWrites) matched scan)"
+    }
+  }
+
+  private var categories: [String: Totals] = [:]
+  private(set) var total = Totals()
+
+  enum Operation {
+    case upload(Int)
+    case download(Int)
+    case write(Int, matchedScan: Bool)
+  }
+
+  func record(_ operation: Operation, type: SyncableFileType, reason: String) {
+    func apply(to totals: inout Totals) {
+      switch operation {
+      case .upload(let bytes): totals.uploaded += Int64(bytes)
+      case .download(let bytes): totals.downloaded += Int64(bytes)
+      case .write(let bytes, let matched):
+        totals.written += Int64(bytes)
+        totals.writes += 1
+        if matched { totals.matchingWrites += 1 }
+      }
+    }
+    apply(to: &total)
+    apply(to: &categories["\(type.rawValue) / \(reason)", default: Totals()])
+  }
+
+  var summary: String {
+    ([total.summary] + categories.keys.sorted().compactMap { key in
+      categories[key].map { "\(key) — \($0.summary)" }
+    }).joined(separator: "\n")
+  }
+}
+
 enum SyncConflictResolutionResult {
   case resolved
   case deferred(String)
@@ -553,6 +599,9 @@ final class CloudSyncCoordinator: ObservableObject {
     guard let scanner, let provider, let index, let trash else { return }
     let generation = captureTransferEpoch()
 
+    let ledger = SyncTransferLedger()
+    defer { addEvent(.info, message: "Transfers (\(trigger.rawValue))\n\(ledger.summary)") }
+
     // A fresh trigger gets a fresh chance to report cleanly.
     lastError = nil
     heldForWiFiCount = 0
@@ -653,20 +702,20 @@ final class CloudSyncCoordinator: ObservableObject {
         guard canContinueTransfer(generation: generation) else { return }
 
       case .upload(let metadata, let reason):
-        await upload(metadata, reason: reason, scanner: scanner, provider: provider, index: index, generation: generation)
+        await upload(metadata, reason: reason, scanner: scanner, provider: provider, index: index, generation: generation, ledger: ledger)
 
       case .download(let metadata):
-        if await download(metadata, scanner: scanner, provider: provider, index: index, generation: generation) { downloaded += 1 }
+        if await download(metadata, scanner: scanner, provider: provider, index: index, generation: generation, ledger: ledger) { downloaded += 1 }
 
       case .restore(let metadata):
-        if await download(metadata, scanner: scanner, provider: provider, index: index, generation: generation) {
+        if await download(metadata, scanner: scanner, provider: provider, index: index, generation: generation, ledger: ledger, reason: "restore") {
           downloaded += 1
           addEvent(.info, file: metadata.relativePath,
                    message: "Brought back: it was deleted here but changed on another device")
         }
 
       case .merge(let localMeta, let remoteMeta):
-        await merge(local: localMeta, remote: remoteMeta, scanner: scanner, provider: provider, index: index, generation: generation)
+        await merge(local: localMeta, remote: remoteMeta, scanner: scanner, provider: provider, index: index, generation: generation, ledger: ledger)
 
       case .writeTombstone(let tombstone):
         do {
@@ -759,7 +808,8 @@ final class CloudSyncCoordinator: ObservableObject {
     scanner: UserDataScanner,
     provider: any SyncProvider,
     index: SyncIndexStore,
-    generation requestedGeneration: TransferEpoch? = nil
+    generation requestedGeneration: TransferEpoch? = nil,
+    ledger: SyncTransferLedger? = nil
   ) async -> Bool {
     guard Self.isEligibleMetadata(metadata) else { return false }
     let generation = requestedGeneration ?? captureTransferEpoch()
@@ -774,6 +824,7 @@ final class CloudSyncCoordinator: ObservableObject {
       working.checksum = SyncChecksum.sha256Hex(data)
       working.fileSize = Int64(data.count)
       try await provider.upload(metadata: working, data: data)
+      ledger?.record(.upload(data.count), type: working.fileType, reason: reason.rawValue)
       try requireTransferAccess(generation: generation)
       working.syncStatus = .synced
       working.lastSyncDate = Date()
@@ -804,10 +855,14 @@ final class CloudSyncCoordinator: ObservableObject {
     provider: any SyncProvider,
     index: SyncIndexStore,
     userSelectedRemote: Bool = false,
-    generation requestedGeneration: TransferEpoch? = nil
+    generation requestedGeneration: TransferEpoch? = nil,
+    ledger: SyncTransferLedger? = nil,
+    reason: String? = nil
   ) async -> Bool {
     guard Self.isEligibleMetadata(metadata) else { return false }
     let generation = requestedGeneration ?? captureTransferEpoch()
+    let scanned = metadataCache[metadata.relativePath]?.checksum
+    let source = reason ?? (scanned == nil ? "new" : "replace")
     var working = metadata
     working.syncStatus = .downloading
     metadataCache[working.relativePath] = working
@@ -819,11 +874,13 @@ final class CloudSyncCoordinator: ObservableObject {
       }
       try requireTransferAccess(generation: generation)
       let data = try await provider.download(metadata: metadata)
+      ledger?.record(.download(data.count), type: metadata.fileType, reason: source)
       guard !data.isEmpty else { throw SyncProviderError.invalidData }
       let committed = try await withLocalIO(generation: generation) {
         try await scanner.commitDownloadedDocument(metadata: metadata, data: data)
       }
       working.checksum = SyncChecksum.sha256Hex(committed)
+      ledger?.record(.write(committed.count, matchedScan: scanned == working.checksum), type: metadata.fileType, reason: source)
       working.fileSize = Int64(committed.count)
       try requireTransferAccess(generation: generation)
       working.syncStatus = .synced
@@ -859,16 +916,17 @@ final class CloudSyncCoordinator: ObservableObject {
     scanner: UserDataScanner,
     provider: any SyncProvider,
     index: SyncIndexStore,
-    generation requestedGeneration: TransferEpoch? = nil
+    generation requestedGeneration: TransferEpoch? = nil,
+    ledger: SyncTransferLedger? = nil
   ) async {
     guard Self.isEligibleMetadata(local), Self.isEligibleMetadata(remote) else { return }
     let generation = requestedGeneration ?? captureTransferEpoch()
     guard let merger = AppDocumentMergers.merger(relativePath: local.relativePath, fileType: local.fileType) else {
       // Should not happen: the planner only emits .merge for document kinds.
       if local.lastModified >= remote.lastModified {
-        await upload(local, reason: .contentChanged, scanner: scanner, provider: provider, index: index, generation: generation)
+        await upload(local, reason: .contentChanged, scanner: scanner, provider: provider, index: index, generation: generation, ledger: ledger)
       } else {
-        await download(remote, scanner: scanner, provider: provider, index: index, generation: generation)
+        await download(remote, scanner: scanner, provider: provider, index: index, generation: generation, ledger: ledger)
       }
       return
     }
@@ -876,6 +934,7 @@ final class CloudSyncCoordinator: ObservableObject {
     let path = local.relativePath
     do {
       let remoteData = try await provider.download(metadata: remote)
+      ledger?.record(.download(remoteData.count), type: remote.fileType, reason: "merge")
       try requireTransferAccess(generation: generation)
       if SyncClassifier.isLibraryMetadataShard(relativePath: path), !remote.checksum.isEmpty,
          SyncChecksum.sha256Hex(remoteData) != remote.checksum { throw SyncProviderError.invalidData }
@@ -898,6 +957,9 @@ final class CloudSyncCoordinator: ObservableObject {
       let now = Date()
       var result = local
       result.checksum = SyncChecksum.sha256Hex(merged)
+      if localChanged {
+        ledger?.record(.write(merged.count, matchedScan: local.checksum == result.checksum), type: local.fileType, reason: "merge")
+      }
       result.fileSize = Int64(merged.count)
       result.lastModified = now
       result.syncStatus = .synced
@@ -907,6 +969,7 @@ final class CloudSyncCoordinator: ObservableObject {
       try requireTransferAccess(generation: generation)
       if merged != remoteData {
         try await provider.upload(metadata: result, data: merged)
+        ledger?.record(.upload(merged.count), type: local.fileType, reason: "merge")
       }
       try requireTransferAccess(generation: generation)
       metadataCache[path] = result
