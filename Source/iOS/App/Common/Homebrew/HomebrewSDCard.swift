@@ -310,6 +310,37 @@ final class HomebrewSDCard: NSObject {
     return parent
   }
 
+  /// Stage on the destination volume so only the final atomic rename needs a shared filesystem.
+  private static func installSave(_ source: URL, named name: String, under parent: Int32) -> Bool {
+    let input = open(source.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+    guard input >= 0 else { return false }
+    defer { close(input) }
+    var info = stat()
+    guard fstat(input, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return false }
+
+    let temporary = ".save-" + UUID().uuidString
+    let output = openat(parent, temporary, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard output >= 0 else { return false }
+    var installed = false
+    defer {
+      close(output)
+      if !installed { unlinkat(parent, temporary, 0) }
+    }
+    guard fcopyfile(input, output, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else { return false }
+
+    let previous = openat(parent, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+    if previous >= 0 {
+      defer { close(previous) }
+      guard fstat(previous, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+            fcopyfile(previous, output, nil, copyfile_flags_t(COPYFILE_ACL | COPYFILE_XATTR)) == 0,
+            fchmod(output, info.st_mode & 0o777) == 0 else { return false }
+    } else if errno != ENOENT {
+      return false
+    }
+    installed = renameat(parent, temporary, parent, name) == 0
+    return installed
+  }
+
   /// Copies every file of `card` that is new or different into `folder`, and returns where each
   /// went. A file that the card shows a second time (see `stage`) goes back to the program's own
   /// folder, where it came from.
@@ -373,15 +404,7 @@ final class HomebrewSDCard: NSObject {
       guard let name = parts.popLast(), HomebrewName.isSafe(name),
             let parent = openDirectory(parts, under: root) else { continue }
       defer { close(parent) }
-      var info = stat()
-      if fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 {
-        guard (info.st_mode & S_IFMT) == S_IFREG else { continue }
-      } else if errno != ENOENT {
-        continue
-      }
-      // The unpack directory and title live in the same app container. A rename replaces
-      // the entry itself and never follows a link swapped in after fstatat.
-      if renameat(AT_FDCWD, source.path, parent, name) == 0 { changed.append(path) }
+      if installSave(source, named: name, under: parent) { changed.append(path) }
     }
     return changed.sorted()
   }

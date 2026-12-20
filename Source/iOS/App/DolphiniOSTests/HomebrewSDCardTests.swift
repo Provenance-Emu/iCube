@@ -387,6 +387,21 @@ final class HomebrewSDCardTests: XCTestCase {
     XCTAssertFalse(scratch.exists("title/quest"))
   }
 
+  func testSaveReplacementKeepsPermissionsAndLeavesUnpackedFileIntact() throws {
+    let card = scratch.root.appendingPathComponent("card")
+    let folder = scratch.root.appendingPathComponent("title")
+    let original = try scratch.file("slot.sav", "old", in: folder)
+    let unpacked = try scratch.file("slot.sav", "new", in: card)
+    let fm = FileManager.default
+    try fm.setAttributes([.posixPermissions: 0o640], ofItemAtPath: original.path)
+    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: unpacked.path)
+    XCTAssertEqual(HomebrewSDCard.copyChanges(from: card, into: folder), ["slot.sav"])
+    XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "new")
+    XCTAssertEqual(try String(contentsOf: unpacked, encoding: .utf8), "new")
+    XCTAssertEqual(try fm.attributesOfItem(atPath: original.path)[.posixPermissions] as? Int, 0o640)
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: folder.path), ["slot.sav"])
+  }
+
   func testCopyChangesReplacesNewAndDifferentFilesOnly() throws {
     let cardFolder = scratch.root.appendingPathComponent("card", isDirectory: true)
     let folder = scratch.root.appendingPathComponent("title", isDirectory: true)
