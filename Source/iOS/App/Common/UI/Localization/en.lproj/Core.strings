@@ -6423,3 +6423,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Native Display" = "Native Display";
 
 "Limits output pixels independently of internal resolution." = "Limits output pixels independently of internal resolution.";
+
+/* Mac Catalyst Wii pointer */
+"Mouse" = "Mouse";
+"Move the mouse over the game to aim." = "Move the mouse over the game to aim.";
+"Automatic tries the controller’s gyro, its touchpad, an attached iPhone, then the mouse. Choose Mouse to aim over the game." = "Automatic tries the controller’s gyro, its touchpad, an attached iPhone, then the mouse. Choose Mouse to aim over the game.";
