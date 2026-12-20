@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #if os(iOS)
+import Combine
 import GameController
 import SwiftUI
 import UIKit
@@ -121,6 +122,8 @@ struct EmulationTopBar: View {
   @State private var volume: Double = 100
   @State private var values = TopBarValues()
 
+  @State private var onScreenControllers: [TopBarOnScreenControllerOption] = []
+  @State private var player1Devices: [TopBarDeviceOption] = []
   @State private var popoverRows: [UUID] = []
   @State private var rowPad = PopoverPadState()
   @State private var padFocus = TopBarControl.menu
@@ -413,6 +416,10 @@ struct EmulationTopBar: View {
   }
 
   private var controllerPopover: some View {
+    controllerRows(onScreenControllers: onScreenControllers, player1Devices: player1Devices)
+  }
+
+  func controllerRows(onScreenControllers: [TopBarOnScreenControllerOption], player1Devices: [TopBarDeviceOption]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       sectionHeader(L("Controller"))
       PopoverRow(title: L("On-Screen Controls"), systemImage: "gamecontroller", isChecked: onScreenControlsVisible) {
@@ -420,7 +427,6 @@ struct EmulationTopBar: View {
       }
       // One tap makes the on-screen controls that controller (Player 1 of its kind, that pad drawn):
       // a Wii game that wants a GameCube pad, or a Classic Controller, without opening Settings.
-      let onScreenControllers = readOnScreenControllers()
       if onScreenControllers.count > 1 {
         Divider()
         sectionHeader(L("On-Screen Controller"))
@@ -430,7 +436,6 @@ struct EmulationTopBar: View {
           }
         }
       }
-      let player1Devices = readPlayer1Devices()
       if player1Devices.count > 1 {
         Divider()
         sectionHeader(L("Player 1"))
@@ -459,6 +464,29 @@ struct EmulationTopBar: View {
       PopoverRow(title: L("Edit Layout…"), systemImage: "rectangle.and.pencil.and.ellipsis") { closeThenOpen(.editLayout) }
       PopoverRow(title: L("Controller Settings…"), systemImage: "gearshape") { closeThenOpen(.controllerSettings) }
     }
+    .onChange(of: isWii, initial: true) { _, _ in refreshControllerOptions() }
+    .onReceive(Self.controllerChanges) { _ in refreshControllerOptions() }
+  }
+
+  private static let controllerChanges = controllerChanges(in: .default)
+
+  // A single Wii selection can post both assignment and layout changes synchronously.
+  static func controllerChanges(in center: NotificationCenter) -> AnyPublisher<Void, Never> {
+    center.publisher(for: ControllerManager.assignmentsChanged)
+      .merge(with: center.publisher(for: ControllerManager.overlayModeChanged))
+      .merge(with: center.publisher(for: Notification.Name("DOLWiiOverlayLayoutChangedNotification")))
+      .map { _ in () }
+      .debounce(for: .milliseconds(30), scheduler: DispatchQueue.main)
+      .eraseToAnyPublisher()
+  }
+
+  // Reading the current overlay reloads the controller hub and consults defaults.
+  // Keep that work out of SwiftUI's layout and preference update passes (ICUBE-17A).
+  private func refreshControllerOptions() {
+    let controllers = readOnScreenControllers()
+    let devices = readPlayer1Devices()
+    if controllers != onScreenControllers { onScreenControllers = controllers }
+    if devices != player1Devices { player1Devices = devices }
   }
 
   private var displayPopover: some View {

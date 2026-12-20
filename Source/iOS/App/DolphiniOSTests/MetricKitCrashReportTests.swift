@@ -82,6 +82,26 @@ final class MetricKitCrashReportTests: XCTestCase {
     XCTAssertEqual(report.severity, .error)
   }
 
+  func testStructuredWatchdogEventOverridesExplanation() {
+    let prefix = "<RBSTerminateContext| domain:10 code: 0x8BADF00D explanation:scene-update watchdog\nWatchdogEvent: "
+    let exit = report(terminationReason: prefix + "process-exit\nWatchdogVisibility: Background")
+    XCTAssertEqual(exit.sentryTags["crash.watchdog_phase"], "termination")
+    XCTAssertEqual(exit.fingerprint, ["metrickit-crash", "watchdog", "termination"])
+    let scene = report(terminationReason: "code:2343432205\nWatchdogEvent: scene-update")
+    XCTAssertEqual(scene.fingerprint, ["metrickit-crash", "watchdog", "scene-update"])
+    XCTAssertNil(report(terminationReason: prefix + "unknown").sentryTags["crash.watchdog_phase"])
+    XCTAssertNil(report(terminationReason: "code:11\nWatchdogEvent: process-exit").sentryTags["crash.watchdog_phase"])
+  }
+
+  func testRunningBoardWatchdogPhases() {
+    let prefix = "<RBSTerminateContext| domain:10 code:0x8BADF00D explanation:"
+    let exit = report(terminationReason: prefix + "Failed to terminate gracefully after 5.0s")
+    let scene = report(terminationReason: prefix + "scene-update watchdog transgression")
+    XCTAssertEqual(exit.terminationKind, "watchdog")
+    XCTAssertEqual(exit.fingerprint, ["metrickit-crash", "watchdog", "termination"])
+    XCTAssertEqual(scene.fingerprint, ["metrickit-crash", "watchdog", "scene-update"])
+  }
+
   /// The launch watchdog ends the app with SIGKILL and code 0x8badf00d. No in-process handler
   /// sees it, so this is the only report of it.
   func testAWatchdogKillIsNamedAndFatal() {
