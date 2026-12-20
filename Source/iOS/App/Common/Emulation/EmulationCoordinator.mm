@@ -829,7 +829,8 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     dispatch_async(dispatch_get_main_queue(), ^{
       // Cancel the pending launch just like a cancelled IPL prompt. The emulation
       // screen may already be up and waiting for the first frame.
-      [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification object:nil];
+      [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
+                                                          object:nil];
       UIWindowScene* scene = [MainSceneCoordinator shared].mainScene;
       if (!scene)
         return;
@@ -845,10 +846,10 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                                        @"PINBALL.DAT or CADET.DAT. Then launch again.")
                     preferredStyle:UIAlertControllerStyleAlert];
       [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
-                                               style:UIAlertActionStyleDefault
-                                             handler:^(UIAlertAction* action) {
-                                               window.hidden = YES;
-                                             }]];
+                                                style:UIAlertActionStyleDefault
+                                              handler:^(UIAlertAction* action) {
+                                                window.hidden = YES;
+                                              }]];
       [window makeKeyAndVisible];
       [window.rootViewController presentViewController:alert animated:YES completion:nil];
     });
