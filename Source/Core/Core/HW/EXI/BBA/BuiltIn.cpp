@@ -106,17 +106,18 @@ void CEXIETHERNET::BuiltInBBAInterface::Deactivate()
   if (!IsActivated())
     return;
   // Signal read thread to exit.
-  m_read_enabled.Clear();
   m_read_thread_shutdown.Set();
   m_active = false;
+
+  // PollData and HandleUPnPClient may still own references to these objects.
+  // Do not hold m_mtx while joining: the reader may be waiting for it.
+  if (m_read_thread.joinable())
+    m_read_thread.join();
+  m_read_enabled.Clear();
 
   m_network_ref.Clear();
   m_arp_table.clear();
   m_upnp_httpd.close();
-
-  // Wait for read thread to exit.
-  if (m_read_thread.joinable())
-    m_read_thread.join();
 }
 
 bool CEXIETHERNET::BuiltInBBAInterface::IsActivated()
@@ -722,6 +723,10 @@ void CEXIETHERNET::BuiltInBBAInterface::ReadThreadHandler(CEXIETHERNET::BuiltInB
       continue;
 
     std::lock_guard<std::mutex> lock(self->m_mtx);
+    // RecvStop may have reset the queue while we waited for the mutex.
+    if (!self->m_read_enabled.IsSet())
+      continue;
+
     // process queue file first
     if (self->m_queue_read != self->m_queue_write)
     {
@@ -770,6 +775,7 @@ void CEXIETHERNET::BuiltInBBAInterface::ReadThreadHandler(CEXIETHERNET::BuiltInB
 
 bool CEXIETHERNET::BuiltInBBAInterface::RecvInit()
 {
+  m_read_thread_shutdown.Clear();
   m_read_thread = std::thread(ReadThreadHandler, this);
   return true;
 }
@@ -778,6 +784,7 @@ void CEXIETHERNET::BuiltInBBAInterface::RecvStart()
 {
   if (m_read_enabled.IsSet())
     return;
+  std::lock_guard<std::mutex> lock(m_mtx);
   InitUDPPort(26502);  // Kirby Air Ride
   InitUDPPort(26512);  // Mario Kart: Double Dash!! and 1080° Avalanche
   m_read_enabled.Set();
@@ -785,6 +792,7 @@ void CEXIETHERNET::BuiltInBBAInterface::RecvStart()
 
 void CEXIETHERNET::BuiltInBBAInterface::RecvStop()
 {
+  std::lock_guard<std::mutex> lock(m_mtx);
   m_read_enabled.Clear();
   m_network_ref.Clear();
   m_queue_read = 0;

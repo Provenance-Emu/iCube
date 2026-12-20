@@ -3,6 +3,7 @@
 
 #include "Core/HW/EXI/EXI_DeviceEthernet.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -530,15 +531,24 @@ inline bool CEXIETHERNET::RecvMACFilter()
   }
 }
 
-inline void CEXIETHERNET::inc_rwp()
+namespace
 {
-  u16* rwp = (u16*)&mBbaMem[BBA_RWP];
-
-  if (*rwp == page_ptr(BBA_RHBP))
-    *rwp = page_ptr(BBA_BP);
-  else
-    (*rwp)++;
+// Some libogc titles program RHBP with the page count rather than the last
+// index. Preserve smaller rings, but never advance beyond the physical RAM.
+constexpr u16 LastReceivePage(u16 high)
+{
+  return std::min<u16>(high, BBA_NUM_PAGES - 1);
 }
+
+constexpr u16 NextReceivePage(u16 page, u16 first, u16 last)
+{
+  return page >= last ? first : page + 1;
+}
+
+static_assert(NextReceivePage(15, 1, LastReceivePage(16)) == 1);
+static_assert(NextReceivePage(14, 1, LastReceivePage(15)) == 15);
+static_assert(NextReceivePage(7, 2, LastReceivePage(7)) == 2);
+}  // namespace
 
 inline void CEXIETHERNET::set_rwp(u16 value)
 {
@@ -553,7 +563,14 @@ bool CEXIETHERNET::RecvHandlePacket()
   u8* write_ptr;
   Descriptor* descriptor;
   u32 status = 0;
-  u16 rwp_initial = page_ptr(BBA_RWP);
+  // Snapshot the receive ring once. The emulated registers may change during
+  // a receive, but every descriptor and packet byte must stay in BBA RAM.
+  const u16 first_page = page_ptr(BBA_BP);
+  const u16 last_page = LastReceivePage(page_ptr(BBA_RHBP));
+  const u16 rwp_initial = page_ptr(BBA_RWP);
+  if (first_page == 0 || rwp_initial < first_page || rwp_initial > last_page ||
+      mRecvBufferLength > BBA_RECV_SIZE)
+    return false;
   u16 current_rwp = 0;
   u32 off = 4;
   if (!RecvMACFilter())
@@ -568,10 +585,10 @@ bool CEXIETHERNET::RecvHandlePacket()
 #endif
   m_system.GetPowerPC().GetDebugInterface().NetworkLogger()->LogBBA(mRecvBuffer.get(),
                                                                     mRecvBufferLength);
-  write_ptr = &mBbaMem[page_ptr(BBA_RWP) << 8];
+  write_ptr = &mBbaMem[rwp_initial << 8];
 
   descriptor = (Descriptor*)write_ptr;
-  current_rwp = page_ptr(BBA_RWP);
+  current_rwp = rwp_initial;
   DEBUG_LOG_FMT(SP1, "Frame recv: {:x}", mRecvBufferLength);
   for (u32 i = 0; i < mRecvBufferLength; i++)
   {
@@ -582,7 +599,7 @@ bool CEXIETHERNET::RecvHandlePacket()
       off = 0;
       // avoid increasing the BBA register while copying
       // sometime the OS can try to process when it's not completed
-      current_rwp = current_rwp == page_ptr(BBA_RHBP) ? page_ptr(BBA_BP) : current_rwp + 1;
+      current_rwp = NextReceivePage(current_rwp, first_page, last_page);
 
       write_ptr = &mBbaMem[current_rwp << 8];
 
@@ -608,7 +625,7 @@ bool CEXIETHERNET::RecvHandlePacket()
 
   // Align up to next page
   if ((mRecvBufferLength + 4) % 256)
-    current_rwp = current_rwp == page_ptr(BBA_RHBP) ? page_ptr(BBA_BP) : current_rwp + 1;
+    current_rwp = NextReceivePage(current_rwp, first_page, last_page);
 
 #ifdef BBA_TRACK_PAGE_PTRS
   INFO_LOG_FMT(SP1, "{:x} {:x} {:x} {:x}", page_ptr(BBA_BP), page_ptr(BBA_RRP), page_ptr(BBA_RWP),
