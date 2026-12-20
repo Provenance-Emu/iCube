@@ -18,18 +18,18 @@ struct MacPlayInput: UIViewRepresentable {
     var route: Route?
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-      route?.picture?.keysDown(presses)
-      super.pressesBegan(presses, with: event)
+      let remaining = route?.picture?.keysDown(presses) ?? presses
+      if !remaining.isEmpty { super.pressesBegan(remaining, with: event) }
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-      route?.picture?.keysUp(presses)
-      super.pressesEnded(presses, with: event)
+      let remaining = route?.picture?.keysUp(presses) ?? presses
+      if !remaining.isEmpty { super.pressesEnded(remaining, with: event) }
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-      route?.picture?.keysUp(presses)
-      super.pressesCancelled(presses, with: event)
+      let remaining = route?.picture?.keysUp(presses) ?? presses
+      if !remaining.isEmpty { super.pressesCancelled(remaining, with: event) }
     }
   }
 
@@ -122,17 +122,27 @@ struct MacPlayInput: UIViewRepresentable {
       held.removeAll()
     }
 
-    func keysDown(_ presses: Set<UIPress>) {
-      guard isUserInteractionEnabled, window != nil else { return }
+    // UIKit immediately cancels a press that falls through the responder chain.
+    // Return only unhandled keys so mapped buttons stay down until key-up.
+    func keysDown(_ presses: Set<UIPress>) -> Set<UIPress> {
+      guard isUserInteractionEnabled, window != nil else { return presses }
+      var remaining = presses
       for press in presses {
         guard let key = press.key, key.modifierFlags.intersection([.command, .control, .alternate]).isEmpty,
               let mapped = control(key.keyCode) else { continue }
         self.press(press, mapped)
+        if held[ObjectIdentifier(press)] != nil { remaining.remove(press) }
       }
+      return remaining
     }
 
-    func keysUp(_ presses: Set<UIPress>) {
-      presses.forEach(release)
+    func keysUp(_ presses: Set<UIPress>) -> Set<UIPress> {
+      var remaining = presses
+      for press in presses where held[ObjectIdentifier(press)] != nil {
+        release(press)
+        remaining.remove(press)
+      }
+      return remaining
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
