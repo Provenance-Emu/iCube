@@ -468,6 +468,11 @@ std::optional<IPCReply> SDIOSlot0Device::SendCommand(const IOCtlRequest& request
     return std::nullopt;
   }
 
+  // A failed block transfer must not look like a completed read or write.
+  // Keep the regular ioctl's existing reply for locked writes.
+  if (return_value == RET_FAIL)
+    return IPCReply(return_value);
+
   return IPCReply(IPC_SUCCESS);
 }
 

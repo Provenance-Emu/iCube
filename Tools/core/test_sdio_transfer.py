@@ -11,11 +11,14 @@ class SDTransferTests(unittest.TestCase):
         source = (root / "Source/Core/Core/IOS/SDIO/SDIOSlot0.cpp").read_text()
         start = source.index("case READ_MULTIPLE_BLOCK:")
         end = source.index("case EVENT_REGISTER:", start)
+        handler = source.index("SDIOSlot0Device::SendCommand(const IOCtlRequest&")
+        reply = source[source.index("if (return_value == RET_EVENT_REGISTER)", handler):
+                       source.index("\n}", handler)]
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "transfer"
             subprocess.run(
                 ["c++", "-std=c++20", "-x", "c++", "-", "-o", str(binary)],
-                input=HARNESS.replace("// COMMANDS", source[start:end]),
+                input=HARNESS.replace("// COMMANDS", source[start:end]).replace("// REPLY", reply),
                 text=True, check=True,
             )
             subprocess.run([binary], check=True)
@@ -24,11 +27,12 @@ class SDTransferTests(unittest.TestCase):
 # Keep logging arguments live so an invalid stream inspection fails the test.
 HARNESS = r"""
 #include <cassert>
+#include <optional>
 #include <cstdio>
 #include <cstdint>
 using u32 = uint32_t;
 using u64 = uint64_t;
-enum { READ_MULTIPLE_BLOCK, WRITE_MULTIPLE_BLOCK, RET_FAIL, RET_LOCKED };
+enum { IPC_SUCCESS, RET_FAIL, RET_LOCKED, RET_EVENT_REGISTER, READ_MULTIPLE_BLOCK, WRITE_MULTIPLE_BLOCK };
 namespace File { enum class SeekOrigin { Begin }; }
 namespace Config {
 bool MAIN_ALLOW_SD_WRITES = true;
@@ -67,9 +71,17 @@ int transfer(int command) {
   }
   return ret;
 }
+using IPCReply = int;
+void EventNotify() {}
+std::optional<IPCReply> regularReply(int return_value) {
+  // REPLY
+}
 int main() {
-  assert(transfer(READ_MULTIPLE_BLOCK) == RET_FAIL);
-  assert(transfer(WRITE_MULTIPLE_BLOCK) == RET_FAIL);
+  assert(!regularReply(RET_EVENT_REGISTER));
+  assert(regularReply(RET_LOCKED) == IPC_SUCCESS);
+  assert(regularReply(IPC_SUCCESS) == IPC_SUCCESS);
+  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
+  assert(regularReply(transfer(WRITE_MULTIPLE_BLOCK)) == RET_FAIL);
   assert(m_card.seeks == 0);
   m_card.stream = std::tmpfile();
   assert(m_card.stream);
@@ -78,11 +90,11 @@ int main() {
   assert(m_card.seeks == 0);
   Config::MAIN_ALLOW_SD_WRITES = true;
   m_card.seekable = false;
-  assert(transfer(READ_MULTIPLE_BLOCK) == RET_FAIL);
-  assert(transfer(WRITE_MULTIPLE_BLOCK) == RET_FAIL);
+  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
+  assert(regularReply(transfer(WRITE_MULTIPLE_BLOCK)) == RET_FAIL);
   assert(memory.accesses == 0);
   m_card.seekable = true;
-  assert(transfer(READ_MULTIPLE_BLOCK) == RET_FAIL);
+  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
   assert(transfer(WRITE_MULTIPLE_BLOCK) == 0);
   memory.word = 0;
   assert(transfer(READ_MULTIPLE_BLOCK) == 0);
