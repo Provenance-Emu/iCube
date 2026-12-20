@@ -39,29 +39,10 @@ struct MacPlayInput: UIViewRepresentable {
 
   func makeUIView(context: Context) -> PlayView {
     let view = PlayView()
-    let secondary = SecondaryClick(target: nil, action: nil)
+    let secondary = UITapGestureRecognizer(target: view, action: #selector(PlayView.secondaryClick))
     secondary.buttonMaskRequired = .secondary
     view.addGestureRecognizer(secondary)
     return view
-  }
-
-  /// Catalyst routes secondary clicks to a recognizer requesting them. Forward
-  /// both edges so B can be held while aiming, alongside the keyboard.
-  private final class SecondaryClick: UITapGestureRecognizer {
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-      super.touchesBegan(touches, with: event)
-      if event.buttonMask.contains(.secondary) { (view as? PlayView)?.secondaryDown(self) }
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-      (view as? PlayView)?.secondaryUp(self)
-      super.touchesEnded(touches, with: event)
-    }
-
-    override func reset() {
-      (view as? PlayView)?.secondaryUp(self)
-      super.reset()
-    }
   }
 
   func updateUIView(_ view: PlayView, context: Context) {
@@ -175,8 +156,13 @@ struct MacPlayInput: UIViewRepresentable {
       for touch in touches { press(touch, .button(wii ? .wiiButtonA : .gcButtonA)) }
     }
 
-    func secondaryDown(_ sender: UIGestureRecognizer) { press(sender, .button(wii ? .wiiButtonB : .gcButtonB)) }
-    func secondaryUp(_ sender: UIGestureRecognizer) { release(sender) }
+    // Catalyst can deliver secondary clicks as discrete gestures without a
+    // touch sequence. Hold B for several frames so the core samples the tap.
+    @objc func secondaryClick() {
+      let click = NSObject()
+      press(click, .button(wii ? .wiiButtonB : .gcButtonB))
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in self?.release(click) }
+    }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { touches.forEach(release) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { touches.forEach(release) }
