@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Darwin
 import Foundation
 
 /// Gives a GameCube homebrew program the SD card it expects.
@@ -281,6 +282,25 @@ final class HomebrewSDCard: NSObject {
     (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
   }
 
+  /// Open each directory relative to its parent. Even if a name becomes a symlink during
+  /// write-back, mkdirat and renameat operate on the directory we actually opened.
+  private static func openDirectory(_ parts: [String], under root: Int32) -> Int32? {
+    guard parts.allSatisfy(HomebrewName.isSafe) else { return nil }
+    var parent = dup(root)
+    guard parent >= 0 else { return nil }
+    for name in parts {
+      if mkdirat(parent, name, 0o755) != 0 && errno != EEXIST {
+        close(parent)
+        return nil
+      }
+      let child = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      close(parent)
+      guard child >= 0 else { return nil }
+      parent = child
+    }
+    return parent
+  }
+
   /// Copies every file of `card` that is new or different into `folder`, and returns where each
   /// went. A file that the card shows a second time (see `stage`) goes back to the program's own
   /// folder, where it came from.
@@ -294,7 +314,7 @@ final class HomebrewSDCard: NSObject {
     // program folder's files twice, and only one of the two copies may have changed.
     var direct: [String: URL] = [:]
     var mirrored: [String: URL] = [:]
-    var newFolders: [URL] = []
+    var newFolders: [[String]] = []
     let canonical = pinballDirectory.components(separatedBy: "/")
     for case let source as URL in walker {
       let relative = Array(source.pathComponents.suffix(walker.level))
@@ -320,7 +340,7 @@ final class HomebrewSDCard: NSObject {
         // A folder the program made (Snes9x GX makes `snes9xgx/roms` for the user to fill) is
         // kept even while it is empty. One the card only shows a second time is not.
         let shownTwice = fm.fileExists(atPath: original.path) || (isNamedFolder && relative.count == 1)
-        if !fm.fileExists(atPath: destination.path), !shownTwice { newFolders.append(destination) }
+        if !fm.fileExists(atPath: destination.path), !shownTwice { newFolders.append(relative) }
         continue
       }
       if fm.contentsEqual(atPath: source.path, andPath: destination.path) { continue }
@@ -332,24 +352,27 @@ final class HomebrewSDCard: NSObject {
     }
     // A file changed in its own place wins over the copy of it at the root.
     let plan = mirrored.merging(direct) { _, own in own }
-    for created in newFolders where unlinked(created, under: folder) {
-      try? fm.createDirectory(at: created, withIntermediateDirectories: true)
+    let root = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard root >= 0 else { return [] }
+    defer { close(root) }
+    for parts in newFolders {
+      if let created = openDirectory(parts, under: root) { close(created) }
     }
     var changed: [String] = []
     for (path, source) in plan {
-      let destination = path.split(separator: "/").reduce(folder) { $0.appendingPathComponent(String($1)) }
-      guard unlinked(destination, under: folder) else { continue }
-      do {
-        try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fm.fileExists(atPath: destination.path) {
-          _ = try fm.replaceItemAt(destination, withItemAt: source)
-        } else {
-          try fm.moveItem(at: source, to: destination)
-        }
-        changed.append(path)
-      } catch {
+      var parts = path.components(separatedBy: "/")
+      guard let name = parts.popLast(), HomebrewName.isSafe(name),
+            let parent = openDirectory(parts, under: root) else { continue }
+      defer { close(parent) }
+      var info = stat()
+      if fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+        guard (info.st_mode & S_IFMT) == S_IFREG else { continue }
+      } else if errno != ENOENT {
         continue
       }
+      // The unpack directory and title live in the same app container. A rename replaces
+      // the entry itself and never follows a link swapped in after fstatat.
+      if renameat(AT_FDCWD, source.path, parent, name) == 0 { changed.append(path) }
     }
     return changed.sorted()
   }

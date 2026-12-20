@@ -43,6 +43,24 @@ final class HomebrewSDCardTests: XCTestCase {
     XCTAssertTrue(try fm.contentsOfDirectory(atPath: outside.path).isEmpty)
   }
 
+  func testWriteBackSkipsLinkedFilesAndNestedDirectories() throws {
+    let fm = FileManager.default
+    let folder = root.appendingPathComponent("title")
+    let card = scratch.root.appendingPathComponent("unpacked")
+    let outside = scratch.root.appendingPathComponent("outside")
+    let original = try scratch.file("score", "original", in: outside)
+    try scratch.file("saves/keep", "keep", in: folder)
+    try fm.createSymbolicLink(at: folder.appendingPathComponent("saves/score"), withDestinationURL: original)
+    try fm.createSymbolicLink(at: folder.appendingPathComponent("saves/slots"), withDestinationURL: outside)
+    try scratch.file("saves/score", "changed", in: card)
+    try scratch.file("saves/slots/new/save", "changed", in: card)
+    try scratch.file("saves/ok", "safe", in: card)
+    XCTAssertEqual(HomebrewSDCard.copyChanges(from: card, into: folder), ["saves/ok"])
+    XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "original")
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: outside.path), ["score"])
+    XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: folder.appendingPathComponent("saves/score").path), original.path)
+  }
+
   func testPinballWriteBackKeepsUserDataAuthoritative() throws {
     let sd = card()
     let path = try program("space-cadet-pinball")
