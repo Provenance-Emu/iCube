@@ -291,7 +291,7 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
     if (!m_card.IsOpen() || !m_card.Seek(address, File::SeekOrigin::Begin))
     {
       ERROR_LOG_FMT(IOS_SD, "SD card unavailable or seek failed");
-      ret = RET_FAIL;
+      return IPC_EIO;
     }
     else if (m_card.ReadBytes(memory.GetPointerForRange(req.addr, size), size))
     {
@@ -301,7 +301,7 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
     {
       ERROR_LOG_FMT(IOS_SD, "Read Failed - error: {}, eof: {}", std::ferror(m_card.GetHandle()),
                     std::feof(m_card.GetHandle()));
-      ret = RET_FAIL;
+      return IPC_EIO;
     }
   }
     memory.Write_U32(0x900, buffer_out);
@@ -330,13 +330,13 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
       if (!m_card.IsOpen() || !m_card.Seek(address, File::SeekOrigin::Begin))
       {
         ERROR_LOG_FMT(IOS_SD, "SD card unavailable or seek failed");
-        ret = RET_FAIL;
+        return IPC_EIO;
       }
       else if (!m_card.WriteBytes(memory.GetPointerForRange(req.addr, size), size))
       {
         ERROR_LOG_FMT(IOS_SD, "Write Failed - error: {}, eof: {}", std::ferror(m_card.GetHandle()),
                       std::feof(m_card.GetHandle()));
-        ret = RET_FAIL;
+        return IPC_EIO;
       }
     }
   }
@@ -476,7 +476,7 @@ std::optional<IPCReply> SDIOSlot0Device::SendCommand(const IOCtlRequest& request
 
   // A failed block transfer must not look like a completed read or write.
   // Keep the regular ioctl's existing reply for locked writes.
-  if (return_value == RET_FAIL)
+  if (return_value == IPC_EIO)
     return IPCReply(return_value);
 
   return IPCReply(IPC_SUCCESS);

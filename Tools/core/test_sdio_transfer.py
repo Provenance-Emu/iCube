@@ -32,7 +32,7 @@ HARNESS = r"""
 #include <cstdint>
 using u32 = uint32_t;
 using u64 = uint64_t;
-enum { IPC_SUCCESS, RET_FAIL, RET_LOCKED, RET_EVENT_REGISTER, READ_MULTIPLE_BLOCK, WRITE_MULTIPLE_BLOCK };
+enum { IPC_EIO = -12, RET_LOCKED = -10, RET_EVENT_REGISTER, IPC_SUCCESS = 0, READ_MULTIPLE_BLOCK, WRITE_MULTIPLE_BLOCK };
 namespace File { enum class SeekOrigin { Begin }; }
 namespace Config {
 bool MAIN_ALLOW_SD_WRITES = true;
@@ -62,12 +62,14 @@ struct Card {
 struct Memory {
   u32 word = 42;
   int accesses = 0;
+  u32 response = 0;
   void* GetPointerForRange(u32, u32 n) { ++accesses; assert(n == sizeof(word)); return &word; }
-  void Write_U32(u32 value, u32) { assert(value == 0x900); }
+  void Write_U32(u32 value, u32) { response = value; }
 } memory;
 u64 GetAddressFromRequest(u32 arg) { return arg; }
 int transfer(int command) {
   struct { u32 bsize = 4, blocks = 1, arg = 0, addr = 0; } req;
+  memory.response = 0;
   int ret = 0;
   u32 buffer_out = 0;
   switch (command) {
@@ -84,8 +86,10 @@ int main() {
   assert(!regularReply(RET_EVENT_REGISTER));
   assert(regularReply(RET_LOCKED) == IPC_SUCCESS);
   assert(regularReply(IPC_SUCCESS) == IPC_SUCCESS);
-  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
-  assert(regularReply(transfer(WRITE_MULTIPLE_BLOCK)) == RET_FAIL);
+  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == -12);
+  assert(memory.response == 0);
+  assert(regularReply(transfer(WRITE_MULTIPLE_BLOCK)) == -12);
+  assert(memory.response == 0);
   assert(m_card.seeks == 0);
   m_card.stream = std::tmpfile();
   assert(m_card.stream);
@@ -94,19 +98,24 @@ int main() {
   assert(m_card.seeks == 0);
   Config::MAIN_ALLOW_SD_WRITES = true;
   m_card.seekable = false;
-  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
-  assert(regularReply(transfer(WRITE_MULTIPLE_BLOCK)) == RET_FAIL);
+  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == -12);
+  assert(memory.response == 0);
+  assert(regularReply(transfer(WRITE_MULTIPLE_BLOCK)) == -12);
+  assert(memory.response == 0);
   assert(memory.accesses == 0);
   m_card.seekable = true;
-  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
+  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == -12);
+  assert(memory.response == 0);
   assert(transfer(WRITE_MULTIPLE_BLOCK) == 0);
   assert(m_card.IsGood());
   m_card.seekable = false;
-  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
+  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == -12);
+  assert(memory.response == 0);
   assert(!m_card.IsGood());
   m_card.seekable = true;
   memory.word = 0;
   assert(transfer(READ_MULTIPLE_BLOCK) == 0);
+  assert(memory.response == 0x900);
   assert(memory.word == 42);
   std::fclose(m_card.stream);
 }
