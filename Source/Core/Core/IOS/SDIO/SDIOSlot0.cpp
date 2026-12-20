@@ -285,6 +285,9 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
     const u32 size = req.bsize * req.blocks;
     const u64 address = GetAddressFromRequest(req.arg);
 
+    // IOFile latches earlier failures, including short reads, across successful seeks.
+    if (m_card.IsOpen() && !m_card.IsGood())
+      m_card.ClearError();
     if (!m_card.IsOpen() || !m_card.Seek(address, File::SeekOrigin::Begin))
     {
       ERROR_LOG_FMT(IOS_SD, "SD card unavailable or seek failed");
@@ -321,6 +324,9 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
       const u32 size = req.bsize * req.blocks;
       const u64 address = GetAddressFromRequest(req.arg);
 
+      // IOFile latches earlier failures, including short reads, across successful seeks.
+      if (m_card.IsOpen() && !m_card.IsGood())
+        m_card.ClearError();
       if (!m_card.IsOpen() || !m_card.Seek(address, File::SeekOrigin::Begin))
       {
         ERROR_LOG_FMT(IOS_SD, "SD card unavailable or seek failed");

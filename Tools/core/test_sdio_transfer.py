@@ -45,14 +45,18 @@ template<class... T> void log_error(T...) {}
 struct Card {
   FILE* stream = nullptr;
   bool seekable = true;
+  bool good = true;
+  bool IsGood() { return good; }
+  void ClearError() { std::clearerr(GetHandle()); good = true; }
   int seeks = 0;
   bool IsOpen() { return stream != nullptr; }
   FILE* GetHandle() { assert(stream); return stream; }
   bool Seek(u64, File::SeekOrigin) {
     ++seeks;
-    return seekable && !std::fseek(GetHandle(), 0, SEEK_SET);
+    if (!seekable || std::fseek(GetHandle(), 0, SEEK_SET)) good = false;
+    return good;
   }
-  bool ReadBytes(void* p, u32 n) { return std::fread(p, 1, n, GetHandle()) == n; }
+  bool ReadBytes(void* p, u32 n) { return good = (std::fread(p, 1, n, GetHandle()) == n); }
   bool WriteBytes(void* p, u32 n) { return std::fwrite(p, 1, n, GetHandle()) == n; }
 } m_card;
 struct Memory {
@@ -96,6 +100,11 @@ int main() {
   m_card.seekable = true;
   assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
   assert(transfer(WRITE_MULTIPLE_BLOCK) == 0);
+  assert(m_card.IsGood());
+  m_card.seekable = false;
+  assert(regularReply(transfer(READ_MULTIPLE_BLOCK)) == RET_FAIL);
+  assert(!m_card.IsGood());
+  m_card.seekable = true;
   memory.word = 0;
   assert(transfer(READ_MULTIPLE_BLOCK) == 0);
   assert(memory.word == 42);
