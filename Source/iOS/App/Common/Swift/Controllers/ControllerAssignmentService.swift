@@ -24,6 +24,7 @@ import Foundation
 /// notification stay in the `ControllerManager` wrappers that call this service,
 /// so the service's mutation sequence stays deterministic and unit-testable.
 final class ControllerAssignmentService {
+  private let engine: AssignmentEngine
   private let writer: ControllerConfigWriting
   /// Where an attach decision is remembered, per phone.
   private let phoneRoles: PhoneRoleStore
@@ -33,9 +34,10 @@ final class ControllerAssignmentService {
   private let retireSourceBindings: (Int) -> Void
 
   init(
-    writer: ControllerConfigWriting, phoneRoles: PhoneRoleStore = PhoneRoleStore(),
+    writer: ControllerConfigWriting, engine: AssignmentEngine = AssignmentEngine(), phoneRoles: PhoneRoleStore = PhoneRoleStore(),
     retireSourceBindings: @escaping (Int) -> Void = { _ in }
   ) {
+    self.engine = engine
     self.writer = writer
     self.phoneRoles = phoneRoles
     self.retireSourceBindings = retireSourceBindings
@@ -145,9 +147,9 @@ final class ControllerAssignmentService {
     let cleared = clearMenuRemotes(in: state)
     let state = Self.removingMenuRemotes(from: state)
     if autoAssign {
-      apply(AssignmentEngine().decide(from: state, pinned: pinned.subtracting(cleared)))
+      apply(engine.decide(from: state, pinned: pinned.subtracting(cleared)))
     }
-    let connected = Set(state.connectedQualifiers)
+    let connected = Set(engine.playable(state))
     func isConnectedPad(_ qualifier: String) -> Bool {
       AssignmentEngine.isPhysical(qualifier) && connected.contains(qualifier)
     }
@@ -169,7 +171,7 @@ final class ControllerAssignmentService {
   @discardableResult
   func prepareForBoot(_ state: ControllerStateStore.State, pinned: Set<PinnedSlot>) -> [PinnedSlot] {
     let cleared = clearMenuRemotes(in: state)
-    apply(AssignmentEngine().decideBoot(from: Self.removingMenuRemotes(from: state), pinned: pinned.subtracting(cleared)))
+    apply(engine.decideBoot(from: Self.removingMenuRemotes(from: state), pinned: pinned.subtracting(cleared)))
     return cleared
   }
 

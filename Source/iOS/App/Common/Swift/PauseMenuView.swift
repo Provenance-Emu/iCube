@@ -522,6 +522,9 @@ internal struct PauseMenuView: View {
       }
     }
     #if targetEnvironment(macCatalyst)
+    .onChange(of: isPauseMenuChildPresented, initial: true) { _, blocked in
+      MacGameMenu.settingsBlockedByPause = blocked
+    }
     .onReceive(NotificationCenter.default.publisher(for: MacGameMenu.commandNotification)) { note in
       if MacGameMenu.command(in: note) == .settings, !isPauseMenuChildPresented {
         showSettings = true

@@ -291,7 +291,7 @@ final class AssignmentEngine {
 
   /// `state.connectedQualifiers` without the menu remotes. `ControllerStateStore.snapshot()` already
   /// leaves them out; the engine does not rely on that.
-  private func playable(_ state: ControllerStateStore.State) -> [String] {
+  func playable(_ state: ControllerStateStore.State) -> [String] {
     let remotes = Set(state.menuRemoteQualifiers)
     return state.connectedQualifiers.filter { qualifier in
       // The Mac keyboard drives the local virtual pad. Giving it a physical pad

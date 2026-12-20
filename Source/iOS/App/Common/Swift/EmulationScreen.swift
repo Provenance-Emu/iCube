@@ -498,7 +498,7 @@ struct EmulationScreen: View {
   /// paused pill. The menu greys these items out while one of this screen's menus is up; the guard covers a
   /// shortcut pressed in between.
   private func handleMacGameMenuCommand(_ command: MacGameMenu.Command) {
-    guard !showPauseMenu, !showQuickMenu, !quitRequestInFlight else { return }
+    guard !showPauseMenu, !showQuickMenu || command == .settings, !quitRequestInFlight else { return }
     switch command {
     case .settings:
       guard !topBarChildPresented else { return }
@@ -754,6 +754,9 @@ struct EmulationScreen: View {
   }
 
   private func pauseCoverDismissed() {
+    #if targetEnvironment(macCatalyst)
+    MacGameMenu.settingsBlockedByPause = false
+    #endif
     if bezelStripToken != nil, !showBezelLibrary { showBezelStrip = true }
   }
 
@@ -1883,6 +1886,9 @@ struct EmulationScreen: View {
         Text(L("Retry the save or choose Quit Without Saving. Unsaved progress will be lost."))
       }
       #if targetEnvironment(macCatalyst)
+      .onChange(of: topBarChildPresented && !showPauseMenu, initial: true) { _, blocked in
+        MacGameMenu.settingsBlockedByGame = blocked
+      }
       .onReceive(NotificationCenter.default.publisher(for: MacGameMenu.commandNotification)) { note in
         if let command = MacGameMenu.command(in: note) { handleMacGameMenuCommand(command) }
       }

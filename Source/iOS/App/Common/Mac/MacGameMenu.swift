@@ -41,6 +41,8 @@ enum MacGameMenu {
   }
 
   /// Mirrors `EmulationScreen.postOverlayVisibility()`: true while the game sits under one of its own menus.
+  @MainActor static var settingsBlockedByGame = false
+  @MainActor static var settingsBlockedByPause = false
   @MainActor private static var overlayShown = false
   @MainActor private static var observers: [NSObjectProtocol] = []
 
@@ -53,7 +55,11 @@ enum MacGameMenu {
       })
     }
     observers.append(center.addObserver(forName: .DOLEmulationDidEnd, object: nil, queue: .main) { _ in
-      MainActor.assumeIsolated { overlayShown = false }
+      MainActor.assumeIsolated {
+        overlayShown = false
+        settingsBlockedByGame = false
+        settingsBlockedByPause = false
+      }
     })
   }
 

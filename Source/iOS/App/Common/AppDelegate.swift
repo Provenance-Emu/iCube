@@ -139,7 +139,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
   /// The library's Import and Search are not reachable from inside a game.
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    if action == #selector(showSettingsFromMenu(_:)) { return true }
+    if action == #selector(showSettingsFromMenu(_:)) {
+      return !TVEmulationBridge.isRunning() || (!MacGameMenu.settingsBlockedByGame && !MacGameMenu.settingsBlockedByPause)
+    }
     if action == #selector(importGameFromMenu(_:))
       || action == #selector(focusLibrarySearchFromMenu(_:)) {
       return !TVEmulationBridge.isRunning()
