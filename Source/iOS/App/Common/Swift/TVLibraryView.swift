@@ -788,7 +788,7 @@ struct TVLibraryView: View {
 #if os(tvOS)
       .toolbar(.hidden, for: .navigationBar)
 #else
-      .navigationTitle(storeForBanner.isScanning || usesScrollingLibraryTitle ? "" : "iCube Library")
+      .navigationTitle(usesScrollingLibraryTitle ? "" : "iCube Library")
       .toolbar { libraryToolbar }
       .navigationBarTitleDisplayMode(usesScrollingLibraryTitle ? .inline : .large)
 #endif
@@ -1696,7 +1696,8 @@ struct TVLibraryView: View {
   }
 
   private var usesScrollingLibraryTitle: Bool {
-    libraryTextSize.isAccessibilityCategory && !usesLibraryDashboardLayout && librarySourceID == nil && !model.games.isEmpty
+    libraryTextSize.isAccessibilityCategory && !usesLibraryDashboardLayout && librarySourceID == nil &&
+      !storeForBanner.isScanning && !filteredGames(from: model.games).isEmpty
   }
 
   @ViewBuilder
@@ -1716,7 +1717,7 @@ struct TVLibraryView: View {
       let pageStep = count * max(1, Int(proxy.size.height / (cardSize.height + Constants.gridVerticalSpacing)))
       ScrollViewReader { scr in
         ScrollView {
-          if usesScrollingLibraryTitle && !storeForBanner.isScanning {
+          if usesScrollingLibraryTitle {
             VStack(alignment: .leading, spacing: 4) {
               Text("iCube Library").font(.title.bold()).accessibilityAddTraits(.isHeader)
               Text(libraryNavigationSubtitle).font(.subheadline).foregroundStyle(.secondary)
