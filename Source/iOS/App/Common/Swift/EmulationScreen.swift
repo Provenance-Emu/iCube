@@ -1402,7 +1402,7 @@ struct EmulationScreen: View {
           .clipped()
           #if targetEnvironment(macCatalyst)
           .overlay {
-            MacPlayInput(wii: isWiiSystem, enabled: !isPaused && !isEditingLayout && !bezelSwitcherIsUp && !topBarChildPresented && !showQuickMenu)
+            MacPlayInput(wii: isWiiSystem, enabled: macGameplayInputEnabled)
           }
           #else
           .onTapGesture {
@@ -1568,6 +1568,10 @@ struct EmulationScreen: View {
 
   #if targetEnvironment(macCatalyst)
   @State private var mousePicture = CGRect.zero
+
+  private var macGameplayInputEnabled: Bool {
+    !isPaused && !isEditingLayout && !bezelSwitcherIsUp && !topBarChildPresented && !showQuickMenu
+  }
   #endif
 
   private var iosCanvas: some View {
@@ -1606,8 +1610,7 @@ struct EmulationScreen: View {
       }
       // Observe the whole play area, including the on-screen controls above the render host.
       .onContinuousHover(coordinateSpace: .local) { phase in
-        guard case .active(let point) = phase, isWiiSystem, !isEditingLayout,
-              !showPauseMenu, !bezelSwitcherIsUp, !renderHostOnExternalDisplay,
+        guard case .active(let point) = phase, isWiiSystem, macGameplayInputEnabled, !renderHostOnExternalDisplay,
               let deviceID = PlayerSourcesLive.mouseControllerID,
               !TVEmulationBridge.isPaused(), !PauseArbiter.shared.isHeld else { return }
         for (button, value) in TouchOverlayIRGeometry.mouseWrites(at: point, in: mousePicture) {
