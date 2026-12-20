@@ -402,6 +402,23 @@ final class HomebrewSDCardTests: XCTestCase {
     XCTAssertEqual(try fm.contentsOfDirectory(atPath: folder.path), ["slot.sav"])
   }
 
+  func testNewAndWriteOnlySavesRetainTheirModes() throws {
+    let card = scratch.root.appendingPathComponent("card")
+    let folder = scratch.root.appendingPathComponent("title")
+    let existing = try scratch.file("existing", "old", in: folder)
+    try scratch.file("existing", "updated", in: card)
+    let fresh = try scratch.file("fresh", "new", in: card)
+    let fm = FileManager.default
+    try fm.setAttributes([.posixPermissions: 0o200], ofItemAtPath: existing.path)
+    try fm.setAttributes([.posixPermissions: 0o640], ofItemAtPath: fresh.path)
+    XCTAssertEqual(HomebrewSDCard.copyChanges(from: card, into: folder), ["existing", "fresh"])
+    let copy = folder.appendingPathComponent("fresh")
+    XCTAssertEqual(try fm.attributesOfItem(atPath: copy.path)[.posixPermissions] as? Int, 0o640)
+    XCTAssertEqual(try fm.attributesOfItem(atPath: existing.path)[.posixPermissions] as? Int, 0o200)
+    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: existing.path)
+    XCTAssertEqual(try String(contentsOf: existing, encoding: .utf8), "updated")
+  }
+
   func testCopyChangesReplacesNewAndDifferentFilesOnly() throws {
     let cardFolder = scratch.root.appendingPathComponent("card", isDirectory: true)
     let folder = scratch.root.appendingPathComponent("title", isDirectory: true)

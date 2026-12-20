@@ -328,15 +328,22 @@ final class HomebrewSDCard: NSObject {
     }
     guard fcopyfile(input, output, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else { return false }
 
-    let previous = openat(parent, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+    // Only metadata is read from the old entry. A write-only save can still be replaced.
+    let flags = O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+    var previous = openat(parent, name, O_RDONLY | flags)
+    let writeOnly = previous < 0 && errno == EACCES
+    if writeOnly {
+      previous = openat(parent, name, O_WRONLY | flags)
+    }
     if previous >= 0 {
       defer { close(previous) }
       guard fstat(previous, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
-            fcopyfile(previous, output, nil, copyfile_flags_t(COPYFILE_ACL | COPYFILE_XATTR)) == 0,
-            fchmod(output, info.st_mode & 0o777) == 0 else { return false }
+            fcopyfile(previous, output, nil, copyfile_flags_t(writeOnly ? COPYFILE_ACL : COPYFILE_ACL | COPYFILE_XATTR)) == 0 else { return false }
     } else if errno != ENOENT {
       return false
     }
+    // info is the unpacked file for a new save, or the existing file for a replacement.
+    guard fchmod(output, info.st_mode & 0o777) == 0 else { return false }
     installed = renameat(parent, temporary, parent, name) == 0
     return installed
   }
