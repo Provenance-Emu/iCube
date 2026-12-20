@@ -114,6 +114,34 @@ final class HomebrewSDCard: NSObject {
     }
   }
 
+  // The Depot slug differs from the absolute directory compiled into the GameCube port.
+  static let pinballDirectory = "apps/SpaceCadetPinball/Data"
+
+  static func pinballData(in folder: URL, beside program: URL) -> URL? {
+    let fm = FileManager.default
+    for candidate in [folder.appendingPathComponent(pinballDirectory),
+                      program.deletingLastPathComponent().appendingPathComponent("Data"),
+                      folder.appendingPathComponent("Data")] {
+      for file in ["PINBALL.DAT", "CADET.DAT"] {
+        let url = candidate.appendingPathComponent(file)
+        if let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+           info.isRegularFile == true, (info.fileSize ?? 0) > 0, fm.isReadableFile(atPath: url.path) {
+          return candidate
+        }
+      }
+    }
+    return nil
+  }
+
+  @objc(missingPinballDataAtPath:)
+  static func missingPinballData(at path: String?) -> Bool {
+    guard let path, path.hasSuffix("/space-cadet-pinball.dol"),
+          let root = try? HomebrewPaths.root(),
+          let folder = cardFolder(forProgram: path, homebrewRoot: root),
+          folder.lastPathComponent == "space-cadet-pinball" else { return false }
+    return pinballData(in: folder, beside: URL(fileURLWithPath: path)) == nil
+  }
+
   /// Lays the card out at `staging`: the title's folder, plus the program's own folder twice more
   /// at the root, once as its contents and once under its name. Nothing already at the root is
   /// replaced, and the program file itself is not repeated. On APFS the copies share their blocks
@@ -123,6 +151,16 @@ final class HomebrewSDCard: NSObject {
     try fm.copyItem(at: folder, to: staging)
     guard let name = programDirectory.last else { return }
     let own = programDirectory.reduce(staging) { $0.appendingPathComponent($1, isDirectory: true) }
+    if folder.lastPathComponent == "space-cadet-pinball", program == "space-cadet-pinball.dol",
+       let data = pinballData(in: staging, beside: own.appendingPathComponent("space-cadet-pinball.dol")) {
+      let target = staging.appendingPathComponent(pinballDirectory)
+      if data.path != target.path {
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+        try fm.copyItem(at: data, to: target)
+      }
+      return
+    }
     guard size(of: own) <= mirrorLimitBytes else { return }
     let items = try fm.contentsOfDirectory(atPath: own.path).filter { $0 != program }
     let named = staging.appendingPathComponent(name, isDirectory: true)

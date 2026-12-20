@@ -824,6 +824,37 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
 
 - (void)runEmulationWithBootParameter:(EmulationBootParameter*)bootParameter
 {
+  if ([DOLHomebrewSDCard missingPinballDataAtPath:bootParameter.path])
+  {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      // Cancel the pending launch just like a cancelled IPL prompt. The emulation
+      // screen may already be up and waiting for the first frame.
+      [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification object:nil];
+      UIWindowScene* scene = [MainSceneCoordinator shared].mainScene;
+      if (!scene)
+        return;
+      UIWindow* window = [[UIWindow alloc] initWithWindowScene:scene];
+      window.frame = scene.coordinateSpace.bounds;
+      window.rootViewController = [[UIViewController alloc] init];
+      window.windowLevel = UIWindowLevelAlert;
+      UIAlertController* alert = [UIAlertController
+          alertControllerWithTitle:DOLCoreLocalizedString(@"Space Cadet needs game data")
+                           message:DOLCoreLocalizedString(
+                                       @"Copy the Data folder from your game into "
+                                       @"Software/Homebrew/space-cadet-pinball/. It must include "
+                                       @"PINBALL.DAT or CADET.DAT. Then launch again.")
+                    preferredStyle:UIAlertControllerStyleAlert];
+      [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
+                                               style:UIAlertActionStyleDefault
+                                             handler:^(UIAlertAction* action) {
+                                               window.hidden = YES;
+                                             }]];
+      [window makeKeyAndVisible];
+      [window.rootViewController presentViewController:alert animated:YES completion:nil];
+    });
+    return;
+  }
+
   // iCube: pre-detect the "boot to GameCube menu but no BIOS/IPL installed" dead launch.
   // A GameCube disc boot is silently re-routed through the GC IPL by BootManager::BootCore exactly
   // when (!Wii && !MAIN_SKIP_IPL && Disc); if no IPL dump is present that boot fails with a generic
@@ -2491,6 +2522,17 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
         supersededBoot = YES;
         return;
       }
+#if TARGET_OS_SIMULATOR
+      // Simulator Metal rejects the framebuffer fetch used by the ubershader pipeline.
+      // Keep the fallback scoped to the running game and preserve device preferences.
+      if (Config::Get(Config::MAIN_GFX_BACKEND) == "Metal")
+      {
+        Config::SetCurrent(Config::GFX_SHADER_COMPILATION_MODE, ShaderCompilationMode::Synchronous);
+        Config::SetCurrent(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, false);
+        // Serializing MTLBinaryArchive on simulator teardown can abort in MTLLoader.
+        Config::SetCurrent(Config::GFX_SHADER_CACHE, false);
+      }
+#endif
       bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
       if (!bootAccepted)
       {

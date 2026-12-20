@@ -28,6 +28,27 @@ final class HomebrewSDCardTests: XCTestCase {
     packSucceeds = true
   }
 
+  func testSpaceCadetSDLayout() throws {
+    let folder = root.appendingPathComponent("space-cadet-pinball")
+    let program = folder.appendingPathComponent("apps/space-cadet-pinball/space-cadet-pinball.dol")
+    let data = program.deletingLastPathComponent().appendingPathComponent("Data")
+    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+    XCTAssertNil(HomebrewSDCard.pinballData(in: folder, beside: program))
+    let file = data.appendingPathComponent("PINBALL.DAT")
+    try Data().write(to: file)
+    XCTAssertNil(HomebrewSDCard.pinballData(in: folder, beside: program))
+    try Data([7]).write(to: file)
+    XCTAssertEqual(HomebrewSDCard.pinballData(in: folder, beside: program)?.path, data.path)
+    let staging = scratch.root.appendingPathComponent("staging")
+    try HomebrewSDCard.stage(folder, programDirectory: ["apps", "space-cadet-pinball"], program: program.lastPathComponent, at: staging)
+    XCTAssertEqual(try Data(contentsOf: staging.appendingPathComponent("apps/SpaceCadetPinball/Data/PINBALL.DAT")), Data([7]))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("apps/SpaceCadetPinball").path))
+    let canonical = folder.appendingPathComponent("apps/SpaceCadetPinball/Data")
+    try FileManager.default.createDirectory(at: canonical, withIntermediateDirectories: true)
+    try Data([9]).write(to: canonical.appendingPathComponent("CADET.DAT"))
+    XCTAssertEqual(HomebrewSDCard.pinballData(in: folder, beside: program)?.path, canonical.path)
+  }
+
   private func card() -> HomebrewSDCard {
     HomebrewSDCard(core: .init(
       pack: { [unowned self] folder, image in
