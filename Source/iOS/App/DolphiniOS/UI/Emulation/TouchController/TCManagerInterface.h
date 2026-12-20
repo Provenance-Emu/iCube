@@ -25,6 +25,11 @@ typedef struct
 
 + (void)setButtonStateFor:(NSInteger)button controller:(NSInteger)controllerId state:(BOOL)state;
 + (void)setAxisValueFor:(NSInteger)axis controller:(NSInteger)controllerId value:(float)value;
+/// A keyboard sends only the press and release edges. Do not scale or smooth those samples.
++ (void)setAxisValueFor:(NSInteger)axis
+             controller:(NSInteger)controllerId
+                  value:(float)value
+                digital:(BOOL)digital;
 /// The value the core will read for `axis` after setAxisValueFor:'s processing (test seam;
 /// 0 for an axis that has never been written).
 + (float)axisValueFor:(NSInteger)axis controller:(NSInteger)controllerId;

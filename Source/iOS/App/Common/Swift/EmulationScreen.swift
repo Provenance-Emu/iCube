@@ -1383,7 +1383,8 @@ struct EmulationScreen: View {
       let stage = skinFrame == nil ? bezelStage(in: proxy, gameAR: stableAR ?? ICubeBezels.fallbackPictureAspect) : nil
       let picture = skinFrame ?? stage?.picture ?? plainIOSPicture(in: proxy, aspect: gameAR, portrait: isPortrait)
       #if targetEnvironment(macCatalyst)
-      let mouseBounds = bezelStretchesPicture ? picture : TouchOverlayIRGeometry.letterboxedGameRect(in: picture, aspectRatio: gameAR)
+      let mouseAspect = stage == nil ? gameAR : (stableAR ?? ICubeBezels.fallbackPictureAspect)
+      let mouseBounds = bezelStretchesPicture ? picture : TouchOverlayIRGeometry.letterboxedGameRect(in: picture, aspectRatio: mouseAspect)
       #endif
       let surface = stage?.surface ?? picture
       let hostPath = bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil
@@ -1602,12 +1603,6 @@ struct EmulationScreen: View {
   private var iosPresentedCanvas: some View {
     iosCanvas
       #if targetEnvironment(macCatalyst)
-      .onReceive(NotificationCenter.default.publisher(for: .DOLRecenterPointer)) { _ in
-        guard isWiiSystem, let deviceID = PlayerSourcesLive.mouseControllerID else { return }
-        for (button, value) in GyroPointerMath.irCursorWrites(horizontal: 0, vertical: 0) {
-          TCManagerInterface.setAxisValueFor(button.rawValue, controller: deviceID, value: value)
-        }
-      }
       // Observe the whole play area, including the on-screen controls above the render host.
       .onContinuousHover(coordinateSpace: .local) { phase in
         guard case .active(let point) = phase, isWiiSystem, macGameplayInputEnabled, !renderHostOnExternalDisplay,

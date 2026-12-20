@@ -45,7 +45,7 @@ struct MacPlayInput: UIViewRepresentable {
         case .button(let button):
           TCManagerInterface.setButtonStateFor(button.rawValue, controller: device, state: down)
         case .axis(let stick, let offset, let value):
-          TCManagerInterface.setAxisValueFor(stick.rawValue + offset, controller: device, value: down ? value : 0)
+          TCManagerInterface.setAxisValueFor(stick.rawValue + offset, controller: device, value: down ? value : 0, digital: true)
         }
       }
     }

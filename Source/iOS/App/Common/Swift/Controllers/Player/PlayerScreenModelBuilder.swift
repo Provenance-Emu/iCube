@@ -331,8 +331,7 @@ enum PlayerScreenModelBuilder {
     }
     if PointerMode.usesMouse {
       return MenuSection(id: "pointer", header: L("Pointer"), items: [
-        MenuItem(id: "pointer-mouse", title: L("Recenter Pointer"), subtitle: L("Move the mouse over the game to aim."),
-                 icon: "computermouse", role: .action(actions.recenterPointer)),
+        helpCaption(id: "pointer-mouse", L("Move the mouse over the game to aim.")),
       ])
     }
     let motion = state.pointerMotion

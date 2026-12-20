@@ -310,6 +310,14 @@ static inline float TCCombineSplitAxes(float negativeValue, float positiveValue)
 
 + (void)setAxisValueFor:(NSInteger)axis controller:(NSInteger)controllerId value:(float)value
 {
+  [self setAxisValueFor:axis controller:controllerId value:value digital:NO];
+}
+
++ (void)setAxisValueFor:(NSInteger)axis
+             controller:(NSInteger)controllerId
+                  value:(float)value
+                digital:(BOOL)digital
+{
   // Apply DSU scaling parameters to analog axes before forwarding (cached; see
   // TCRefreshInputDefaults)
   const float gain = s_dsuGain.load(std::memory_order_relaxed);
@@ -336,7 +344,7 @@ static inline float TCCombineSplitAxes(float negativeValue, float positiveValue)
   if (!is_imu_axis)
   {
     // Deadzone/gain only for standard analog axes; IR is already normalized by its writer.
-    if (!is_ir_axis)
+    if (!is_ir_axis && !digital)
     {
       if (fabsf(v) < dead)
         v = 0.f;
@@ -355,7 +363,7 @@ static inline float TCCombineSplitAxes(float negativeValue, float positiveValue)
 
     // Smoothing (EMA). Disable for split-stick and IR axes.
     const bool allow_smoothing =
-        (alpha > 0.f) && has_smoothing_cell && !(is_split_stick || is_ir_axis);
+        !digital && (alpha > 0.f) && has_smoothing_cell && !(is_split_stick || is_ir_axis);
     if (has_smoothing_cell)
     {
       os_unfair_lock_lock(&s_axisStateLock);
