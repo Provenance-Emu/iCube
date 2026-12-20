@@ -28,6 +28,21 @@ final class HomebrewSDCardTests: XCTestCase {
     packSucceeds = true
   }
 
+  func testPinballWriteBackKeepsUserDataAuthoritative() throws {
+    let sd = card()
+    let path = try program("space-cadet-pinball")
+    let data = try scratch.file("space-cadet-pinball/Data/PINBALL.DAT", "original", in: root)
+    sd.prepare(programPath: path, homebrewRoot: root)
+    sd.insert(isWii: false)
+    cardContents = ["apps/SpaceCadetPinball/Data/PINBALL.DAT": "original", "apps/SpaceCadetPinball/Data/save.ini": "score"]
+    try touchImage("space-cadet-pinball.img")
+    sd.finish()
+    try Data("updated".utf8).write(to: data)
+    let folder = root.appendingPathComponent("space-cadet-pinball")
+    XCTAssertEqual(HomebrewSDCard.pinballData(in: folder, beside: URL(fileURLWithPath: path))?.path, data.deletingLastPathComponent().path)
+    XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("Data/save.ini")), Data("score".utf8))
+  }
+
   func testSpaceCadetELFLayout() throws {
     let folder = root.appendingPathComponent("space-cadet-pinball")
     let data = folder.appendingPathComponent("Data")

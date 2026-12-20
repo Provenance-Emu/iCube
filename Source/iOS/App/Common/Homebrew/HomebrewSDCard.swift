@@ -43,6 +43,7 @@ final class HomebrewSDCard: NSObject {
     /// The program's path on the card, which it is given as its first argument.
     let programPath: String
     let image: URL
+    let dataAlias: [String]?
     let packed: Date?
     var inserted = false
   }
@@ -98,9 +99,10 @@ final class HomebrewSDCard: NSObject {
     defer { try? fm.removeItem(at: staging) }
     let inside = Self.components(of: programPath).dropFirst(Self.components(of: folder.path).count)
     let programDirectory = Array(inside.dropLast())
+    let dataAlias: [String]?
     do {
       try fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
-      try Self.stage(folder, programDirectory: programDirectory, program: inside.last, at: staging)
+      dataAlias = try Self.stage(folder, programDirectory: programDirectory, program: inside.last, at: staging)
     } catch {
       return
     }
@@ -110,7 +112,7 @@ final class HomebrewSDCard: NSObject {
     }
     lock.withLock {
       card = Card(folder: folder, programDirectory: programDirectory, programPath: "/" + inside.joined(separator: "/"),
-                  image: image, packed: Self.modified(image))
+                  image: image, dataAlias: dataAlias, packed: Self.modified(image))
     }
   }
 
@@ -150,7 +152,9 @@ final class HomebrewSDCard: NSObject {
   /// at the root, once as its contents and once under its name. Nothing already at the root is
   /// replaced, and the program file itself is not repeated. On APFS the copies share their blocks
   /// with the originals; a program folder too big to pack three times is left as it is.
-  static func stage(_ folder: URL, programDirectory: [String], program: String?, at staging: URL) throws {
+  /// Returns the original relative data path when a Space Cadet alias was created.
+  @discardableResult
+  static func stage(_ folder: URL, programDirectory: [String], program: String?, at staging: URL) throws -> [String]? {
     let fm = FileManager.default
     try fm.copyItem(at: folder, to: staging)
     let own = programDirectory.reduce(staging) { $0.appendingPathComponent($1, isDirectory: true) }
@@ -161,10 +165,11 @@ final class HomebrewSDCard: NSObject {
         try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
         try fm.copyItem(at: data, to: target)
+        return Array(data.pathComponents.dropFirst(staging.pathComponents.count))
       }
-      return
+      return nil
     }
-    guard let name = programDirectory.last, size(of: own) <= mirrorLimitBytes else { return }
+    guard let name = programDirectory.last, size(of: own) <= mirrorLimitBytes else { return nil }
     let items = try fm.contentsOfDirectory(atPath: own.path).filter { $0 != program }
     let named = staging.appendingPathComponent(name, isDirectory: true)
     let makesNamedFolder = programDirectory.count > 1 && !fm.fileExists(atPath: named.path)
@@ -180,6 +185,7 @@ final class HomebrewSDCard: NSObject {
         try fm.copyItem(at: own.appendingPathComponent(item), to: named.appendingPathComponent(item))
       }
     }
+    return nil
   }
 
   /// A program folder larger than this is packed once only.
@@ -220,7 +226,7 @@ final class HomebrewSDCard: NSObject {
     try? fm.removeItem(at: unpacked)
     defer { try? fm.removeItem(at: unpacked) }
     guard core.unpack(used.image, unpacked) else { return }
-    Self.copyChanges(from: unpacked, into: used.folder, programDirectory: used.programDirectory)
+    Self.copyChanges(from: unpacked, into: used.folder, programDirectory: used.programDirectory, dataAlias: used.dataAlias)
   }
 
   /// A boot that never started: drop the image and leave slot B alone.
@@ -243,7 +249,7 @@ final class HomebrewSDCard: NSObject {
   /// Nothing is deleted: a file the program removed from its card stays in the folder, so a bad
   /// run cannot lose the user's files.
   @discardableResult
-  static func copyChanges(from card: URL, into folder: URL, programDirectory: [String] = []) -> [String] {
+  static func copyChanges(from card: URL, into folder: URL, programDirectory: [String] = [], dataAlias: [String]? = nil) -> [String] {
     let fm = FileManager.default
     guard let walker = fm.enumerator(at: card, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
     // Decide everything against the folder as it was packed, then copy: the card holds the
@@ -251,9 +257,20 @@ final class HomebrewSDCard: NSObject {
     var direct: [String: URL] = [:]
     var mirrored: [String: URL] = [:]
     var newFolders: [URL] = []
+    let canonical = pinballDirectory.components(separatedBy: "/")
     for case let source as URL in walker {
       let relative = Array(source.pathComponents.suffix(walker.level))
       guard relative.allSatisfy(HomebrewName.isSafe) else { continue }
+      // A staged alias must never become a higher-priority second installation.
+      if let dataAlias, relative.starts(with: canonical) {
+        let mapped = dataAlias + relative.dropFirst(canonical.count)
+        let original = mapped.reduce(folder) { $0.appendingPathComponent($1) }
+        if (try? source.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+           !fm.contentsEqual(atPath: source.path, andPath: original.path) {
+          mirrored[mapped.joined(separator: "/")] = source
+        }
+        continue
+      }
       let destination = relative.reduce(folder) { $0.appendingPathComponent($1) }
       // Under the folder's name at the root, or straight at the root.
       let isNamedFolder = programDirectory.count > 1 && relative.first == programDirectory.last
