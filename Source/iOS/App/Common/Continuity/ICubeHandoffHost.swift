@@ -3,6 +3,7 @@
 
 import CloudKit
 import ContinuityKit
+import Darwin
 import Foundation
 
 /// A listener belongs to one explicit Offer action and can serve only that boot.
@@ -119,13 +120,22 @@ final class ICubeHandoffHost: Sendable {
     }
   }
 
+  // ProcessInfo.hostName can block the main thread in NSHost while resolving DNS
+  // on Catalyst (ICUBE-189, ICUBE-18A). Read the kernel name for the optional
+  // Bonjour origin. LANFilter still validates it and advertises interface IPs.
+  private static func advertisementHostName() -> String? {
+    #if targetEnvironment(macCatalyst)
+    var bytes = [CChar](repeating: 0, count: Int(MAXHOSTNAMELEN) + 1)
+    guard gethostname(&bytes, bytes.count) == 0, let end = bytes.firstIndex(of: 0), end > 0 else { return nil }
+    return String(bytes: bytes[..<end].map { UInt8(bitPattern: $0) }, encoding: .utf8)
+    #else
+    return ProcessInfo.processInfo.hostName
+    #endif
+  }
+
   @MainActor func updateAdvertisement(session: ContinuityV2Session?, device: String) throws {
     guard let port = publishedPort else { return }
-    let origins = LANFilter.baseURLs(port: port).compactMap { url -> URL? in
-      var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
-      parts?.scheme = "https"
-      return parts?.url
-    }
+    let origins = LANFilter.baseURLs(port: port, hostName: Self.advertisementHostName(), useTLS: true)
     let running = session.map { current in
       ContinuityV2DiscoveryRecord.RunningGame(system: String(current.identity.system.dropFirst("com.provenance.".count)),
                                               key: current.key, title: current.identity.title)
