@@ -10,6 +10,8 @@ final class ControllerManager: NSObject, ObservableObject {
   static let shared = ControllerManager()
   static let assignmentsChanged = Notification.Name("ControllerAssignmentsChanged")
 
+  static let overlayModeChanged = Notification.Name("ControllerOverlayModeChanged")
+
   enum OverlayMode: Int { case auto, gamecube, wii }
   @Published var overlayVisible: Bool = true
   /// The hub's Touch Controls → Layout, kept across launches (`overlayModeDefaultsKey`, registered default Auto).
@@ -17,6 +19,10 @@ final class ControllerManager: NSObject, ObservableObject {
     didSet {
       Self.storeOverlayMode(overlayMode)
       if overlayMode == .wii { ensureWiimote1EmulatedTouchscreen() }
+      // Auto can change the selection without changing any player assignments.
+      if oldValue != overlayMode {
+        NotificationCenter.default.post(name: Self.overlayModeChanged, object: self)
+      }
     }
   }
 

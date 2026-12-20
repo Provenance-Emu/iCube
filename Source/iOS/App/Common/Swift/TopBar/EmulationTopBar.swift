@@ -450,6 +450,7 @@ struct EmulationTopBar: View {
     }
     .onAppear { refreshControllerOptions() }
     .onReceive(NotificationCenter.default.publisher(for: ControllerManager.assignmentsChanged)
+      .merge(with: NotificationCenter.default.publisher(for: ControllerManager.overlayModeChanged))
       .merge(with: NotificationCenter.default.publisher(for: Notification.Name("DOLWiiOverlayLayoutChangedNotification")))
       .receive(on: DispatchQueue.main)) { _ in
         refreshControllerOptions()
