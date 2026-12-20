@@ -94,13 +94,17 @@ enum PlayerScreenModelBuilder {
 
   // MARK: Device (decision 9: a pushed list, one pick = one assignment)
 
+  static var localDeviceTitle: String {
+    PointerMode.usesMouse ? L("Keyboard & Mouse") : L("Touchscreen")
+  }
+
   /// What the Device row shows.
   static func deviceSummary(_ state: PlayerScreenState) -> String {
     switch state.deviceChoice {
     case .noDevice, .automatic:
       return L("No Device")
     case .touchscreen:
-      return L("Touchscreen")
+      return localDeviceTitle
     case .pad(let qualifier):
       if let pad = state.boundPad { return pad.name }
       let name = qualifierName(qualifier)
@@ -120,7 +124,7 @@ enum PlayerScreenModelBuilder {
     var options: [DeviceOption] = []
     if isPinned { options.append(DeviceOption(choice: .automatic, title: L("Auto"))) }
     options.append(DeviceOption(choice: .noDevice, title: L("None")))
-    if platform == .ios { options.append(DeviceOption(choice: .touchscreen, title: L("Touchscreen"))) }
+    if platform == .ios { options.append(DeviceOption(choice: .touchscreen, title: localDeviceTitle)) }
     // A menu remote (the Siri Remote) never takes a player slot.
     let gameplayPads = pads.filter { !$0.isMenuRemote }
     options += gameplayPads.map { DeviceOption(choice: .pad($0.qualifier), title: $0.name) }
@@ -186,7 +190,9 @@ enum PlayerScreenModelBuilder {
 
   private static func buttonSections(state: PlayerScreenState, actions: PlayerScreenActions) -> [MenuSection] {
     var sections: [MenuSection] = []
-    if let hint = captureHint(state) {
+    if PointerMode.usesMouse, state.isTouchscreen, let hint = captureHint(state) {
+      sections.append(MenuSection(id: "buttons-hint", header: localDeviceTitle, items: [helpCaption(id: "buttons-hint", hint)]))
+    } else if let hint = captureHint(state) {
       // Enabled no-op: a tvOS List scrolls only by focus, and a disabled row takes none.
       sections.append(MenuSection(id: "buttons-hint", items: [MenuItem(id: "buttons-hint", title: hint, role: .action({}))]))
     }
@@ -306,7 +312,13 @@ enum PlayerScreenModelBuilder {
   private static func captureHint(_ state: PlayerScreenState) -> String? {
     switch state.deviceChoice {
     case .noDevice, .automatic: return L("Choose a device to bind its buttons.")
-    case .touchscreen: return L("On-Screen Controls are laid out with Edit Layout.")
+    case .touchscreen:
+      if PointerMode.usesMouse {
+        return state.player.kind == .wiiRemote
+          ? L("Click or press Z for A. Right-click or press X for B. Use WASD for the Nunchuk stick, C and V for C and Z, arrows for the D-pad, Q and E for − and +, and 1 and 2 for the numbered buttons.")
+          : L("Click or press Z for A. Right-click or press X for B. Use WASD for the stick, arrows for the D-pad, C and V for X and Y, 1 for Z, Q and E for the triggers, and Return for Start.")
+      }
+      return L("On-Screen Controls are laid out with Edit Layout.")
     case .pad: return state.isDisconnected ? L("Connect this controller to capture buttons.") : nil
     }
   }

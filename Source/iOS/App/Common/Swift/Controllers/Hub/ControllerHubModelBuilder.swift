@@ -219,7 +219,7 @@ enum ControllerHubModelBuilder {
   private static func deviceName(for player: PlayerState, pads: [ConnectedPadState]) -> String {
     let qualifier = player.deviceQualifier
     if qualifier.isEmpty { return L("No Device") }
-    if DeviceFamily.from(qualifier: qualifier) == .touchscreen { return L("Touchscreen") }
+    if DeviceFamily.from(qualifier: qualifier) == .touchscreen { return PlayerScreenModelBuilder.localDeviceTitle }
     if let pad = pads.first(where: { $0.qualifier == qualifier }) { return pad.name }
     let name = qualifier.split(separator: "/", maxSplits: 2).last.map(String.init) ?? qualifier
     // Only a missing MFi pad is "Disconnected" (its binding returns with the pad); a DSU device is
