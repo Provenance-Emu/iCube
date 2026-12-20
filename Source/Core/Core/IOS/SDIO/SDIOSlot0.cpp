@@ -290,7 +290,8 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
       m_card.ClearError();
     if (!m_card.IsOpen() || !m_card.Seek(address, File::SeekOrigin::Begin))
     {
-      ERROR_LOG_FMT(IOS_SD, "SD card unavailable or seek failed");
+      ERROR_LOG_FMT(IOS_SD, "SD read failed at {:#x} ({} bytes): {}", address, size,
+                    m_card.IsOpen() ? "seek failed" : "image not open");
       return IPC_EIO;
     }
     else if (m_card.ReadBytes(memory.GetPointerForRange(req.addr, size), size))
@@ -329,7 +330,8 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
         m_card.ClearError();
       if (!m_card.IsOpen() || !m_card.Seek(address, File::SeekOrigin::Begin))
       {
-        ERROR_LOG_FMT(IOS_SD, "SD card unavailable or seek failed");
+        ERROR_LOG_FMT(IOS_SD, "SD write failed at {:#x} ({} bytes): {}", address, size,
+                      m_card.IsOpen() ? "seek failed" : "image not open");
         return IPC_EIO;
       }
       else if (!m_card.WriteBytes(memory.GetPointerForRange(req.addr, size), size))
