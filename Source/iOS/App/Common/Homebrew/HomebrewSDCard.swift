@@ -120,18 +120,19 @@ final class HomebrewSDCard: NSObject {
   // The Depot slug differs from the absolute directory compiled into the GameCube port.
   static let pinballDirectory = "apps/SpaceCadetPinball/Data"
 
+  /// Normalize only system aliases. Resolving the whole path here would hide title links.
+  static func lexicalParts(_ location: URL) -> [String] {
+    var parts = location.pathComponents
+    if parts.starts(with: ["/", "private", "var"]) || parts.starts(with: ["/", "private", "tmp"]) {
+      parts.remove(at: 1)
+    }
+    return parts
+  }
+
   /// Follow only ordinary path components under the selected title, including
   /// when a directory was replaced by a link while the emulator was running.
   private static func unlinked(_ url: URL, under root: URL) -> Bool {
     guard (try? FileManager.default.destinationOfSymbolicLink(atPath: root.path)) == nil else { return false }
-    // Normalize only the system aliases. Resolving the whole path here would hide title links.
-    func lexicalParts(_ location: URL) -> [String] {
-      var parts = location.pathComponents
-      if parts.starts(with: ["/", "private", "var"]) || parts.starts(with: ["/", "private", "tmp"]) {
-        parts.remove(at: 1)
-      }
-      return parts
-    }
     let base = lexicalParts(root)
     let parts = lexicalParts(url)
     guard parts.starts(with: base), parts.dropFirst(base.count).allSatisfy(HomebrewName.isSafe) else { return false }

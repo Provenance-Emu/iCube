@@ -43,12 +43,21 @@ final class HomebrewSDCardTests: XCTestCase {
     XCTAssertTrue(try fm.contentsOfDirectory(atPath: outside.path).isEmpty)
   }
 
-  func testPinballFindsAdjacentDataAcrossPrivatePrefix() throws {
+  func testContainerAliasesAreLimitedToSystemPaths() {
+    // CoreSimulator containers can be under /Users, which has no /private alias.
+    func parts(_ path: String) -> [String] {
+      HomebrewSDCard.lexicalParts(URL(fileURLWithPath: path, isDirectory: true))
+    }
+    XCTAssertEqual(parts("/private/var/mobile/title/Data"), parts("/var/mobile/title/Data"))
+    XCTAssertEqual(parts("/private/tmp/title/Data"), parts("/tmp/title/Data"))
+    XCTAssertNotEqual(parts("/private/Users/title/Data"), parts("/Users/title/Data"))
+  }
+
+  func testPinballFindsAdjacentDataInTheContainer() throws {
     let folder = root.appendingPathComponent("space-cadet-pinball")
-    let path = try scratch.file("apps/pinball/space-cadet-pinball.dol", "program", in: folder).path
+    let program = try scratch.file("apps/pinball/space-cadet-pinball.dol", "program", in: folder)
     try scratch.file("apps/pinball/Data/PINBALL.DAT", "data", in: folder)
-    let alias = path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : "/private" + path
-    XCTAssertNotNil(HomebrewSDCard.pinballData(in: folder, beside: URL(fileURLWithPath: alias)))
+    XCTAssertNotNil(HomebrewSDCard.pinballData(in: folder, beside: program))
   }
 
   func testWriteBackSkipsLinkedFilesAndNestedDirectories() throws {
