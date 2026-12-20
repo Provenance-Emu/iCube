@@ -11,14 +11,18 @@ NSString* const DOLEmulationDidEndNotification = @"DOLEmulationDidEndNotificatio
 NSString* const DOLExternalDisplayDidChangeNotification =
     @"DOLExternalDisplayDidChangeNotification";
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <fmt/format.h>
 #include <mach/mach.h>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <sys/sysctl.h>
 #include <utility>
 #include <variant>
+#include "Common/Event.h"
 #include "Common/ScopeGuard.h"
 
 #import <Metal/Metal.h>
@@ -2501,27 +2505,31 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     return;
   }
 
-  // Wait for state changes instead of polling
-  dispatch_semaphore_t stateSemaphore = dispatch_semaphore_create(0);
-  auto ended = std::make_shared<std::atomic_bool>(false);
-  // 2512: AddOnStateChangedCallback returns a Common::EventHook; dropping it unregisters.
-  Common::EventHook callbackHandle =
-      Core::AddOnStateChangedCallback([stateSemaphore, ended](Core::State state) {
-        if (state == Core::State::Uninitialized)
-          ended->store(true);
-        if (state == Core::State::Running || state == Core::State::Paused ||
-            state == Core::State::Uninitialized)
-          dispatch_semaphore_signal(stateSemaphore);
-      });
-
-  while (Core::GetState(Core::System::GetInstance()) == Core::State::Starting)
+  // ICUBE-17V crashed in dispatch_semaphore_wait during startup. Keep the wakeup and the
+  // terminal flag together, owned by both the waiting thread and the registered callback.
+  // Common::Event can coalesce transitions: the loops always recheck the actual state.
+  struct SessionSignal
   {
-    dispatch_semaphore_wait(stateSemaphore,
-                            dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)));
+    Common::Event changed;
+    std::atomic_bool ended{false};
+  };
+  auto signal = std::make_shared<SessionSignal>();
+  Common::EventHook callbackHandle = Core::AddOnStateChangedCallback([signal](Core::State state) {
+    if (state == Core::State::Uninitialized)
+      signal->ended.store(true);
+    if (state == Core::State::Running || state == Core::State::Paused ||
+        state == Core::State::Uninitialized)
+      signal->changed.Set();
+  });
+
+  while (bootAccepted && !signal->ended.load() &&
+         Core::GetState(Core::System::GetInstance()) == Core::State::Starting)
+  {
+    signal->changed.WaitFor(std::chrono::milliseconds(500));
   }
 
   // IsRunning reads the raw state, which remains Running while CPU stepping reports Paused.
-  if (Core::IsRunning(Core::System::GetInstance()) &&
+  if (bootAccepted && !signal->ended.load() && Core::IsRunning(Core::System::GetInstance()) &&
       [ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
   {
     // A volume edit after PostInitSoundStream's initial gain read was deferred
@@ -2555,9 +2563,10 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 
   // A stop during Starting can skip Running entirely. Wait for the outgoing CPU and GPU
   // to finish, even if another launch is already waiting for this notification.
-  while (bootAccepted && !ended->load() && !Core::IsUninitialized(Core::System::GetInstance()))
+  while (bootAccepted && !signal->ended.load() &&
+         !Core::IsUninitialized(Core::System::GetInstance()))
   {
-    dispatch_semaphore_wait(stateSemaphore, DISPATCH_TIME_FOREVER);
+    signal->changed.Wait();
   }
 
   _ICubeDumpPerfSettings("EXIT");
