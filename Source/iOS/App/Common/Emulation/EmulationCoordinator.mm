@@ -851,6 +851,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                                             style:UIAlertActionStyleDefault
                                           handler:^(UIAlertAction* action) {
                                             window.hidden = YES;
+                                            window.rootViewController = nil;
                                           }]];
   [window makeKeyAndVisible];
   [window.rootViewController presentViewController:alert animated:YES completion:nil];
@@ -2538,19 +2539,37 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
         return;
       }
 #if TARGET_OS_SIMULATOR
-      // Simulator Metal rejects the framebuffer fetch used by the ubershader pipeline.
-      // Keep the fallback scoped to the running game and preserve device preferences.
-      if (Config::Get(Config::MAIN_GFX_BACKEND) == "Metal")
-      {
-        Config::SetCurrent(Config::GFX_SHADER_COMPILATION_MODE, ShaderCompilationMode::Synchronous);
-        Config::SetCurrent(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, false);
-        // Serializing MTLBinaryArchive on simulator teardown can abort in MTLLoader.
-        Config::SetCurrent(Config::GFX_SHADER_CACHE, false);
-      }
+      // Per-game backend selection happens inside BootCore. Use conservative shader settings
+      // across Simulator boots: framebuffer fetch and MTLBinaryArchive can abort in its Metal
+      // stack. Save only CurrentRun values so a rejected boot cannot leak overrides or change Base.
+      const auto shaderLayer = Config::GetLayer(Config::LayerType::CurrentRun);
+      const auto overrideShader = [&](const auto& setting, auto value) {
+        const auto previous = shaderLayer->Get<decltype(value)>(setting.GetLocation());
+        Config::SetCurrent(setting, value);
+        return previous;
+      };
+      const auto mode =
+          overrideShader(Config::GFX_SHADER_COMPILATION_MODE, ShaderCompilationMode::Synchronous);
+      const auto wait = overrideShader(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, false);
+      const auto cache = overrideShader(Config::GFX_SHADER_CACHE, false);
 #endif
       bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
       if (!bootAccepted)
       {
+#if TARGET_OS_SIMULATOR
+        if (Config::GetLayer(Config::LayerType::CurrentRun) == shaderLayer)
+        {
+          const auto restoreShader = [](const auto& setting, const auto& previous) {
+            if (previous)
+              Config::SetCurrent(setting, *previous);
+            else
+              Config::DeleteKey(Config::LayerType::CurrentRun, setting);
+          };
+          restoreShader(Config::GFX_SHADER_COMPILATION_MODE, mode);
+          restoreShader(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, wait);
+          restoreShader(Config::GFX_SHADER_CACHE, cache);
+        }
+#endif
         PanicAlertFmt("Failed to init core!");
       }
     });
