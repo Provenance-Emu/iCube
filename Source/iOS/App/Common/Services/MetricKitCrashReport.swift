@@ -74,8 +74,8 @@ struct MetricKitCrashReport: Equatable, Sendable {
   /// `watchdog` (0x8badf00d: too slow to launch, resume or suspend), `locked file` (0xdead10cc)
   /// and `thermal` (0xc00010ff).
   var terminationKind: String? {
-    guard let reason = terminationReason, let range = reason.range(of: "Code ") ?? reason.range(of: "code:") else { return nil }
-    let token = reason[range.upperBound...].prefix { $0.isHexDigit || $0 == "x" || $0 == "X" }
+    guard let reason = terminationReason, let range = reason.range(of: "code:") ?? reason.range(of: "Code ") else { return nil }
+    let token = reason[range.upperBound...].drop(while: { $0.isWhitespace }).prefix { $0.isHexDigit || $0 == "x" || $0 == "X" }
     let code = token.lowercased().hasPrefix("0x") ? UInt64(token.dropFirst(2), radix: 16) : UInt64(token)
     return code.flatMap { Self.terminationKinds[$0] }
   }
@@ -100,13 +100,23 @@ struct MetricKitCrashReport: Equatable, Sendable {
     return "MetricKit crash: \(exceptionLabel)\(kind) in \(culprit?.binaryName ?? "unknown")"
   }
 
-  /// Groups the same crash together across devices; offsets are stable per build.
-  var fingerprint: [String] {
-    if terminationKind == "watchdog", let reason = terminationReason {
-      // The sampled instruction varies across devices and builds.
-      if reason.contains("Failed to terminate gracefully") { return ["metrickit-crash", "watchdog", "termination"] }
-      if reason.contains("scene-update watchdog") { return ["metrickit-crash", "watchdog", "scene-update"] }
+  private var watchdogPhase: String? {
+    guard terminationKind == "watchdog", let reason = terminationReason else { return nil }
+    for line in reason.split(whereSeparator: \.isNewline) where line.hasPrefix("WatchdogEvent:") {
+      switch line.dropFirst("WatchdogEvent:".count).trimmingCharacters(in: .whitespaces) {
+      case "process-exit": return "termination"
+      case "scene-update": return "scene-update"
+      default: return nil
+      }
     }
+    if reason.contains("Failed to terminate gracefully") { return "termination" }
+    if reason.contains("scene-update watchdog") { return "scene-update" }
+    return nil
+  }
+
+  /// Watchdog samples vary by device and build. Group known phases independently of the frame.
+  var fingerprint: [String] {
+    if let watchdogPhase { return ["metrickit-crash", "watchdog", watchdogPhase] }
     return ["metrickit-crash", exceptionLabel, culprit?.line ?? (parseError == nil ? "no-frames" : "unparsed-frames")]
   }
 
@@ -119,6 +129,7 @@ struct MetricKitCrashReport: Equatable, Sendable {
     if let culprit { tags["crash.binary"] = culprit.binaryName }
     if let build { tags["crash.build"] = build }
     if let terminationKind { tags["crash.termination"] = terminationKind }
+    if let watchdogPhase { tags["crash.watchdog_phase"] = watchdogPhase }
     if parseError != nil { tags["crash.frames"] = "unparsed" }
     return tags
   }
