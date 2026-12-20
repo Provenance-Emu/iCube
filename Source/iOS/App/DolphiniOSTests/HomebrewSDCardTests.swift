@@ -43,6 +43,14 @@ final class HomebrewSDCardTests: XCTestCase {
     XCTAssertTrue(try fm.contentsOfDirectory(atPath: outside.path).isEmpty)
   }
 
+  func testPinballFindsAdjacentDataAcrossPrivatePrefix() throws {
+    let folder = root.appendingPathComponent("space-cadet-pinball")
+    let path = try scratch.file("apps/pinball/space-cadet-pinball.dol", "program", in: folder).path
+    try scratch.file("apps/pinball/Data/PINBALL.DAT", "data", in: folder)
+    let alias = path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : "/private" + path
+    XCTAssertNotNil(HomebrewSDCard.pinballData(in: folder, beside: URL(fileURLWithPath: alias)))
+  }
+
   func testWriteBackSkipsLinkedFilesAndNestedDirectories() throws {
     let fm = FileManager.default
     let folder = root.appendingPathComponent("title")
