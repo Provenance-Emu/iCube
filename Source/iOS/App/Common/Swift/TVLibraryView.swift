@@ -487,6 +487,11 @@ struct TVLibraryView: View {
 
   /// Full library pipeline: platform filter → search → sort.
   private func filteredGames(from games: [TVGameItem]) -> [TVGameItem] {
+    applySort(matchingGames(from: games))
+  }
+
+  /// Counts and empty states do not need date metadata or sorted results.
+  private func matchingGames(from games: [TVGameItem]) -> [TVGameItem] {
     let overrides = platformOverrides
     var result = games
     if showPlatformFilterBar, platformFilter != .all {
@@ -510,7 +515,7 @@ struct TVLibraryView: View {
         return false
       }
     }
-    return applySort(result)
+    return result
   }
 
   /// Apply the persisted sort to an already-filtered list of games.
@@ -1060,7 +1065,7 @@ struct TVLibraryView: View {
         libraryView
       } else if model.games.isEmpty {
         emptyLibraryView
-      } else if filteredGames(from: model.games).isEmpty {
+      } else if matchingGames(from: model.games).isEmpty {
         filteredEmptyLibraryView
       } else {
         libraryView
@@ -1697,7 +1702,7 @@ struct TVLibraryView: View {
 
   private var usesScrollingLibraryTitle: Bool {
     libraryTextSize.isAccessibilityCategory && !usesLibraryDashboardLayout && librarySourceID == nil &&
-      !storeForBanner.isScanning && !filteredGames(from: model.games).isEmpty
+      !storeForBanner.isScanning && !matchingGames(from: model.games).isEmpty
   }
 
   @ViewBuilder
@@ -1804,9 +1809,10 @@ struct TVLibraryView: View {
           // One observer for the grid, not one per card: every card's observer ran on each step.
           // Scroll only as far as brings the highlighted card into view (anchor nil); centring it on
           // every step moved the whole grid under the highlight.
-          .onChangeCompat(of: focusedFilePath) { oldVal, newVal in
-            // Initial selection should leave the title and nearby libraries visible.
-            guard oldVal != nil else { return }
+          .onChangeCompat(of: focusedFilePath) { [focusedFilePath] oldVal, newVal in
+            // iOS 16 passes no previous value, but its closure captures the previous view.
+            let previous: String? = oldVal ?? focusedFilePath
+            guard previous != nil else { return }
             guard let newVal, displayGames.contains(where: { $0.filePath == newVal }) else { return }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             scr.scrollTo(newVal, anchor: nil)
@@ -2658,7 +2664,7 @@ struct TVLibraryView: View {
       return "\(peer.name) · \(nearby.subtitle(for: peer))"
     }
 #endif
-    let count = filteredGames(from: model.games).count
+    let count = matchingGames(from: model.games).count
     if showPlatformFilterBar, platformFilter != .all {
       return "\(platformFilter.displayName) · \(count) \(L("games"))"
     }
