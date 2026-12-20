@@ -73,7 +73,7 @@ final class TopBarSnapshotTests: XCTestCase {
         return []
       })
     for _ in 0 ..< 3 {
-      _ = bar.controllerPopover
+      _ = bar.controllerRows(onScreenControllers: [], player1Devices: [])
     }
   }
 

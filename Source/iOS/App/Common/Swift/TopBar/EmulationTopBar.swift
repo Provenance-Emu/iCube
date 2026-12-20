@@ -402,8 +402,11 @@ struct EmulationTopBar: View {
     }
   }
 
-  // Internal so the regression test can construct this subtree without presenting it.
-  var controllerPopover: some View {
+  private var controllerPopover: some View {
+    controllerRows(onScreenControllers: onScreenControllers, player1Devices: player1Devices)
+  }
+
+  func controllerRows(onScreenControllers: [TopBarOnScreenControllerOption], player1Devices: [TopBarDeviceOption]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       sectionHeader(L("Controller"))
       PopoverRow(title: L("On-Screen Controls"), systemImage: "gamecontroller", isChecked: onScreenControlsVisible) {
