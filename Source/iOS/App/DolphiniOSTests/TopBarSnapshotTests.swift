@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #if os(iOS) && DEBUG
+import Combine
 import SwiftUI
 import UIKit
 import XCTest
@@ -74,6 +75,26 @@ final class TopBarSnapshotTests: XCTestCase {
     for _ in 0 ..< 3 {
       _ = bar.controllerPopover
     }
+  }
+
+  func testControllerChangesCoalesceWiiSelectionAndStillObserveAuto() async {
+    let center = NotificationCenter()
+    let wii = expectation(description: "One update for a Wii selection")
+    let auto = expectation(description: "Mode-only update for Auto")
+    var count = 0
+    let subscription = EmulationTopBar.controllerChanges(in: center).sink {
+      count += 1
+      if count == 1 { wii.fulfill() } else { auto.fulfill() }
+    }
+    defer { subscription.cancel() }
+    center.post(name: ControllerManager.assignmentsChanged, object: nil)
+    center.post(name: ControllerManager.overlayModeChanged, object: nil)
+    center.post(name: Notification.Name("DOLWiiOverlayLayoutChangedNotification"), object: nil)
+    await fulfillment(of: [wii], timeout: 2)
+    XCTAssertEqual(count, 1)
+    center.post(name: ControllerManager.overlayModeChanged, object: nil)
+    await fulfillment(of: [auto], timeout: 2)
+    XCTAssertEqual(count, 2)
   }
 
   func testPortraitToolbarFitsPhonePadAndSplitWidth() throws {

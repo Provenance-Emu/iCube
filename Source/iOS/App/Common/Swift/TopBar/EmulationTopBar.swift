@@ -448,13 +448,20 @@ struct EmulationTopBar: View {
       PopoverRow(title: L("Edit Layout…"), systemImage: "rectangle.and.pencil.and.ellipsis") { closeThenOpen(.editLayout) }
       PopoverRow(title: L("Controller Settings…"), systemImage: "gearshape") { closeThenOpen(.controllerSettings) }
     }
-    .onAppear { refreshControllerOptions() }
-    .onReceive(NotificationCenter.default.publisher(for: ControllerManager.assignmentsChanged)
-      .merge(with: NotificationCenter.default.publisher(for: ControllerManager.overlayModeChanged))
-      .merge(with: NotificationCenter.default.publisher(for: Notification.Name("DOLWiiOverlayLayoutChangedNotification")))
-      .receive(on: DispatchQueue.main)) { _ in
-        refreshControllerOptions()
-    }
+    .onChange(of: isWii, initial: true) { _, _ in refreshControllerOptions() }
+    .onReceive(Self.controllerChanges) { _ in refreshControllerOptions() }
+  }
+
+  private static let controllerChanges = controllerChanges(in: .default)
+
+  // A single Wii selection can post both assignment and layout changes synchronously.
+  static func controllerChanges(in center: NotificationCenter) -> AnyPublisher<Void, Never> {
+    center.publisher(for: ControllerManager.assignmentsChanged)
+      .merge(with: center.publisher(for: ControllerManager.overlayModeChanged))
+      .merge(with: center.publisher(for: Notification.Name("DOLWiiOverlayLayoutChangedNotification")))
+      .map { _ in () }
+      .debounce(for: .milliseconds(30), scheduler: DispatchQueue.main)
+      .eraseToAnyPublisher()
   }
 
   // Reading the current overlay reloads the controller hub and consults defaults.
