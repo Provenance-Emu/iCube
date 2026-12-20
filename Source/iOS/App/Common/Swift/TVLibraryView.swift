@@ -1724,8 +1724,8 @@ struct TVLibraryView: View {
         ScrollView {
           if usesScrollingLibraryTitle {
             VStack(alignment: .leading, spacing: 4) {
-              Text("iCube Library").font(.title.bold()).accessibilityAddTraits(.isHeader)
-              Text(libraryNavigationSubtitle).font(.subheadline).foregroundStyle(.secondary)
+              Text("iCube Library").icubeText(.title).accessibilityAddTraits(.isHeader)
+              Text(libraryNavigationSubtitle).icubeText(.body).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, paddingH)
