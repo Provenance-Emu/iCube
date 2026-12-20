@@ -286,9 +286,15 @@ final class AssignmentEngine {
   /// `state.connectedQualifiers` without the menu remotes. `ControllerStateStore.snapshot()` already
   /// leaves them out; the engine does not rely on that.
   private static func playable(_ state: ControllerStateStore.State) -> [String] {
-    guard !state.menuRemoteQualifiers.isEmpty else { return state.connectedQualifiers }
     let remotes = Set(state.menuRemoteQualifiers)
-    return state.connectedQualifiers.filter { !remotes.contains($0) }
+    return state.connectedQualifiers.filter { qualifier in
+      #if targetEnvironment(macCatalyst)
+      // The Mac keyboard drives the local virtual pad. Giving it a physical pad
+      // profile binds nonexistent "Button A" inputs and displaces that pad.
+      if qualifier.hasPrefix("MFi/"), qualifier.hasSuffix("/Keyboard") { return false }
+      #endif
+      return !remotes.contains(qualifier)
+    }
   }
 
   private static func slots(from assignments: [ControllerStateStore.PortAssignment]) -> [String] {

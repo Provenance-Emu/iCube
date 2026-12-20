@@ -1397,9 +1397,15 @@ struct EmulationScreen: View {
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
+          #if targetEnvironment(macCatalyst)
+          .overlay {
+            MacPlayInput(wii: isWiiSystem, enabled: !isPaused && !isEditingLayout && !bezelSwitcherIsUp && !topBarChildPresented && !showQuickMenu)
+          }
+          #else
           .onTapGesture {
             if skinFrame == nil { toggleTopBar() }
           }
+          #endif
           .position(x: picture.midX, y: picture.midY)
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
