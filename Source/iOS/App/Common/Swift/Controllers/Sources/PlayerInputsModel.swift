@@ -170,14 +170,13 @@ struct PlayerInputsModel: Equatable {
 
   // MARK: Phones
 
-  /// A Wii Remote a phone can attach to: held by a connected device that is neither a phone nor the
-  /// on-screen controls, with no other phone attached.
+  /// A connected pad or the desktop keyboard player, with no other phone attached.
   static func attachTargets(for phone: PhoneDevice, snapshot: PlayerSourcesSnapshot) -> [Int] {
     let input = snapshot.input
     let phoneIDs = Set(snapshot.phones.map(\.qualifier))
     return PlayerSourcesResolver.slots.filter { slot in
       guard let id = input.slotDevices[slot], !id.isEmpty, !phoneIDs.contains(id),
-            snapshot.device(id)?.kind == .pad else { return false }
+            let device = snapshot.device(id), device.kind == .pad || id == input.mouseDeviceID else { return false }
       return !input.attachedPhones.contains { $0.value == slot && $0.key != phone.qualifier }
     }
   }

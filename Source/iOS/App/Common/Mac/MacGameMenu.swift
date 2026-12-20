@@ -40,9 +40,9 @@ enum MacGameMenu {
     (note.userInfo?[commandKey] as? String).flatMap(Command.init(rawValue:))
   }
 
-  /// Mirrors `EmulationScreen.postOverlayVisibility()`: true while the game sits under one of its own menus.
   @MainActor static var settingsBlockedByGame = false
   @MainActor static var settingsBlockedByPause = false
+  /// Mirrors `EmulationScreen.postOverlayVisibility()`: true while the game sits under one of its own menus.
   @MainActor private static var overlayShown = false
   @MainActor private static var observers: [NSObjectProtocol] = []
 

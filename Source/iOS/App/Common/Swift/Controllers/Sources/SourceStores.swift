@@ -148,23 +148,24 @@ enum PhoneAttachments {
   /// phone is placed afresh (`AssignmentEngine.decide`), so a phone whose player's pad is switched
   /// off can still play by itself.
   static func isValid(
-    wiimote: Int, phone qualifier: String, slotDevices: [Int: String], connected: Set<String>
+    wiimote: Int, phone qualifier: String, slotDevices: [Int: String], connected: Set<String>, usesDesktopInput: Bool = false
   ) -> Bool {
     guard connected.contains(qualifier), !slotDevices.values.contains(qualifier),
-          let target = slotDevices[wiimote], !target.isEmpty, !target.hasPrefix("iOS/") else { return false }
+          let target = slotDevices[wiimote], !target.isEmpty, usesDesktopInput || !target.hasPrefix("iOS/") else { return false }
     return connected.contains(target)
   }
 
   /// Phone qualifier to the 1-based Wii Remote it is attached to. One phone per player: when two
   /// remember the same one, the lowest `pid` has it and the other is placed afresh.
   static func effective(
-    phones: [PhoneDevice], roles: [String: PhoneRole], slotDevices: [Int: String], connected: Set<String>
+    phones: [PhoneDevice], roles: [String: PhoneRole], slotDevices: [Int: String], connected: Set<String>,
+    usesDesktopInput: Bool = false
   ) -> [String: Int] {
     var out: [String: Int] = [:]
     var taken = Set<Int>()
     for phone in phones.sorted(by: { $0.pid < $1.pid }) {
       guard case .attached(let wiimote) = roles[phone.pid], !taken.contains(wiimote),
-            isValid(wiimote: wiimote, phone: phone.qualifier, slotDevices: slotDevices, connected: connected) else { continue }
+            isValid(wiimote: wiimote, phone: phone.qualifier, slotDevices: slotDevices, connected: connected, usesDesktopInput: usesDesktopInput) else { continue }
       taken.insert(wiimote)
       out[phone.qualifier] = wiimote
     }

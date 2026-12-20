@@ -75,7 +75,7 @@ enum PlayerSourcesLive {
     var input = PlayerSourcesResolver.Input(
       slotDevices: slotDevices, devices: devices,
       attachedPhones: PhoneAttachments.effective(
-        phones: phones, roles: roles, slotDevices: slotDevices, connected: Set(connected)),
+        phones: phones, roles: roles, slotDevices: slotDevices, connected: Set(connected), usesDesktopInput: usesMouse),
       choices: SourceChoiceStore().choices(), platform: .current,
       touchscreenStyle: PointerStyle(PointerModeController.shared.gameplayMode), phoneStyles: styles)
     if usesMouse {

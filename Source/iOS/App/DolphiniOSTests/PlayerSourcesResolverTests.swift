@@ -460,6 +460,10 @@ final class SourceStoresTests: XCTestCase {
     XCTAssertEqual(attached(slots: [1: pad], connected: [phone.qualifier]), [:], "the player's pad is off")
     XCTAssertEqual(attached(slots: [:], connected: [phone.qualifier]), [:], "nobody to attach to")
     XCTAssertEqual(attached(slots: [1: "iOS/4/Touchscreen"], connected: ["iOS/4/Touchscreen", phone.qualifier]), [:])
+    XCTAssertEqual(
+      PhoneAttachments.effective(phones: [phone], roles: roles, slotDevices: [1: "iOS/4/Touchscreen"],
+                                 connected: ["iOS/4/Touchscreen", phone.qualifier], usesDesktopInput: true),
+      [phone.qualifier: 1])
     XCTAssertEqual(attached(slots: [1: pad, 2: phone.qualifier], connected: [pad, phone.qualifier]), [:], "it is a player")
     XCTAssertEqual(attached(slots: [1: pad], connected: [pad]), [:], "the phone left")
     XCTAssertEqual(

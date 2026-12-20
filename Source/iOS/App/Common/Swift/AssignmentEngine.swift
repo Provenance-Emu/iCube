@@ -178,7 +178,7 @@ final class AssignmentEngine {
     }
     let unplacedPhones = unplaced.compactMap { phones[$0] }
     let standing = PhoneAttachments.effective(
-      phones: unplacedPhones, roles: state.phoneRoles, slotDevices: slotDevices(), connected: connected)
+      phones: unplacedPhones, roles: state.phoneRoles, slotDevices: slotDevices(), connected: connected, usesDesktopInput: usesDesktopInput)
     var slotsWithPhone = Set(standing.values.map { $0 - 1 })
     let undecided = unplacedPhones.filter { standing[$0.qualifier] == nil }
     var attachments: [PhoneAttachment] = []
