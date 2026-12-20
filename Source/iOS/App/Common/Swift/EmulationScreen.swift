@@ -1373,6 +1373,9 @@ struct EmulationScreen: View {
       let skinFrame = skinGamePictureFrame(in: proxy, gameAR: gameAR)
       let stage = skinFrame == nil ? bezelStage(in: proxy, gameAR: stableAR ?? ICubeBezels.fallbackPictureAspect) : nil
       let picture = skinFrame ?? stage?.picture ?? plainIOSPicture(in: proxy, aspect: gameAR, portrait: isPortrait)
+      #if targetEnvironment(macCatalyst)
+      let mouseBounds = bezelStretchesPicture ? picture : TouchOverlayIRGeometry.letterboxedGameRect(in: picture, aspectRatio: gameAR)
+      #endif
       let surface = stage?.surface ?? picture
       let hostPath = bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil
       let filterPath = (stage?.pictureShader ?? .host).renderScalePath(hostPath: hostPath)
@@ -1395,10 +1398,7 @@ struct EmulationScreen: View {
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
       #if targetEnvironment(macCatalyst)
-      .onChange(of: bezelStretchesPicture ? picture :
-        TouchOverlayIRGeometry.letterboxedGameRect(in: picture, aspectRatio: gameAR), initial: true) { _, rect in
-        mousePicture = rect
-      }
+      .onChange(of: mouseBounds, initial: true) { _, rect in mousePicture = rect }
       #endif
       .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
       .onAppear {
@@ -1912,7 +1912,7 @@ struct EmulationScreen: View {
     }
 
     // Enable enhanced motion controls for touchscreen by default (Wii games)
-    if isWiiSystem && !PointerMode.usesMouse {
+    if isWiiSystem, !PointerMode.usesMouse {
       setupEnhancedMotionControls()
     }
 
