@@ -148,6 +148,28 @@ final class HomebrewSDCard: NSObject {
     return pinballData(in: folder, beside: URL(fileURLWithPath: path)) == nil
   }
 
+  /// Merge into the staged tree without discarding a user's existing scores or settings.
+  private static func mergePinballData(from data: URL, into target: URL) throws {
+    let fm = FileManager.default
+    try fm.createDirectory(at: target, withIntermediateDirectories: true)
+    for item in try fm.contentsOfDirectory(at: data, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey]) {
+      let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+      let destination = target.appendingPathComponent(item.lastPathComponent)
+      if (try? destination.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { continue }
+      if values.isDirectory == true {
+        try mergePinballData(from: item, into: destination)
+      } else if values.isRegularFile == true {
+        if fm.fileExists(atPath: destination.path) {
+          guard ["PINBALL.DAT", "CADET.DAT"].contains(item.lastPathComponent),
+                let existing = try? destination.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                existing.isRegularFile == true, existing.fileSize == 0 else { continue }
+          try fm.removeItem(at: destination)
+        }
+        try fm.copyItem(at: item, to: destination)
+      }
+    }
+  }
+
   /// Lays the card out at `staging`: the title's folder, plus the program's own folder twice more
   /// at the root, once as its contents and once under its name. Nothing already at the root is
   /// replaced, and the program file itself is not repeated. On APFS the copies share their blocks
@@ -162,9 +184,8 @@ final class HomebrewSDCard: NSObject {
        let data = pinballData(in: staging, beside: own.appendingPathComponent(program)) {
       let target = staging.appendingPathComponent(pinballDirectory)
       if data.path != target.path {
-        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
-        try fm.copyItem(at: data, to: target)
+        guard components(of: target.path).starts(with: components(of: staging.path)) else { throw CocoaError(.fileWriteNoPermission) }
+        try mergePinballData(from: data, into: target)
         return Array(data.pathComponents.dropFirst(staging.pathComponents.count))
       }
       return nil
@@ -262,7 +283,9 @@ final class HomebrewSDCard: NSObject {
       let relative = Array(source.pathComponents.suffix(walker.level))
       guard relative.allSatisfy(HomebrewName.isSafe) else { continue }
       // A staged alias must never become a higher-priority second installation.
-      if let dataAlias, relative.starts(with: canonical) {
+      let destination = relative.reduce(folder) { $0.appendingPathComponent($1) }
+      if let dataAlias, relative.starts(with: canonical),
+         !fm.fileExists(atPath: destination.path) || ["PINBALL.DAT", "CADET.DAT"].contains(source.lastPathComponent) {
         let mapped = dataAlias + relative.dropFirst(canonical.count)
         let original = mapped.reduce(folder) { $0.appendingPathComponent($1) }
         if (try? source.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
@@ -271,7 +294,6 @@ final class HomebrewSDCard: NSObject {
         }
         continue
       }
-      let destination = relative.reduce(folder) { $0.appendingPathComponent($1) }
       // Under the folder's name at the root, or straight at the root.
       let isNamedFolder = programDirectory.count > 1 && relative.first == programDirectory.last
       let underName = isNamedFolder && relative.count > 1
