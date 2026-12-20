@@ -285,18 +285,27 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
     const u32 size = req.bsize * req.blocks;
     const u64 address = GetAddressFromRequest(req.arg);
 
-    if (!m_card.Seek(address, File::SeekOrigin::Begin))
-      ERROR_LOG_FMT(IOS_SD, "Seek failed");
-
-    if (m_card.ReadBytes(memory.GetPointerForRange(req.addr, size), size))
+    if (!m_card.IsOpen())
     {
-      DEBUG_LOG_FMT(IOS_SD, "Outbuffer size {} got {}", rw_buffer_size, size);
+      ERROR_LOG_FMT(IOS_SD, "Read Failed - SD card image is not open (offset {:#x}, size {})",
+                    address, size);
+      ret = RET_FAIL;
     }
     else
     {
-      ERROR_LOG_FMT(IOS_SD, "Read Failed - error: {}, eof: {}", std::ferror(m_card.GetHandle()),
-                    std::feof(m_card.GetHandle()));
-      ret = RET_FAIL;
+      if (!m_card.Seek(address, File::SeekOrigin::Begin))
+        ERROR_LOG_FMT(IOS_SD, "Seek failed");
+
+      if (m_card.ReadBytes(memory.GetPointerForRange(req.addr, size), size))
+      {
+        DEBUG_LOG_FMT(IOS_SD, "Outbuffer size {} got {}", rw_buffer_size, size);
+      }
+      else
+      {
+        ERROR_LOG_FMT(IOS_SD, "Read Failed - error: {}, eof: {}", std::ferror(m_card.GetHandle()),
+                      std::feof(m_card.GetHandle()));
+        ret = RET_FAIL;
+      }
     }
   }
     memory.Write_U32(0x900, buffer_out);
@@ -313,6 +322,12 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
     {
       ERROR_LOG_FMT(IOS_SD, "Write attempted while locked.");
       ret = RET_LOCKED;
+    }
+    else if (!m_card.IsOpen())
+    {
+      ERROR_LOG_FMT(IOS_SD, "Write Failed - SD card image is not open (offset {:#x}, size {})",
+                    GetAddressFromRequest(req.arg), req.bsize * req.blocks);
+      ret = RET_FAIL;
     }
     else
     {
