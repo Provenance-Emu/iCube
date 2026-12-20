@@ -7,6 +7,9 @@ import SwiftUI
 /// iOS keeps a `List` so a row still swipes to delete. tvOS draws the leaf header and the cards in a ScrollView,
 /// presented full screen from the library; Menu closes it, and a long press on a source offers Delete.
 struct SourcesView: View {
+  #if targetEnvironment(macCatalyst)
+  @Environment(\.dismiss) private var dismiss
+  #endif
   @ObservedObject private var store = RemoteSourcesStore.shared
   @ObservedObject private var nearby = NearbyLibrariesModel.shared
   @State private var addSource: SourceKind?
@@ -121,6 +124,11 @@ struct SourcesView: View {
       .navigationTitle(L("Sources"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
+        #if targetEnvironment(macCatalyst)
+        ToolbarItem(placement: .cancellationAction) {
+          Button(L("Close")) { dismiss() }
+        }
+        #endif
         ToolbarItem(placement: .topBarTrailing) {
           Menu {
             Button(L("Emulation Server")) { addSource = .emulationServer }

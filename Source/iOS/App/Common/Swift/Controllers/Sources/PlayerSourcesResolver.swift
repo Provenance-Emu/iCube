@@ -49,6 +49,8 @@ enum PlayerSourcesResolver {
     var touchscreenStyle: PointerStyle = .touchFollow
     /// What each phone says its pointer style is (project 2); missing while unknown.
     var phoneStyles: [String: PointerStyle] = [:]
+    /// One Mac cursor, routed through one of Dolphin's virtual Wii touch devices.
+    var mouseDeviceID: String? = nil
   }
 
   /// One candidate for a role. `automatic` false: offered in the picker, never picked by itself.
@@ -110,7 +112,7 @@ enum PlayerSourcesResolver {
   }
 
   private static func isIOSTouchscreen(_ device: SourceDevice, input: Input) -> Bool {
-    input.platform == .ios && device.kind == .touchscreen
+    input.platform == .ios && input.mouseDeviceID == nil && device.kind == .touchscreen
   }
 
   /// Devices that are some slot's by construction: its own device (the lowest slot wins a device
@@ -257,6 +259,11 @@ enum PlayerSourcesResolver {
       var out = pointerCandidates(own, input: input)
       out += attached.flatMap { pointerCandidates($0, input: input) }
       out += remotes.flatMap { pointerCandidates($0, input: input) }
+      // Keep the pad or attached phone first. Fixed owners and explicit choices
+      // still reserve the mouse for a single player.
+      if let id = input.mouseDeviceID, let mouse = input.devices.first(where: { $0.id == id }) {
+        out.append(Candidate(device: mouse, style: .touchFollow))
+      }
       out += spare.flatMap { pointerCandidates($0, input: input) }.map { Candidate(device: $0.device, style: $0.style, automatic: false) }
       return out
     case .remoteMotion, .nunchukMotion:

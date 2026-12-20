@@ -18,7 +18,7 @@ enum MotionTestModelBuilder {
     let controllers = state.sources.filter { $0.kind == .controller }
     var sections = controllers.map { section(for: $0, footer: controllerFooter) }
     if controllers.isEmpty { sections.append(noControllersSection) }
-    if platform == .ios { sections.append(deviceSection(state: state)) }
+    if platform == .ios && !PointerMode.usesMouse { sections.append(deviceSection(state: state)) }
     sections += state.sources.filter { $0.kind == .menuRemote }.map { section(for: $0, footer: nil) }
     return MenuModel(sections: sections)
   }

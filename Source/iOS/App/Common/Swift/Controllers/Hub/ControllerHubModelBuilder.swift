@@ -142,7 +142,7 @@ enum ControllerHubModelBuilder {
     let inputs = state.inputs[player.port]
     let pad = state.pads.first { $0.qualifier == player.deviceQualifier }
     var items: [MenuItem] = []
-    if DeviceFamily.from(qualifier: player.deviceQualifier) == .touchscreen, platform == .ios {
+    if DeviceFamily.from(qualifier: player.deviceQualifier) == .touchscreen, platform == .ios, !PointerMode.usesMouse {
       items.append(MenuItem(
         id: "\(player.id)-pointer", title: L("Pointer"), subtitle: inputs?.pointerHeadline, icon: state.pointerMode.systemImage,
         role: .cycle(options: PlayerScreenModelBuilder.pointerModes.map { ($0.title, AnyHashable($0)) }, selection: Binding(
@@ -188,6 +188,9 @@ enum ControllerHubModelBuilder {
   private static func sourceHelp(_ role: InputRole, platform: PlatformKind) -> String {
     switch role {
     case .pointer:
+      if PointerMode.usesMouse {
+        return L("Automatic tries the controller’s gyro, its touchpad, an attached iPhone, then the mouse. Choose Mouse to aim over the game.")
+      }
       return platform == .tvos
         ? L("Automatic picks the controller's gyro, then its touchpad, then an attached iPhone, then the Siri Remote.")
         : L("Automatic picks the controller's gyro, then its touchpad.")
@@ -216,7 +219,7 @@ enum ControllerHubModelBuilder {
   private static func deviceName(for player: PlayerState, pads: [ConnectedPadState]) -> String {
     let qualifier = player.deviceQualifier
     if qualifier.isEmpty { return L("No Device") }
-    if DeviceFamily.from(qualifier: qualifier) == .touchscreen { return L("Touchscreen") }
+    if DeviceFamily.from(qualifier: qualifier) == .touchscreen { return PlayerScreenModelBuilder.localDeviceTitle }
     if let pad = pads.first(where: { $0.qualifier == qualifier }) { return pad.name }
     let name = qualifier.split(separator: "/", maxSplits: 2).last.map(String.init) ?? qualifier
     // Only a missing MFi pad is "Disconnected" (its binding returns with the pad); a DSU device is

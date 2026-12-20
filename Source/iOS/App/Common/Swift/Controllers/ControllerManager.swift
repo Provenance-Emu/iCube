@@ -468,6 +468,9 @@ final class ControllerManager: NSObject, ObservableObject {
   /// (a GC port enabled long ago keeps its touchscreen default), and an explicit touchscreen player 1
   /// keeps them up with a pad on another slot.
   func touchControlsShownByDefault(system: EmulatedSystem) -> Bool {
+    // The desktop uses the same virtual port. Keep the game clear for clicks
+    // unless the player explicitly turns on the overlay.
+    if PointerMode.usesMouse { return false }
     for port in 1 ... 4 {
       let qualifier: String
       switch system {

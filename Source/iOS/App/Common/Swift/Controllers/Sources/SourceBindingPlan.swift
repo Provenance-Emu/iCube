@@ -208,7 +208,13 @@ enum SourceBindingPlan {
 
     // Pointer.
     if let pointerSource = pointer.source, let source = foreign(pointerSource) {
-      if let expressions = pointerExpressions(for: source) {
+      if source.kind == .touchscreen, pointerSource != ownID {
+        // Catalyst mouse paired with a physical pad. Leave native touch profiles alone.
+        for (row, axis) in zip(pointerRows, touchscreenIRAxes) {
+          plan.rows[row] = binding(source, axis)
+        }
+        plan.imuPointer = false
+      } else if let expressions = pointerExpressions(for: source) {
         for (row, expression) in zip(pointerRows, expressions) { plan.rows[row] = .set(expression) }
         // A phone's cursor is the pointer: the IMU pointer would fight it.
         if source.kind == .phone { plan.imuPointer = false }

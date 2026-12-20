@@ -594,6 +594,7 @@ private let fileLog = ICubeLog.logger("TCDeviceMotion")
   @objc public func triggerShake() { triggerWiimoteShake() }
 
   @objc func setMotionEnabled(_ mode: Bool) {
+    guard !PointerMode.usesMouse else { return }
     if motionEnabled == mode { return }
     motionEnabled = mode
 

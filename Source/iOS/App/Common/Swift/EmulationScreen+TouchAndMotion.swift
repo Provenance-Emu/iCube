@@ -457,8 +457,7 @@ extension EmulationScreen {
         if TCManagerInterface.inputDebugEnabled { log.debug("[TOUCH] Using TCWiiPad") }
       }
       view.port = ControllerManager.shared.touchscreenControllerId(isWii: true)
-      let modeRaw = DOLConfigBridge.mainTouchPadIRMode()
-      if let mode = TCWiiTouchIRMode(rawValue: Int(modeRaw)) { view.setTouchIRMode(mode) }
+      if let mode = TCWiiTouchIRMode(rawValue: irMode) { view.setTouchIRMode(mode) }
       return view
     }
 

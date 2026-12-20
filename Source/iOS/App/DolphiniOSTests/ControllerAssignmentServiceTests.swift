@@ -310,6 +310,17 @@ private final class SimulatedConfig: ControllerConfigWriting {
 final class ControllerReconnectTests: XCTestCase {
   private let pad = "MFi/0/Gamepad"
 
+  func testReconcileDoesNotReactivateMacKeyboardAsAGamepad() {
+    let config = SimulatedConfig()
+    let keyboard = "MFi/0/Keyboard"
+    config.gc[1].device = keyboard
+    config.wii[1].device = keyboard
+    let service = ControllerAssignmentService(writer: config, engine: AssignmentEngine(usesDesktopInput: true))
+    service.reconcile(config.state(pads: [keyboard], isWii: true), pinned: [], autoAssign: true)
+    XCTAssertFalse(config.gc[1].active)
+    XCTAssertFalse(config.wii[1].active)
+  }
+
   /// The reported bug: a custom GameCube mapping became "Physical Controller" after the pad's
   /// battery died, because the Touchscreen profile was loaded over it and nothing brought it back.
   func test_padDisconnectAndReconnect_keepsItsCustomMapping() {

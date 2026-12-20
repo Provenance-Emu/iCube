@@ -197,7 +197,7 @@ struct DSUControllerView: View {
         ToolbarItem(placement: .navigationBarLeading) {
           Menu {
             let current = PointerModeController.shared.mode
-            ForEach(PointerMode.allCases) { mode in
+            ForEach(PointerMode.localModes) { mode in
               Button {
                 PointerModeController.shared.set(mode)
                 refreshPointerModeLabel()
@@ -658,13 +658,13 @@ private final class TouchControllerHostViewController: UIViewController {
 
     // If Wii pad, set initial IR mode to match settings
     if let wii = loaded as? TCWiiPad {
-      let mode = DOLConfigBridge.mainTouchPadIRMode()
+      let mode = PointerModeController.shared.mode.rawValue
       wii.mode = TCWiiTouchIRMode(rawValue: mode) ?? .gyro
       // The toolbar's Pointer menu changes the mode while this pad is up. Without this the pad
       // stayed in the mode it loaded with, and a switch to a touch mode sent no pointer at all.
       pointerModeObserver = NotificationCenter.default.addObserver(forName: .DOLPointerModeDidChange, object: nil, queue: .main) { [weak wii] _ in
         MainActor.assumeIsolated {
-          guard let mode = TCWiiTouchIRMode(rawValue: DOLConfigBridge.mainTouchPadIRMode()) else { return }
+          guard let mode = TCWiiTouchIRMode(rawValue: PointerModeController.shared.mode.rawValue) else { return }
           wii?.setTouchIRMode(mode)
         }
       }

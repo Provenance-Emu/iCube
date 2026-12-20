@@ -100,7 +100,7 @@ enum PhoneControllerSession {
   static func configuration(pid: String, name: String) -> Configuration {
     Configuration(
       layout: DSUControllerLayout.wiiRemote.rawValue,
-      pointerMode: .gyro,
+      pointerMode: PointerMode.usesMouse ? .touchFollow : .gyro,
       approvalRequired: true,
       advert: DSUAdvert(pid: pid, name: name, deviceType: ContinuityManager.deviceTypeCode(), isController: true))
   }

@@ -6423,3 +6423,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Native Display" = "Native Display";
 
 "Limits output pixels independently of internal resolution." = "Limits output pixels independently of internal resolution.";
+
+/* Mac Catalyst Wii pointer */
+"Mouse" = "Mouse";
+"Move the mouse over the game to aim." = "Move the mouse over the game to aim.";
+"Automatic tries the controller’s gyro, its touchpad, an attached iPhone, then the mouse. Choose Mouse to aim over the game." = "Automatic tries the controller’s gyro, its touchpad, an attached iPhone, then the mouse. Choose Mouse to aim over the game.";
+"Keyboard & Mouse" = "Keyboard & Mouse";
+"Click or press Z for A. Press X for B. Use WASD for the Nunchuk stick, C and V for C and Z, arrows for the D-pad, Q and E for − and +, and 1 and 2 for the numbered buttons." = "Click or press Z for A. Press X for B. Use WASD for the Nunchuk stick, C and V for C and Z, arrows for the D-pad, Q and E for − and +, and 1 and 2 for the numbered buttons.";
+"Click or press Z for A. Press X for B. Use WASD for the stick, arrows for the D-pad, C and V for X and Y, 1 for Z, Q and E for the triggers, and Return for Start." = "Click or press Z for A. Press X for B. Use WASD for the stick, arrows for the D-pad, C and V for X and Y, 1 for Z, Q and E for the triggers, and Return for Start.";

@@ -8,6 +8,13 @@ import UniformTypeIdentifiers
 
 /// Single source of truth for importable disc images, archives, and document-picker UTTypes.
 enum ImportableFileTypes {
+  /// Finder providers can deliver public.file-url as an NSURL or its data representation.
+  static func droppedFileURL(_ item: Any?) -> URL? {
+    let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+    guard let url, url.isFileURL else { return nil }
+    return url
+  }
+
   /// Disc images accepted by the library scanner and local import pipeline.
   ///
   /// Aligned with `UICommon::FindAllGamePaths` plus iOS-specific additions (`nkit`, `img`).

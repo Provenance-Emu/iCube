@@ -83,7 +83,7 @@ struct PlayerInputsModel: Equatable {
     let buttons = own?.name ?? SourceDevice.name(fromQualifier: ownID)
     let phones = phoneRows(snapshot: snapshot, wiimote: wiimote, ownID: ownID)
     let sources = snapshot.sources(forWiimote: wiimote)
-    if let own, own.kind == .touchscreen, input.platform == .ios {
+    if let own, own.kind == .touchscreen, input.platform == .ios, input.mouseDeviceID == nil {
       return PlayerInputsModel(
         wiimote: wiimote, buttons: buttons, rows: [], pointerKind: .other,
         pointerLabel: label(own, role: .pointer, style: sources[.pointer].pointerStyle), phones: phones)
@@ -140,6 +140,7 @@ struct PlayerInputsModel: Equatable {
     case .siriRemote:
       return style == .gyro ? device.name : String(format: L("%@ touch"), device.name)
     case .touchscreen:
+      if PointerMode.usesMouse { return L("Mouse") }
       switch style {
       case .gyro: return String(format: L("%@ gyro"), device.name)
       case .touchDrag: return L("Touch (Drag)")
@@ -153,6 +154,7 @@ struct PlayerInputsModel: Equatable {
     switch device.kind {
     case .phone: return "iphone.radiowaves.left.and.right"
     case .siriRemote: return "appletvremote.gen4"
+    case .touchscreen where PointerMode.usesMouse: return "computermouse"
     case .pad, .touchscreen:
       guard role == .pointer, let style else { return "gyroscope" }
       return PointerMode(style).systemImage
@@ -168,14 +170,13 @@ struct PlayerInputsModel: Equatable {
 
   // MARK: Phones
 
-  /// A Wii Remote a phone can attach to: held by a connected device that is neither a phone nor the
-  /// on-screen controls, with no other phone attached.
+  /// A connected pad or the desktop keyboard player, with no other phone attached.
   static func attachTargets(for phone: PhoneDevice, snapshot: PlayerSourcesSnapshot) -> [Int] {
     let input = snapshot.input
     let phoneIDs = Set(snapshot.phones.map(\.qualifier))
     return PlayerSourcesResolver.slots.filter { slot in
       guard let id = input.slotDevices[slot], !id.isEmpty, !phoneIDs.contains(id),
-            snapshot.device(id)?.kind == .pad else { return false }
+            let device = snapshot.device(id), device.kind == .pad || id == input.mouseDeviceID else { return false }
       return !input.attachedPhones.contains { $0.value == slot && $0.key != phone.qualifier }
     }
   }

@@ -9,6 +9,9 @@ private let log = ICubeLog.logger("Emulation")
 private final class EmuContainerViewController: UIViewController {
   private var cancelBootObserver: NSObjectProtocol?
   private weak var emuVC: EmuEventVC?
+  #if targetEnvironment(macCatalyst)
+  var macRoute: MacPlayInput.Route?
+  #endif
   var gameID = ""
   var showQuitMenu: (() -> Void)?
   var dismissStaleScreen: (() -> Void)?
@@ -37,7 +40,12 @@ private final class EmuContainerViewController: UIViewController {
     KeepAwake.acquire(.emulation)
     holdsKeepAwake = true
 
+    #if targetEnvironment(macCatalyst)
+    let vc = MacPlayInput.Events()
+    vc.route = macRoute
+    #else
     let vc = EmuEventVC()
+    #endif
     vc.showQuitMenu = { [weak self] in
       guard let self, self.isMounted, self.viewIfLoaded?.window != nil else { return }
       if !EmulationState.shared.isActive, !TVEmulationBridge.isRunning() {
@@ -185,8 +193,15 @@ private struct EmulationSurfaceController: UIViewControllerRepresentable {
   let gameID: String
   let showQuitMenu: () -> Void
   let dismissStaleScreen: () -> Void
+  #if targetEnvironment(macCatalyst)
+  @Environment(MacPlayInput.Route.self) private var macRoute
+  #endif
+
   func makeUIViewController(context: Context) -> EmuContainerViewController {
     let vc = EmuContainerViewController()
+    #if targetEnvironment(macCatalyst)
+    vc.macRoute = macRoute
+    #endif
     vc.sourcePath = sourcePath
     vc.gamePath = gamePath
     vc.gameID = gameID
@@ -274,6 +289,7 @@ struct EmulationScreen: View {
   @State private var pauseStartsInShaders = false
   @State private var pauseStartsInExitConfirm = false
   /// The Mac menu bar's Reset System opens the pause menu on its reset confirmation.
+  @State private var pauseStartsInSettings = false
   @State private var pauseStartsInResetConfirm = false
   /// The TV strip was opened from the quick menu, so closing it returns to the game.
   @State private var bezelStripFromQuickMenu = false
@@ -497,8 +513,12 @@ struct EmulationScreen: View {
   /// paused pill. The menu greys these items out while one of this screen's menus is up; the guard covers a
   /// shortcut pressed in between.
   private func handleMacGameMenuCommand(_ command: MacGameMenu.Command) {
-    guard !showPauseMenu, !showQuickMenu, !quitRequestInFlight else { return }
+    guard !showPauseMenu, !showQuickMenu || command == .settings, !quitRequestInFlight else { return }
     switch command {
+    case .settings:
+      guard !topBarChildPresented else { return }
+      pauseStartsInSettings = true
+      openFromTopBar(.pauseMenu)
     case .showGameMenu: openFromTopBar(.pauseMenu)
     case .togglePause: toggleUserPauseFromMenuBar()
     case .reset:
@@ -721,6 +741,10 @@ struct EmulationScreen: View {
 
   private func refreshBezelGame() {
     let isWii = TVEmulationBridge.isRunning() ? TVEmulationBridge.isCurrentSystemWii() : isWiiSystem
+    #if targetEnvironment(macCatalyst)
+    // Homebrew .dol files can boot either system and usually have no disc ID.
+    if isWiiSystem != isWii { isWiiSystem = isWii }
+    #endif
     bezels.setGame(key: ICubeBezels.gameKey(running: TVEmulationBridge.currentGameID(), library: game.gameID), isWii: isWii, filePath: game.filePath, title: game.title)
   }
 
@@ -745,6 +769,9 @@ struct EmulationScreen: View {
   }
 
   private func pauseCoverDismissed() {
+    #if targetEnvironment(macCatalyst)
+    MacGameMenu.settingsBlockedByPause = false
+    #endif
     if bezelStripToken != nil, !showBezelLibrary { showBezelStrip = true }
   }
 
@@ -902,6 +929,7 @@ struct EmulationScreen: View {
     #endif
     menu.startsInShaders = pauseStartsInShaders
     menu.startsInExitConfirm = pauseStartsInExitConfirm
+    menu.startsInSettings = pauseStartsInSettings
     menu.startsInResetConfirm = pauseStartsInResetConfirm
     menu.startsInControllers = pauseStartsInControllers
     // Offered only where a TV the player chose could show right now (landscape, no skin, this screen).
@@ -1369,6 +1397,10 @@ struct EmulationScreen: View {
       let skinFrame = skinGamePictureFrame(in: proxy, gameAR: gameAR)
       let stage = skinFrame == nil ? bezelStage(in: proxy, gameAR: stableAR ?? ICubeBezels.fallbackPictureAspect) : nil
       let picture = skinFrame ?? stage?.picture ?? plainIOSPicture(in: proxy, aspect: gameAR, portrait: isPortrait)
+      #if targetEnvironment(macCatalyst)
+      let mouseAspect = stage == nil ? gameAR : (stableAR ?? ICubeBezels.fallbackPictureAspect)
+      let mouseBounds = bezelStretchesPicture ? picture : TouchOverlayIRGeometry.letterboxedGameRect(in: picture, aspectRatio: mouseAspect)
+      #endif
       let surface = stage?.surface ?? picture
       let hostPath = bezelHasPictureFilter ? shaderProcessor.activePresetPath : nil
       let filterPath = (stage?.pictureShader ?? .host).renderScalePath(hostPath: hostPath)
@@ -1384,12 +1416,22 @@ struct EmulationScreen: View {
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
+          #if targetEnvironment(macCatalyst)
+          .environment(macRoute)
+          .overlay {
+            MacPlayInput(route: macRoute, wii: isWiiSystem, enabled: macGameplayInputEnabled)
+          }
+          #else
           .onTapGesture {
             if skinFrame == nil { toggleTopBar() }
           }
+          #endif
           .position(x: picture.midX, y: picture.midY)
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
+      #if targetEnvironment(macCatalyst)
+      .onChange(of: mouseBounds, initial: true) { _, rect in mousePicture = rect }
+      #endif
       .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
       .onAppear {
         Self.activeCapOwner = capOwner
@@ -1541,6 +1583,15 @@ struct EmulationScreen: View {
     }
   }
 
+  #if targetEnvironment(macCatalyst)
+  @State private var macRoute = MacPlayInput.Route()
+  @State private var mousePicture = CGRect.zero
+
+  private var macGameplayInputEnabled: Bool {
+    !isPaused && !isEditingLayout && !bezelSwitcherIsUp && !topBarChildPresented && !showQuickMenu
+  }
+  #endif
+
   private var iosCanvas: some View {
     ZStack {
       Color.black.ignoresSafeArea()
@@ -1568,6 +1619,25 @@ struct EmulationScreen: View {
 
   private var iosPresentedCanvas: some View {
     iosCanvas
+      #if targetEnvironment(macCatalyst)
+      // Observe the whole play area, including the on-screen controls above the render host.
+      .onContinuousHover(coordinateSpace: .local) { phase in
+        guard case .active(let point) = phase, isWiiSystem, macGameplayInputEnabled, !renderHostOnExternalDisplay,
+              !showTopBar || point.y > topBarHeight,
+              let deviceID = PlayerSourcesLive.mouseControllerID,
+              !TVEmulationBridge.isPaused(), !PauseArbiter.shared.isHeld else { return }
+        for (button, value) in TouchOverlayIRGeometry.mouseWrites(at: point, in: mousePicture) {
+          TCManagerInterface.setAxisValueFor(button.rawValue, controller: deviceID, value: value)
+        }
+        #if DEBUG
+        if TCManagerInterface.inputDebugEnabled {
+          let x = TCManagerInterface.axisValue(for: TCButtonType.wiiInfraredRight.rawValue, controller: deviceID)
+          let y = TCManagerInterface.axisValue(for: TCButtonType.wiiInfraredDown.rawValue, controller: deviceID)
+          NSLog("[MouseIR] device=%d x=%.3f y=%.3f", deviceID, x, y)
+        }
+        #endif
+      }
+      #endif
       // Single owner of the core's IMU pointer on the touchscreen Wii Remote: always OFF, whether the
       // overlay is shown or hidden. The app drives that slot's IR itself (touch in drag/follow,
       // device attitude in gyro mode) and keeps feeding the phone's motion into its IMU axes, so
@@ -1681,7 +1751,7 @@ struct EmulationScreen: View {
         touchPadsRefreshToken = UUID()
       }
       .onReceive(NotificationCenter.default.publisher(for: .DOLPointerModeDidChange)) { _ in
-        irModeRaw = PointerModeController.shared.mode.rawValue
+        irModeRaw = PointerModeController.shared.gameplayMode.rawValue
       }
       // The hub chose on-screen visibility or style: treat it as the top bar's own buttons do, so the
       // assignmentsChanged observer stops re-deriving visibility. Posted before the change is applied.
@@ -1717,6 +1787,7 @@ struct EmulationScreen: View {
           pauseStartsInPerformance = false
           pauseStartsInShaders = false
           pauseStartsInExitConfirm = false
+          pauseStartsInSettings = false
           pauseStartsInResetConfirm = false
           pauseStartsInControllers = false
         }
@@ -1752,11 +1823,11 @@ struct EmulationScreen: View {
 
   private var iosScreen: some View {
     iosNavigationCanvas
-      .sheet(isPresented: $showShaderSheet) {
+      .workspaceSheet(isPresented: $showShaderSheet) {
         NavigationStack { ShaderQuickPickerView(previewFrameSource: toolbarShaderPreviewSource) }
           .claimsController()
       }
-      .sheet(isPresented: $showShaderOptions) {
+      .workspaceSheet(isPresented: $showShaderOptions) {
         NavigationStack {
           ShaderSettingsView()
             .navigationTitle(L("Shader Options"))
@@ -1765,16 +1836,16 @@ struct EmulationScreen: View {
             }
         }
       }
-      .sheet(isPresented: $showShaderParams) {
+      .workspaceSheet(isPresented: $showShaderParams) {
         NavigationStack {
           ShaderParameterEditor()
             .navigationTitle(L("Shader Parameters"))
         }
       }
-      .sheet(isPresented: $showFXSheet) {
+      .workspaceSheet(isPresented: $showFXSheet) {
         NavigationStack { AudioEffectsSheet() }
       }
-      .sheet(isPresented: $showQuickSavePicker, onDismiss: quickSavePickerDismissed) {
+      .workspaceSheet(isPresented: $showQuickSavePicker, onDismiss: quickSavePickerDismissed) {
         QuickSavePickerView(gameID: game.gameID, mode: $quickSaveMode, selectedSlot: $selectedSlot,
                             onDismiss: { showQuickSavePicker = false }, onCommit: { showQuickSavePicker = false })
           .claimsController()
@@ -1782,13 +1853,13 @@ struct EmulationScreen: View {
       .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
         showQuickSavePicker = false
       }
-      .sheet(isPresented: $showBezelLibrary, onDismiss: bezelLibraryDismissed) {
+      .workspaceSheet(isPresented: $showBezelLibrary, onDismiss: bezelLibraryDismissed) {
         GameplayBezelLibrarySheet(game: bezels.gameContext(filePath: game.filePath, title: game.title),
                                   onMatch: finishArtworkMatch, onDone: { showBezelLibrary = false })
           .claimsController()
       }
-      .sheet(isPresented: $showSkins, onDismiss: controllerSettingsDismissed) { gameSkinPicker }
-      .sheet(isPresented: $showControllerSettings, onDismiss: controllerSettingsDismissed) {
+      .workspaceSheet(isPresented: $showSkins, onDismiss: controllerSettingsDismissed) { gameSkinPicker }
+      .workspaceSheet(isPresented: $showControllerSettings, onDismiss: controllerSettingsDismissed) {
         NavigationStack {
           ControllerHubView(system: .forRunningGame, onBack: { showControllerSettings = false })
             .toolbar {
@@ -1831,6 +1902,9 @@ struct EmulationScreen: View {
         Text(L("Retry the save or choose Quit Without Saving. Unsaved progress will be lost."))
       }
       #if targetEnvironment(macCatalyst)
+      .onChange(of: topBarChildPresented && !showPauseMenu, initial: true) { _, blocked in
+        MacGameMenu.settingsBlockedByGame = blocked
+      }
       .onReceive(NotificationCenter.default.publisher(for: MacGameMenu.commandNotification)) { note in
         if let command = MacGameMenu.command(in: note) { handleMacGameMenuCommand(command) }
       }
@@ -1850,7 +1924,7 @@ struct EmulationScreen: View {
     // iOS and tvOS. Do not start/stop it here.
     // Initialize expected system early from metadata to avoid startup races
     isWiiSystem = inferIsWii(from: game)
-    irModeRaw = DOLConfigBridge.mainTouchPadIRMode()
+    irModeRaw = PointerModeController.shared.gameplayMode.rawValue
     let useIMU = (irModeRaw == 0)
     let wantsMotionForShake = MotionSettings.enhancedShakeDetection() && isWiiSystem
     // The core's IMU pointer stays OFF while the on-screen pads own the pointer: the app
@@ -1873,7 +1947,7 @@ struct EmulationScreen: View {
     }
 
     // Enable enhanced motion controls for touchscreen by default (Wii games)
-    if isWiiSystem {
+    if isWiiSystem, !PointerMode.usesMouse {
       setupEnhancedMotionControls()
     }
 

@@ -108,7 +108,7 @@ enum DebugRootModelBuilder {
       SettingsRow.action("reset-launch-times", L("Reset Launch Times"), L("Sets the launch counter back to zero."),
                          run: { apply(.resetLaunchTimes) }),
     ]
-    #if DEBUG && canImport(CoreMotion)
+    #if DEBUG && canImport(CoreMotion) && !targetEnvironment(macCatalyst)
     items.append(SettingsRow.destination("motion-debug", L("Motion Debug"), L("Live gyro and accelerometer readings, for checking motion input."),
                                          icon: "sensor.tag.radiowaves.forward", view: AnyView(MotionDebugView().padBackNavigation())))
     #endif

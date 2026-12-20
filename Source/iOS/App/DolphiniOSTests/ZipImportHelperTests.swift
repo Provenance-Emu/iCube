@@ -76,6 +76,15 @@ private extension String {
 /// exercise the copy, the checks and the extraction together. Archives are extracted into `root/dest`, which makes
 /// `root/escape.txt` the place a `../escape.txt` entry would land.
 final class ZipImportHelperTests: XCTestCase {
+  func testFinderDropAcceptsFileURLAndDataOnly() throws {
+    let url = URL(fileURLWithPath: "/tmp/A Game.rvz")
+    XCTAssertEqual(ImportableFileTypes.droppedFileURL(url as NSURL), url)
+    XCTAssertEqual(ImportableFileTypes.droppedFileURL(url.dataRepresentation as NSData), url)
+    let web = try XCTUnwrap(URL(string: "https://example.org/game.rvz"))
+    XCTAssertNil(ImportableFileTypes.droppedFileURL(web.dataRepresentation))
+    XCTAssertNil(ImportableFileTypes.droppedFileURL(nil))
+  }
+
   private var root: URL!
   private var destination: URL { root.appendingPathComponent("dest", isDirectory: true) }
   private var escapedFile: URL { root.appendingPathComponent("escape.txt") }

@@ -84,6 +84,7 @@ final class MotionTestSampler {
   private var isDeviceMotionAvailable: Bool { motionManager?.isAccelerometerAvailable == true }
 
   private func startDeviceMotion() {
+    guard !PointerMode.usesMouse else { return }
     let manager = CMMotionManager()
     motionManager = manager
     guard manager.isAccelerometerAvailable else { return }

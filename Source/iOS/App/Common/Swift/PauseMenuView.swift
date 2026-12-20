@@ -29,6 +29,7 @@ internal struct PauseMenuView: View {
   let platform: PlatformKind
   let game: TVGameItem
   var onReopenSaveBrowser: (() -> Void)? = nil
+  var startsInSettings = false
   var startsInSaveBrowser = false
   var startsInPerformance = false
   /// Opens on the Controllers hub (tvOS: the no-controller notice's Controllers button).
@@ -417,6 +418,10 @@ internal struct PauseMenuView: View {
         openedAt = Date()
       }
       if openingSaveSession == nil { openingSaveSession = TVEmulationBridge.currentSessionIdentifier() }
+      if startsInSettings && !initialQuickHandoffConsumed {
+        initialQuickHandoffConsumed = true
+        showSettings = true
+      }
       if startsInSaveBrowser && !initialSaveBrowserConsumed {
         initialSaveBrowserConsumed = true
         openSharedSaveBrowser()
@@ -516,7 +521,16 @@ internal struct PauseMenuView: View {
         }
       }
     }
-    #if os(tvOS)
+    #if targetEnvironment(macCatalyst)
+    .onChange(of: isPauseMenuChildPresented, initial: true) { _, blocked in
+      MacGameMenu.settingsBlockedByPause = blocked
+    }
+    .onReceive(NotificationCenter.default.publisher(for: MacGameMenu.commandNotification)) { note in
+      if MacGameMenu.command(in: note) == .settings, !isPauseMenuChildPresented {
+        showSettings = true
+      }
+    }
+    #elseif os(tvOS)
     .onReceive(NotificationCenter.default.publisher(for: .DOLConfigChanged)) { _ in
       refreshLiveSettings()
     }
@@ -546,11 +560,11 @@ internal struct PauseMenuView: View {
     #if os(tvOS)
     .fullScreenCover(isPresented: $showShaders) { shaderPicker }
     #else
-    .sheet(isPresented: $showSkinPicker) { skinPicker?() }
-    .sheet(isPresented: $showShaders) { shaderPicker }
+    .workspaceSheet(isPresented: $showSkinPicker) { skinPicker?() }
+    .workspaceSheet(isPresented: $showShaders) { shaderPicker }
     #endif
     #if os(iOS)
-    .sheet(isPresented: $showSettings, onDismiss: settingsClosed) {
+    .settingsPresentation(isPresented: $showSettings, onDismiss: settingsClosed) {
       // Not wrapped in a NavigationStack: Settings owns its stack, and a second one around it left a leaf
       // opened directly (a tile's long-press) on screen with neither Back nor B able to pop it.
       SettingsRootView(initialLeafID: settingsLink?.leafID, initialRowID: settingsLink?.rowID, onClose: { showSettings = false })
@@ -558,7 +572,7 @@ internal struct PauseMenuView: View {
         .claimsController()
     }
     .onAppear { controlsLayout = SkinFamilyOverrideStore.override(for: game) }
-    .sheet(isPresented: $showControllersSheet, onDismiss: refreshOnScreenController) {
+    .workspaceSheet(isPresented: $showControllersSheet, onDismiss: refreshOnScreenController) {
       NavigationStack {
         ControllerHubView(system: .forRunningGame, onBack: { showControllersSheet = false })
           .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button(L("Close")) { showControllersSheet = false } } }

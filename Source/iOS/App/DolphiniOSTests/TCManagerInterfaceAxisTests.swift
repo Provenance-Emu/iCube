@@ -39,6 +39,15 @@ final class TCManagerInterfaceAxisTests: XCTestCase {
     return TCManagerInterface.axisValue(for: axis, controller: controller)
   }
 
+  func testKeyboardTriggerEdgesAreExactWithSmoothingEnabled() {
+    for axis in [20, 21] {
+      for value: Float in [1, 0] {
+        TCManagerInterface.setAxisValueFor(axis, controller: controller, value: value, digital: true)
+        XCTAssertEqual(TCManagerInterface.axisValue(for: axis, controller: controller), value)
+      }
+    }
+  }
+
   func testWiimoteAccelerometerPassesGravityThroughUnclamped() {
     let gravity: Float = 9.80665
     XCTAssertEqual(roundTrip(625, gravity), gravity, accuracy: 0.0001) // WIIMOTE_ACCEL_LEFT

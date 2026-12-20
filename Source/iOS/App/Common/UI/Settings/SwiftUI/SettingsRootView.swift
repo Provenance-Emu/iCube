@@ -64,7 +64,11 @@ struct SettingsRootView: View {
   /// which would drop the search, the toolbar Reset All and the deep link.
   #if os(iOS)
   private var usesSidebar: Bool {
+    #if targetEnvironment(macCatalyst)
+    true
+    #else
     UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular
+    #endif
   }
   #endif
 
@@ -150,4 +154,43 @@ struct SettingsRootView: View {
 extension Notification.Name {
   /// Posted by the URL router for the DSU deep link; Settings jumps to Controllers (the DSU server list on iPhone).
   static let dolSettingsSelectControllers = Notification.Name("DOLSettingsSelectControllers")
+}
+
+extension View {
+  @ViewBuilder
+  func settingsPresentation<Content: View>(
+    isPresented: Binding<Bool>, onDismiss: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content
+  ) -> some View {
+    #if targetEnvironment(macCatalyst)
+    fullScreenCover(isPresented: isPresented, onDismiss: onDismiss, content: content)
+    #else
+    sheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
+    #endif
+  }
+
+  /// Give navigation-heavy sheets room for their lists and previews on the Mac.
+  func workspaceSheet<Content: View>(
+    isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content
+  ) -> some View {
+    sheet(isPresented: isPresented, onDismiss: onDismiss) { content().workspaceSize() }
+  }
+
+  func workspaceSheet<Item: Identifiable, Content: View>(
+    item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content
+  ) -> some View {
+    sheet(item: item, onDismiss: onDismiss) { content($0).workspaceSize() }
+  }
+
+  @ViewBuilder
+  private func workspaceSize() -> some View {
+    #if targetEnvironment(macCatalyst)
+    if #available(macCatalyst 18.0, *) {
+      presentationSizing(.page)
+    } else {
+      frame(idealWidth: 900, idealHeight: 680)
+    }
+    #else
+    self
+    #endif
+  }
 }
