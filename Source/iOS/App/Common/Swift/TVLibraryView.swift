@@ -702,8 +702,8 @@ struct TVLibraryView: View {
   private var navigationContent: some View {
     // Bound the generic type SwiftUI resolves when building library navigation (ICUBE-WF).
     AnyView(libraryDestinations)
-      .sheet(isPresented: $showEmulationServers) { EmulationServerSettingsView(model: nearby) }
-      .sheet(isPresented: $showRomM) {
+      .workspaceSheet(isPresented: $showEmulationServers) { EmulationServerSettingsView(model: nearby) }
+      .workspaceSheet(isPresented: $showRomM) {
         NavigationStack {
           RomMServersView(model: nearby) { server in
             showRomM = false
@@ -716,7 +716,7 @@ struct TVLibraryView: View {
             }
         }
       }
-      .sheet(item: $nearbySheet, onDismiss: {
+      .workspaceSheet(item: $nearbySheet, onDismiss: {
         if let pendingNearbyPlay {
           self.pendingNearbyPlay = nil
           playNearbyGame(pendingNearbyPlay.0, state: pendingNearbyPlay.1)
@@ -729,7 +729,7 @@ struct TVLibraryView: View {
           })
       }
 #if !os(tvOS)
-      .sheet(isPresented: $showNearbyDevices) {
+      .workspaceSheet(isPresented: $showNearbyDevices) {
         NavigationStack {
           ContinuityBrowseView()
             .toolbar {
@@ -946,7 +946,6 @@ struct TVLibraryView: View {
   @State private var prevEGPHandlers: [ObjectIdentifier: (GCExtendedGamepad, GCControllerElement) -> Void] = [:]
   @State private var prevMGPHandlers: [ObjectIdentifier: (GCMicroGamepad, GCControllerElement) -> Void] = [:]
   @State private var dropTargeted: Bool = false
-  @State private var dropPreviewCount: Int = 0
   // Library GCController observers
   @State private var libGCConnectObs: NSObjectProtocol?
   @State private var libGCDisconnectObs: NSObjectProtocol?
@@ -2686,7 +2685,7 @@ struct TVLibraryView: View {
         .claimsController()
     }
 #else
-    .sheet(isPresented: $showSaveStatesBrowser, onDismiss: { libraryDashboardRefresh += 1 }) {
+    .workspaceSheet(isPresented: $showSaveStatesBrowser, onDismiss: { libraryDashboardRefresh += 1 }) {
       NavigationStack {
         SaveStatesBrowserView()
           .toolbar {
@@ -2700,7 +2699,7 @@ struct TVLibraryView: View {
 #endif
     // About iCube sheet (presented from the tappable toolbar Dolphin logo on iOS)
 #if os(iOS) || targetEnvironment(macCatalyst)
-    .sheet(isPresented: $showAbout) {
+    .workspaceSheet(isPresented: $showAbout) {
       NavigationStack {
         AboutView()
           .toolbar {
@@ -2721,7 +2720,7 @@ struct TVLibraryView: View {
       PhoneControllerSessionView()
         .claimsController()
     }
-    .sheet(isPresented: $showDSUSession) {
+    .workspaceSheet(isPresented: $showDSUSession) {
       Group {
         if #available(iOS 17.0, *) {
           DSUSessionView()
@@ -2944,13 +2943,13 @@ struct TVLibraryView: View {
           if !model.showReplaceAlert, model.pendingSelection != nil { cancelReplacement() }
         }
       }
-      .sheet(item: $showPropertiesFor) { TVSoftwarePropertiesView(item: $0).claimsController() }
+      .workspaceSheet(item: $showPropertiesFor) { TVSoftwarePropertiesView(item: $0).claimsController() }
       #if os(tvOS)
       .fullScreenCover(item: $editLibraryMetadataFor) { LibraryMetadataEditor(item: $0).claimsController() }
       #else
-      .sheet(item: $editLibraryMetadataFor) { LibraryMetadataEditor(item: $0).claimsController() }
+      .workspaceSheet(item: $editLibraryMetadataFor) { LibraryMetadataEditor(item: $0).claimsController() }
       #endif
-      .sheet(item: $showModsFor, onDismiss: openPendingModBrowser) { item in
+      .workspaceSheet(item: $showModsFor, onDismiss: openPendingModBrowser) { item in
         RiivolutionLaunchView(
           item: item,
           onPlay: playModded(descriptor:),
@@ -2959,11 +2958,11 @@ struct TVLibraryView: View {
         )
         .claimsController()
       }
-      .sheet(item: $manageModsFor) { item in
+      .workspaceSheet(item: $manageModsFor) { item in
         ModManageView(item: item, variants: model.moddedVariants(for: item), onChanged: { model.rescan() })
           .claimsController()
       }
-      .sheet(item: $showCheatListFor) { item in
+      .workspaceSheet(item: $showCheatListFor) { item in
         CheatsMenuView(game: item, onBack: { showCheatListFor = nil }).claimsController()
       }
       // D17: while this sheet is up, `.claimsController()` pushes a new
@@ -2986,7 +2985,7 @@ struct TVLibraryView: View {
       // Full screen: tvOS draws a `.sheet` as a small centred card.
       .fullScreenCover(isPresented: $showSources) { SourcesView().claimsController() }
 #else
-      .sheet(isPresented: $showSources) { SourcesView().claimsController() }
+      .workspaceSheet(isPresented: $showSources) { SourcesView().claimsController() }
 #endif
       .modBrowserSheet(libraryGames: model.games)
       .homebrewBrowserSheet()
@@ -2997,7 +2996,7 @@ struct TVLibraryView: View {
           .claimsController()
       }
 #else
-      .sheet(isPresented: $showWebImportSheet) {
+      .workspaceSheet(isPresented: $showWebImportSheet) {
         LibraryWebImportView()
           .claimsController()
       }
@@ -3105,7 +3104,7 @@ struct TVLibraryView: View {
       .overlay(blockingPrecacheOverlay)
       .overlay(offlineBanner)
 #if os(iOS) || targetEnvironment(macCatalyst)
-      .overlay(dropHighlight)
+      .overlay(dropHighlight.allowsHitTesting(false))
 #endif
       .overlay(searchHintBanner)
       .overlay(snackbar)
@@ -4224,12 +4223,7 @@ extension TVLibraryView {
           Spacer().frame(height: 8)
           HStack(spacing: 10) {
             Image(systemName: "square.and.arrow.down").foregroundStyle(.white)
-            if dropPreviewCount > 0 {
-              Text(String(format: L("Drop %1$ld files to import"), dropPreviewCount))
-                .foregroundStyle(.white)
-            } else {
-              Text(L("Drop files to import")).foregroundStyle(.white)
-            }
+            Text(L("Drop files to import")).foregroundStyle(.white)
             Spacer(minLength: 8)
           }
           .padding(.horizontal, 12)
@@ -4248,22 +4242,23 @@ extension TVLibraryView {
 
   private func handleDrop(providers: [NSItemProvider]) {
     let wanted = UTType.fileURL.identifier
-    var pendingURLs: [URL] = []
+    var pendingURLs = [URL?](repeating: nil, count: providers.count)
     let group = DispatchGroup()
-    for provider in providers {
+    for (index, provider) in providers.enumerated() {
       if provider.hasItemConformingToTypeIdentifier(wanted) {
         group.enter()
         provider.loadItem(forTypeIdentifier: wanted, options: nil) { (item, error) in
-          defer { group.leave() }
-          if let nsURL = item as? NSURL, let url = nsURL as URL? {
-            pendingURLs.append(url)
+          let url = ImportableFileTypes.droppedFileURL(item)
+          // Providers finish concurrently. Preserve Finder order and publish on one queue.
+          DispatchQueue.main.async {
+            pendingURLs[index] = url
+            group.leave()
           }
         }
       }
     }
     group.notify(queue: .main) {
-      dropPreviewCount = pendingURLs.count
-      let files = ImportableFileTypes.filterImportURLs(pendingURLs)
+      let files = ImportableFileTypes.filterImportURLs(pendingURLs.compactMap { $0 })
       guard !files.isEmpty else {
         NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": L("No supported files to import")])
         return

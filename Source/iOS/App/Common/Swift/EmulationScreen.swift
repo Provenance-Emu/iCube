@@ -721,6 +721,10 @@ struct EmulationScreen: View {
 
   private func refreshBezelGame() {
     let isWii = TVEmulationBridge.isRunning() ? TVEmulationBridge.isCurrentSystemWii() : isWiiSystem
+    #if targetEnvironment(macCatalyst)
+    // Homebrew .dol files can boot either system and usually have no disc ID.
+    if isWiiSystem != isWii { isWiiSystem = isWii }
+    #endif
     bezels.setGame(key: ICubeBezels.gameKey(running: TVEmulationBridge.currentGameID(), library: game.gameID), isWii: isWii, filePath: game.filePath, title: game.title)
   }
 
@@ -1390,6 +1394,12 @@ struct EmulationScreen: View {
           .position(x: picture.midX, y: picture.midY)
         if let art = stage?.artwork, art.placement == .abovePicture { bezelArtwork(art) }
       }
+      #if targetEnvironment(macCatalyst)
+      .onChange(of: bezelStretchesPicture ? picture :
+        TouchOverlayIRGeometry.letterboxedGameRect(in: picture, aspectRatio: gameAR), initial: true) { _, rect in
+        mousePicture = rect
+      }
+      #endif
       .onChange(of: stage?.renderRequest ?? .init(), initial: true) { _, request in bezels.show(request) }
       .onAppear {
         Self.activeCapOwner = capOwner
@@ -1541,6 +1551,10 @@ struct EmulationScreen: View {
     }
   }
 
+  #if targetEnvironment(macCatalyst)
+  @State private var mousePicture = CGRect.zero
+  #endif
+
   private var iosCanvas: some View {
     ZStack {
       Color.black.ignoresSafeArea()
@@ -1568,6 +1582,31 @@ struct EmulationScreen: View {
 
   private var iosPresentedCanvas: some View {
     iosCanvas
+      #if targetEnvironment(macCatalyst)
+      .onReceive(NotificationCenter.default.publisher(for: .DOLRecenterPointer)) { _ in
+        guard isWiiSystem, let deviceID = PlayerSourcesLive.mouseControllerID else { return }
+        for (button, value) in GyroPointerMath.irCursorWrites(horizontal: 0, vertical: 0) {
+          TCManagerInterface.setAxisValueFor(button.rawValue, controller: deviceID, value: value)
+        }
+      }
+      // Observe the whole play area, including the on-screen controls above the render host.
+      .onContinuousHover(coordinateSpace: .local) { phase in
+        guard case .active(let point) = phase, isWiiSystem, !isEditingLayout,
+              !showPauseMenu, !bezelSwitcherIsUp, !renderHostOnExternalDisplay,
+              let deviceID = PlayerSourcesLive.mouseControllerID,
+              !TVEmulationBridge.isPaused(), !PauseArbiter.shared.isHeld else { return }
+        for (button, value) in TouchOverlayIRGeometry.mouseWrites(at: point, in: mousePicture) {
+          TCManagerInterface.setAxisValueFor(button.rawValue, controller: deviceID, value: value)
+        }
+        #if DEBUG
+        if TCManagerInterface.inputDebugEnabled {
+          let x = TCManagerInterface.axisValue(for: TCButtonType.wiiInfraredRight.rawValue, controller: deviceID)
+          let y = TCManagerInterface.axisValue(for: TCButtonType.wiiInfraredDown.rawValue, controller: deviceID)
+          NSLog("[MouseIR] device=%d x=%.3f y=%.3f", deviceID, x, y)
+        }
+        #endif
+      }
+      #endif
       // Single owner of the core's IMU pointer on the touchscreen Wii Remote: always OFF, whether the
       // overlay is shown or hidden. The app drives that slot's IR itself (touch in drag/follow,
       // device attitude in gyro mode) and keeps feeding the phone's motion into its IMU axes, so
@@ -1681,7 +1720,7 @@ struct EmulationScreen: View {
         touchPadsRefreshToken = UUID()
       }
       .onReceive(NotificationCenter.default.publisher(for: .DOLPointerModeDidChange)) { _ in
-        irModeRaw = PointerModeController.shared.mode.rawValue
+        irModeRaw = PointerModeController.shared.gameplayMode.rawValue
       }
       // The hub chose on-screen visibility or style: treat it as the top bar's own buttons do, so the
       // assignmentsChanged observer stops re-deriving visibility. Posted before the change is applied.
@@ -1752,11 +1791,11 @@ struct EmulationScreen: View {
 
   private var iosScreen: some View {
     iosNavigationCanvas
-      .sheet(isPresented: $showShaderSheet) {
+      .workspaceSheet(isPresented: $showShaderSheet) {
         NavigationStack { ShaderQuickPickerView(previewFrameSource: toolbarShaderPreviewSource) }
           .claimsController()
       }
-      .sheet(isPresented: $showShaderOptions) {
+      .workspaceSheet(isPresented: $showShaderOptions) {
         NavigationStack {
           ShaderSettingsView()
             .navigationTitle(L("Shader Options"))
@@ -1765,16 +1804,16 @@ struct EmulationScreen: View {
             }
         }
       }
-      .sheet(isPresented: $showShaderParams) {
+      .workspaceSheet(isPresented: $showShaderParams) {
         NavigationStack {
           ShaderParameterEditor()
             .navigationTitle(L("Shader Parameters"))
         }
       }
-      .sheet(isPresented: $showFXSheet) {
+      .workspaceSheet(isPresented: $showFXSheet) {
         NavigationStack { AudioEffectsSheet() }
       }
-      .sheet(isPresented: $showQuickSavePicker, onDismiss: quickSavePickerDismissed) {
+      .workspaceSheet(isPresented: $showQuickSavePicker, onDismiss: quickSavePickerDismissed) {
         QuickSavePickerView(gameID: game.gameID, mode: $quickSaveMode, selectedSlot: $selectedSlot,
                             onDismiss: { showQuickSavePicker = false }, onCommit: { showQuickSavePicker = false })
           .claimsController()
@@ -1782,13 +1821,13 @@ struct EmulationScreen: View {
       .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
         showQuickSavePicker = false
       }
-      .sheet(isPresented: $showBezelLibrary, onDismiss: bezelLibraryDismissed) {
+      .workspaceSheet(isPresented: $showBezelLibrary, onDismiss: bezelLibraryDismissed) {
         GameplayBezelLibrarySheet(game: bezels.gameContext(filePath: game.filePath, title: game.title),
                                   onMatch: finishArtworkMatch, onDone: { showBezelLibrary = false })
           .claimsController()
       }
-      .sheet(isPresented: $showSkins, onDismiss: controllerSettingsDismissed) { gameSkinPicker }
-      .sheet(isPresented: $showControllerSettings, onDismiss: controllerSettingsDismissed) {
+      .workspaceSheet(isPresented: $showSkins, onDismiss: controllerSettingsDismissed) { gameSkinPicker }
+      .workspaceSheet(isPresented: $showControllerSettings, onDismiss: controllerSettingsDismissed) {
         NavigationStack {
           ControllerHubView(system: .forRunningGame, onBack: { showControllerSettings = false })
             .toolbar {
@@ -1850,7 +1889,7 @@ struct EmulationScreen: View {
     // iOS and tvOS. Do not start/stop it here.
     // Initialize expected system early from metadata to avoid startup races
     isWiiSystem = inferIsWii(from: game)
-    irModeRaw = DOLConfigBridge.mainTouchPadIRMode()
+    irModeRaw = PointerModeController.shared.gameplayMode.rawValue
     let useIMU = (irModeRaw == 0)
     let wantsMotionForShake = MotionSettings.enhancedShakeDetection() && isWiiSystem
     // The core's IMU pointer stays OFF while the on-screen pads own the pointer: the app
@@ -1873,7 +1912,7 @@ struct EmulationScreen: View {
     }
 
     // Enable enhanced motion controls for touchscreen by default (Wii games)
-    if isWiiSystem {
+    if isWiiSystem && !PointerMode.usesMouse {
       setupEnhancedMotionControls()
     }
 

@@ -47,6 +47,13 @@ enum TouchOverlayIRGeometry {
     return (clamp((point.x - gameRect.midX) / halfW), clamp((point.y - gameRect.midY) / halfH))
   }
 
+  /// Absolute mouse aim uses the touch coordinate system. The shared IR writer expects positive-up.
+  static func mouseWrites(at point: CGPoint, in picture: CGRect) -> [TCButtonType: Float] {
+    guard !picture.isEmpty else { return [:] }
+    let cursor = follow(point: point, in: picture)
+    return GyroPointerMath.irCursorWrites(horizontal: cursor.x, vertical: -cursor.y)
+  }
+
   /// The valid range for the drag-mode pointer-sensitivity gain (task item 1's "Pointer
   /// Sensitivity" setting, `touch_overlay_ir_pointer_gain`). Neither the legacy `TCWiiPad` drag
   /// math nor gyro mode (`TCDeviceMotion.handleIRCursorMapping`'s hardcoded 2.66/2.0) exposed a

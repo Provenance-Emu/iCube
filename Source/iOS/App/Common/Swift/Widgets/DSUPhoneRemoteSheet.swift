@@ -49,11 +49,13 @@ struct DSUPhoneRemoteSheet: View {
           link.forgetTVMirrorButtons()
         }
       ))
+      #if !targetEnvironment(macCatalyst)
       Picker(L("Motion Moves"), selection: $motionTargetRaw) {
         ForEach(PhoneRemoteSettings.MotionTarget.allCases) { target in
           Text(target.title).tag(target.rawValue)
         }
       }
+      #endif
     } header: {
       Text(PhoneRemoteSettings.statusLine(role: link.role, tvName: link.peerName))
     } footer: {

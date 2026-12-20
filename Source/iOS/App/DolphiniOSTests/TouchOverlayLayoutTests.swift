@@ -11,6 +11,17 @@ import XCTest
 /// Phase 1 of the programmatic touch overlay: pure geometry, xib-derived defaults, the JSON layout
 /// store, and the stick/d-pad write conventions. No UIKit, no core.
 final class TouchOverlayLayoutTests: XCTestCase {
+  func testMouseUsesLetterboxedPictureAndBothHalvesOfEachAxis() {
+    let rect = TouchOverlayIRGeometry.letterboxedGameRect(
+      in: CGRect(x: 20, y: 40, width: 800, height: 450), aspectRatio: 4.0 / 3.0)
+    let center = TouchOverlayIRGeometry.mouseWrites(at: CGPoint(x: 420, y: 265), in: rect)
+    XCTAssertEqual(center.count, 4)
+    XCTAssertTrue(center.values.allSatisfy { $0 == 0 })
+    let corner = TouchOverlayIRGeometry.mouseWrites(at: CGPoint(x: 120, y: 490), in: rect)
+    XCTAssertEqual(corner, [.wiiInfraredLeft: -1, .wiiInfraredRight: -1, .wiiInfraredUp: 1, .wiiInfraredDown: 1])
+    XCTAssertTrue(TouchOverlayIRGeometry.mouseWrites(at: .zero, in: .zero).isEmpty)
+  }
+
   // MARK: Engine
 
   func testClampCenterKeepsBoxInsideBounds() {

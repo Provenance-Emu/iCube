@@ -20,6 +20,9 @@ import UIKit
 enum PlayerSourcesLive {
   /// What the last `refresh()` could not write: rows holding the user's own binding.
   private(set) static var lastReport = SourceBindingReport()
+  #if targetEnvironment(macCatalyst)
+  private(set) static var mouseControllerID: Int?
+  #endif
   /// The pointer style each phone reports, by `pid`. Not persisted: the phone says it again.
   private static var phonePointerStyles: [String: PointerStyle] = [:]
 
@@ -62,18 +65,24 @@ enum PlayerSourcesLive {
         qualifier: $0.qualifier, name: $0.name, hasGyro: $0.hasGyro, hasAccelerometer: $0.hasAccelerometer,
         hasTouchpad: $0.hasTouchpad)
     }
+    let usesMouse = PointerMode.usesMouse
     let devices = SourceDeviceCatalog.devices(.init(
       pads: gamePads, connected: connected, phones: phones, absoluteTouchPhones: absoluteTouch,
-      hasSiriRemote: !remotes.isEmpty, siriRemoteHasGyro: remoteHasMotion(), platform: .current, deviceModel: deviceModel))
+      hasSiriRemote: !remotes.isEmpty, siriRemoteHasGyro: remoteHasMotion(), platform: .current, deviceModel: deviceModel, usesMouse: usesMouse))
     let roleStore = PhoneRoleStore()
     let styles = Dictionary(
       phones.compactMap { phone in phonePointerStyles[phone.pid].map { (phone.qualifier, $0) } }) { first, _ in first }
-    let input = PlayerSourcesResolver.Input(
+    var input = PlayerSourcesResolver.Input(
       slotDevices: slotDevices, devices: devices,
       attachedPhones: PhoneAttachments.effective(
         phones: phones, roles: roles, slotDevices: slotDevices, connected: Set(connected)),
       choices: SourceChoiceStore().choices(), platform: .current,
-      touchscreenStyle: PointerStyle(PointerModeController.shared.mode), phoneStyles: styles)
+      touchscreenStyle: PointerStyle(PointerModeController.shared.gameplayMode), phoneStyles: styles)
+    if usesMouse {
+      input.mouseDeviceID = PlayerSourcesResolver.slots.compactMap { slotDevices[$0] }
+        .first { $0.hasSuffix(SourceDeviceCatalog.touchscreenSuffix) }
+        ?? "iOS/\(ControllerManager.touchscreenWiimoteIdBase)/Touchscreen"
+    }
     return PlayerSourcesSnapshot(
       input: input, phones: phones, phoneRoles: roles,
       unmirroredPhones: Set(phones.map(\.pid).filter { !roleStore.mirrorsButtons(pid: $0) }), report: lastReport)
@@ -114,6 +123,13 @@ enum PlayerSourcesLive {
       lastReport = SourceBindingReconciler(writer: LiveSourceBindingWriter())
         .reconcile(plans: current.plans(), slotDevices: current.input.slotDevices)
     }
+    #if targetEnvironment(macCatalyst)
+    let mouse = current.input.mouseDeviceID
+    mouseControllerID = mouse.flatMap { id in
+      current.sources.contains { $0[.pointer].source == id }
+        ? ControllerManager.touchscreenDeviceId(fromQualifier: id) : nil
+    }
+    #endif
     RemotePointerBinding.shared.setActive(current.siriRemoteAimsByGyro)
   }
 

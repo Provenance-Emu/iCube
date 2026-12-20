@@ -140,6 +140,7 @@ struct PlayerInputsModel: Equatable {
     case .siriRemote:
       return style == .gyro ? device.name : String(format: L("%@ touch"), device.name)
     case .touchscreen:
+      if PointerMode.usesMouse { return L("Mouse") }
       switch style {
       case .gyro: return String(format: L("%@ gyro"), device.name)
       case .touchDrag: return L("Touch (Drag)")
@@ -153,6 +154,7 @@ struct PlayerInputsModel: Equatable {
     switch device.kind {
     case .phone: return "iphone.radiowaves.left.and.right"
     case .siriRemote: return "appletvremote.gen4"
+    case .touchscreen where PointerMode.usesMouse: return "computermouse"
     case .pad, .touchscreen:
       guard role == .pointer, let style else { return "gyroscope" }
       return PointerMode(style).systemImage

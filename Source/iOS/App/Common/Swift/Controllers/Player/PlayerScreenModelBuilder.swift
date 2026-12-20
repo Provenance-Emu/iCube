@@ -317,6 +317,12 @@ enum PlayerScreenModelBuilder {
     guard state.isTouchscreen, platform == .ios else {
       return MenuSection(id: "pointer", header: L("Pointer & Motion"), items: padPointerItems(state: state, actions: actions))
     }
+    if PointerMode.usesMouse {
+      return MenuSection(id: "pointer", header: L("Pointer"), items: [
+        MenuItem(id: "pointer-mouse", title: L("Recenter Pointer"), subtitle: L("Move the mouse over the game to aim."),
+                 icon: "computermouse", role: .action(actions.recenterPointer)),
+      ])
+    }
     let motion = state.pointerMotion
     let modeSubtitle = [state.inputs?.pointerHeadline, motion.pointerIsThisGameOnly ? L("This game only") : nil]
       .compactMap { $0 }.joined(separator: " · ")

@@ -10,6 +10,18 @@ enum PointerMode: Int, CaseIterable, Identifiable {
   case touchFollow = 1
   case touchDrag = 2
 
+  static var usesMouse: Bool {
+    #if targetEnvironment(macCatalyst)
+    true
+    #else
+    false
+    #endif
+  }
+
+  static var localModes: [PointerMode] {
+    usesMouse ? [.touchFollow, .touchDrag] : allCases
+  }
+
   var id: Int { rawValue }
 
   var title: String {
@@ -66,7 +78,13 @@ final class PointerModeController {
 
   /// The active value. `DOLConfigBridge.mainTouchPadIRMode()` is `Config::Get`, so a per-game
   /// CurrentRun override is what this reports while its title runs.
-  var mode: PointerMode { PointerMode(rawValue: read()) ?? .touchFollow }
+  var mode: PointerMode {
+    let stored = PointerMode(rawValue: read()) ?? .touchFollow
+    return PointerMode.localModes.contains(stored) ? stored : .touchFollow
+  }
+
+  /// Mouse aim is absolute even when a DSU session or a synced game prefers drag.
+  var gameplayMode: PointerMode { PointerMode.usesMouse ? .touchFollow : mode }
 
   /// The running title has its own pointer mode (Game Settings or a game INI): a change made now
   /// lasts for this game only. The player screen's Pointer row and the top bar say so.

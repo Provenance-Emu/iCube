@@ -132,6 +132,9 @@ struct SettingsSidebarShell: View {
       })
       #endif
     }
+    #if targetEnvironment(macCatalyst)
+    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+    #endif
     .defaultFocus($sidebarFocus, selectedID ?? sections.first?.entries.first?.id)
     .onAppear {
       #if os(tvOS)
@@ -187,17 +190,26 @@ struct SettingsSidebarShell: View {
   @ViewBuilder
   private var sidebar: some View {
     #if os(iOS)
-    NavigationStack {
-      Group {
-        if searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-          sidebarList
-        } else {
-          SettingsSearchResults(hits: searchIndex?.hits(query: searchText) ?? [], entries: entries) { entry in
-            selectedID = entry.id
-            searchText = ""
-          }
+    #if targetEnvironment(macCatalyst)
+    // Catalyst merges the two navigation bars and can drop the sidebar's toolbar.
+    VStack(spacing: 12) {
+      HStack {
+        Text(L("Settings")).font(.headline)
+        Spacer()
+        if let onClose {
+          Button(L("Close"), action: onClose).keyboardShortcut(.cancelAction)
         }
       }
+      .padding(.horizontal)
+      TextField(L("Search Settings"), text: $searchText)
+        .textFieldStyle(.roundedBorder)
+        .padding(.horizontal)
+      sidebarContent
+    }
+    .padding(.top)
+    #else
+    NavigationStack {
+      sidebarContent
       .navigationTitle(L("Settings"))
       .searchable(text: $searchText, prompt: L("Search Settings"))
       .toolbar {
@@ -206,10 +218,25 @@ struct SettingsSidebarShell: View {
         }
       }
     }
+    #endif
     #else
     sidebarList
     #endif
   }
+
+  #if os(iOS)
+  @ViewBuilder
+  private var sidebarContent: some View {
+    if searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+      sidebarList
+    } else {
+      SettingsSearchResults(hits: searchIndex?.hits(query: searchText) ?? [], entries: entries) { entry in
+        selectedID = entry.id
+        searchText = ""
+      }
+    }
+  }
+  #endif
 
   private var sidebarList: some View {
     #if os(tvOS)
@@ -309,6 +336,9 @@ struct SettingsSidebarShell: View {
                   .fill(selectedID == entry.id ? theme.tileAccent.opacity(Layout.selectedOpacity) : .clear))
             }
             .buttonStyle(FocusButtonStyle())
+            #if targetEnvironment(macCatalyst)
+            .hoverEffect(.highlight)
+            #endif
             .focused($sidebarFocus, equals: entry.id)
             .id(entry.id)
             .accessibilityIdentifier("settings.category.\(entry.id)")

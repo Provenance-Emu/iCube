@@ -32,6 +32,7 @@ enum SourceDeviceCatalog {
     var platform: PlatformKind
     /// "iPhone" / "iPad", what the on-screen controls' device is called.
     var deviceModel = ""
+    var usesMouse = false
   }
 
   static let touchscreenSuffix = "/Touchscreen"
@@ -46,7 +47,7 @@ enum SourceDeviceCatalog {
       if qualifier.hasSuffix(touchscreenSuffix) {
         // tvOS enumerates the device but nothing drives it.
         let capabilities: SourceDevice.Capabilities = input.platform == .ios
-          ? .init(buttons: true, gyro: true, accelerometer: true, touchSurface: .absolute) : .plainPad
+          ? .init(buttons: true, gyro: !input.usesMouse, accelerometer: !input.usesMouse, touchSurface: .absolute) : .plainPad
         out.append(SourceDevice(id: qualifier, kind: .touchscreen, name: input.deviceModel, capabilities: capabilities))
       } else if let phone = phones[qualifier] {
         // Without the absolute touch inputs the phone still aims with its gyro, as before.

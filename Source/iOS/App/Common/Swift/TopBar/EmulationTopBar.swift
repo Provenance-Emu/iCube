@@ -256,6 +256,10 @@ struct EmulationTopBar: View {
       holdTitle: control.longPressTitle,
       tap: { act { activate(control) } },
       hold: control.longPress.map { longPress in { act { perform(longPress) } } })
+      #if targetEnvironment(macCatalyst)
+      .hoverEffect(.highlight)
+      .help(accessibility ?? title)
+      #endif
       .overlay {
         if padNavigation && padFocus == control {
           RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue).strokeBorder(Color.accentColor, lineWidth: ICubeDesign.Line.focus.rawValue)
@@ -423,7 +427,7 @@ struct EmulationTopBar: View {
           }
         }
       }
-      if isWii {
+      if isWii && !PointerMode.usesMouse {
         Divider()
         sectionHeader(L("Wii Pointer"))
         if pointerIsThisGameOnly {
