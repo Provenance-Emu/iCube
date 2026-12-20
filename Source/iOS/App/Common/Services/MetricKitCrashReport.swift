@@ -74,7 +74,7 @@ struct MetricKitCrashReport: Equatable, Sendable {
   /// `watchdog` (0x8badf00d: too slow to launch, resume or suspend), `locked file` (0xdead10cc)
   /// and `thermal` (0xc00010ff).
   var terminationKind: String? {
-    guard let reason = terminationReason, let range = reason.range(of: "Code ") else { return nil }
+    guard let reason = terminationReason, let range = reason.range(of: "Code ") ?? reason.range(of: "code:") else { return nil }
     let token = reason[range.upperBound...].prefix { $0.isHexDigit || $0 == "x" || $0 == "X" }
     let code = token.lowercased().hasPrefix("0x") ? UInt64(token.dropFirst(2), radix: 16) : UInt64(token)
     return code.flatMap { Self.terminationKinds[$0] }
@@ -102,7 +102,12 @@ struct MetricKitCrashReport: Equatable, Sendable {
 
   /// Groups the same crash together across devices; offsets are stable per build.
   var fingerprint: [String] {
-    ["metrickit-crash", exceptionLabel, culprit?.line ?? (parseError == nil ? "no-frames" : "unparsed-frames")]
+    if terminationKind == "watchdog", let reason = terminationReason {
+      // The sampled instruction varies across devices and builds.
+      if reason.contains("Failed to terminate gracefully") { return ["metrickit-crash", "watchdog", "termination"] }
+      if reason.contains("scene-update watchdog") { return ["metrickit-crash", "watchdog", "scene-update"] }
+    }
+    return ["metrickit-crash", exceptionLabel, culprit?.line ?? (parseError == nil ? "no-frames" : "unparsed-frames")]
   }
 
   var sentryTags: [String: String] {
