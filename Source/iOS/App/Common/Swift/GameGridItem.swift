@@ -844,7 +844,7 @@ struct GameGridItem: View {
           // Enhanced title with better typography
           Text(tileTitle)
             .font(enhancedHeadlineFont)
-            .lineLimit(1)
+            .lineLimit(2)
             .minimumScaleFactor(0.75)
             .foregroundStyle(
               LinearGradient(
@@ -859,6 +859,8 @@ struct GameGridItem: View {
           if showSubtitles {
             Text(item.gameID)
               .font(enhancedCaptionFont)
+              .lineLimit(1)
+              .truncationMode(.middle)
               .foregroundStyle(
                 LinearGradient(
                   colors: [Color.secondary, Color.secondary.opacity(0.8)],

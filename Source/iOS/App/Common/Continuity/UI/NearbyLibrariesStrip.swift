@@ -11,6 +11,7 @@ struct NearbyLibrariesStrip: View {
   let onOpen: (NearbyLibrariesModel.Peer) -> Void
 
   #if !os(tvOS)
+  @Environment(\.sizeCategory) private var textSize
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   #endif
 
@@ -49,6 +50,7 @@ struct NearbyLibrariesStrip: View {
     #if os(tvOS)
     return Metrics.tvCardWidth
     #else
+    if textSize.isAccessibilityCategory { return 340 }
     return horizontalSizeClass == .regular ? Metrics.wideCardWidth : Metrics.compactCardWidth
     #endif
   }
