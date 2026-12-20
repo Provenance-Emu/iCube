@@ -62,6 +62,12 @@ private struct KeyCommandHostView: UIViewRepresentable {
 // MARK: - Game Grid Item with Focus Management
 
 enum LibraryLayout {
+  /// GameGridItem has a 12 pt title gap and an optional caption with spacing and insets.
+  static func pageRows(height: CGFloat, cover: CGFloat, spacing: CGFloat, headline: CGFloat, caption: CGFloat?) -> Int {
+    let labels = 12 + 2 * headline + (caption.map { $0 + 10 } ?? 0)
+    return max(1, Int(height / max(1, cover + labels + spacing)))
+  }
+
   static var cardSize: CGSize {
 #if os(tvOS)
     return CGSize(width: 260, height: 390)
@@ -625,6 +631,8 @@ struct TVLibraryView: View {
   /// The platform pill chosen within that library; back to All whenever another library is chosen.
   @State private var librarySourcePlatform: LibraryPlatformCategory = .all
   @AppStorage("iCube.library.lastServerTab") private var lastServerTab = ""
+  @ScaledMetric(relativeTo: .headline) private var headlineHeight: CGFloat = 21
+  @ScaledMetric(relativeTo: .caption) private var captionHeight: CGFloat = 15
   @Environment(\.sizeCategory) private var libraryTextSize
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -1719,7 +1727,9 @@ struct TVLibraryView: View {
       let coverWidth = count == 1 ? min(available, 254) : available
       let cardSize = LibraryLayout.cardSize(availableWidth: coverWidth, columns: count, spacing: spacingH)
       // Page Up / Page Down move the highlight by about a screen of rows.
-      let pageStep = count * max(1, Int(proxy.size.height / (cardSize.height + Constants.gridVerticalSpacing)))
+      let pageStep = count * LibraryLayout.pageRows(
+        height: max(0, proxy.size.height - libraryBottomInsetPadding), cover: cardSize.height,
+        spacing: Constants.gridVerticalSpacing, headline: headlineHeight, caption: showSubtitles ? captionHeight : nil)
       ScrollViewReader { scr in
         ScrollView {
           if usesScrollingLibraryTitle {

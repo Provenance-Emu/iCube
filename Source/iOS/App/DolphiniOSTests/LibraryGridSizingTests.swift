@@ -3,6 +3,12 @@ import XCTest
 @testable import iCube
 
 final class LibraryGridSizingTests: XCTestCase {
+  func testPageRowsIncludeBothTitleLinesAndOptionalSubtitle() {
+    XCTAssertEqual(LibraryLayout.pageRows(height: 840, cover: 210, spacing: 16, headline: 21, caption: nil), 3)
+    XCTAssertEqual(LibraryLayout.pageRows(height: 840, cover: 210, spacing: 16, headline: 21, caption: 15), 2)
+    XCTAssertEqual(LibraryLayout.pageRows(height: 400, cover: 360, spacing: 16, headline: 44, caption: 30), 1)
+  }
+
   func testMobileLibraryFitsReadableCovers() {
     XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 358, spacing: 16, accessibility: false), 2)
     XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 358, spacing: 16, accessibility: true), 1)
