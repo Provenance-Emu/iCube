@@ -4,6 +4,7 @@
 #if os(iOS)
 import GameController
 import SwiftUI
+import UIKit
 
 /// One choice in the Controller menu's Player 1 section.
 struct TopBarDeviceOption: Identifiable, Equatable {
@@ -111,7 +112,8 @@ struct EmulationTopBar: View {
   var onQuickLoad: (() -> Void)? = nil
   var runtime = TopBarRuntimeActions()
 
-  @Environment(\.scenePhase) private var scenePhase
+  // UIKit hosts the game screen. Its SwiftUI scenePhase can remain unchanged across interruptions.
+  @State private var toolbarActive = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var popover: TopBarPopover?
   @State private var handoff = TopBarHandoff<TopBarDestination>()
@@ -154,7 +156,7 @@ struct EmulationTopBar: View {
                 if !rows.contains(where: { $0 == rowPad.focus }) { rowPad.focus = rows.first }
               }
               .onChange(of: rowPad.focus) { _, id in
-                if padNavigation, scenePhase == .active, let id { proxy.scrollTo(id) }
+                if padNavigation, toolbarActive, let id { proxy.scrollTo(id) }
               }
             }
             .frame(width: min(Self.popoverWidth, max(TopBarLayout.minimumTarget, geometry.size.width - 2 * ICubeDesign.Spacing.m.rawValue)))
@@ -167,7 +169,14 @@ struct EmulationTopBar: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("play-toolbar")
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+      toolbarActive = false
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+      toolbarActive = true
+    }
     .onAppear {
+      toolbarActive = UIApplication.shared.applicationState == .active
       refreshToggles()
       #if DEBUG
       // `-ICubePlayControlsPopover display|audio|controller|options|speed`: a popover up at launch, for screenshots.
@@ -185,8 +194,8 @@ struct EmulationTopBar: View {
       if TopBarToggleRefresh.shouldRefresh(childWasPresented: was, childIsPresented: now) { refreshToggles() }
       if now { releaseHandoffHold() }
     }
-    .task(id: scenePhase) {
-      if scenePhase == .active { await refreshTogglesWhileVisible() }
+    .task(id: toolbarActive) {
+      if toolbarActive { await refreshTogglesWhileVisible() }
     }
     .task(id: visibility.deadline) { await hideWhenIdle() }
   }
@@ -278,7 +287,7 @@ struct EmulationTopBar: View {
   }
 
   private func padLayout(size: CGSize) -> PadLayout? {
-    guard scenePhase == .active, padNavigation, !childPresented, isEnabled else { return nil }
+    guard toolbarActive, padNavigation, !childPresented, isEnabled else { return nil }
     let grid = dynamicTypeSize.isAccessibilitySize
     let wide = TopBarLayout.usesWideRow(width: size.width, height: size.height, accessibilityType: grid)
     return PadLayout(controls: wide ? TopBarLayout.wideControls : TopBarLayout.compactControls, grid: grid)
