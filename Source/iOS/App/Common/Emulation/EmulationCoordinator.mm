@@ -491,6 +491,7 @@ static std::pair<std::string, std::string> ACLastDecisionAndLearned()
 @implementation EmulationCoordinator
 {
   UIView* _renderHost;
+  UIWindow* _pinballAlertWindow;
   SafeMainThreadMetalLayer* _metalLayer;
   id<MTLDevice> _device;
   UIView* _mainDisplayView;
@@ -836,7 +837,14 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                  object:nil];
     return;
   }
+  if (_pinballAlertWindow && _pinballAlertWindow.windowScene == scene &&
+      !_pinballAlertWindow.hidden)
+    return;
+  _pinballAlertWindow.hidden = YES;
   UIWindow* window = [[UIWindow alloc] initWithWindowScene:scene];
+  _pinballAlertWindow = window;
+  __weak EmulationCoordinator* weakSelf = self;
+  __weak UIWindow* weakWindow = window;
   window.frame = scene.coordinateSpace.bounds;
   window.rootViewController = [[UIViewController alloc] init];
   window.windowLevel = UIWindowLevelAlert;
@@ -847,12 +855,17 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                                    @"Software/Homebrew/space-cadet-pinball/. It must include "
                                    @"PINBALL.DAT or CADET.DAT. Then launch again.")
                 preferredStyle:UIAlertControllerStyleAlert];
-  [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
-                                            style:UIAlertActionStyleDefault
-                                          handler:^(UIAlertAction* action) {
-                                            window.hidden = YES;
-                                            window.rootViewController = nil;
-                                          }]];
+  [alert
+      addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
+                                         style:UIAlertActionStyleDefault
+                                       handler:^(UIAlertAction* action) {
+                                         EmulationCoordinator* owner = weakSelf;
+                                         UIWindow* presentedWindow = weakWindow;
+                                         presentedWindow.hidden = YES;
+                                         presentedWindow.rootViewController = nil;
+                                         if (owner && owner->_pinballAlertWindow == presentedWindow)
+                                           owner->_pinballAlertWindow = nil;
+                                       }]];
   [window makeKeyAndVisible];
   [window.rootViewController presentViewController:alert animated:YES completion:nil];
 }
