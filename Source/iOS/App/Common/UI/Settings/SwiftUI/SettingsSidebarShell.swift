@@ -192,9 +192,9 @@ struct SettingsSidebarShell: View {
     #if os(iOS)
     #if targetEnvironment(macCatalyst)
     // Catalyst merges the two navigation bars and can drop the sidebar's toolbar.
-    VStack(spacing: 12) {
+    VStack(spacing: ICubeDesign.Spacing.s.rawValue) {
       HStack {
-        Text(L("Settings")).font(.headline)
+        Text(L("Settings")).icubeText(.nav)
         Spacer()
         if let onClose {
           Button(L("Close"), action: onClose).keyboardShortcut(.cancelAction)
