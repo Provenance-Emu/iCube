@@ -28,6 +28,56 @@ final class HomebrewSDCardTests: XCTestCase {
     packSucceeds = true
   }
 
+  func testPinballRejectsLinkedStagingAndWriteBackDirectories() throws {
+    let fm = FileManager.default
+    let folder = root.appendingPathComponent("space-cadet-pinball")
+    let outside = scratch.root.appendingPathComponent("outside")
+    try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+    try scratch.file("Data/PINBALL.DAT", "input", in: folder)
+    try fm.createSymbolicLink(at: folder.appendingPathComponent("apps"), withDestinationURL: outside)
+    let image = scratch.root.appendingPathComponent("card")
+    XCTAssertThrowsError(try HomebrewSDCard.stage(folder, programDirectory: [], program: "space-cadet-pinball.dol", at: image))
+    let unpacked = scratch.root.appendingPathComponent("unpacked")
+    try scratch.file("apps/SpaceCadetPinball/Data/save.ini", "score", in: unpacked)
+    XCTAssertTrue(HomebrewSDCard.copyChanges(from: unpacked, into: folder).isEmpty)
+    XCTAssertTrue(try fm.contentsOfDirectory(atPath: outside.path).isEmpty)
+  }
+
+  func testContainerAliasesAreLimitedToSystemPaths() {
+    // CoreSimulator containers can be under /Users, which has no /private alias.
+    func parts(_ path: String) -> [String] {
+      HomebrewSDCard.lexicalParts(URL(fileURLWithPath: path, isDirectory: true))
+    }
+    XCTAssertEqual(parts("/private/var/mobile/title/Data"), parts("/var/mobile/title/Data"))
+    XCTAssertEqual(parts("/private/tmp/title/Data"), parts("/tmp/title/Data"))
+    XCTAssertNotEqual(parts("/private/Users/title/Data"), parts("/Users/title/Data"))
+  }
+
+  func testPinballFindsAdjacentDataInTheContainer() throws {
+    let folder = root.appendingPathComponent("space-cadet-pinball")
+    let program = try scratch.file("apps/pinball/space-cadet-pinball.dol", "program", in: folder)
+    try scratch.file("apps/pinball/Data/PINBALL.DAT", "data", in: folder)
+    XCTAssertNotNil(HomebrewSDCard.pinballData(in: folder, beside: program))
+  }
+
+  func testWriteBackSkipsLinkedFilesAndNestedDirectories() throws {
+    let fm = FileManager.default
+    let folder = root.appendingPathComponent("title")
+    let card = scratch.root.appendingPathComponent("unpacked")
+    let outside = scratch.root.appendingPathComponent("outside")
+    let original = try scratch.file("score", "original", in: outside)
+    try scratch.file("saves/keep", "keep", in: folder)
+    try fm.createSymbolicLink(at: folder.appendingPathComponent("saves/score"), withDestinationURL: original)
+    try fm.createSymbolicLink(at: folder.appendingPathComponent("saves/slots"), withDestinationURL: outside)
+    try scratch.file("saves/score", "changed", in: card)
+    try scratch.file("saves/slots/new/save", "changed", in: card)
+    try scratch.file("saves/ok", "safe", in: card)
+    XCTAssertEqual(HomebrewSDCard.copyChanges(from: card, into: folder), ["saves/ok"])
+    XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "original")
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: outside.path), ["score"])
+    XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: folder.appendingPathComponent("saves/score").path), original.path)
+  }
+
   func testPinballWriteBackKeepsUserDataAuthoritative() throws {
     let sd = card()
     let path = try program("space-cadet-pinball")
@@ -335,6 +385,38 @@ final class HomebrewSDCardTests: XCTestCase {
     XCTAssertTrue(isDirectory.boolValue)
     XCTAssertFalse(scratch.exists("title/data"))
     XCTAssertFalse(scratch.exists("title/quest"))
+  }
+
+  func testSaveReplacementKeepsPermissionsAndLeavesUnpackedFileIntact() throws {
+    let card = scratch.root.appendingPathComponent("card")
+    let folder = scratch.root.appendingPathComponent("title")
+    let original = try scratch.file("slot.sav", "old", in: folder)
+    let unpacked = try scratch.file("slot.sav", "new", in: card)
+    let fm = FileManager.default
+    try fm.setAttributes([.posixPermissions: 0o640], ofItemAtPath: original.path)
+    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: unpacked.path)
+    XCTAssertEqual(HomebrewSDCard.copyChanges(from: card, into: folder), ["slot.sav"])
+    XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "new")
+    XCTAssertEqual(try String(contentsOf: unpacked, encoding: .utf8), "new")
+    XCTAssertEqual(try fm.attributesOfItem(atPath: original.path)[.posixPermissions] as? Int, 0o640)
+    XCTAssertEqual(try fm.contentsOfDirectory(atPath: folder.path), ["slot.sav"])
+  }
+
+  func testNewAndWriteOnlySavesRetainTheirModes() throws {
+    let card = scratch.root.appendingPathComponent("card")
+    let folder = scratch.root.appendingPathComponent("title")
+    let existing = try scratch.file("existing", "old", in: folder)
+    try scratch.file("existing", "updated", in: card)
+    let fresh = try scratch.file("fresh", "new", in: card)
+    let fm = FileManager.default
+    try fm.setAttributes([.posixPermissions: 0o200], ofItemAtPath: existing.path)
+    try fm.setAttributes([.posixPermissions: 0o640], ofItemAtPath: fresh.path)
+    XCTAssertEqual(HomebrewSDCard.copyChanges(from: card, into: folder), ["existing", "fresh"])
+    let copy = folder.appendingPathComponent("fresh")
+    XCTAssertEqual(try fm.attributesOfItem(atPath: copy.path)[.posixPermissions] as? Int, 0o640)
+    XCTAssertEqual(try fm.attributesOfItem(atPath: existing.path)[.posixPermissions] as? Int, 0o200)
+    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: existing.path)
+    XCTAssertEqual(try String(contentsOf: existing, encoding: .utf8), "updated")
   }
 
   func testCopyChangesReplacesNewAndDifferentFilesOnly() throws {

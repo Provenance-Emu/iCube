@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Darwin
 import Foundation
 
 /// Gives a GameCube homebrew program the SD card it expects.
@@ -119,11 +120,36 @@ final class HomebrewSDCard: NSObject {
   // The Depot slug differs from the absolute directory compiled into the GameCube port.
   static let pinballDirectory = "apps/SpaceCadetPinball/Data"
 
+  /// Normalize only system aliases. Resolving the whole path here would hide title links.
+  static func lexicalParts(_ location: URL) -> [String] {
+    var parts = location.pathComponents
+    if parts.starts(with: ["/", "private", "var"]) || parts.starts(with: ["/", "private", "tmp"]) {
+      parts.remove(at: 1)
+    }
+    return parts
+  }
+
+  /// Follow only ordinary path components under the selected title, including
+  /// when a directory was replaced by a link while the emulator was running.
+  private static func unlinked(_ url: URL, under root: URL) -> Bool {
+    guard (try? FileManager.default.destinationOfSymbolicLink(atPath: root.path)) == nil else { return false }
+    let base = lexicalParts(root)
+    let parts = lexicalParts(url)
+    guard parts.starts(with: base), parts.dropFirst(base.count).allSatisfy(HomebrewName.isSafe) else { return false }
+    var current = root
+    for part in parts.dropFirst(base.count) {
+      current.appendPathComponent(part)
+      if (try? FileManager.default.destinationOfSymbolicLink(atPath: current.path)) != nil { return false }
+    }
+    return true
+  }
+
   static func pinballData(in folder: URL, beside program: URL) -> URL? {
     let fm = FileManager.default
     for candidate in [folder.appendingPathComponent(pinballDirectory),
                       program.deletingLastPathComponent().appendingPathComponent("Data"),
                       folder.appendingPathComponent("Data")] {
+      guard unlinked(candidate, under: folder) else { continue }
       for file in ["PINBALL.DAT", "CADET.DAT"] {
         let url = candidate.appendingPathComponent(file)
         if let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
@@ -153,9 +179,10 @@ final class HomebrewSDCard: NSObject {
     let fm = FileManager.default
     try fm.createDirectory(at: target, withIntermediateDirectories: true)
     for item in try fm.contentsOfDirectory(at: data, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey]) {
-      let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+      let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
       let destination = target.appendingPathComponent(item.lastPathComponent)
       if (try? destination.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { continue }
+      if values.isSymbolicLink == true { continue }
       if values.isDirectory == true {
         try mergePinballData(from: item, into: destination)
       } else if values.isRegularFile == true {
@@ -184,7 +211,7 @@ final class HomebrewSDCard: NSObject {
        let data = pinballData(in: staging, beside: own.appendingPathComponent(program)) {
       let target = staging.appendingPathComponent(pinballDirectory)
       if data.path != target.path {
-        guard components(of: target.path).starts(with: components(of: staging.path)) else { throw CocoaError(.fileWriteNoPermission) }
+        guard unlinked(target, under: staging) else { throw CocoaError(.fileWriteNoPermission) }
         try mergePinballData(from: data, into: target)
         return Array(data.pathComponents.dropFirst(staging.pathComponents.count))
       }
@@ -264,6 +291,63 @@ final class HomebrewSDCard: NSObject {
     (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
   }
 
+  /// Open each directory relative to its parent. Even if a name becomes a symlink during
+  /// write-back, mkdirat and renameat operate on the directory we actually opened.
+  private static func openDirectory(_ parts: [String], under root: Int32) -> Int32? {
+    guard parts.allSatisfy(HomebrewName.isSafe) else { return nil }
+    var parent = dup(root)
+    guard parent >= 0 else { return nil }
+    for name in parts {
+      if mkdirat(parent, name, 0o755) != 0, errno != EEXIST {
+        close(parent)
+        return nil
+      }
+      let child = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      close(parent)
+      guard child >= 0 else { return nil }
+      parent = child
+    }
+    return parent
+  }
+
+  /// Stage on the destination volume so only the final atomic rename needs a shared filesystem.
+  private static func installSave(_ source: URL, named name: String, under parent: Int32) -> Bool {
+    let input = open(source.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+    guard input >= 0 else { return false }
+    defer { close(input) }
+    var info = stat()
+    guard fstat(input, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return false }
+
+    let temporary = ".save-" + UUID().uuidString
+    let output = openat(parent, temporary, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard output >= 0 else { return false }
+    var installed = false
+    defer {
+      close(output)
+      if !installed { unlinkat(parent, temporary, 0) }
+    }
+    guard fcopyfile(input, output, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else { return false }
+
+    // Only metadata is read from the old entry. A write-only save can still be replaced.
+    let flags = O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+    var previous = openat(parent, name, O_RDONLY | flags)
+    let writeOnly = previous < 0 && errno == EACCES
+    if writeOnly {
+      previous = openat(parent, name, O_WRONLY | flags)
+    }
+    if previous >= 0 {
+      defer { close(previous) }
+      guard fstat(previous, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+            fcopyfile(previous, output, nil, copyfile_flags_t(writeOnly ? COPYFILE_ACL : COPYFILE_ACL | COPYFILE_XATTR)) == 0 else { return false }
+    } else if errno != ENOENT {
+      return false
+    }
+    // info is the unpacked file for a new save, or the existing file for a replacement.
+    guard fchmod(output, info.st_mode & 0o777) == 0 else { return false }
+    installed = renameat(parent, temporary, parent, name) == 0
+    return installed
+  }
+
   /// Copies every file of `card` that is new or different into `folder`, and returns where each
   /// went. A file that the card shows a second time (see `stage`) goes back to the program's own
   /// folder, where it came from.
@@ -277,7 +361,7 @@ final class HomebrewSDCard: NSObject {
     // program folder's files twice, and only one of the two copies may have changed.
     var direct: [String: URL] = [:]
     var mirrored: [String: URL] = [:]
-    var newFolders: [URL] = []
+    var newFolders: [[String]] = []
     let canonical = pinballDirectory.components(separatedBy: "/")
     for case let source as URL in walker {
       let relative = Array(source.pathComponents.suffix(walker.level))
@@ -303,7 +387,7 @@ final class HomebrewSDCard: NSObject {
         // A folder the program made (Snes9x GX makes `snes9xgx/roms` for the user to fill) is
         // kept even while it is empty. One the card only shows a second time is not.
         let shownTwice = fm.fileExists(atPath: original.path) || (isNamedFolder && relative.count == 1)
-        if !fm.fileExists(atPath: destination.path), !shownTwice { newFolders.append(destination) }
+        if !fm.fileExists(atPath: destination.path), !shownTwice { newFolders.append(relative) }
         continue
       }
       if fm.contentsEqual(atPath: source.path, andPath: destination.path) { continue }
@@ -315,23 +399,19 @@ final class HomebrewSDCard: NSObject {
     }
     // A file changed in its own place wins over the copy of it at the root.
     let plan = mirrored.merging(direct) { _, own in own }
-    for created in newFolders {
-      try? fm.createDirectory(at: created, withIntermediateDirectories: true)
+    let root = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard root >= 0 else { return [] }
+    defer { close(root) }
+    for parts in newFolders {
+      if let created = openDirectory(parts, under: root) { close(created) }
     }
     var changed: [String] = []
     for (path, source) in plan {
-      let destination = path.split(separator: "/").reduce(folder) { $0.appendingPathComponent(String($1)) }
-      do {
-        try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fm.fileExists(atPath: destination.path) {
-          _ = try fm.replaceItemAt(destination, withItemAt: source)
-        } else {
-          try fm.moveItem(at: source, to: destination)
-        }
-        changed.append(path)
-      } catch {
-        continue
-      }
+      var parts = path.components(separatedBy: "/")
+      guard let name = parts.popLast(), HomebrewName.isSafe(name),
+            let parent = openDirectory(parts, under: root) else { continue }
+      defer { close(parent) }
+      if installSave(source, named: name, under: parent) { changed.append(path) }
     }
     return changed.sorted()
   }
