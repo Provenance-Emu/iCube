@@ -372,10 +372,18 @@ IPCReply ESDevice::ImportContentData(Context& context, const IOCtlVRequest& requ
   return IPCReply(m_core.ImportContentData(context, content_fd, data_start, data_size));
 }
 
-static bool CheckIfContentHashMatches(std::span<const u8> content, const ES::Content& info)
+// WAD content can include alignment padding. Only the declared bytes are hashed and stored.
+static constexpr bool HasCompleteContent(u64 declared_size, size_t available)
 {
-  return Common::SHA1::CalculateDigest(content.data(), info.size) == info.sha1;
+  return declared_size <= available;
 }
+
+static_assert(HasCompleteContent(0, 0));
+static_assert(HasCompleteContent(64, 64));
+static_assert(HasCompleteContent(63, 64));
+static_assert(!HasCompleteContent(1, 0));
+static_assert(!HasCompleteContent(65, 64));
+static_assert(!HasCompleteContent(0x100000001ULL, 1));
 
 static std::string GetImportContentPath(u64 title_id, u32 content_id)
 {
@@ -389,7 +397,14 @@ ReturnCode ESCore::ImportContentEnd(Context& context, u32 content_fd)
   if (!context.title_import_export.valid || !context.title_import_export.content.valid)
     return ES_EINVAL;
 
-  std::vector<u8> decrypted_data(context.title_import_export.content.buffer.size());
+  const auto& content = context.title_import_export.content;
+  ES::Content content_info;
+  if (!context.title_import_export.tmd.FindContentById(content.id, &content_info))
+    return ES_EINVAL;
+  if (!HasCompleteContent(content_info.size, content.buffer.size()))
+    return ES_HASH_MISMATCH;
+
+  std::vector<u8> decrypted_data(content.buffer.size());
   const ReturnCode decrypt_ret = m_ios.GetIOSC().Decrypt(
       context.title_import_export.key_handle, context.title_import_export.content.iv.data(),
       context.title_import_export.content.buffer.data(),
@@ -397,10 +412,7 @@ ReturnCode ESCore::ImportContentEnd(Context& context, u32 content_fd)
   if (decrypt_ret != IPC_SUCCESS)
     return decrypt_ret;
 
-  ES::Content content_info;
-  context.title_import_export.tmd.FindContentById(context.title_import_export.content.id,
-                                                  &content_info);
-  if (!CheckIfContentHashMatches(decrypted_data, content_info))
+  if (Common::SHA1::CalculateDigest(decrypted_data.data(), content_info.size) != content_info.sha1)
   {
     ERROR_LOG_FMT(IOS_ES, "ImportContentEnd: Hash for content {:08x} doesn't match",
                   content_info.id);
