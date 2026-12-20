@@ -28,6 +28,21 @@ final class HomebrewSDCardTests: XCTestCase {
     packSucceeds = true
   }
 
+  func testPinballRejectsLinkedStagingAndWriteBackDirectories() throws {
+    let fm = FileManager.default
+    let folder = root.appendingPathComponent("space-cadet-pinball")
+    let outside = scratch.root.appendingPathComponent("outside")
+    try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+    try scratch.file("Data/PINBALL.DAT", "input", in: folder)
+    try fm.createSymbolicLink(at: folder.appendingPathComponent("apps"), withDestinationURL: outside)
+    let image = scratch.root.appendingPathComponent("card")
+    XCTAssertThrowsError(try HomebrewSDCard.stage(folder, programDirectory: [], program: "space-cadet-pinball.dol", at: image))
+    let unpacked = scratch.root.appendingPathComponent("unpacked")
+    try scratch.file("apps/SpaceCadetPinball/Data/save.ini", "score", in: unpacked)
+    XCTAssertTrue(HomebrewSDCard.copyChanges(from: unpacked, into: folder).isEmpty)
+    XCTAssertTrue(try fm.contentsOfDirectory(atPath: outside.path).isEmpty)
+  }
+
   func testPinballWriteBackKeepsUserDataAuthoritative() throws {
     let sd = card()
     let path = try program("space-cadet-pinball")

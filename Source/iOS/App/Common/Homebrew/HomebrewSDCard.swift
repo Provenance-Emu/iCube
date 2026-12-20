@@ -119,11 +119,27 @@ final class HomebrewSDCard: NSObject {
   // The Depot slug differs from the absolute directory compiled into the GameCube port.
   static let pinballDirectory = "apps/SpaceCadetPinball/Data"
 
+  /// Follow only ordinary path components under the selected title, including
+  /// when a directory was replaced by a link while the emulator was running.
+  private static func unlinked(_ url: URL, under root: URL) -> Bool {
+    guard (try? FileManager.default.destinationOfSymbolicLink(atPath: root.path)) == nil else { return false }
+    let base = root.standardizedFileURL.pathComponents
+    let parts = url.standardizedFileURL.pathComponents
+    guard parts.starts(with: base) else { return false }
+    var current = root
+    for part in parts.dropFirst(base.count) {
+      current.appendPathComponent(part)
+      if (try? FileManager.default.destinationOfSymbolicLink(atPath: current.path)) != nil { return false }
+    }
+    return true
+  }
+
   static func pinballData(in folder: URL, beside program: URL) -> URL? {
     let fm = FileManager.default
     for candidate in [folder.appendingPathComponent(pinballDirectory),
                       program.deletingLastPathComponent().appendingPathComponent("Data"),
                       folder.appendingPathComponent("Data")] {
+      guard unlinked(candidate, under: folder) else { continue }
       for file in ["PINBALL.DAT", "CADET.DAT"] {
         let url = candidate.appendingPathComponent(file)
         if let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
@@ -153,9 +169,10 @@ final class HomebrewSDCard: NSObject {
     let fm = FileManager.default
     try fm.createDirectory(at: target, withIntermediateDirectories: true)
     for item in try fm.contentsOfDirectory(at: data, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey]) {
-      let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+      let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
       let destination = target.appendingPathComponent(item.lastPathComponent)
       if (try? destination.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { continue }
+      if values.isSymbolicLink == true { continue }
       if values.isDirectory == true {
         try mergePinballData(from: item, into: destination)
       } else if values.isRegularFile == true {
@@ -184,7 +201,7 @@ final class HomebrewSDCard: NSObject {
        let data = pinballData(in: staging, beside: own.appendingPathComponent(program)) {
       let target = staging.appendingPathComponent(pinballDirectory)
       if data.path != target.path {
-        guard components(of: target.path).starts(with: components(of: staging.path)) else { throw CocoaError(.fileWriteNoPermission) }
+        guard unlinked(target, under: staging) else { throw CocoaError(.fileWriteNoPermission) }
         try mergePinballData(from: data, into: target)
         return Array(data.pathComponents.dropFirst(staging.pathComponents.count))
       }
@@ -315,12 +332,13 @@ final class HomebrewSDCard: NSObject {
     }
     // A file changed in its own place wins over the copy of it at the root.
     let plan = mirrored.merging(direct) { _, own in own }
-    for created in newFolders {
+    for created in newFolders where unlinked(created, under: folder) {
       try? fm.createDirectory(at: created, withIntermediateDirectories: true)
     }
     var changed: [String] = []
     for (path, source) in plan {
       let destination = path.split(separator: "/").reduce(folder) { $0.appendingPathComponent(String($1)) }
+      guard unlinked(destination, under: folder) else { continue }
       do {
         try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         if fm.fileExists(atPath: destination.path) {
