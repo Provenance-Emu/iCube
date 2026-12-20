@@ -53,6 +53,29 @@ final class TopBarSnapshotTests: XCTestCase {
     }
   }
 
+  /// ICUBE-17A sampled ControllerHubViewModel.reload during a SwiftUI body pass.
+  /// Building the subtree must never consult the hub, even on repeated layout.
+  func testControllerPopoverConstructionDoesNotReadLiveOptions() {
+    let bar = EmulationTopBar(
+      visibility: .constant(TopBarVisibility()), selectedSlot: .constant(1),
+      isPaused: .constant(false), fastForwardEnabled: .constant(false),
+      isWii: false, onScreenControlsVisible: true, irModeRaw: 0,
+      overscanApplicable: false, overscanFullscreen: false,
+      open: { _ in }, onToggleOnScreenControls: {}, onSetPointerMode: { _ in },
+      onSetOverscanFullscreen: { _ in },
+      readPlayer1Devices: {
+        XCTFail("Player 1 devices must be read on appearance or assignment changes")
+        return []
+      },
+      readOnScreenControllers: {
+        XCTFail("Overlay choices must be read on appearance or overlay changes")
+        return []
+      })
+    for _ in 0 ..< 3 {
+      _ = bar.controllerPopover
+    }
+  }
+
   func testPortraitToolbarFitsPhonePadAndSplitWidth() throws {
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     for size in [CGSize(width: 320, height: 568), Self.portrait, CGSize(width: 1024, height: 1366)] {
