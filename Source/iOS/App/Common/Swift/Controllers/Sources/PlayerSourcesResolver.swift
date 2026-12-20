@@ -112,7 +112,7 @@ enum PlayerSourcesResolver {
   }
 
   private static func isIOSTouchscreen(_ device: SourceDevice, input: Input) -> Bool {
-    input.platform == .ios && device.kind == .touchscreen
+    input.platform == .ios && input.mouseDeviceID == nil && device.kind == .touchscreen
   }
 
   /// Devices that are some slot's by construction: its own device (the lowest slot wins a device

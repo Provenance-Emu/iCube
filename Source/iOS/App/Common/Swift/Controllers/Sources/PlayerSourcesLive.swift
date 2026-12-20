@@ -37,7 +37,7 @@ enum PlayerSourcesLive {
   }
 
   /// "iPhone" / "iPad" / "Apple TV".
-  static var deviceModel: String { UIDevice.current.model }
+  static var deviceModel: String { PointerMode.usesMouse ? PlayerScreenModelBuilder.localDeviceTitle : UIDevice.current.model }
 
   /// Everything read now.
   static func snapshot() -> PlayerSourcesSnapshot {

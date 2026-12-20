@@ -83,7 +83,7 @@ struct PlayerInputsModel: Equatable {
     let buttons = own?.name ?? SourceDevice.name(fromQualifier: ownID)
     let phones = phoneRows(snapshot: snapshot, wiimote: wiimote, ownID: ownID)
     let sources = snapshot.sources(forWiimote: wiimote)
-    if let own, own.kind == .touchscreen, input.platform == .ios {
+    if let own, own.kind == .touchscreen, input.platform == .ios, input.mouseDeviceID == nil {
       return PlayerInputsModel(
         wiimote: wiimote, buttons: buttons, rows: [], pointerKind: .other,
         pointerLabel: label(own, role: .pointer, style: sources[.pointer].pointerStyle), phones: phones)

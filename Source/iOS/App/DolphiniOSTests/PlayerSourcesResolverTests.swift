@@ -71,6 +71,17 @@ final class PlayerSourcesResolverTests: XCTestCase {
     XCTAssertEqual(SourceBindingPlan.plan(sources: sources(setup), devices: setup.devices), .empty)
   }
 
+  func testMacKeyboardPlayerCanUsePhoneMotionWhileAimingWithMouse() {
+    let mouse = Self.idleTouchscreen
+    var setup = input(own: mouse, attached: [Self.phone], platform: .ios)
+    setup.mouseDeviceID = mouse.id
+    XCTAssertEqual(sources(setup)[.pointer].source, Self.phone.id)
+    setup.choices[1] = [.pointer: .source(id: mouse.id, style: .touchFollow)]
+    XCTAssertEqual(sources(setup)[.buttons].source, mouse.id)
+    XCTAssertEqual(sources(setup)[.pointer].source, mouse.id)
+    XCTAssertEqual(sources(setup)[.remoteMotion].source, Self.phone.id)
+  }
+
   func testMouseLeavesControllerAndPhonePointersAvailable() {
     var setup = input(own: Self.dualSense, others: [Self.idleTouchscreen], attached: [Self.phone], platform: .ios)
     setup.mouseDeviceID = Self.idleTouchscreen.id
