@@ -85,7 +85,7 @@ import PackageDescription
 let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v14)], dependencies: [
     .package(path: "ContinuityKit"),
     .package(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", exact: "0.3.5"),
-    .package(url: "https://github.com/Provenance-Emu/PVSystems.git", from: "1.0.4")
+    .package(url: "https://github.com/Provenance-Emu/PVSystems.git", from: "1.0.5")
 ], targets: [
     .target(name: "PVSyncRules"),
     .target(name: "PVWebServer", resources: [.process("Resources")]),

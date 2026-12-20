@@ -920,7 +920,7 @@ let project = Project(
         // Externals/RomMClient, kept only until the server repo published it as a product.
         .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.12")),
         .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.6")),
-        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("2.0.0")),
+        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("2.0.1")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.4")),
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
         .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.5")),
@@ -941,7 +941,7 @@ let project = Project(
         // Shared with Provenance and iFly; both resolve to prebuilt frameworks. PVLookup ships no
         // database bytes: see databases.lock.json and the "Fetch Lookup Databases" phase. Its
         // SQLite.swift and ZIPFoundation come from Provenance-Emu/PVDependencies, like SkinKit's.
-        .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.4")),
+        .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.5")),
         .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .exact("1.2.2")),
         // Keep the transitive SQLite and ZIPFoundation binaries on the symbol-bearing release.
         .remote(url: "https://github.com/Provenance-Emu/PVDependencies.git", requirement: .exact("1.0.2")),
@@ -960,7 +960,7 @@ let project = Project(
         .remote(url: "https://github.com/marmelroy/Zip.git", requirement: .upToNextMajor(from: "2.1.2")),
         // 0.8.0 is the first release that resolves to prebuilt frameworks (ZIPFoundation comes
         // with it, from Provenance-Emu/PVDependencies).
-        .remote(url: "https://github.com/Provenance-Emu/SkinKit.git", requirement: .exact("0.17.3")),
+        .remote(url: "https://github.com/Provenance-Emu/SkinKit.git", requirement: .exact("0.17.4")),
         .remote(url: "https://github.com/tsolomko/SWCompression.git", requirement: .upToNextMajor(from: "4.9.0")),
         .remote(url: "https://github.com/OatmealDome/UICollectionViewLeftAlignedLayout", requirement: .upToNextMajor(from: "1.0.0")),
         .remote(url: "https://github.com/rileytestut/AltKit.git", requirement: .upToNextMajor(from: "0.0.2")),
