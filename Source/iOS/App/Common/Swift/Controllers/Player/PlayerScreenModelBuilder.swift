@@ -315,8 +315,8 @@ enum PlayerScreenModelBuilder {
     case .touchscreen:
       if PointerMode.usesMouse {
         return state.player.kind == .wiiRemote
-          ? L("Click or press Z for A. Right-click or press X for B. Use WASD for the Nunchuk stick, C and V for C and Z, arrows for the D-pad, Q and E for − and +, and 1 and 2 for the numbered buttons.")
-          : L("Click or press Z for A. Right-click or press X for B. Use WASD for the stick, arrows for the D-pad, C and V for X and Y, 1 for Z, Q and E for the triggers, and Return for Start.")
+          ? L("Click or press Z for A. Press X for B. Use WASD for the Nunchuk stick, C and V for C and Z, arrows for the D-pad, Q and E for − and +, and 1 and 2 for the numbered buttons.")
+          : L("Click or press Z for A. Press X for B. Use WASD for the stick, arrows for the D-pad, C and V for X and Y, 1 for Z, Q and E for the triggers, and Return for Start.")
       }
       return L("On-Screen Controls are laid out with Edit Layout.")
     case .pad: return state.isDisconnected ? L("Connect this controller to capture buttons.") : nil

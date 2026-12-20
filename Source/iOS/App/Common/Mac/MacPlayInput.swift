@@ -37,13 +37,7 @@ struct MacPlayInput: UIViewRepresentable {
   let wii: Bool
   let enabled: Bool
 
-  func makeUIView(context: Context) -> PlayView {
-    let view = PlayView()
-    let secondary = UITapGestureRecognizer(target: view, action: #selector(PlayView.secondaryClick))
-    secondary.buttonMaskRequired = .secondary
-    view.addGestureRecognizer(secondary)
-    return view
-  }
+  func makeUIView(context: Context) -> PlayView { PlayView() }
 
   func updateUIView(_ view: PlayView, context: Context) {
     route.picture = view
@@ -154,14 +148,6 @@ struct MacPlayInput: UIViewRepresentable {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
       guard event?.buttonMask.contains(.secondary) != true else { return }
       for touch in touches { press(touch, .button(wii ? .wiiButtonA : .gcButtonA)) }
-    }
-
-    // Catalyst can deliver secondary clicks as discrete gestures without a
-    // touch sequence. Hold B for several frames so the core samples the tap.
-    @objc func secondaryClick() {
-      let click = NSObject()
-      press(click, .button(wii ? .wiiButtonB : .gcButtonB))
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in self?.release(click) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { touches.forEach(release) }
