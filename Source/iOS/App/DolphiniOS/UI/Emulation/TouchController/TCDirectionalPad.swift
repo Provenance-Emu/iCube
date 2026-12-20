@@ -5,7 +5,6 @@ import Foundation
 import UIKit
 
 class TCDirectionalPad: UIView {
-
   var dpadNoPressed: UIImage?
   var dpadOnePressed: UIImage?
   var dpadTwoPressed: UIImage?

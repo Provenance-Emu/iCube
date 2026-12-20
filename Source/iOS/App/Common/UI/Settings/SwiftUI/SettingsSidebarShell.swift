@@ -210,13 +210,13 @@ struct SettingsSidebarShell: View {
     #else
     NavigationStack {
       sidebarContent
-      .navigationTitle(L("Settings"))
-      .searchable(text: $searchText, prompt: L("Search Settings"))
-      .toolbar {
-        if let onClose {
-          ToolbarItem(placement: .navigationBarTrailing) { Button(L("Close"), action: onClose) }
+        .navigationTitle(L("Settings"))
+        .searchable(text: $searchText, prompt: L("Search Settings"))
+        .toolbar {
+          if let onClose {
+            ToolbarItem(placement: .navigationBarTrailing) { Button(L("Close"), action: onClose) }
+          }
         }
-      }
     }
     #endif
     #else
