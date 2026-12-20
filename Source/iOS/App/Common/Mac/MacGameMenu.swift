@@ -15,6 +15,7 @@ enum MacGameMenu {
   enum Command: String {
     /// The pause menu, as the controller's Menu button opens it.
     case showGameMenu
+    case settings
     case togglePause
     /// Opens the pause menu on its Reset System confirmation.
     case reset

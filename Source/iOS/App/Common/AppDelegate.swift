@@ -126,16 +126,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
   }
 
   @objc private func showSettingsFromMenu(_ sender: Any?) {
-    MacDesktopController.shared.showLibrary(thenPost: "DOLShowSettings")
+    if TVEmulationBridge.isRunning() {
+      MacGameMenu.post(.settings)
+    } else {
+      MacDesktopController.shared.showLibrary(thenPost: "DOLShowSettings")
+    }
   }
 
   @objc private func focusLibrarySearchFromMenu(_ sender: Any?) {
     MacDesktopController.shared.showLibrary(thenPost: "ICubeLibraryFocusSearch")
   }
 
-  /// The library's Import, Settings and Search are not reachable from inside a game.
+  /// The library's Import and Search are not reachable from inside a game.
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    if action == #selector(importGameFromMenu(_:)) || action == #selector(showSettingsFromMenu(_:))
+    if action == #selector(showSettingsFromMenu(_:)) { return true }
+    if action == #selector(importGameFromMenu(_:))
       || action == #selector(focusLibrarySearchFromMenu(_:)) {
       return !TVEmulationBridge.isRunning()
     }

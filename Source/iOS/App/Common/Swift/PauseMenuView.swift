@@ -29,6 +29,7 @@ internal struct PauseMenuView: View {
   let platform: PlatformKind
   let game: TVGameItem
   var onReopenSaveBrowser: (() -> Void)? = nil
+  var startsInSettings = false
   var startsInSaveBrowser = false
   var startsInPerformance = false
   /// Opens on the Controllers hub (tvOS: the no-controller notice's Controllers button).
@@ -417,6 +418,10 @@ internal struct PauseMenuView: View {
         openedAt = Date()
       }
       if openingSaveSession == nil { openingSaveSession = TVEmulationBridge.currentSessionIdentifier() }
+      if startsInSettings && !initialQuickHandoffConsumed {
+        initialQuickHandoffConsumed = true
+        showSettings = true
+      }
       if startsInSaveBrowser && !initialSaveBrowserConsumed {
         initialSaveBrowserConsumed = true
         openSharedSaveBrowser()
@@ -517,6 +522,13 @@ internal struct PauseMenuView: View {
       }
     }
     #if os(tvOS)
+    #if targetEnvironment(macCatalyst)
+    .onReceive(NotificationCenter.default.publisher(for: MacGameMenu.commandNotification)) { note in
+      if MacGameMenu.command(in: note) == .settings, !isPauseMenuChildPresented {
+        showSettings = true
+      }
+    }
+    #endif
     .onReceive(NotificationCenter.default.publisher(for: .DOLConfigChanged)) { _ in
       refreshLiveSettings()
     }

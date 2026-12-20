@@ -274,6 +274,7 @@ struct EmulationScreen: View {
   @State private var pauseStartsInShaders = false
   @State private var pauseStartsInExitConfirm = false
   /// The Mac menu bar's Reset System opens the pause menu on its reset confirmation.
+  @State private var pauseStartsInSettings = false
   @State private var pauseStartsInResetConfirm = false
   /// The TV strip was opened from the quick menu, so closing it returns to the game.
   @State private var bezelStripFromQuickMenu = false
@@ -499,6 +500,10 @@ struct EmulationScreen: View {
   private func handleMacGameMenuCommand(_ command: MacGameMenu.Command) {
     guard !showPauseMenu, !showQuickMenu, !quitRequestInFlight else { return }
     switch command {
+    case .settings:
+      guard !topBarChildPresented else { return }
+      pauseStartsInSettings = true
+      openFromTopBar(.pauseMenu)
     case .showGameMenu: openFromTopBar(.pauseMenu)
     case .togglePause: toggleUserPauseFromMenuBar()
     case .reset:
@@ -906,6 +911,7 @@ struct EmulationScreen: View {
     #endif
     menu.startsInShaders = pauseStartsInShaders
     menu.startsInExitConfirm = pauseStartsInExitConfirm
+    menu.startsInSettings = pauseStartsInSettings
     menu.startsInResetConfirm = pauseStartsInResetConfirm
     menu.startsInControllers = pauseStartsInControllers
     // Offered only where a TV the player chose could show right now (landscape, no skin, this screen).
@@ -1756,6 +1762,7 @@ struct EmulationScreen: View {
           pauseStartsInPerformance = false
           pauseStartsInShaders = false
           pauseStartsInExitConfirm = false
+          pauseStartsInSettings = false
           pauseStartsInResetConfirm = false
           pauseStartsInControllers = false
         }
