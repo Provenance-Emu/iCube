@@ -72,6 +72,21 @@ final class TopBarSnapshotTests: XCTestCase {
     XCTAssertLessThan(height, Self.portrait.height, "All primary actions must remain reachable")
   }
 
+  func testPopoverRowsOnlyPublishFocusTargetsForPadNavigation() throws {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    for enabled in [false, true] {
+      var targets: [UUID] = []
+      let rows = VStack {
+        Text("Audio").modifier(PopoverPadRow { _ in })
+        Text("Display").modifier(PopoverPadRow { _ in })
+      }
+      .environment(\.popoverPad, enabled ? PopoverPadState() : nil)
+      .onPreferenceChange(PopoverRows.self) { targets = $0 }
+      _ = render(rows, size: Self.portrait, scene: scene)
+      XCTAssertEqual(Set(targets).count, enabled ? 2 : 0)
+    }
+  }
+
   func testRenderTopBar() throws {
     guard let dir = ProcessInfo.processInfo.environment[Self.outputDirKey], !dir.isEmpty else {
       throw XCTSkip("set \(Self.outputDirKey) to render top bar snapshots")

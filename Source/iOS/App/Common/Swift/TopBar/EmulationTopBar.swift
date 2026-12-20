@@ -4,6 +4,7 @@
 #if os(iOS)
 import GameController
 import SwiftUI
+import UIKit
 
 /// One choice in the Controller menu's Player 1 section.
 struct TopBarDeviceOption: Identifiable, Equatable {
@@ -111,6 +112,8 @@ struct EmulationTopBar: View {
   var onQuickLoad: (() -> Void)? = nil
   var runtime = TopBarRuntimeActions()
 
+  // UIKit hosts the game screen. Its SwiftUI scenePhase can remain unchanged across interruptions.
+  @State private var toolbarActive = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var popover: TopBarPopover?
   @State private var handoff = TopBarHandoff<TopBarDestination>()
@@ -144,15 +147,16 @@ struct EmulationTopBar: View {
               ScrollView {
                 popoverContents
                   .id(popover)
-                  .environment(\.popoverPad, padNavigation ? rowPad : PopoverPadState())
+                  .environment(\.popoverPad, padNavigation ? rowPad : nil)
                   .padding(.vertical, ICubeDesign.Spacing.xs.rawValue)
               }
               .onPreferenceChange(PopoverRows.self) { rows in
+                guard padNavigation, rows != popoverRows else { return }
                 popoverRows = rows
                 if !rows.contains(where: { $0 == rowPad.focus }) { rowPad.focus = rows.first }
               }
               .onChange(of: rowPad.focus) { _, id in
-                if let id { proxy.scrollTo(id) }
+                if padNavigation, toolbarActive, let id { proxy.scrollTo(id) }
               }
             }
             .frame(width: min(Self.popoverWidth, max(TopBarLayout.minimumTarget, geometry.size.width - 2 * ICubeDesign.Spacing.m.rawValue)))
@@ -165,7 +169,14 @@ struct EmulationTopBar: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("play-toolbar")
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+      toolbarActive = false
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+      toolbarActive = true
+    }
     .onAppear {
+      toolbarActive = UIApplication.shared.applicationState == .active
       refreshToggles()
       #if DEBUG
       // `-ICubePlayControlsPopover display|audio|controller|options|speed`: a popover up at launch, for screenshots.
@@ -183,7 +194,9 @@ struct EmulationTopBar: View {
       if TopBarToggleRefresh.shouldRefresh(childWasPresented: was, childIsPresented: now) { refreshToggles() }
       if now { releaseHandoffHold() }
     }
-    .task { await refreshTogglesWhileVisible() }
+    .task(id: toolbarActive) {
+      if toolbarActive { await refreshTogglesWhileVisible() }
+    }
     .task(id: visibility.deadline) { await hideWhenIdle() }
   }
 
@@ -274,7 +287,7 @@ struct EmulationTopBar: View {
   }
 
   private func padLayout(size: CGSize) -> PadLayout? {
-    guard padNavigation, !childPresented, isEnabled else { return nil }
+    guard toolbarActive, padNavigation, !childPresented, isEnabled else { return nil }
     let grid = dynamicTypeSize.isAccessibilitySize
     let wide = TopBarLayout.usesWideRow(width: size.width, height: size.height, accessibilityType: grid)
     return PadLayout(controls: wide ? TopBarLayout.wideControls : TopBarLayout.compactControls, grid: grid)
@@ -610,9 +623,10 @@ struct EmulationTopBar: View {
 
   private func refreshToggles() {
     let toggles = readToggles()
-    isMuted = toggles.isMuted
-    volume = Double(runtime.readVolume())
-    fastForwardEnabled = toggles.fastForwardEnabled
+    if isMuted != toggles.isMuted { isMuted = toggles.isMuted }
+    let nextVolume = Double(runtime.readVolume())
+    if volume != nextVolume { volume = nextVolume }
+    if fastForwardEnabled != toggles.fastForwardEnabled { fastForwardEnabled = toggles.fastForwardEnabled }
     refreshValues()
   }
 
@@ -630,7 +644,9 @@ struct EmulationTopBar: View {
   /// Mute and fast-forward can change behind the bar's back (Settings, a controller button), so re-read them while it is up.
   private func refreshTogglesWhileVisible() async {
     while !Task.isCancelled {
-      try? await Task.sleep(nanoseconds: TopBarTiming.nanoseconds(TopBarTiming.stateRefreshInterval))
+      do {
+        try await Task.sleep(nanoseconds: TopBarTiming.nanoseconds(TopBarTiming.stateRefreshInterval))
+      } catch { return }
       refreshToggles()
     }
   }
@@ -747,11 +763,11 @@ private struct HoldAccessibilityAction: ViewModifier {
 // MARK: - Popover building blocks
 
 /// A setting with a few values, chosen in place: the popover stays open and the row shows the choice.
-private enum PopoverCommand: Equatable {
+enum PopoverCommand: Equatable {
   case activate, adjust(Int)
 }
 
-private struct PopoverPadState: Equatable {
+struct PopoverPadState: Equatable {
   var focus: UUID?
   var command = PopoverCommand.activate
   var recipient: UUID?
@@ -765,25 +781,40 @@ private struct PopoverPadState: Equatable {
 }
 
 private struct PopoverPadKey: EnvironmentKey {
-  static let defaultValue = PopoverPadState()
+  static let defaultValue: PopoverPadState? = nil
 }
 
-private extension EnvironmentValues {
-  var popoverPad: PopoverPadState {
+extension EnvironmentValues {
+  var popoverPad: PopoverPadState? {
     get { self[PopoverPadKey.self] }
     set { self[PopoverPadKey.self] = newValue }
   }
 }
 
 // Collect only rendered rows, in display order, including optional controller and bezel choices.
-private struct PopoverRows: PreferenceKey {
+struct PopoverRows: PreferenceKey {
   static let defaultValue: [UUID] = []
   static func reduce(value: inout [UUID], nextValue: () -> [UUID]) { value += nextValue() }
 }
 
-private struct PopoverPadRow: ViewModifier {
-  @State private var id = UUID()
+struct PopoverPadRow: ViewModifier {
   @Environment(\.popoverPad) private var pad
+  let run: (PopoverCommand) -> Void
+
+  func body(content: Content) -> some View {
+    // Touch-only menus have no focus consumer. Avoid building per-row state,
+    // preferences and focus overlays during repeated SwiftUI layout passes.
+    if let pad {
+      content.modifier(FocusedPopoverRow(pad: pad, run: run))
+    } else {
+      content
+    }
+  }
+}
+
+private struct FocusedPopoverRow: ViewModifier {
+  @State private var id = UUID()
+  let pad: PopoverPadState
   let run: (PopoverCommand) -> Void
 
   func body(content: Content) -> some View {
