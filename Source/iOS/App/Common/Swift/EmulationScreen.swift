@@ -9,6 +9,9 @@ private let log = ICubeLog.logger("Emulation")
 private final class EmuContainerViewController: UIViewController {
   private var cancelBootObserver: NSObjectProtocol?
   private weak var emuVC: EmuEventVC?
+  #if targetEnvironment(macCatalyst)
+  var macRoute: MacPlayInput.Route?
+  #endif
   var gameID = ""
   var showQuitMenu: (() -> Void)?
   var dismissStaleScreen: (() -> Void)?
@@ -37,7 +40,12 @@ private final class EmuContainerViewController: UIViewController {
     KeepAwake.acquire(.emulation)
     holdsKeepAwake = true
 
+    #if targetEnvironment(macCatalyst)
+    let vc = MacPlayInput.Events()
+    vc.route = macRoute
+    #else
     let vc = EmuEventVC()
+    #endif
     vc.showQuitMenu = { [weak self] in
       guard let self, self.isMounted, self.viewIfLoaded?.window != nil else { return }
       if !EmulationState.shared.isActive, !TVEmulationBridge.isRunning() {
@@ -185,8 +193,15 @@ private struct EmulationSurfaceController: UIViewControllerRepresentable {
   let gameID: String
   let showQuitMenu: () -> Void
   let dismissStaleScreen: () -> Void
+  #if targetEnvironment(macCatalyst)
+  @Environment(MacPlayInput.Route.self) private var macRoute
+  #endif
+
   func makeUIViewController(context: Context) -> EmuContainerViewController {
     let vc = EmuContainerViewController()
+    #if targetEnvironment(macCatalyst)
+    vc.macRoute = macRoute
+    #endif
     vc.sourcePath = sourcePath
     vc.gamePath = gamePath
     vc.gameID = gameID
@@ -1402,8 +1417,9 @@ struct EmulationScreen: View {
           .frame(width: picture.width, height: picture.height)
           .clipped()
           #if targetEnvironment(macCatalyst)
+          .environment(macRoute)
           .overlay {
-            MacPlayInput(wii: isWiiSystem, enabled: macGameplayInputEnabled)
+            MacPlayInput(route: macRoute, wii: isWiiSystem, enabled: macGameplayInputEnabled)
           }
           #else
           .onTapGesture {
@@ -1568,6 +1584,7 @@ struct EmulationScreen: View {
   }
 
   #if targetEnvironment(macCatalyst)
+  @State private var macRoute = MacPlayInput.Route()
   @State private var mousePicture = CGRect.zero
 
   private var macGameplayInputEnabled: Bool {

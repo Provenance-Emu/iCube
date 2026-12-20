@@ -8,29 +8,52 @@ import UIKit
 /// The desktop's local player uses the same virtual device as the touch controls.
 /// Keep the responder inside the picture, below toolbar and menu hit targets.
 struct MacPlayInput: UIViewRepresentable {
+  /// EmuEventVC owns first responder, including after a menu is dismissed.
+  /// Its key events and the picture's clicks share one set of held controls.
+  @MainActor @Observable final class Route {
+    @ObservationIgnored weak var picture: PlayView?
+  }
+
+  final class Events: EmuEventVC {
+    var route: Route?
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      route?.picture?.keysDown(presses)
+      super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      route?.picture?.keysUp(presses)
+      super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      route?.picture?.keysUp(presses)
+      super.pressesCancelled(presses, with: event)
+    }
+  }
+
+  let route: Route
   let wii: Bool
   let enabled: Bool
 
   func makeUIView(context: Context) -> PlayView { PlayView() }
 
   func updateUIView(_ view: PlayView, context: Context) {
+    route.picture = view
     if !enabled || view.wii != wii { view.releaseAll() }
     view.wii = wii
     view.isUserInteractionEnabled = enabled
-    if enabled, view.window != nil, !view.isFirstResponder { view.becomeFirstResponder() }
-    if !enabled, view.isFirstResponder { view.resignFirstResponder() }
   }
 
   final class PlayView: UIView {
     var wii = false
-    override var canBecomeFirstResponder: Bool { isUserInteractionEnabled }
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
       NotificationCenter.default.removeObserver(self)
       if window != nil {
         NotificationCenter.default.addObserver(self, selector: #selector(releaseAll), name: UIApplication.willResignActiveNotification, object: nil)
-        becomeFirstResponder()
       } else {
         releaseAll()
       }
@@ -99,23 +122,17 @@ struct MacPlayInput: UIViewRepresentable {
       held.removeAll()
     }
 
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    func keysDown(_ presses: Set<UIPress>) {
+      guard isUserInteractionEnabled, window != nil else { return }
       for press in presses {
         guard let key = press.key, key.modifierFlags.intersection([.command, .control, .alternate]).isEmpty,
               let mapped = control(key.keyCode) else { continue }
         self.press(press, mapped)
       }
-      super.pressesBegan(presses, with: event)
     }
 
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    func keysUp(_ presses: Set<UIPress>) {
       presses.forEach(release)
-      super.pressesEnded(presses, with: event)
-    }
-
-    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-      presses.forEach(release)
-      super.pressesCancelled(presses, with: event)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
