@@ -3,6 +3,14 @@ import XCTest
 @testable import iCube
 
 final class LibraryGridSizingTests: XCTestCase {
+  func testMobileLibraryFitsReadableCovers() {
+    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 358, spacing: 16, accessibility: false), 2)
+    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 358, spacing: 16, accessibility: true), 1)
+    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 992, spacing: 16, accessibility: false), 6)
+    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 992, spacing: 16, accessibility: true), 3)
+    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 0, spacing: 16, accessibility: true), 1)
+  }
+
   func test_moreImmediatelyReversesFewerAtPhoneMinimum() {
     let fewer = LibraryLayout.adjustedColumnOffset(autoFit: 2, offset: 0, delta: -1)
     let more = LibraryLayout.adjustedColumnOffset(autoFit: 2, offset: fewer, delta: 1)

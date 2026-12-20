@@ -69,6 +69,13 @@ enum LibraryLayout {
     return CGSize(width: 140, height: 210)
 #endif
   }
+  /// Give accessibility text a wider column, even on a phone with a dense grid preference.
+  static func mobileColumns(availableWidth: CGFloat, spacing: CGFloat, accessibility: Bool) -> Int {
+    let target: CGFloat = accessibility ? 240 : cardSize.width
+    let fitting = Int((max(0, availableWidth) + spacing) / (target + spacing))
+    return min(8, max(accessibility ? 1 : 2, fitting))
+  }
+
   /// Clamp before stepping so an action at a limit cannot accumulate invisible zoom steps.
   static func adjustedColumnOffset(autoFit: Int, offset: Int, delta: Int) -> Int {
     let base = min(8, max(2, autoFit))
@@ -474,7 +481,7 @@ struct TVLibraryView: View {
 #if !os(tvOS)
   /// Clamps the auto-fit column count plus the user's offset. A TV takes its columns from `libraryGridSize`.
   private func effectiveColumnCount(autoFit: Int) -> Int {
-    min(8, max(2, autoFit + gridColumnOffset))
+    libraryTextSize.isAccessibilityCategory ? autoFit : min(8, max(2, autoFit + gridColumnOffset))
   }
 #endif
 
@@ -613,6 +620,7 @@ struct TVLibraryView: View {
   /// The platform pill chosen within that library; back to All whenever another library is chosen.
   @State private var librarySourcePlatform: LibraryPlatformCategory = .all
   @AppStorage("iCube.library.lastServerTab") private var lastServerTab = ""
+  @Environment(\.sizeCategory) private var libraryTextSize
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   @Environment(\.verticalSizeClass) private var verticalSizeClass
   /// The dashboard's route to pairing and handoff when no device is sharing a library.
@@ -780,9 +788,9 @@ struct TVLibraryView: View {
 #if os(tvOS)
       .toolbar(.hidden, for: .navigationBar)
 #else
-      .navigationTitle(storeForBanner.isScanning ? "" : "iCube Library")
+      .navigationTitle(storeForBanner.isScanning || usesScrollingLibraryTitle ? "" : "iCube Library")
       .toolbar { libraryToolbar }
-      .navigationBarTitleDisplayMode(.large)
+      .navigationBarTitleDisplayMode(usesScrollingLibraryTitle ? .inline : .large)
 #endif
 #if os(iOS) || targetEnvironment(macCatalyst)
       // Presented, not pushed: Settings brings its own NavigationStack, and inside the library's stack the
@@ -824,7 +832,7 @@ struct TVLibraryView: View {
       }
 #endif
 #if !os(tvOS)
-      .modifier(LibraryNavigationSubtitleModifier(subtitle: libraryNavigationSubtitle))
+      .modifier(LibraryNavigationSubtitleModifier(subtitle: usesScrollingLibraryTitle ? "" : libraryNavigationSubtitle))
 #endif
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("FavoritesChanged"))) { _ in
         favoritesVersion &+= 1
@@ -1687,21 +1695,36 @@ struct TVLibraryView: View {
     }
   }
 
+  private var usesScrollingLibraryTitle: Bool {
+    libraryTextSize.isAccessibilityCategory && !usesLibraryDashboardLayout && librarySourceID == nil && !model.games.isEmpty
+  }
+
   @ViewBuilder
   private func localLibraryView_iOS(_ displayGames: [TVGameItem]) -> some View {
     GeometryReader { proxy in
       let paddingH = Constants.gridHorizontalPadding
       let spacingH = Constants.gridHorizontalSpacing
-      let targetCardWidth = LibraryLayout.cardSize.width / 2
       let available = max(0, proxy.size.width - (paddingH * 2))
-      let autoCount = min(8, max(4, Int((available + spacingH) / (targetCardWidth + spacingH))))
+      let autoCount = LibraryLayout.mobileColumns(availableWidth: available, spacing: spacingH,
+                                                  accessibility: libraryTextSize.isAccessibilityCategory)
       let count = effectiveColumnCount(autoFit: autoCount)
       let columns = Array(repeating: GridItem(.flexible(), spacing: spacingH), count: count)
-      let cardSize = LibraryLayout.cardSize(availableWidth: available, columns: count, spacing: spacingH)
+      // Leave room for the enlarged title and toolbar on a single-column phone.
+      let coverWidth = count == 1 ? min(available, 254) : available
+      let cardSize = LibraryLayout.cardSize(availableWidth: coverWidth, columns: count, spacing: spacingH)
       // Page Up / Page Down move the highlight by about a screen of rows.
       let pageStep = count * max(1, Int(proxy.size.height / (cardSize.height + Constants.gridVerticalSpacing)))
       ScrollViewReader { scr in
         ScrollView {
+          if usesScrollingLibraryTitle && !storeForBanner.isScanning {
+            VStack(alignment: .leading, spacing: 4) {
+              Text("iCube Library").font(.title.bold()).accessibilityAddTraits(.isHeader)
+              Text(libraryNavigationSubtitle).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, paddingH)
+            .padding(.top, 12)
+          }
           if usesLibraryDashboardLayout {
             if !isSearching, !isSelectionMode {
               libraryDashboard(displayGames, size: proxy.size, cardSize: cardSize)
@@ -1781,9 +1804,8 @@ struct TVLibraryView: View {
           // Scroll only as far as brings the highlighted card into view (anchor nil); centring it on
           // every step moved the whole grid under the highlight.
           .onChangeCompat(of: focusedFilePath) { oldVal, newVal in
-            // Seeding the first grid selection must not scroll the iPad dashboard
-            // offscreen on launch. Subsequent navigation still follows the selection.
-            guard !usesLibraryDashboardLayout || oldVal != nil else { return }
+            // Initial selection should leave the title and nearby libraries visible.
+            guard oldVal != nil else { return }
             guard let newVal, displayGames.contains(where: { $0.filePath == newVal }) else { return }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             scr.scrollTo(newVal, anchor: nil)
@@ -2663,12 +2685,14 @@ struct TVLibraryView: View {
 
 #if !os(tvOS)
   private func canAdjustGridZoom(delta: Int) -> Bool {
+    guard !libraryTextSize.isAccessibilityCategory else { return false }
     let nextOffset = LibraryLayout.adjustedColumnOffset(
       autoFit: gridAutoColumnCount, offset: gridColumnOffset, delta: delta)
     return effectiveColumnCount(autoFit: gridAutoColumnCount) != min(8, max(2, gridAutoColumnCount + nextOffset))
   }
 
   private func adjustGridZoom(delta: Int) {
+    guard !libraryTextSize.isAccessibilityCategory else { return }
     gridColumnOffset = LibraryLayout.adjustedColumnOffset(
       autoFit: gridAutoColumnCount, offset: gridColumnOffset, delta: delta)
   }
