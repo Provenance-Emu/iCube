@@ -39,6 +39,8 @@
 #import "PGOFlush.h"
 #import "TVEmulationBridge.h"
 
+#import <os/log.h>
+
 #include <chrono>
 #include <cstdlib>
 #include <thread>
@@ -47,8 +49,9 @@
 
 namespace
 {
-/// Total time UIKit may wait for the host queue, core stop and final writes.
-constexpr auto kTerminateBudget = std::chrono::seconds(3);
+/// One shared deadline for normal shutdown and the SIGTERM fallback. Leave room
+/// in the five-second watchdog window for UIKit and other services.
+constexpr auto kTerminateBudget = std::chrono::milliseconds(1500);
 constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
 dispatch_time_t TerminationDeadline()
 {
@@ -110,7 +113,8 @@ dispatch_group_t StartFinalWrites()
 void ExitWithoutStaticDestructors()
 {
   const auto deadline = TerminationDeadline();
-  dispatch_group_wait(StartFinalWrites(), deadline);
+  if (dispatch_group_wait(StartFinalWrites(), deadline) != 0)
+    os_log_error(OS_LOG_DEFAULT, "iCube final writes exceeded the termination deadline");
   _exit(0);
 }
 
@@ -409,8 +413,10 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
 
 - (void)applicationWillTerminate:(UIApplication*)application
 {
-  const auto deadline = TerminationDeadline();
-  dispatch_group_wait(StartFinalWrites(), deadline);
+  // Let the remaining services run concurrently with final writes. The exit
+  // handler joins the same group using only the time remaining on this deadline.
+  TerminationDeadline();
+  StartFinalWrites();
 
   // Every other service's willTerminate and Sentry's termination bookkeeping still run: they come
   // after this method returns. Registered last, this handler is the first to run inside exit(),
