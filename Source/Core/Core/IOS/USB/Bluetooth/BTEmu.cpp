@@ -790,9 +790,7 @@ bool BluetoothEmuDevice::SendEventRoleChange(bdaddr_t bd, bool master)
 
 bool BluetoothEmuDevice::SendEventNumberOfCompletedPackets()
 {
-  SQueuedEvent event((u32)(sizeof(hci_event_hdr_t) + sizeof(hci_num_compl_pkts_ep) +
-                           (sizeof(hci_num_compl_pkts_info) * m_wiimotes.size())),
-                     0);
+  SQueuedEvent event(sizeof(hci_event_hdr_t) + sizeof(hci_num_compl_pkts_ep), 0);
 
   DEBUG_LOG_FMT(IOS_WIIMOTE, "Event: SendEventNumberOfCompletedPackets");
 
@@ -804,10 +802,14 @@ bool BluetoothEmuDevice::SendEventNumberOfCompletedPackets()
   event_hdr->length = sizeof(hci_num_compl_pkts_ep);
   hci_event->num_con_handles = 0;
 
-  u32 acc = 0;
-
   for (unsigned int i = 0; i < m_wiimotes.size(); i++)
   {
+    // Unused slots have no connection in the guest's Bluetooth stack. Some libogc
+    // versions dereference a missing connection even for a zero packet count.
+    if (m_packet_count[i] == 0)
+      continue;
+
+    event.size += sizeof(hci_num_compl_pkts_info);
     event_hdr->length += sizeof(hci_num_compl_pkts_info);
     hci_event->num_con_handles++;
     info->compl_pkts = m_packet_count[i];
@@ -816,12 +818,11 @@ bool BluetoothEmuDevice::SendEventNumberOfCompletedPackets()
     DEBUG_LOG_FMT(IOS_WIIMOTE, "  Connection_Handle: {:#06x}", info->con_handle);
     DEBUG_LOG_FMT(IOS_WIIMOTE, "  Number_Of_Completed_Packets: {}", info->compl_pkts);
 
-    acc += info->compl_pkts;
     m_packet_count[i] = 0;
     info++;
   }
 
-  if (acc)
+  if (hci_event->num_con_handles != 0)
   {
     AddEventToQueue(event);
   }
