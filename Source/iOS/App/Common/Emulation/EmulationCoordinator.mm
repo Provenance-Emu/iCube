@@ -491,6 +491,7 @@ static std::pair<std::string, std::string> ACLastDecisionAndLearned()
 @implementation EmulationCoordinator
 {
   UIView* _renderHost;
+  UIWindow* _pinballAlertWindow;
   SafeMainThreadMetalLayer* _metalLayer;
   id<MTLDevice> _device;
   UIView* _mainDisplayView;
@@ -822,8 +823,67 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   }
 }
 
+- (void)presentMissingPinballData:(NSNotification*)notification
+{
+  NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
+  [center removeObserver:self name:UISceneDidActivateNotification object:nil];
+  UIWindowScene* scene = [MainSceneCoordinator shared].mainScene;
+  if (!scene || scene.activationState != UISceneActivationStateForegroundActive)
+  {
+    // A scene can disconnect during cancellation. Wait for the main scene to return.
+    [center addObserver:self
+               selector:@selector(presentMissingPinballData:)
+                   name:UISceneDidActivateNotification
+                 object:nil];
+    return;
+  }
+  if (_pinballAlertWindow && _pinballAlertWindow.windowScene == scene &&
+      !_pinballAlertWindow.hidden)
+    return;
+  _pinballAlertWindow.hidden = YES;
+  UIWindow* window = [[UIWindow alloc] initWithWindowScene:scene];
+  _pinballAlertWindow = window;
+  __weak EmulationCoordinator* weakSelf = self;
+  __weak UIWindow* weakWindow = window;
+  window.frame = scene.coordinateSpace.bounds;
+  window.rootViewController = [[UIViewController alloc] init];
+  window.windowLevel = UIWindowLevelAlert;
+  UIAlertController* alert = [UIAlertController
+      alertControllerWithTitle:DOLCoreLocalizedString(@"Space Cadet needs game data")
+                       message:DOLCoreLocalizedString(
+                                   @"Copy the Data folder from your game into "
+                                   @"Software/Homebrew/space-cadet-pinball/. It must include "
+                                   @"PINBALL.DAT or CADET.DAT. Then launch again.")
+                preferredStyle:UIAlertControllerStyleAlert];
+  [alert
+      addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
+                                         style:UIAlertActionStyleDefault
+                                       handler:^(UIAlertAction* action) {
+                                         EmulationCoordinator* owner = weakSelf;
+                                         UIWindow* presentedWindow = weakWindow;
+                                         presentedWindow.hidden = YES;
+                                         presentedWindow.rootViewController = nil;
+                                         if (owner && owner->_pinballAlertWindow == presentedWindow)
+                                           owner->_pinballAlertWindow = nil;
+                                       }]];
+  [window makeKeyAndVisible];
+  [window.rootViewController presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)runEmulationWithBootParameter:(EmulationBootParameter*)bootParameter
 {
+  if ([DOLHomebrewSDCard missingPinballDataAtPath:bootParameter.path])
+  {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      // Cancel the pending launch just like a cancelled IPL prompt. The emulation
+      // screen may already be up and waiting for the first frame.
+      [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
+                                                          object:nil];
+      [self presentMissingPinballData:nil];
+    });
+    return;
+  }
+
   // iCube: pre-detect the "boot to GameCube menu but no BIOS/IPL installed" dead launch.
   // A GameCube disc boot is silently re-routed through the GC IPL by BootManager::BootCore exactly
   // when (!Wii && !MAIN_SKIP_IPL && Disc); if no IPL dump is present that boot fails with a generic
@@ -2491,9 +2551,38 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
         supersededBoot = YES;
         return;
       }
+#if TARGET_OS_SIMULATOR
+      // Per-game backend selection happens inside BootCore. Use conservative shader settings
+      // across Simulator boots: framebuffer fetch and MTLBinaryArchive can abort in its Metal
+      // stack. Save only CurrentRun values so a rejected boot cannot leak overrides or change Base.
+      const auto shaderLayer = Config::GetLayer(Config::LayerType::CurrentRun);
+      const auto overrideShader = [&](const auto& setting, auto value) {
+        const auto previous = shaderLayer->Get<decltype(value)>(setting.GetLocation());
+        Config::SetCurrent(setting, value);
+        return previous;
+      };
+      const auto mode =
+          overrideShader(Config::GFX_SHADER_COMPILATION_MODE, ShaderCompilationMode::Synchronous);
+      const auto wait = overrideShader(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, false);
+      const auto cache = overrideShader(Config::GFX_SHADER_CACHE, false);
+#endif
       bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
       if (!bootAccepted)
       {
+#if TARGET_OS_SIMULATOR
+        if (Config::GetLayer(Config::LayerType::CurrentRun) == shaderLayer)
+        {
+          const auto restoreShader = [](const auto& setting, const auto& previous) {
+            if (previous)
+              Config::SetCurrent(setting, *previous);
+            else
+              Config::DeleteKey(Config::LayerType::CurrentRun, setting);
+          };
+          restoreShader(Config::GFX_SHADER_COMPILATION_MODE, mode);
+          restoreShader(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, wait);
+          restoreShader(Config::GFX_SHADER_CACHE, cache);
+        }
+#endif
         PanicAlertFmt("Failed to init core!");
       }
     });

@@ -43,6 +43,7 @@ final class HomebrewSDCard: NSObject {
     /// The program's path on the card, which it is given as its first argument.
     let programPath: String
     let image: URL
+    let dataAlias: [String]?
     let packed: Date?
     var inserted = false
   }
@@ -98,9 +99,10 @@ final class HomebrewSDCard: NSObject {
     defer { try? fm.removeItem(at: staging) }
     let inside = Self.components(of: programPath).dropFirst(Self.components(of: folder.path).count)
     let programDirectory = Array(inside.dropLast())
+    let dataAlias: [String]?
     do {
       try fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
-      try Self.stage(folder, programDirectory: programDirectory, program: inside.last, at: staging)
+      dataAlias = try Self.stage(folder, programDirectory: programDirectory, program: inside.last, at: staging)
     } catch {
       return
     }
@@ -110,7 +112,61 @@ final class HomebrewSDCard: NSObject {
     }
     lock.withLock {
       card = Card(folder: folder, programDirectory: programDirectory, programPath: "/" + inside.joined(separator: "/"),
-                  image: image, packed: Self.modified(image))
+                  image: image, dataAlias: dataAlias, packed: Self.modified(image))
+    }
+  }
+
+  // The Depot slug differs from the absolute directory compiled into the GameCube port.
+  static let pinballDirectory = "apps/SpaceCadetPinball/Data"
+
+  static func pinballData(in folder: URL, beside program: URL) -> URL? {
+    let fm = FileManager.default
+    for candidate in [folder.appendingPathComponent(pinballDirectory),
+                      program.deletingLastPathComponent().appendingPathComponent("Data"),
+                      folder.appendingPathComponent("Data")] {
+      for file in ["PINBALL.DAT", "CADET.DAT"] {
+        let url = candidate.appendingPathComponent(file)
+        if let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+           info.isRegularFile == true, (info.fileSize ?? 0) > 0, fm.isReadableFile(atPath: url.path) {
+          return candidate
+        }
+      }
+    }
+    return nil
+  }
+
+  static func isPinballProgram(_ name: String) -> Bool {
+    ["space-cadet-pinball.dol", "space-cadet-pinball.elf"].contains(name.lowercased())
+  }
+
+  @objc(missingPinballDataAtPath:)
+  static func missingPinballData(at path: String?) -> Bool {
+    guard let path, isPinballProgram(URL(fileURLWithPath: path).lastPathComponent),
+          let root = try? HomebrewPaths.root(),
+          let folder = cardFolder(forProgram: path, homebrewRoot: root),
+          folder.lastPathComponent == "space-cadet-pinball" else { return false }
+    return pinballData(in: folder, beside: URL(fileURLWithPath: path)) == nil
+  }
+
+  /// Merge into the staged tree without discarding a user's existing scores or settings.
+  private static func mergePinballData(from data: URL, into target: URL) throws {
+    let fm = FileManager.default
+    try fm.createDirectory(at: target, withIntermediateDirectories: true)
+    for item in try fm.contentsOfDirectory(at: data, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey]) {
+      let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+      let destination = target.appendingPathComponent(item.lastPathComponent)
+      if (try? destination.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true { continue }
+      if values.isDirectory == true {
+        try mergePinballData(from: item, into: destination)
+      } else if values.isRegularFile == true {
+        if fm.fileExists(atPath: destination.path) {
+          guard ["PINBALL.DAT", "CADET.DAT"].contains(item.lastPathComponent),
+                let existing = try? destination.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                existing.isRegularFile == true, existing.fileSize == 0 else { continue }
+          try fm.removeItem(at: destination)
+        }
+        try fm.copyItem(at: item, to: destination)
+      }
     }
   }
 
@@ -118,12 +174,23 @@ final class HomebrewSDCard: NSObject {
   /// at the root, once as its contents and once under its name. Nothing already at the root is
   /// replaced, and the program file itself is not repeated. On APFS the copies share their blocks
   /// with the originals; a program folder too big to pack three times is left as it is.
-  static func stage(_ folder: URL, programDirectory: [String], program: String?, at staging: URL) throws {
+  /// Returns the original relative data path when a Space Cadet alias was created.
+  @discardableResult
+  static func stage(_ folder: URL, programDirectory: [String], program: String?, at staging: URL) throws -> [String]? {
     let fm = FileManager.default
     try fm.copyItem(at: folder, to: staging)
-    guard let name = programDirectory.last else { return }
     let own = programDirectory.reduce(staging) { $0.appendingPathComponent($1, isDirectory: true) }
-    guard size(of: own) <= mirrorLimitBytes else { return }
+    if folder.lastPathComponent == "space-cadet-pinball", let program, isPinballProgram(program),
+       let data = pinballData(in: staging, beside: own.appendingPathComponent(program)) {
+      let target = staging.appendingPathComponent(pinballDirectory)
+      if data.path != target.path {
+        guard components(of: target.path).starts(with: components(of: staging.path)) else { throw CocoaError(.fileWriteNoPermission) }
+        try mergePinballData(from: data, into: target)
+        return Array(data.pathComponents.dropFirst(staging.pathComponents.count))
+      }
+      return nil
+    }
+    guard let name = programDirectory.last, size(of: own) <= mirrorLimitBytes else { return nil }
     let items = try fm.contentsOfDirectory(atPath: own.path).filter { $0 != program }
     let named = staging.appendingPathComponent(name, isDirectory: true)
     let makesNamedFolder = programDirectory.count > 1 && !fm.fileExists(atPath: named.path)
@@ -139,6 +206,7 @@ final class HomebrewSDCard: NSObject {
         try fm.copyItem(at: own.appendingPathComponent(item), to: named.appendingPathComponent(item))
       }
     }
+    return nil
   }
 
   /// A program folder larger than this is packed once only.
@@ -179,7 +247,7 @@ final class HomebrewSDCard: NSObject {
     try? fm.removeItem(at: unpacked)
     defer { try? fm.removeItem(at: unpacked) }
     guard core.unpack(used.image, unpacked) else { return }
-    Self.copyChanges(from: unpacked, into: used.folder, programDirectory: used.programDirectory)
+    Self.copyChanges(from: unpacked, into: used.folder, programDirectory: used.programDirectory, dataAlias: used.dataAlias)
   }
 
   /// A boot that never started: drop the image and leave slot B alone.
@@ -202,7 +270,7 @@ final class HomebrewSDCard: NSObject {
   /// Nothing is deleted: a file the program removed from its card stays in the folder, so a bad
   /// run cannot lose the user's files.
   @discardableResult
-  static func copyChanges(from card: URL, into folder: URL, programDirectory: [String] = []) -> [String] {
+  static func copyChanges(from card: URL, into folder: URL, programDirectory: [String] = [], dataAlias: [String]? = nil) -> [String] {
     let fm = FileManager.default
     guard let walker = fm.enumerator(at: card, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
     // Decide everything against the folder as it was packed, then copy: the card holds the
@@ -210,10 +278,22 @@ final class HomebrewSDCard: NSObject {
     var direct: [String: URL] = [:]
     var mirrored: [String: URL] = [:]
     var newFolders: [URL] = []
+    let canonical = pinballDirectory.components(separatedBy: "/")
     for case let source as URL in walker {
       let relative = Array(source.pathComponents.suffix(walker.level))
       guard relative.allSatisfy(HomebrewName.isSafe) else { continue }
+      // A staged alias must never become a higher-priority second installation.
       let destination = relative.reduce(folder) { $0.appendingPathComponent($1) }
+      if let dataAlias, relative.starts(with: canonical),
+         !fm.fileExists(atPath: destination.path) || ["PINBALL.DAT", "CADET.DAT"].contains(source.lastPathComponent) {
+        let mapped = dataAlias + relative.dropFirst(canonical.count)
+        let original = mapped.reduce(folder) { $0.appendingPathComponent($1) }
+        if (try? source.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+           !fm.contentsEqual(atPath: source.path, andPath: original.path) {
+          mirrored[mapped.joined(separator: "/")] = source
+        }
+        continue
+      }
       // Under the folder's name at the root, or straight at the root.
       let isNamedFolder = programDirectory.count > 1 && relative.first == programDirectory.last
       let underName = isNamedFolder && relative.count > 1
