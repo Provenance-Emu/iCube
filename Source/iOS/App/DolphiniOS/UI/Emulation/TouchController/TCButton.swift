@@ -5,9 +5,6 @@ import Foundation
 import UIKit
 
 class TCButton: UIButton {
-  #if os(iOS)
-  let hapticGenerator = UIImpactFeedbackGenerator(style: .medium)
-  #endif
   @IBInspectable var controllerButton: Int = 0 { // default: GC A button
     didSet {
       updateImage()
@@ -78,7 +75,7 @@ class TCButton: UIButton {
     }
 
     #if os(iOS)
-    hapticGenerator.impactOccurred()
+    TouchOverlayHaptics.play(.press)
     #endif
 
     if isAxis {
@@ -120,7 +117,7 @@ class TCButton: UIButton {
 
     if lastForce != force, force == maxForce {
       #if os(iOS)
-      hapticGenerator.impactOccurred()
+      TouchOverlayHaptics.play(.press)
       #endif
     }
 

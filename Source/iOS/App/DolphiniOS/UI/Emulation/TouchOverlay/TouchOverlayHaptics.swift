@@ -3,7 +3,7 @@
 
 #if os(iOS)
 import CoreGraphics
-import UIKit
+import SkinKitUI
 
 /// The haptics every touch control plays, one rule set for the Swift-drawn overlay, skins and the xib
 /// pads:
@@ -73,24 +73,21 @@ final class TouchOverlayStickHaptics {
   }
 }
 
-/// The generators, one per style for the app rather than one per control view struct (each parent
-/// re-render would allocate a new one).
+/// iCube decides when to play. SkinKit keeps the generators warm between taps.
 @MainActor
 enum TouchOverlayHaptics {
-  private static let press = UIImpactFeedbackGenerator(style: .medium)
-  private static let stick = UIImpactFeedbackGenerator(style: .light)
-  private static let rimIntensity: CGFloat = 0.5
+  static func warmUp() {
+    SkinHapticPlayer.warmUp([.medium, .light])
+  }
 
   static func play(_ event: TouchHapticEvent) {
     switch event {
     case .press:
-      press.impactOccurred()
+      SkinHapticPlayer.impact(.medium)
     case .stickTouchDown:
-      stick.impactOccurred()
-      // Keeps the engine awake for this drag's rim tap.
-      stick.prepare()
+      SkinHapticPlayer.impact(.light)
     case .stickRim:
-      stick.impactOccurred(intensity: rimIntensity)
+      SkinHapticPlayer.impact(.light, intensity: 0.5)
     }
   }
 }

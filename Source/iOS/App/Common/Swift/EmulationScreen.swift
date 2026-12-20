@@ -1568,6 +1568,7 @@ struct EmulationScreen: View {
         .allowsHitTesting(!isEditingLayout)
         .transition(.opacity)
         .onAppear {
+          TouchOverlayHaptics.warmUp()
           // Ensure touch input is always a valid IR source
           TCDeviceMotion.shared.setMotionEnabled(true)
           syncMotionPortToTouchscreen()

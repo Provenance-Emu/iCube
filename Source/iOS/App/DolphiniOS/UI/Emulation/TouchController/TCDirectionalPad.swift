@@ -5,9 +5,6 @@ import Foundation
 import UIKit
 
 class TCDirectionalPad: UIView {
-  #if os(iOS)
-  let hapticGenerator = UIImpactFeedbackGenerator(style: .medium)
-  #endif
 
   var dpadNoPressed: UIImage?
   var dpadOnePressed: UIImage?
@@ -73,7 +70,7 @@ class TCDirectionalPad: UIView {
     } else {
       if !isPressed {
         #if os(iOS)
-        hapticGenerator.impactOccurred()
+        TouchOverlayHaptics.play(.press)
         #endif
         isPressed = true
       }
