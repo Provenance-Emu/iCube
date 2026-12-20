@@ -1606,6 +1606,7 @@ struct EmulationScreen: View {
       // Observe the whole play area, including the on-screen controls above the render host.
       .onContinuousHover(coordinateSpace: .local) { phase in
         guard case .active(let point) = phase, isWiiSystem, macGameplayInputEnabled, !renderHostOnExternalDisplay,
+              !showTopBar || point.y > topBarHeight,
               let deviceID = PlayerSourcesLive.mouseControllerID,
               !TVEmulationBridge.isPaused(), !PauseArbiter.shared.isHeld else { return }
         for (button, value) in TouchOverlayIRGeometry.mouseWrites(at: point, in: mousePicture) {
