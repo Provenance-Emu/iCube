@@ -476,6 +476,35 @@ final class CloudSyncSafetyTests: XCTestCase {
 
   private let privateConfigPaths = ["Config/RetroAchievements.ini", "Config/DSUClient.ini", "Config/Logger.ini"]
 
+  func testTransferLedgerCountsPayloadAndCommittedBytesSeparately() {
+    let ledger = SyncTransferLedger()
+    ledger.record(.download(10), type: .saveState, reason: "restore")
+    ledger.record(.write(8, matchedScan: true), type: .saveState, reason: "restore")
+    ledger.record(.upload(3), type: .config, reason: "localOnly")
+    XCTAssertEqual(ledger.total.downloaded, 10)
+    XCTAssertEqual(ledger.total.written, 8)
+    XCTAssertEqual(ledger.total.uploaded, 3)
+    XCTAssertEqual(ledger.total.matchingWrites, 1)
+    XCTAssertTrue(ledger.summary.contains("saveState / restore"))
+  }
+
+  func testTransferSummaryUsesActualBytesAndResetsBetweenPasses() async throws {
+    let f = try fixture(.success)
+    try FileManager.default.removeItem(at: f.file)
+    var remote = f.conflict.metadata
+    remote.checksum = SyncChecksum.sha256Hex(Data("remote".utf8))
+    await f.provider.setSnapshot(RemoteSyncSnapshot(files: [remote]))
+    await f.coordinator.syncNow()
+    await f.coordinator.waitForCurrentSyncCompletion()
+    let summary = try XCTUnwrap(f.coordinator.recentEvents.first { $0.message.hasPrefix("Transfers (") })
+    XCTAssertTrue(summary.message.contains("down 6 B, wrote 6 B"))
+    XCTAssertFalse(summary.message.contains("TEST01"))
+    await f.coordinator.syncNow()
+    await f.coordinator.waitForCurrentSyncCompletion()
+    let second = try XCTUnwrap(f.coordinator.recentEvents.first { $0.message.hasPrefix("Transfers (") })
+    XCTAssertTrue(second.message.contains("down 0 B, wrote 0 B"))
+  }
+
   func testPrivateConfigsNeverUploadButOrdinaryConfigsStillSync() async throws {
     for path in privateConfigPaths + ["Config/Dolphin.ini", "Config/GFX.ini"] {
       let f = try fixture(.success, path: path)
