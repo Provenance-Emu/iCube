@@ -521,14 +521,13 @@ internal struct PauseMenuView: View {
         }
       }
     }
-    #if os(tvOS)
     #if targetEnvironment(macCatalyst)
     .onReceive(NotificationCenter.default.publisher(for: MacGameMenu.commandNotification)) { note in
       if MacGameMenu.command(in: note) == .settings, !isPauseMenuChildPresented {
         showSettings = true
       }
     }
-    #endif
+    #elseif os(tvOS)
     .onReceive(NotificationCenter.default.publisher(for: .DOLConfigChanged)) { _ in
       refreshLiveSettings()
     }

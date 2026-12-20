@@ -76,6 +76,12 @@ struct BootDecision: Equatable {
 /// layer: Dolphin polls per frame through per-system INI profiles shared with
 /// every other backend. The arbitration lives above it, in app code.
 final class AssignmentEngine {
+  private let usesDesktopInput: Bool
+
+  init(usesDesktopInput: Bool = ProcessInfo.processInfo.isMacCatalystApp) {
+    self.usesDesktopInput = usesDesktopInput
+  }
+
   static let firstGCPortOneBased = 1
 
   /// Wii Remote 1 belongs to the on-screen controls only while they are actually using it
@@ -87,7 +93,7 @@ final class AssignmentEngine {
   }
 
   func decide(from state: ControllerStateStore.State, pinned: Set<PinnedSlot> = []) -> AssignmentDecision {
-    let connectedQualifiers = Self.playable(state)
+    let connectedQualifiers = playable(state)
     let connected = Set(connectedQualifiers)
     let physical = connectedQualifiers.filter { !Self.isVirtual($0) }
     var out: [ControllerAssignment] = []
@@ -235,7 +241,7 @@ final class AssignmentEngine {
   /// Remotes 2-4 are switched off unless a connected pad holds them or the user pinned them.
   /// Without a Touchscreen (tvOS) only GameCube port 1 is written, as before.
   func decideBoot(from state: ControllerStateStore.State, pinned: Set<PinnedSlot> = []) -> BootDecision {
-    let connected = Set(Self.playable(state))
+    let connected = Set(playable(state))
     func heldByConnectedPad(_ slot: ControllerStateStore.PortAssignment) -> Bool {
       Self.isPhysical(slot.defaultDeviceQualifier) && connected.contains(slot.defaultDeviceQualifier)
     }
@@ -285,14 +291,12 @@ final class AssignmentEngine {
 
   /// `state.connectedQualifiers` without the menu remotes. `ControllerStateStore.snapshot()` already
   /// leaves them out; the engine does not rely on that.
-  private static func playable(_ state: ControllerStateStore.State) -> [String] {
+  private func playable(_ state: ControllerStateStore.State) -> [String] {
     let remotes = Set(state.menuRemoteQualifiers)
     return state.connectedQualifiers.filter { qualifier in
-      #if targetEnvironment(macCatalyst)
       // The Mac keyboard drives the local virtual pad. Giving it a physical pad
       // profile binds nonexistent "Button A" inputs and displaces that pad.
-      if qualifier.hasPrefix("MFi/"), qualifier.hasSuffix("/Keyboard") { return false }
-      #endif
+      if usesDesktopInput, qualifier.hasPrefix("MFi/"), qualifier.hasSuffix("/Keyboard") { return false }
       return !remotes.contains(qualifier)
     }
   }
