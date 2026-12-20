@@ -822,6 +822,40 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   }
 }
 
+- (void)presentMissingPinballData:(NSNotification*)notification
+{
+  NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
+  [center removeObserver:self name:UISceneDidActivateNotification object:nil];
+  UIWindowScene* scene = [MainSceneCoordinator shared].mainScene;
+  if (!scene || scene.activationState != UISceneActivationStateForegroundActive)
+  {
+    // A scene can disconnect during cancellation. Wait for the main scene to return.
+    [center addObserver:self
+               selector:@selector(presentMissingPinballData:)
+                   name:UISceneDidActivateNotification
+                 object:nil];
+    return;
+  }
+  UIWindow* window = [[UIWindow alloc] initWithWindowScene:scene];
+  window.frame = scene.coordinateSpace.bounds;
+  window.rootViewController = [[UIViewController alloc] init];
+  window.windowLevel = UIWindowLevelAlert;
+  UIAlertController* alert = [UIAlertController
+      alertControllerWithTitle:DOLCoreLocalizedString(@"Space Cadet needs game data")
+                       message:DOLCoreLocalizedString(
+                                   @"Copy the Data folder from your game into "
+                                   @"Software/Homebrew/space-cadet-pinball/. It must include "
+                                   @"PINBALL.DAT or CADET.DAT. Then launch again.")
+                preferredStyle:UIAlertControllerStyleAlert];
+  [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
+                                            style:UIAlertActionStyleDefault
+                                          handler:^(UIAlertAction* action) {
+                                            window.hidden = YES;
+                                          }]];
+  [window makeKeyAndVisible];
+  [window.rootViewController presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)runEmulationWithBootParameter:(EmulationBootParameter*)bootParameter
 {
   if ([DOLHomebrewSDCard missingPinballDataAtPath:bootParameter.path])
@@ -831,27 +865,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
       // screen may already be up and waiting for the first frame.
       [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
                                                           object:nil];
-      UIWindowScene* scene = [MainSceneCoordinator shared].mainScene;
-      if (!scene)
-        return;
-      UIWindow* window = [[UIWindow alloc] initWithWindowScene:scene];
-      window.frame = scene.coordinateSpace.bounds;
-      window.rootViewController = [[UIViewController alloc] init];
-      window.windowLevel = UIWindowLevelAlert;
-      UIAlertController* alert = [UIAlertController
-          alertControllerWithTitle:DOLCoreLocalizedString(@"Space Cadet needs game data")
-                           message:DOLCoreLocalizedString(
-                                       @"Copy the Data folder from your game into "
-                                       @"Software/Homebrew/space-cadet-pinball/. It must include "
-                                       @"PINBALL.DAT or CADET.DAT. Then launch again.")
-                    preferredStyle:UIAlertControllerStyleAlert];
-      [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
-                                                style:UIAlertActionStyleDefault
-                                              handler:^(UIAlertAction* action) {
-                                                window.hidden = YES;
-                                              }]];
-      [window makeKeyAndVisible];
-      [window.rootViewController presentViewController:alert animated:YES completion:nil];
+      [self presentMissingPinballData:nil];
     });
     return;
   }

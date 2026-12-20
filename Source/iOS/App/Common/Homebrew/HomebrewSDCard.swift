@@ -133,9 +133,13 @@ final class HomebrewSDCard: NSObject {
     return nil
   }
 
+  static func isPinballProgram(_ name: String) -> Bool {
+    ["space-cadet-pinball.dol", "space-cadet-pinball.elf"].contains(name.lowercased())
+  }
+
   @objc(missingPinballDataAtPath:)
   static func missingPinballData(at path: String?) -> Bool {
-    guard let path, path.hasSuffix("/space-cadet-pinball.dol"),
+    guard let path, isPinballProgram(URL(fileURLWithPath: path).lastPathComponent),
           let root = try? HomebrewPaths.root(),
           let folder = cardFolder(forProgram: path, homebrewRoot: root),
           folder.lastPathComponent == "space-cadet-pinball" else { return false }
@@ -149,10 +153,9 @@ final class HomebrewSDCard: NSObject {
   static func stage(_ folder: URL, programDirectory: [String], program: String?, at staging: URL) throws {
     let fm = FileManager.default
     try fm.copyItem(at: folder, to: staging)
-    guard let name = programDirectory.last else { return }
     let own = programDirectory.reduce(staging) { $0.appendingPathComponent($1, isDirectory: true) }
-    if folder.lastPathComponent == "space-cadet-pinball", program == "space-cadet-pinball.dol",
-       let data = pinballData(in: staging, beside: own.appendingPathComponent("space-cadet-pinball.dol")) {
+    if folder.lastPathComponent == "space-cadet-pinball", let program, isPinballProgram(program),
+       let data = pinballData(in: staging, beside: own.appendingPathComponent(program)) {
       let target = staging.appendingPathComponent(pinballDirectory)
       if data.path != target.path {
         try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -161,7 +164,7 @@ final class HomebrewSDCard: NSObject {
       }
       return
     }
-    guard size(of: own) <= mirrorLimitBytes else { return }
+    guard let name = programDirectory.last, size(of: own) <= mirrorLimitBytes else { return }
     let items = try fm.contentsOfDirectory(atPath: own.path).filter { $0 != program }
     let named = staging.appendingPathComponent(name, isDirectory: true)
     let makesNamedFolder = programDirectory.count > 1 && !fm.fileExists(atPath: named.path)

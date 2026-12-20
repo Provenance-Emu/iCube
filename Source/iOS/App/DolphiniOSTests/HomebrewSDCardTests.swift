@@ -28,6 +28,18 @@ final class HomebrewSDCardTests: XCTestCase {
     packSucceeds = true
   }
 
+  func testSpaceCadetELFLayout() throws {
+    let folder = root.appendingPathComponent("space-cadet-pinball")
+    let data = folder.appendingPathComponent("Data")
+    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+    try Data([4]).write(to: data.appendingPathComponent("CADET.DAT"))
+    let staging = scratch.root.appendingPathComponent("staging")
+    XCTAssertTrue(HomebrewSDCard.isPinballProgram("space-cadet-pinball.ELF"))
+    XCTAssertFalse(HomebrewSDCard.isPinballProgram("other.elf"))
+    try HomebrewSDCard.stage(folder, programDirectory: [], program: "space-cadet-pinball.elf", at: staging)
+    XCTAssertEqual(try Data(contentsOf: staging.appendingPathComponent("apps/SpaceCadetPinball/Data/CADET.DAT")), Data([4]))
+  }
+
   func testSpaceCadetSDLayout() throws {
     let folder = root.appendingPathComponent("space-cadet-pinball")
     let program = folder.appendingPathComponent("apps/space-cadet-pinball/space-cadet-pinball.dol")
