@@ -650,7 +650,10 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in {1..45}; do
-            if curl -fsSL --max-time 10 https://icube-emu.com/api/altstore |
+            # The public website can reject hosted runner requests. The feeds
+            # branch advances only after Pages deploys the verified export.
+            if gh api 'repos/Provenance-Emu/icube-emu.github.io/contents/altstore.json?ref=feeds' \
+              -H 'Accept: application/vnd.github.raw+json' |
               jq -e --arg build "$GITHUB_RUN_NUMBER" '
                 any(.apps[] | select(.name == "iCube") | .versions[];
                     .buildVersion == $build and (.downloadURL | endswith("/alpha/Non-Jailbroken-" + $build + ".ipa")))' >/dev/null; then
