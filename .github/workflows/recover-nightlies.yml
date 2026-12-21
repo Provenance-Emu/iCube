@@ -1,0 +1,34 @@
+name: Recover tagged nightly IPAs
+on:
+  workflow_dispatch:
+    inputs:
+      first:
+        description: First build number
+        required: true
+        type: number
+      last:
+        description: Last build number
+        required: true
+        type: number
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: recover-nightlies
+
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore missing snapshots from original develop builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRST: ${{ inputs.first }}
+          LAST: ${{ inputs.last }}
+        run: python3 Tools/recover-nightlies.py
