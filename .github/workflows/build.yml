@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
 
-# The `alpha` release is a rolling tag -- one prerelease, always the current tip
+# The `alpha` release is a rolling tag -- always the current tip
 # -- and every successful run moves it and clobbers its assets. Without a
 # concurrency group, two overlapping pushes both reach `gh release upload
 # --clobber` and the LAST one to finish wins, which is not necessarily the newer
@@ -495,7 +495,7 @@ jobs:
               "${FILES[@]}"
           fi
 
-      # Retain distinct URLs for cached store feeds while updating one prerelease.
+      # Retain distinct URLs for cached store feeds on the rolling prerelease.
       - name: Publish build-specific feed asset
         run: |
           set -euo pipefail
@@ -509,6 +509,26 @@ jobs:
             fi
             cp products/Non-Jailbroken.ipa "$RUNNER_TEMP/$asset"
             gh release upload "$TAG" --repo "$REPO" "$RUNNER_TEMP/$asset"
+          fi
+
+      # Editing alpha preserves its original published_at. Give each build a
+      # dated GitHub release as well, without invalidating cached feed URLs.
+      - name: Publish numbered nightly prerelease
+        run: |
+          set -euo pipefail
+          snapshot="alpha-$GITHUB_RUN_NUMBER"
+          ipa=products/Non-Jailbroken.ipa
+          if git show-ref --verify --quiet "refs/tags/$snapshot"; then
+            test "$(git rev-parse "refs/tags/$snapshot^{commit}")" = "$GITHUB_SHA"
+          fi
+          if gh release view "$snapshot" --repo "$REPO" >/dev/null 2>&1; then
+            gh release download "$snapshot" --repo "$REPO" --pattern Non-Jailbroken.ipa --output "$RUNNER_TEMP/snapshot.ipa"
+            cmp "$ipa" "$RUNNER_TEMP/snapshot.ipa"
+          else
+            gh release create "$snapshot" --repo "$REPO" --target "$GITHUB_SHA" \
+              --prerelease --latest=false --title "iCube Nightly #$GITHUB_RUN_NUMBER" \
+              --notes "Unsigned iOS nightly (\`${GITHUB_SHA:0:7}\`). [Latest nightly and store sources](https://icube-emu.com/downloads/)." \
+              "$ipa"
           fi
 
       - name: Retain the 30 most recent feed builds
@@ -558,7 +578,7 @@ jobs:
             sed -n '/^### Commits since last alpha$/,/^### Artifacts$/{ /^### Artifacts$/!p; }' "$RUNNER_TEMP/alpha_body.md"
             echo "### What these are"
             echo
-            echo "Every successful push to the **default branch** or \`develop\` rebuilds unsigned IPAs/debs and replaces the single [\`alpha\`](${GITHUB_SERVER_URL}/${REPO}/releases/tag/alpha) prerelease. There is only ever one alpha — the current tip."
+            echo "Every successful push to the **default branch** or \`develop\` rebuilds unsigned IPAs/debs and updates the rolling [\`alpha\`](${GITHUB_SERVER_URL}/${REPO}/releases/tag/alpha) prerelease. Numbered snapshots use \`alpha-<build>\` tags. [Nightly archive and store sources](https://icube-emu.com/downloads/)."
             echo
             echo "| | Stable | Alpha |"
             echo "|---|---|---|"

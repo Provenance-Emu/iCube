@@ -1,8 +1,18 @@
-# DolphiniOS
+# iCube
 
-DolphiniOS is a port of the Dolphin Emulator to iOS and iPadOS. For installation instructions and downloads, check [our website](https://dolphinios.oatmealdome.me).
+iCube brings Dolphin to iPhone, iPad and Apple TV for GameCube and Wii emulation.
 
-This is the repository for the new DolphiniOS codebase.
+## Nightly builds for iPhone and iPad
+
+**[Download the latest IPA](https://github.com/Provenance-Emu/iCube/releases/download/alpha/Non-Jailbroken.ipa)** · [All nightly packages](https://github.com/Provenance-Emu/iCube/releases/tag/alpha) · [Previous builds](https://icube-emu.com/downloads/#ios-builds)
+
+For automatic updates, add the [AltStore source](https://icube-emu.com/api/altstore)
+or [SideStore source](https://icube-emu.com/api/sidestore).
+See [installation instructions](https://icube-emu.com/downloads/#instructions) for help.
+
+Nightlies are unsigned prereleases built from `develop`. The `alpha` tag always
+points to the current nightly. [Numbered snapshots](https://github.com/Provenance-Emu/iCube/releases?q=alpha-)
+use `alpha-<build>` tags. The store feeds cover the latest 30 retained iOS builds.
 
 ## Self-hosted game libraries
 
