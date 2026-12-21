@@ -37,6 +37,10 @@ typedef NS_ENUM(NSInteger, ICMacFirstCloseResult) {
 /// False when AppKit's status bar could not be reached; the app then behaves as it does without
 /// one.
 + (BOOL)installStatusItemWithSymbolName:(NSString*)symbolName toolTip:(NSString*)toolTip;
+
+/// Replace the installed image, keeping the current one if decoding fails.
++ (void)updateStatusIcon:(NSData*)data
+           templateImage:(BOOL)templateImage NS_SWIFT_NAME(updateStatusIcon(_:templateImage:));
 + (void)setStatusMenuEntries:(NSArray<ICMacMenuEntry*>*)entries;
 /// YES uses the regular activation policy (Dock and Command-Tab), NO the accessory policy (menu
 /// bar only).

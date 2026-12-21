@@ -309,11 +309,35 @@ final class MacDesktopController {
     refresh()
   }
 
+  private func iconRows() -> [ICMacMenuEntry] {
+    // The identifier is what is stored and what names the image; the title is only shown.
+    let styles: [(id: String, title: String)] = [
+      ("Original", L("Icon Style · Original")),
+      ("Filled", L("Icon Style · Filled")),
+      ("Outline", L("Icon Style · Outline")),
+      ("Color", L("Icon Style · Color")),
+    ]
+    let key = "mac.menuIconStyle"
+    let stored = UserDefaults.standard.string(forKey: key)
+    let selected = styles.first { $0.id == stored }?.id ?? "Original"
+    if let icon = UIImage(named: "MenuiCube" + selected)?.pngData() {
+      ICMacAppKitBridge.updateStatusIcon(icon, templateImage: selected != "Color")
+    }
+    return styles.map { style in
+      ICMacMenuEntry(title: style.title, checked: style.id == selected) { [weak self] in
+        MainActor.assumeIsolated {
+          UserDefaults.standard.set(style.id, forKey: key)
+          self?.refresh()
+        }
+      }
+    }
+  }
+
   private func refresh() {
     updateBackgroundActivity()
     guard hasMenuBarItem else { return }
     let rows = DesktopPresence.menu(sharingLibrary: sharingLibrary, settings: settings)
-    ICMacAppKitBridge.setStatusMenuEntries(rows.map { row in
+    var entries: [ICMacMenuEntry] = rows.map { row in
       switch row {
       case .separator:
         return ICMacMenuEntry.separator()
@@ -324,7 +348,9 @@ final class MacDesktopController {
         guard enabled else { return ICMacMenuEntry(title: title, checked: checked, handler: nil) }
         return ICMacMenuEntry(title: title, checked: checked) { [weak self] in self?.perform(action) }
       }
-    })
+    }
+    entries.insert(contentsOf: [.separator()] + iconRows(), at: min(1, entries.count))
+    ICMacAppKitBridge.setStatusMenuEntries(entries)
   }
 
   private func perform(_ action: DesktopPresence.MenuAction) {
