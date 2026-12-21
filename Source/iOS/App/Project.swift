@@ -441,6 +441,7 @@ let iCube = Target.target(
         // The TV drawn around the game picture and the pause menu's TV switcher (SkinKit docs/bezels.md).
         .package(product: "SkinKitBezels"),
         .package(product: "SkinKitBezelsUI"),
+        .package(product: "SkinKitWidgets"),
         // PLzmaSDK, through a local package: see Source/iOS/PLzmaShim/Package.swift.
         .package(product: "PLzmaShim"),
         // RAR and RAR5 extraction: the RAR-reading subset of libarchive, see Source/iOS/RarArchive/Package.swift.
@@ -678,6 +679,7 @@ let iCubeTests = Target.target(
         // GameplayBezelTests builds `GameplayBezelPlacement.Inputs` and `BezelNavigationCommand` values.
         .package(product: "SkinKitBezels"),
         .package(product: "SkinKitBezelsUI"),
+        .package(product: "SkinKitWidgets"),
     ],
     settings: .settings(
         base: [

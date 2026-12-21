@@ -17,17 +17,30 @@ final class ConfigInterfaceModelBuilderTests: XCTestCase {
     let recordingIDs = ["recording-watermark", "recording-camera"]
     let skinStoreIDs = ["show-mature-skins"]
     let headers = ["Game List", "Library UI", "General", "Recording", "Skin Store"]
-    let counts = [2, 3, 3, recordingIDs.count, skinStoreIDs.count]
+    let counts = [2, 3, 4, recordingIDs.count, skinStoreIDs.count]
     #else
     let recordingIDs = ["recording-watermark"]
     let skinStoreIDs: [String] = []
     let headers = ["Game List", "Library UI", "General", "Recording"]
-    let counts = [2, 3, 3, recordingIDs.count]
+    let counts = [2, 3, 4, recordingIDs.count]
     #endif
     XCTAssertEqual(model().allItems.map(\.id),
-                   ["names-db", "covers", "background-style", "show-subtitles", "show-patched-separately", "confirm-on-stop", "panic-handlers", "osd-messages"] + recordingIDs + skinStoreIDs)
+                   ["names-db", "covers", "background-style", "show-subtitles", "show-patched-separately", "pause-style", "confirm-on-stop", "panic-handlers", "osd-messages"] + recordingIDs + skinStoreIDs)
     XCTAssertEqual(model().sections.map(\.header), headers)
     XCTAssertEqual(model().sections.map(\.items.count), counts)
+  }
+
+  func test_pauseStyleDefaultsToNativeAndOffersEveryTheme() {
+    guard case .cycle(let options, let selection)? = model().item(id: "pause-style")?.role else { return XCTFail("cycle") }
+    XCTAssertEqual(selection.wrappedValue, AnyHashable(PauseTileStyle.classic))
+    XCTAssertNil(PauseTileStyle.classic.theme)
+    XCTAssertEqual(options.map { $0.1 }, PauseTileStyle.allCases.map { AnyHashable($0) })
+    for style in PauseTileStyle.allCases.dropFirst() {
+      XCTAssertNotNil(style.theme)
+      changes = []
+      selection.wrappedValue = AnyHashable(style)
+      XCTAssertEqual(changes, [.pauseStyle(style)])
+    }
   }
 
   func test_everyRow_hasADescription() {

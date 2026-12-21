@@ -1,6 +1,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// The pause tile. tvOS keeps iFly's `TileFace`: a glyph over an uppercase title with the value in a corner chip.
@@ -28,12 +29,61 @@ struct PauseCardFace: View {
     return value
   }
 
+  @AppStorage(PauseTileStyle.key) private var tileStyle = PauseTileStyle.classic
+
   var body: some View {
+    if let theme = tileStyle.theme {
+      themedFace
+        .environment(\.skinKitWidgetTheme, theme)
+        .contentShape(Rectangle())
+        .opacity(item.isEnabled ? 1 : Metrics.disabledOpacity)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(value ?? "")
+    } else {
+      #if os(tvOS)
+      tvBody
+      #else
+      touchBody
+      #endif
+    }
+  }
+
+  // Only the face changes. The enclosing card still owns focus, activation and long presses.
+  private var themedFace: some View {
     #if os(tvOS)
-    tvBody
+    let height = Metrics.height(prominent: prominent)
+    let minimumScale = Metrics.titleMinimumScale
+    let font = Metrics.titleFont
+    let iconFont = Metrics.glyphFont(prominent: prominent)
     #else
-    touchBody
+    let height = isLead ? size.leadHeight : size.cellHeight
+    let font = ICubeDesign.displayFont(size: size.title, relativeTo: .footnote)
+    let minimumScale = Touch.titleMinimumScale
+    let iconFont = size.glyphFont
     #endif
+    let layout = isLead || compact ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 3))
+    return layout {
+      if let icon = item.icon {
+        Image(systemName: icon)
+          .font(iconFont)
+          .foregroundColor(item.role.isDestructive ? ICubeDesign.color(.destructive) : nil)
+          .accessibilityHidden(true)
+      }
+      VStack(spacing: 2) {
+        Text(item.title).font(font).lineLimit(2)
+        if let value {
+          Text(value).icubeText(.tag).lineLimit(1)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .skinKitSurface(.badge)
+        }
+      }
+      .minimumScaleFactor(minimumScale)
+      .multilineTextAlignment(.center)
+    }
+    .padding(.horizontal, 4)
+    .frame(maxWidth: .infinity, minHeight: height)
+    .skinKitSurface(item.role.isDestructive ? .destructiveButton : (isLead ? .primaryButton : .actionTile),
+                    states: focused ? [.focused] : [])
   }
 
   #if os(tvOS)
