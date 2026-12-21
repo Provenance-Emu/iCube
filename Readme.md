@@ -12,7 +12,7 @@ See [installation instructions](https://icube-emu.com/downloads/#instructions) f
 
 Nightlies are unsigned prereleases built from `develop`. The `alpha` tag always
 points to the current nightly. [Numbered snapshots](https://github.com/Provenance-Emu/iCube/releases?q=alpha-)
-use `alpha-<build>` tags. The store feeds cover the latest 30 retained iOS builds.
+use `alpha-<build>` tags. The store feeds cover up to 100 recent verified iOS builds.
 
 ## Self-hosted game libraries
 
