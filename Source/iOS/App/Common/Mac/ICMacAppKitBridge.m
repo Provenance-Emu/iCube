@@ -13,7 +13,7 @@
 @protocol ICNSImage <NSObject>
 + (nullable id<ICNSImage>)imageWithSystemSymbolName:(NSString*)name
                            accessibilityDescription:(nullable NSString*)description;
-- (nullable instancetype)initWithData:(NSData *)data;
+- (nullable instancetype)initWithData:(NSData*)data;
 - (CGSize)size;
 - (void)setSize:(CGSize)size;
 - (void)setTemplate:(BOOL)isTemplate;
@@ -196,17 +196,20 @@ static const NSInteger ICAlertFirstButtonReturn = 1000;
   return YES;
 }
 
-+ (void)updateStatusIcon:(NSData *)data templateImage:(BOOL)templateImage {
-    id<ICNSStatusBarButton> button = [[self shared].statusItem button];
-    if (!button) return;
-    Class imageClass = NSClassFromString(@"NSImage");
-    id<ICNSImage> image = [(id<ICNSImage>)[imageClass alloc] initWithData:data];
-    CGSize size = [image size];
-    if (!image || size.height <= 0 || size.width <= 0) return;
-    [image setSize:CGSizeMake(18 * size.width / size.height, 18)];
-    [image setTemplate:templateImage];
-    [button setTitle:@""];
-    [button setImage:image];
++ (void)updateStatusIcon:(NSData*)data templateImage:(BOOL)templateImage
+{
+  id<ICNSStatusBarButton> button = [[self shared].statusItem button];
+  if (!button)
+    return;
+  Class imageClass = NSClassFromString(@"NSImage");
+  id<ICNSImage> image = [(id<ICNSImage>)[imageClass alloc] initWithData:data];
+  CGSize size = [image size];
+  if (!image || size.height <= 0 || size.width <= 0)
+    return;
+  [image setSize:CGSizeMake(18 * size.width / size.height, 18)];
+  [image setTemplate:templateImage];
+  [button setTitle:@""];
+  [button setImage:image];
 }
 
 + (void)setStatusMenuEntries:(NSArray<ICMacMenuEntry*>*)entries
