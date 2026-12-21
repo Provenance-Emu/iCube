@@ -72,7 +72,7 @@ struct PauseCardFace: View {
       VStack(spacing: 2) {
         Text(item.title).font(font).lineLimit(2)
         if let value {
-          Text(value).font(.caption).lineLimit(1)
+          Text(value).icubeText(.tag).lineLimit(1)
             .padding(.horizontal, 5).padding(.vertical, 1)
             .skinKitSurface(.badge)
         }
