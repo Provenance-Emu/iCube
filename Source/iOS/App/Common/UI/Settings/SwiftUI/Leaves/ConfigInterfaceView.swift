@@ -16,7 +16,7 @@ struct ConfigInterfaceView: View {
     var s = ConfigInterfaceState()
     s.useNamesDB = DOLConfigBridge.mainUseBuiltInTitleDatabase()
     s.useCovers = DOLConfigBridge.mainUseGameCovers()
-    s.pauseStyle = defaults.string(forKey: PauseTileStyle.key).flatMap(PauseTileStyle.init(rawValue:)) ?? .classic
+    s.pauseStyle = PauseTileStyle.from(stored: defaults.string(forKey: PauseTileStyle.key))
     s.backgroundStyle = LibraryBackgroundStyle.from(stored: defaults.string(forKey: ConfigInterfaceDefaultsKey.backgroundStyle))
     s.showSubtitles = ConfigInterfaceState.storedShowSubtitles(defaults.object(forKey: ConfigInterfaceDefaultsKey.showSubtitles) as? Bool)
     s.showPatchedSeparately = ConfigInterfaceState.storedShowPatchedSeparately(defaults.object(forKey: ConfigInterfaceDefaultsKey.showPatchedSeparately) as? Bool)

@@ -9,6 +9,9 @@ enum PauseTileStyle: String, CaseIterable {
 
   static let key = "pauseTileStyle"
 
+  /// The style a stored preference names. A missing or unknown value is Classic, as `@AppStorage` reads it.
+  static func from(stored: String?) -> PauseTileStyle { stored.flatMap(PauseTileStyle.init(rawValue:)) ?? .classic }
+
   var title: String {
     switch self {
     case .classic: L("Classic")
