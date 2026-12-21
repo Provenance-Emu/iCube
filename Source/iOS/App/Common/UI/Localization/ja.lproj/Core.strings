@@ -5065,6 +5065,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Stretch Latency" = "Stretch Latency";
 "Stretches audio to follow the emulation speed instead of letting it crackle or drop out when the game runs slower than full speed." = "Stretches audio to follow the emulation speed instead of letting it crackle or drop out when the game runs slower than full speed.";
 "Background Style" = "Background Style";
+"Pause Style" = "ポーズメニューのスタイル";
+"Changes pause tiles only. Classic keeps the original iCube controls." = "ポーズメニューのタイルの外観だけを変更します。Classic では従来の iCube のデザインを使用します。";
 "Show Game ID Subtitles" = "Show Game ID Subtitles";
 "If unsure, select 100%." = "If unsure, select 100%.";
 "300% (3x) is recommended for most games." = "300% (3x) is recommended for most games.";
