@@ -5926,6 +5926,10 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Open Recent" = "Open Recent";
 "Report an Issue…" = "Report an Issue…";
 "When the Last Window Closes" = "When the Last Window Closes";
+"Icon Style · Original" = "アイコンのスタイル · オリジナル";
+"Icon Style · Filled" = "アイコンのスタイル · 塗りつぶし";
+"Icon Style · Outline" = "アイコンのスタイル · アウトライン";
+"Icon Style · Color" = "アイコンのスタイル · カラー";
 "The connection to the server was lost. Try again to continue the download." = "The connection to the server was lost. Try again to continue the download.";
 "The download did not finish. Try again." = "The download did not finish. Try again.";
 "The server could not send this game." = "The server could not send this game.";

@@ -310,17 +310,23 @@ final class MacDesktopController {
   }
 
   private func iconRows() -> [ICMacMenuEntry] {
-    let styles = ["Original", "Filled", "Outline", "Color"]
+    // The identifier is what is stored and what names the image; the title is only shown.
+    let styles: [(id: String, title: String)] = [
+      ("Original", L("Icon Style · Original")),
+      ("Filled", L("Icon Style · Filled")),
+      ("Outline", L("Icon Style · Outline")),
+      ("Color", L("Icon Style · Color")),
+    ]
     let key = "mac.menuIconStyle"
     let stored = UserDefaults.standard.string(forKey: key)
-    let selected = styles.first { $0 == stored } ?? "Original"
+    let selected = styles.first { $0.id == stored }?.id ?? "Original"
     if let icon = UIImage(named: "MenuiCube" + selected)?.pngData() {
       ICMacAppKitBridge.updateStatusIcon(icon, templateImage: selected != "Color")
     }
     return styles.map { style in
-      ICMacMenuEntry(title: "Icon Style · \(style)", checked: style == selected) { [weak self] in
+      ICMacMenuEntry(title: style.title, checked: style.id == selected) { [weak self] in
         MainActor.assumeIsolated {
-          UserDefaults.standard.set(style, forKey: key)
+          UserDefaults.standard.set(style.id, forKey: key)
           self?.refresh()
         }
       }
