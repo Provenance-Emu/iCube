@@ -25,6 +25,7 @@ enum SkinStoreVisibilityDefaultsKey {
 struct ConfigInterfaceState: Equatable {
   var useNamesDB = false
   var useCovers = false
+  var pauseStyle = PauseTileStyle.classic
   var backgroundStyle = LibraryBackgroundStyle.gradient
   var showSubtitles = true
   var showPatchedSeparately = true
@@ -49,6 +50,7 @@ struct ConfigInterfaceState: Equatable {
 enum ConfigInterfaceChange: Equatable {
   case useNamesDB(Bool)
   case useCovers(Bool)
+  case pauseStyle(PauseTileStyle)
   case backgroundStyle(LibraryBackgroundStyle)
   case showSubtitles(Bool)
   case showPatchedSeparately(Bool)
