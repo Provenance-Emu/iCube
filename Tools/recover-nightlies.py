@@ -16,8 +16,10 @@ def api(path):
 
 
 def download(url, target, digest):
+    # Actions ZIP redirects require JSON negotiation. Release assets require binary.
+    headers = [] if url.endswith("/zip") else ["-H", "Accept: application/octet-stream"]
     with target.open("wb") as stream:
-        subprocess.run(["gh", "api", "-H", "Accept: application/octet-stream", url],
+        subprocess.run(["gh", "api", *headers, url],
                        stdout=stream, check=True)
     with target.open("rb") as stream:
         if "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest() != digest:
