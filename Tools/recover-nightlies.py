@@ -31,9 +31,7 @@ def recover(run, rolling, tmp):
     sha = run["head_sha"]
     tag = f"alpha-{number}"
     asset = rolling.get(f"Non-Jailbroken-{number}.ipa")
-    # A newer push can cancel a run after the rolling asset was published.
-    if not asset and run["conclusion"] != "success":
-        return
+    # A tagged build can retain valid products even if publication was cancelled.
     ipa = tmp / "Non-Jailbroken.ipa"
     if asset:
         download(asset["url"], ipa, asset["digest"])
@@ -74,16 +72,23 @@ def main():
     existing = set(subprocess.check_output(
         ["gh", "api", "--paginate", f"repos/{REPO}/releases?per_page=100",
          "--jq", ".[].tag_name"], text=True).splitlines())
+    tags = set(subprocess.check_output(
+        ["gh", "api", "--paginate", f"repos/{REPO}/git/matching-refs/tags/alpha-",
+         "--jq", ".[].ref"], text=True).splitlines())
     runs = []
     page = 1
     while True:
-        batch = api(f"actions/workflows/build.yml/runs?branch=develop&event=push&per_page=100&page={page}")["workflow_runs"]
+        batch = api(f"actions/workflows/build.yml/runs?branch=develop&per_page=100&page={page}")["workflow_runs"]
         runs.extend(r for r in batch if first <= r["run_number"] <= last)
         if len(batch) < 100 or batch[-1]["run_number"] <= first:
             break
         page += 1
     for run in sorted(runs, key=lambda r: r["run_number"]):
-        if f"alpha-{run['run_number']}" in existing:
+        tag = f"alpha-{run['run_number']}"
+        if run["event"] not in ("push", "workflow_dispatch") or tag in existing:
+            continue
+        if f"refs/tags/{tag}" not in tags:
+            print(f"Skipping untagged build {tag}")
             continue
         with tempfile.TemporaryDirectory() as directory:
             recover(run, rolling, Path(directory))
