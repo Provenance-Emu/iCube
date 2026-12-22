@@ -25,6 +25,9 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 @property(nonatomic, readonly) NSInteger playTimeSeconds;
 @property(nonatomic, readonly, copy) NSDate* savedAt;
 @property(nonatomic, readonly) uint64_t sessionIdentifier;
+/// Disc revision and mod (`ModdedBoot.currentModIdentity`) the state was taken from.
+@property(nonatomic, readonly) NSInteger discRevision;
+@property(nonatomic, readonly, copy, nullable) NSString* modIdentity;
 @end
 
 @interface TVEmulationBridge : NSObject
@@ -133,6 +136,7 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 // stateFilePathForSlot mirrors Core/State.cpp MakeStateFilename ("{dir}{GameID}.s{NN}");
 // returns nil when no game is running.
 + (NSString*)currentGameID;
++ (NSInteger)currentDiscRevision;
 + (nullable NSString*)stateFilePathForSlot:(NSInteger)slot;
 
 // Running title's cumulative play time (TimePlayed.ini via Core/TimePlayed.h),

@@ -85,18 +85,24 @@ enum QuickSaveActions {
     var compatible: (URL) -> Bool
     var request: (URL, QuickSaveSurfaceSession) -> Bool
     var requestCompletion: ((URL, QuickSaveSurfaceSession) async -> Bool)? = nil
+    /// Why the state does not fit the running game, or nil, and the player's answer to loading it anyway.
+    var mismatch: (URL) -> String? = { _ in nil }
+    var confirmMismatch: (String) async -> Bool = { _ in false }
 
     static var live: Self {
-      Self(session: { .init(gameID: TVEmulationBridge.currentGameID(), identifier: TVEmulationBridge.currentSessionIdentifier()) },
-           isCurrent: { TVEmulationBridge.currentGameID() == $0.gameID && TVEmulationBridge.currentSessionIdentifier() == $0.identifier },
-           allowed: { TVEmulationBridge.isStateOperationAllowed() }, isModded: { ModdedBoot.isCurrentBootModded },
-           states: { await FilesystemSaveStateProvider().states(for: $0) },
-           slotPath: { TVEmulationBridge.stateFilePath(forSlot: $0).map { URL(fileURLWithPath: $0) } },
-           exists: { FileManager.default.fileExists(atPath: $0.path) },
-           compatible: { TVEmulationBridge.stateFileIsCompatible(atPath: $0.path) },
-           request: { TVEmulationBridge.loadState(fromPath: $0.path, expectedGameID: $1.gameID, expectedSessionIdentifier: $1.identifier) }, requestCompletion: { url, session in
-             await completedLoad(url, session: session)
-           })
+      var environment = Self(session: { .init(gameID: TVEmulationBridge.currentGameID(), identifier: TVEmulationBridge.currentSessionIdentifier()) },
+                             isCurrent: { TVEmulationBridge.currentGameID() == $0.gameID && TVEmulationBridge.currentSessionIdentifier() == $0.identifier },
+                             allowed: { TVEmulationBridge.isStateOperationAllowed() }, isModded: { ModdedBoot.isCurrentBootModded },
+                             states: { await FilesystemSaveStateProvider().states(for: $0) },
+                             slotPath: { TVEmulationBridge.stateFilePath(forSlot: $0).map { URL(fileURLWithPath: $0) } },
+                             exists: { FileManager.default.fileExists(atPath: $0.path) },
+                             compatible: { TVEmulationBridge.stateFileIsCompatible(atPath: $0.path) },
+                             request: { TVEmulationBridge.loadState(fromPath: $0.path, expectedGameID: $1.gameID, expectedSessionIdentifier: $1.identifier) }, requestCompletion: { url, session in
+                               await completedLoad(url, session: session)
+                             })
+      environment.mismatch = { SaveStateBootIdentity.warning(forStateAt: $0, current: .running) }
+      environment.confirmMismatch = { await SaveStateMismatchPrompt.confirm($0) }
+      return environment
     }
   }
 
@@ -120,6 +126,9 @@ enum QuickSaveActions {
     guard environment.isCurrent(session) else { return .cancelled }
     guard environment.exists(url) else { return .empty }
     guard environment.compatible(url) else { return .incompatible(url) }
+    if let warning = environment.mismatch(url) {
+      guard await environment.confirmMismatch(warning), environment.isCurrent(session) else { return .cancelled }
+    }
     let loaded: Bool
     if let completed = environment.requestCompletion { loaded = await completed(url, session) }
     else { loaded = environment.request(url, session) }
@@ -179,6 +188,9 @@ enum QuickSaveActions {
     guard !ModdedBoot.isCurrentBootModded || state.isExplicitSlot else { return .unavailable }
     guard FileManager.default.fileExists(atPath: state.path.path) else { return .empty }
     guard state.isCompatible else { return .incompatible(state.path) }
+    if let warning = SaveStateBootIdentity.warning(forStateAt: state.path, current: .running) {
+      guard await SaveStateMismatchPrompt.confirm(warning) else { return .cancelled }
+    }
     return await requestLoad(state.path, session: session)
   }
 

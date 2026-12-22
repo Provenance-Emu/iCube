@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import CryptoKit
 import Foundation
 
 /// Tells a boot of a modded disc from a boot of the pristine game.
@@ -54,16 +55,74 @@ final class ModdedBoot: NSObject {
                     patchedSoftwareDirectory: directories.patchedSoftware.path)
   }
 
+  /// A name for the mod a boot path applies, or nil for the unmodified game. Holds no absolute path.
+  static func modIdentity(path: String, patchedDiscsDirectory: String, patchedSoftwareDirectory: String) -> String? {
+    let url = URL(fileURLWithPath: path)
+    if url.pathExtension.lowercased() == descriptorExtension { return descriptorIdentity(url) }
+    let target = components(of: path)
+    func isInside(_ folder: String) -> Bool {
+      let prefix = components(of: folder)
+      return target.count > prefix.count && target.starts(with: prefix)
+    }
+    // `PatchedDiscs/<cache key>/Patched.iso`
+    if isInside(patchedDiscsDirectory) { return "patch:" + url.deletingLastPathComponent().lastPathComponent }
+    if isInside(patchedSoftwareDirectory) { return "copy:" + url.lastPathComponent }
+    return nil
+  }
+
+  /// The part of a GameMod descriptor that changes the game. Its paths are relative to wherever the
+  /// descriptor was written, so only the patch file's name takes part.
+  private struct Descriptor: Decodable {
+    struct Riivolution: Decodable { var patches: [Patch]? }
+    struct Patch: Decodable {
+      var xml: String
+      var options: [Option]?
+    }
+
+    struct Option: Decodable {
+      var section: String?
+      var id: String?
+      var name: String?
+      var choice: Int?
+      enum CodingKeys: String, CodingKey {
+        case section = "section-name", id = "option-id", name = "option-name", choice
+      }
+    }
+
+    var riivolution: Riivolution?
+  }
+
+  private static func descriptorIdentity(_ url: URL) -> String {
+    guard let data = try? Data(contentsOf: url),
+          let descriptor = try? JSONDecoder().decode(Descriptor.self, from: data) else { return "mod:unreadable" }
+    let lines = (descriptor.riivolution?.patches ?? []).flatMap { patch -> [String] in
+      let pack = URL(fileURLWithPath: patch.xml).lastPathComponent
+      return (patch.options ?? []).filter { ($0.choice ?? 0) > 0 }.map {
+        "\(pack)|\($0.section ?? "")|\($0.id ?? $0.name ?? "")|\($0.choice ?? 0)"
+      }
+    }.sorted()
+    let digest = SHA256.hash(data: Data(lines.joined(separator: "\n").utf8))
+    return "riivolution:" + digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+  }
+
   // MARK: - The running boot
 
   private static let lock = NSLock()
   private static var bootPath: String?
+  private static var bootModIdentity: String?
 
   /// Called by the emulation loop when a boot starts. `nil` for boots without a file (the GameCube menu).
   @objc(beginBootAtPath:)
   static func beginBoot(atPath path: String?) {
+    // Read now: the descriptor is what this boot applies, whatever happens to the file later.
+    let identity = path.flatMap { path in
+      DiscPatchDirectories.live.flatMap {
+        modIdentity(path: path, patchedDiscsDirectory: $0.patchedDiscs.path, patchedSoftwareDirectory: $0.patchedSoftware.path)
+      }
+    }
     lock.lock()
     bootPath = path
+    bootModIdentity = identity
     lock.unlock()
   }
 
@@ -71,7 +130,15 @@ final class ModdedBoot: NSObject {
   @objc static func endBoot() {
     lock.lock()
     bootPath = nil
+    bootModIdentity = nil
     lock.unlock()
+  }
+
+  /// `modIdentity` of the running boot.
+  @objc static var currentModIdentity: String? {
+    lock.lock()
+    defer { lock.unlock() }
+    return bootModIdentity
   }
 
   /// True while the running boot is a modded one.

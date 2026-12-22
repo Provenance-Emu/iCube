@@ -189,6 +189,8 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 @property(nonatomic, readwrite) NSInteger playTimeSeconds;
 @property(nonatomic, readwrite, copy) NSDate* savedAt;
 @property(nonatomic, readwrite) uint64_t sessionIdentifier;
+@property(nonatomic, readwrite) NSInteger discRevision;
+@property(nonatomic, readwrite, copy, nullable) NSString* modIdentity;
 @end
 
 @implementation TVSaveStateSnapshot
@@ -351,6 +353,9 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     return [self requestStopForSession:session];
   }
   NSString* autoPath = nil;
+  NSString* autoGameID = nil;
+  NSInteger autoRevision = 0;
+  NSInteger autoPlayTime = 0;
   std::future<bool> completion;
   {
     const Core::CPUThreadGuard guard(system);
@@ -362,6 +367,9 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
         Core::IsRunning(system) && ![self isResumeStateHeld])
     {
       autoPath = [self autoStateFilePath];
+      autoGameID = [self currentGameID];
+      autoRevision = [self currentDiscRevision];
+      autoPlayTime = [self currentGamePlayTimeSeconds];
       if (autoPath.length > 0 && savedStatePath.length == 0)
         completion =
             State::SaveAsWithResult(system, std::string(autoPath.fileSystemRepresentation));
@@ -369,8 +377,16 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   }  // The CPU is free while the worker commits or a confirmed snapshot is copied.
   // Only a plain Quit writes the resume state (Save & Quit already saved). Plain Quit promises
   // nothing is kept, so a failed resume save is logged and the game still quits.
-  if (completion.valid() && !completion.get())
-    NSLog(@"[UserStop] resume-state save failed, quitting anyway: %@", autoPath);
+  if (completion.valid())
+  {
+    if (completion.get())
+      [DOLResumeStateRecorder recordStateFile:autoPath
+                                       gameID:autoGameID
+                                 discRevision:autoRevision
+                              playTimeSeconds:autoPlayTime];
+    else
+      NSLog(@"[UserStop] resume-state save failed, quitting anyway: %@", autoPath);
+  }
   NSString* temporary = nil;
   if (autoPath.length > 0 && savedStatePath.length > 0 &&
       ![savedStatePath isEqualToString:autoPath])
@@ -398,6 +414,11 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     File::Delete(temporary.fileSystemRepresentation);
     return NO;
   }
+  if (temporary)
+    [DOLResumeStateRecorder recordStateFile:autoPath
+                                     gameID:autoGameID
+                               discRevision:autoRevision
+                            playTimeSeconds:autoPlayTime];
   return [self requestStopForSession:session];
 }
 
@@ -624,6 +645,8 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
     snapshot.savedAt = NSDate.date;
     snapshot.sessionIdentifier = session;
     snapshot.playTimeSeconds = [self currentGamePlayTimeSeconds];
+    snapshot.discRevision = [self currentDiscRevision];
+    snapshot.modIdentity = [DOLModdedBoot currentModIdentity];
     completion = State::SaveAsWithResult(system, std::string(path.fileSystemRepresentation));
   }  // Metadata capture and serialization were atomic; waiting for disk never holds the CPU lock.
   return completion.get() ? snapshot : nil;
@@ -659,6 +682,8 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
     snapshot.savedAt = NSDate.date;
     snapshot.sessionIdentifier = session;
     snapshot.playTimeSeconds = [self currentGamePlayTimeSeconds];
+    snapshot.discRevision = [self currentDiscRevision];
+    snapshot.modIdentity = [DOLModdedBoot currentModIdentity];
     completion = State::SaveAsWithResult(system, std::string(checkedPath.fileSystemRepresentation));
   }
   return completion.get() ? snapshot : nil;
@@ -695,6 +720,11 @@ static void RunPauseRequestAsync(Core::State from, Core::State to)
 {
   const std::string game_id = SConfig::GetInstance().GetGameID();
   return [NSString stringWithUTF8String:game_id.c_str()];
+}
+
++ (NSInteger)currentDiscRevision
+{
+  return SConfig::GetInstance().GetRevision();
 }
 
 + (nullable NSString*)stateFilePathForSlot:(NSInteger)slot
@@ -761,18 +791,31 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
       !Core::IsRunning(system))
     return NO;
   std::future<bool> completion;
+  NSString* autoPath = nil;
+  NSString* gameID = nil;
+  NSInteger revision = 0;
+  NSInteger playTime = 0;
   {
     const Core::CPUThreadGuard guard(system);
     if (!Core::IsRunning(system) ||
         s_resumeSettledSession.load() != CurrentStateSessionIdentifier() ||
         [self isResumeStateHeld])
       return NO;
-    NSString* autoPath = [self autoStateFilePath];
+    autoPath = [self autoStateFilePath];
     if (autoPath.length == 0)
       return NO;
+    gameID = [self currentGameID];
+    revision = [self currentDiscRevision];
+    playTime = [self currentGamePlayTimeSeconds];
     completion = State::SaveAsWithResult(system, std::string(autoPath.fileSystemRepresentation));
   }  // The snapshot is captured; waiting for the disk never holds the CPU lock.
-  return completion.get();
+  if (!completion.get())
+    return NO;
+  [DOLResumeStateRecorder recordStateFile:autoPath
+                                   gameID:gameID
+                             discRevision:revision
+                          playTimeSeconds:playTime];
+  return YES;
 }
 
 // The session whose resume state must not be written; 0 matches none.
