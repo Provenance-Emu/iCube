@@ -694,6 +694,7 @@ struct MenuScreen: View {
   private var cardsBody: some View {
     let columns = style.columns
     typealias Touch = ICubeDesign.PauseCard.Touch
+    typealias ConsoleSection = PauseMenuModelBuilder.ConsoleSection
     return VStack(spacing: Touch.gridSpacing) {
       GeometryReader { viewport in
         ScrollViewReader { proxy in
@@ -702,9 +703,11 @@ struct MenuScreen: View {
               ForEach(model.sections) { section in
                 if let header = section.header {
                   VStack(alignment: .leading, spacing: Touch.sectionLabelSpacing) {
-                    Text(header)
-                      .font(Touch.sectionFont)
-                      .foregroundStyle(ICubeDesign.color(.textSecondary))
+                    if section.id != ConsoleSection.actions.rawValue {
+                      Text(header)
+                        .font(Touch.sectionFont)
+                        .foregroundStyle(ICubeDesign.color(.textSecondary))
+                    }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Touch.gridSpacing), count: columns),
                               spacing: Touch.rowSpacing) {
                       ForEach(section.items) { item in
@@ -713,7 +716,15 @@ struct MenuScreen: View {
                     }
                   }
                 } else {
-                  primaryRow(section, spacing: Touch.gridSpacing)
+                  if ConsoleSection(rawValue: section.id) != nil {
+                    HStack(spacing: Touch.gridSpacing) {
+                      ForEach(section.items) { item in
+                        card(item, prominent: true, isLead: item.id == ConsoleSection.resumeID)
+                      }
+                    }
+                  } else {
+                    primaryRow(section, spacing: Touch.gridSpacing)
+                  }
                 }
               }
             }

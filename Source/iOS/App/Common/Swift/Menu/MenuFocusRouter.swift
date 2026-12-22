@@ -175,10 +175,12 @@ struct MenuFocusRouter {
     var didGoBack = false
     var adjust: (id: String, step: Int)?
     var tabSwitch = 0
+    // A one-column list of actions can still have horizontal save, tab and footer rows.
+    let usesGrid = columns > 1 || headerlessSectionIsOneRow
     for event in events {
       switch event {
       case .move(let step):
-        current = columns > 1
+        current = usesGrid
           ? MenuFocusRouter.gridMove(current, rowStep: step, columnStep: 0, columns: columns,
                                      headerlessSectionIsOneRow: headerlessSectionIsOneRow, in: model)
           : MenuFocusRouter.move(current, by: step, in: model)
@@ -197,7 +199,7 @@ struct MenuFocusRouter {
       case .switchTab(let step):
         tabSwitch = step
       case .adjust(let step):
-        if columns > 1, !stepsPickersInGrid || !MenuFocusRouter.isPicker(current, in: model) {
+        if usesGrid, !stepsPickersInGrid || !MenuFocusRouter.isPicker(current, in: model) {
           current = MenuFocusRouter.gridMove(current, rowStep: 0, columnStep: step, columns: columns,
                                              headerlessSectionIsOneRow: headerlessSectionIsOneRow, in: model)
         } else if let current {

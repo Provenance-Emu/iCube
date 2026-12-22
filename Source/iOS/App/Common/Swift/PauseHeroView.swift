@@ -1,12 +1,15 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// The pause screen's game hero (iFly layout, iCube tokens): the cover, "PAUSED" in the platform accent, the title in
 /// the display face, the game ID and the running engine. tvOS and the iPad use the tall column beside the tiles; an
 /// iPhone gets a banner above them (portrait) or a narrow column without the cover (landscape).
 struct PauseHeroView: View {
+  @AppStorage(PauseTileStyle.key) private var tileStyle = PauseTileStyle.classic
+
   enum Layout {
     /// Cover above the text, `artWidth` wide.
     case column(artWidth: CGFloat)
@@ -25,7 +28,15 @@ struct PauseHeroView: View {
 
   private typealias Metrics = ICubeDesign.PauseHero
 
-  private var accent: Color { platformAccent ?? ICubeDesign.color(.accent) }
+  private var heroInk: Color? {
+    #if os(tvOS)
+    return nil
+    #else
+    return ConsoleStyle(tileStyle.theme)?.ink
+    #endif
+  }
+
+  private var accent: Color { heroInk ?? platformAccent ?? ICubeDesign.color(.accent) }
 
   var body: some View {
     switch layout {
@@ -49,11 +60,19 @@ struct PauseHeroView: View {
 
   private func text(titleLines: Int) -> some View {
     VStack(alignment: .leading, spacing: Metrics.textSpacing) {
-      Label(L("Paused"), systemImage: "pause.fill")
-        .font(Metrics.pausedFont)
-        .icubeText(.nav)
-        .tracking(Metrics.pausedTracking)
-        .foregroundStyle(accent)
+      HStack {
+        Label(L("Paused"), systemImage: "pause.fill")
+          .font(Metrics.pausedFont)
+          .icubeText(.nav)
+          .tracking(Metrics.pausedTracking)
+          .foregroundStyle(accent)
+        if let widget = tileStyle.theme {
+          ViewThatFits {
+            ConsoleTrim(widget).fixedSize()
+            Color.clear.frame(width: 0, height: 0)
+          }
+        }
+      }
       titleText
         .lineLimit(titleLines)
         .minimumScaleFactor(Metrics.titleMinimumScale)
@@ -61,7 +80,7 @@ struct PauseHeroView: View {
       HStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
         Text(game.gameID)
           .icubeText(.tag)
-          .foregroundStyle(ICubeDesign.color(.textSecondary))
+          .foregroundStyle(heroInk ?? ICubeDesign.color(.textSecondary))
         Text(engineChip)
           .icubeText(.tag)
           .foregroundStyle(ICubeDesign.color(.textPrimary))
@@ -84,7 +103,7 @@ struct PauseHeroView: View {
     Text(game.title)
       .font(Metrics.titleFont)
       .icubeText(.title)
-      .foregroundStyle(ICubeDesign.color(.textPrimary))
+      .foregroundStyle(heroInk ?? ICubeDesign.color(.textPrimary))
     #endif
   }
 

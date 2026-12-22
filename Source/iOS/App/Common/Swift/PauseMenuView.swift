@@ -1,10 +1,8 @@
 // Copyright 2025 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
-
-#if os(iOS)
-#endif
 
 internal enum PlatformKind { case ios, tvos }
 
@@ -21,6 +19,13 @@ enum PausePerfHUDRoute {
 }
 
 internal struct PauseMenuView: View {
+  @AppStorage(PauseTileStyle.key) private var pauseStyle = PauseTileStyle.classic
+  private var deck: ConsoleStyle? { ConsoleStyle(pauseStyle.theme) }
+  private var stylePicker: some View {
+    ConsoleStylePicker(selection: Binding(get: { pauseStyle.rawValue },
+                                          set: { pauseStyle = PauseTileStyle.from(stored: $0) }))
+  }
+
   @Binding var selectedSlot: Int
   @AppStorage("quick_save_mode") private var quickSaveMode: QuickSaveMode = .history
   let onClose: () -> Void
@@ -645,7 +650,11 @@ internal struct PauseMenuView: View {
         guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
         onClose()
       }) {
-        coverColumn
+        VStack {
+          if let deck { ConsoleBelt(deck, name: "iCube") }
+          coverColumn
+          stylePicker
+        }
       }
       EmulationToastOverlay(barHeight: 0, barVisible: false)
     }
@@ -695,7 +704,22 @@ internal struct PauseMenuView: View {
       let columns = PauseTileLayout.cardColumns(forGridWidth: proxy.size.width - hero.columnWidth - hero.gap - 2 * Touch.margin)
       ZStack {
         Group {
-          if hero.columnWidth > 0 {
+          if let deck {
+            VStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
+              ConsoleBelt(deck, name: "iCube")
+              HStack {
+                PauseHeroView(game: game, layout: compactHeight ? .textOnly : .banner,
+                              engineChip: engineChipText, jitAcquired: jitAcquired)
+                Spacer()
+                headerButtons(closeFirst: false)
+              }
+              .foregroundStyle(deck.ink)
+              .padding(.horizontal, ICubeDesign.Spacing.s.rawValue)
+              tiles(columns: deck.list ? 1 : min(3, columns), compact: compactHeight)
+                .padding(.horizontal, ICubeDesign.Spacing.s.rawValue)
+            }
+            .consolePanel(deck)
+          } else if hero.columnWidth > 0 {
             HStack(alignment: .top, spacing: hero.gap) {
               VStack(alignment: .leading, spacing: ICubeDesign.Spacing.m.rawValue) {
                 headerButtons(closeFirst: true)
@@ -795,7 +819,7 @@ internal struct PauseMenuView: View {
       Label(L("Close"), systemImage: "xmark")
         .labelStyle(.iconOnly)
         .font(.system(size: 15, weight: .bold))
-        .foregroundStyle(ICubeDesign.color(.textPrimary))
+        .foregroundStyle(deck?.ink ?? ICubeDesign.color(.textPrimary))
         .frame(width: 36, height: 36)
         .background(Circle().fill(ICubeDesign.Card.surface.opacity(ICubeDesign.Card.restFillOpacity)))
         .overlay(Circle().strokeBorder(ICubeDesign.color(.accent).opacity(ICubeDesign.Card.restBorderOpacity),
@@ -822,7 +846,8 @@ internal struct PauseMenuView: View {
     #else
     let modal = confirmUp
     #endif
-    return MenuScreen(model: PauseMenuModelBuilder.touchLayout(pauseMenuModel), style: .cards(columns: columns, compact: compact), onBack: {
+    let model = PauseMenuModelBuilder.touchMenu(pauseMenuModel, style: $pauseStyle)
+    return MenuScreen(model: model, style: .cards(columns: columns, compact: compact), onBack: {
       guard !quitRequestInFlight else { return }
       guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
       onClose()
@@ -1332,6 +1357,54 @@ enum PauseMenuModelBuilder {
       MenuSection(id: "primary", items: primary),
       MenuSection(id: "options", header: L("Options"), items: options),
     ])
+  }
+
+  enum ConsoleSection: String {
+    case saves = "console-saves"
+    case actions = "console-actions"
+    case tabs = "console-tabs"
+    case footer = "console-footer"
+
+    static let resumeID = "resume"
+    static let saveIDs = ["quick-save", "quick-load", "save-states"]
+    static let tabIDs = ["shaders", "controllers", "settings"]
+    static let footerIDs = ["exit", resumeID]
+
+    static func key(for item: MenuItem) -> ConsoleKey {
+      if item.role.isDestructive { return .quit }
+      if item.id == resumeID { return .resume }
+      if saveIDs.contains(item.id) { return .save }
+      if tabIDs.contains(item.id) { return .tab }
+      return .action
+    }
+  }
+
+  /// Reorder existing items without replacing activation, long presses or disabled states.
+  static func consoleLayout(_ model: MenuModel) -> MenuModel {
+    let items = model.sections.flatMap(\.items)
+    func row(_ section: ConsoleSection, _ ids: [String]) -> MenuSection {
+      MenuSection(id: section.rawValue, items: ids.compactMap { key in items.first { $0.id == key } })
+    }
+    let reserved = Set(ConsoleSection.saveIDs + ConsoleSection.tabIDs + ConsoleSection.footerIDs + audioPaneIDs)
+    return MenuModel(sections: [
+      row(.saves, ConsoleSection.saveIDs),
+      MenuSection(id: ConsoleSection.actions.rawValue, header: L("Game"), items: items.filter { !reserved.contains($0.id) }),
+      row(.tabs, ConsoleSection.tabIDs),
+      row(.footer, ConsoleSection.footerIDs),
+    ].filter { !$0.items.isEmpty })
+  }
+
+  /// Keep the style control in the controller model. Tap to cycle or hold for the full list.
+  static func touchMenu(_ model: MenuModel, style: Binding<PauseTileStyle>) -> MenuModel {
+    let selection = Binding<AnyHashable>(get: { AnyHashable(style.wrappedValue) }, set: { value in
+      if let choice = value.base as? PauseTileStyle { style.wrappedValue = choice }
+    })
+    let options = PauseTileStyle.allCases.map { ($0.title, AnyHashable($0)) }
+    let picker = MenuItem(id: "pause-style", title: L("Pause Style"), icon: "paintpalette",
+                          role: .cycle(options: options, selection: selection))
+    var menu = model
+    menu.sections.append(MenuSection(id: "appearance", items: [picker]))
+    return style.wrappedValue == .classic ? touchLayout(menu) : consoleLayout(menu)
   }
 
   /// The iPhone and iPad session row: Resume spans half of it, Reset and Exit share the rest.
