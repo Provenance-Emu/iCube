@@ -3,6 +3,8 @@
 
 #import "GeckoCodeEditViewController.h"
 
+#include <memory>
+
 #import "Common/Event.h"
 #import "Common/StringUtil.h"
 
@@ -128,8 +130,9 @@ static bool TextViewNeedsRowResize(UITextView* textView)
       {
         __block bool continueParsing;
 
-        Common::Event wait_event;
-        Common::Event* wait_event_ptr = &wait_event;
+        // Shared with the alert handlers: Common::Event::Set() still touches the event after the
+        // waiter has been released (see DOLHostQueueRunSync), so it must not live on this stack.
+        auto wait_event = std::make_shared<Common::Event>();
 
         dispatch_async(dispatch_get_main_queue(), ^{
           NSString* alertTextFormat = DOLCoreLocalizedStringWithArgs(
@@ -149,7 +152,7 @@ static bool TextViewNeedsRowResize(UITextView* textView)
                                                        handler:^(UIAlertAction*) {
                                                          continueParsing = false;
 
-                                                         wait_event_ptr->Set();
+                                                         wait_event->Set();
                                                        }]];
 
           [errorAlert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
@@ -157,13 +160,13 @@ static bool TextViewNeedsRowResize(UITextView* textView)
                                                        handler:^(UIAlertAction*) {
                                                          continueParsing = true;
 
-                                                         wait_event_ptr->Set();
+                                                         wait_event->Set();
                                                        }]];
 
           [self presentViewController:errorAlert animated:true completion:nil];
         });
 
-        wait_event.Wait();
+        wait_event->Wait();
 
         if (!continueParsing)
         {
