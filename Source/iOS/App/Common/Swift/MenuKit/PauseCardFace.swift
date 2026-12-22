@@ -54,11 +54,13 @@ struct PauseCardFace: View {
     let height = Metrics.height(prominent: prominent)
     let minimumScale = Metrics.titleMinimumScale
     let font = Metrics.titleFont
+    let discSize: CGFloat = prominent ? 56 : 44
     let iconFont = Metrics.glyphFont(prominent: prominent)
     #else
     let height = isLead ? size.leadHeight : size.cellHeight
     let font = ICubeDesign.displayFont(size: size.title, relativeTo: .footnote)
     let minimumScale = Touch.titleMinimumScale
+    let discSize = size.glyph + 8
     let iconFont = size.glyphFont
     #endif
     let layout = isLead || compact ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 3))
@@ -66,6 +68,7 @@ struct PauseCardFace: View {
       if let icon = item.icon {
         Image(systemName: icon)
           .font(iconFont)
+          .consoleIcon(icon, theme: item.role.isDestructive ? nil : tileStyle.theme, diameter: discSize)
           .foregroundColor(item.role.isDestructive ? ICubeDesign.color(.destructive) : nil)
           .accessibilityHidden(true)
       }
