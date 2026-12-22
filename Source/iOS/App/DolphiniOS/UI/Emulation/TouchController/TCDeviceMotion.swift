@@ -60,6 +60,21 @@ private let fileLog = ICubeLog.logger("TCDeviceMotion")
     }
   }
 
+  /// Whether the running game is played by tilting an upright remote (`isTiltGame(gameID:)`).
+  /// Snapshotted on the main thread by `refreshBoundRemote()`, read on `operationQueue`.
+  var boundGameTilts: Bool {
+    get {
+      routingLock.lock()
+      defer { routingLock.unlock() }
+      return storedBoundGameTilts
+    }
+    set {
+      routingLock.lock()
+      storedBoundGameTilts = newValue
+      routingLock.unlock()
+    }
+  }
+
   /// Whether the DSU server screen is streaming this device's motion. Set from the main thread by
   /// `setDSUStreaming(_:)`, read on `operationQueue`.
   var dsuStreaming: Bool {
@@ -77,6 +92,7 @@ private let fileLog = ICubeLog.logger("TCDeviceMotion")
 
   private let routingLock = NSLock()
   private var storedBoundRemoteSideways = false
+  private var storedBoundGameTilts = false
   private var storedDSUStreaming = false
   public private(set) var motionEnabled = false
   private var port = 0
@@ -271,17 +287,19 @@ private let fileLog = ICubeLog.logger("TCDeviceMotion")
   override required init() {
     super.init()
     // A sideways or extension change mid-game rebuilds the overlay (which calls `setPort`), but
-    // refresh here too so the IMU policy never runs on a stale layout.
-    NotificationCenter.default.addObserver(
-      forName: Notification.Name("DOLWiiOverlayLayoutChangedNotification"), object: nil, queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.refreshBoundRemote() }
+    // refresh here too so the IMU policy never runs on a stale layout. The overlay can be built
+    // before the core knows which game it booted, so the game is read again once it has started.
+    for name in ["DOLWiiOverlayLayoutChangedNotification", "DOLEmulationDidStartNotification"] {
+      NotificationCenter.default.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.refreshBoundRemote() }
+      }
     }
   }
 
   /// Re-reads whether the Wii Remote the touch overlay is bound to is sideways, the same way the
-  /// overlay picks its pad (`programmaticPadKind()`), so motion and overlay never disagree. Main
-  /// thread only: it reads the core's controller config.
+  /// overlay picks its pad (`programmaticPadKind()`), so motion and overlay never disagree, and
+  /// whether the running game is played by tilting. Main thread only: it reads the core's
+  /// controller config and running game.
   @MainActor
   func refreshBoundRemote() {
     let slot = ControllerManager.shared.touchscreenSlot(system: .wii) ?? 0
@@ -289,6 +307,7 @@ private let fileLog = ICubeLog.logger("TCDeviceMotion")
       classicActive: DOLWiimoteBridge.isClassicActive(forWiimote: slot),
       sideways: DOLWiimoteBridge.isSideways(forWiimote: slot))
     boundRemoteSideways = kind == .wiiRemoteSideways
+    boundGameTilts = Self.isTiltGame(gameID: TVEmulationBridge.currentGameID())
   }
 
   /// The DSU server screen streams the phone's own motion to a client, whatever the pointer mode.
@@ -701,18 +720,23 @@ private let fileLog = ICubeLog.logger("TCDeviceMotion")
   ///   steering (Mario Kart Wii) or tilt control (New Super Mario Bros. Wii), so the remote tracks
   ///   the phone (baseline-relative). The core turns the sideways grip itself (WiimoteEmu.cpp
   ///   `GetOrientation`, `RotateZ(-tau/4 * IsSideways())`), so the neutral grip needs no change.
+  /// - Tilt games (`tiltGame`, any mode): the game is played by tilting an upright remote and never
+  ///   asks for the pointer while it is (New Super Mario Bros. Wii with a Nunchuk: twisting the
+  ///   remote tilts the lifts), so the remote tracks the phone (baseline-relative) as a sideways
+  ///   one does. Turning the phone like a steering wheel is that twist.
   /// - Gyro pointer (0): the phone IS the remote, so the Wii Remote tracks it (baseline-relative).
   /// - The Nunchuk tracks the phone only with Full 6DOF and Nunchuk motion on (off by default); its
   ///   tilt never hides the pointer.
   static func imuPolicy(
-    irMode: Int, full6DOF: Bool, nunchukIMU: Bool, wiimoteIMU: Bool = true, sideways: Bool = false, dsu: Bool = false
+    irMode: Int, full6DOF: Bool, nunchukIMU: Bool, wiimoteIMU: Bool = true, sideways: Bool = false, dsu: Bool = false,
+    tiltGame: Bool = false
   ) -> IMUPolicy {
     let wiimote: IMUSource
     if dsu {
       wiimote = .phoneUnmounted
     } else if !wiimoteIMU {
       wiimote = .resting
-    } else if irMode == 0 || sideways {
+    } else if irMode == 0 || sideways || tiltGame {
       wiimote = .phone
     } else {
       wiimote = .level
@@ -743,7 +767,19 @@ private let fileLog = ICubeLog.logger("TCDeviceMotion")
     let settings = settingsCache.snapshot
     return Self.imuPolicy(
       irMode: irMode, full6DOF: settings.full6DOF, nunchukIMU: settings.nunchukIMU,
-      wiimoteIMU: settings.wiimoteIMU, sideways: boundRemoteSideways, dsu: dsuStreaming)
+      wiimoteIMU: settings.wiimoteIMU, sideways: boundRemoteSideways, dsu: dsuStreaming, tiltGame: boundGameTilts)
+  }
+
+  /// The first three characters of the game IDs (every region of one game) of games played by
+  /// tilting an upright Wii Remote that never ask for the pointer while they are. Games tilted
+  /// only with the remote on its side (Mario Kart Wii, Excite Truck) need no entry: a sideways
+  /// remote always follows the phone.
+  static let tiltGameIDPrefixes: Set<String> = [
+    "SMN" // New Super Mario Bros. Wii
+  ]
+
+  static func isTiltGame(gameID: String) -> Bool {
+    tiltGameIDPrefixes.contains(String(gameID.prefix(3)).uppercased())
   }
 
   /// What a level remote at rest reads, m/s^2.
