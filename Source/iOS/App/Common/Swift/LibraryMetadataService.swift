@@ -52,24 +52,56 @@ final class LibraryMetadataService: NSObject {
     return store
   }
 
+  /// The fields of a `TVGameItem` that identify its metadata record. A value, so a lookup can run
+  /// off the main actor: the store reads its shard files from disk (ICUBE-19K).
+  struct ItemKey: Sendable, Hashable {
+    let gameID: String
+    let discNumber: Int
+    let revision: Int
+    /// `DiscIO::Platform` raw value.
+    let platform: Int
+    let filePath: String
+
+    init(gameID: String, discNumber: Int, revision: Int, platform: Int, filePath: String) {
+      self.gameID = gameID
+      self.discNumber = discNumber
+      self.revision = revision
+      self.platform = platform
+      self.filePath = filePath
+    }
+
+    init(_ item: TVGameItem) {
+      self.init(gameID: item.gameID, discNumber: item.discNumber, revision: item.revision,
+                platform: item.platform, filePath: item.filePath)
+    }
+  }
+
   static func identity(for item: TVGameItem) -> LibraryMetadataStore.Identity? {
-    if let identity = discIdentity(for: item) {
+    identity(for: ItemKey(item))
+  }
+
+  static func identity(for key: ItemKey) -> LibraryMetadataStore.Identity? {
+    if let identity = discIdentity(for: key) {
       return identity
     }
     state.lock.lock()
-    let receipt = state.contentIdentities[item.filePath]
+    let receipt = state.contentIdentities[key.filePath]
     state.lock.unlock()
-    guard let receipt, item.filePath.hasPrefix("/"),
-          let current = try? ContinuityFileDigestCache.fingerprint(at: URL(fileURLWithPath: item.filePath)),
+    guard let receipt, key.filePath.hasPrefix("/"),
+          let current = try? ContinuityFileDigestCache.fingerprint(at: URL(fileURLWithPath: key.filePath)),
           current == receipt.fingerprint else { return nil }
     return LibraryMetadataStore.Identity.contentHash(receipt.sha256)
   }
 
   static func discIdentity(for item: TVGameItem) -> LibraryMetadataStore.Identity? {
+    discIdentity(for: ItemKey(item))
+  }
+
+  static func discIdentity(for key: ItemKey) -> LibraryMetadataStore.Identity? {
     // DiscIO::Platform::ELFOrDOL is 4. Its ID-<basename> and <unknown> values
     // identify filenames/placeholders, never the actual executable contents.
-    guard item.platform != 4 else { return nil }
-    return LibraryMetadataStore.Identity.game(gameID: item.gameID, discNumber: item.discNumber, revision: item.revision)
+    guard key.platform != 4 else { return nil }
+    return LibraryMetadataStore.Identity.game(gameID: key.gameID, discNumber: key.discNumber, revision: key.revision)
   }
 
   /// Hash only an explicitly edited unidentified file, off the main actor.
@@ -183,12 +215,20 @@ final class LibraryMetadataService: NSObject {
   }
 
   @objc static func customTitle(for item: TVGameItem) -> String? {
-    guard let identity = identity(for: item) else { return nil }
+    customTitle(for: ItemKey(item))
+  }
+
+  static func customTitle(for key: ItemKey) -> String? {
+    guard let identity = identity(for: key) else { return nil }
     return (try? store().summary(for: identity))?.title
   }
 
   @objc static func customCover(for item: TVGameItem) -> UIImage? {
-    guard let identity = identity(for: item) else { return nil }
+    customCover(for: ItemKey(item))
+  }
+
+  static func customCover(for key: ItemKey) -> UIImage? {
+    guard let identity = identity(for: key) else { return nil }
     if let cached = state.covers.object(forKey: identity.rawValue as NSString) { return cached }
     guard let data = (try? store().draft(for: identity))?.coverData, let image = coverImage(data) else { return nil }
     let decodedCost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
