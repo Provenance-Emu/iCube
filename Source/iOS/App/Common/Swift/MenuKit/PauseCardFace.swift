@@ -32,12 +32,22 @@ struct PauseCardFace: View {
   @AppStorage(PauseTileStyle.key) private var tileStyle = PauseTileStyle.classic
 
   var body: some View {
-    if let theme = tileStyle.theme {
-      themedFace
-        .environment(\.skinKitWidgetTheme, theme)
-        .contentShape(Rectangle())
+    if let deck = ConsoleStyle(tileStyle.theme) {
+      let role: ConsoleKey = switch item.id {
+      case "quick-save", "quick-load", "save-states": .save
+      case "exit": .quit
+      case "resume": .resume
+      case "shaders", "controllers", "settings": .tab
+      default: .action
+      }
+      #if os(tvOS)
+      let height = Metrics.height(prominent: prominent)
+      #else
+      let height = prominent ? size.leadHeight : size.cellHeight
+      #endif
+      ConsoleTile(deck, item.title, icon: item.icon ?? "circle", value: role == .action ? value : nil,
+                  key: role, focused: focused, height: height)
         .opacity(item.isEnabled ? 1 : Metrics.disabledOpacity)
-        .accessibilityElement(children: .combine)
         .accessibilityValue(value ?? "")
     } else {
       #if os(tvOS)
@@ -46,47 +56,6 @@ struct PauseCardFace: View {
       touchBody
       #endif
     }
-  }
-
-  // Only the face changes. The enclosing card still owns focus, activation and long presses.
-  private var themedFace: some View {
-    #if os(tvOS)
-    let height = Metrics.height(prominent: prominent)
-    let minimumScale = Metrics.titleMinimumScale
-    let font = Metrics.titleFont
-    let discSize: CGFloat = prominent ? 56 : 44
-    let iconFont = Metrics.glyphFont(prominent: prominent)
-    #else
-    let height = isLead ? size.leadHeight : size.cellHeight
-    let font = ICubeDesign.displayFont(size: size.title, relativeTo: .footnote)
-    let minimumScale = Touch.titleMinimumScale
-    let discSize = size.glyph + 8
-    let iconFont = size.glyphFont
-    #endif
-    let layout = isLead || compact ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(spacing: 3))
-    return layout {
-      if let icon = item.icon {
-        Image(systemName: icon)
-          .font(iconFont)
-          .consoleIcon(icon, theme: item.role.isDestructive ? nil : tileStyle.theme, diameter: discSize)
-          .foregroundColor(item.role.isDestructive ? ICubeDesign.color(.destructive) : nil)
-          .accessibilityHidden(true)
-      }
-      VStack(spacing: 2) {
-        Text(item.title).font(font).lineLimit(2)
-        if let value {
-          Text(value).icubeText(.tag).lineLimit(1)
-            .padding(.horizontal, 5).padding(.vertical, 1)
-            .skinKitSurface(.badge)
-        }
-      }
-      .minimumScaleFactor(minimumScale)
-      .multilineTextAlignment(.center)
-    }
-    .padding(.horizontal, 4)
-    .frame(maxWidth: .infinity, minHeight: height)
-    .skinKitSurface(item.role.isDestructive ? .destructiveButton : (isLead ? .primaryButton : .actionTile),
-                    states: focused ? [.focused] : [])
   }
 
   #if os(tvOS)

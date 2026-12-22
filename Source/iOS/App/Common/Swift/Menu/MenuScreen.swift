@@ -702,9 +702,11 @@ struct MenuScreen: View {
               ForEach(model.sections) { section in
                 if let header = section.header {
                   VStack(alignment: .leading, spacing: Touch.sectionLabelSpacing) {
-                    Text(header)
-                      .font(Touch.sectionFont)
-                      .foregroundStyle(ICubeDesign.color(.textSecondary))
+                    if section.id != "console-actions" {
+                      Text(header)
+                        .font(Touch.sectionFont)
+                        .foregroundStyle(ICubeDesign.color(.textSecondary))
+                    }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Touch.gridSpacing), count: columns),
                               spacing: Touch.rowSpacing) {
                       ForEach(section.items) { item in
@@ -713,7 +715,15 @@ struct MenuScreen: View {
                     }
                   }
                 } else {
-                  primaryRow(section, spacing: Touch.gridSpacing)
+                  if section.id.hasPrefix("console-") {
+                    HStack(spacing: Touch.gridSpacing) {
+                      ForEach(section.items) { item in
+                        card(item, prominent: true, isLead: item.id == "resume")
+                      }
+                    }
+                  } else {
+                    primaryRow(section, spacing: Touch.gridSpacing)
+                  }
                 }
               }
             }

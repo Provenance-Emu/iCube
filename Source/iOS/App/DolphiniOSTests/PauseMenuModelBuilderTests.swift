@@ -352,6 +352,17 @@ final class PauseMenuModelBuilderTests: XCTestCase {
     }
   }
 
+  func test_consoleLayout_preservesTouchActionsAndBindings() {
+    let model = PauseMenuModelBuilder.make(state: state(), bindings: bindings(), actions: actions())
+    let deck = PauseMenuModelBuilder.consoleLayout(model)
+    let original = PauseMenuModelBuilder.touchLayout(model)
+    XCTAssertEqual(deck.sections.flatMap(\.items).map(\.id).sorted(), original.sections.flatMap(\.items).map(\.id).sorted())
+    XCTAssertEqual(deck.sections.first?.items.map(\.id), ["quick-save", "quick-load", "save-states"])
+    XCTAssertEqual(deck.sections.last?.items.map(\.id), ["exit", "resume"])
+    deck.item(id: "resume")?.activateInPlace()
+    XCTAssertEqual(log, ["resume"])
+  }
+
   func test_touchLayout_sessionRowThenQuickAndGame_keepsEveryTileOnce() {
     let model = PauseMenuModelBuilder.make(state: state(), bindings: bindings(), actions: actions())
     let touch = PauseMenuModelBuilder.touchLayout(model)
