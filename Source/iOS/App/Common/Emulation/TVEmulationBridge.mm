@@ -130,12 +130,11 @@ static uint64_t CurrentStateSessionIdentifier()
 
 // Accept direct StateSaves children only. Resolve the parent to honor configured root symlinks,
 // but reject a file symlink so a selected state cannot redirect reads/writes outside that root.
-static NSString* CheckedStateSavesPath(NSString* path)
+static NSString* CheckedDirectChildPath(NSString* path, NSString* directory)
 {
   if (path.length == 0 || !path.isAbsolutePath || [path.pathComponents containsObject:@".."])
     return nil;
-  NSString* root = [NSString stringWithUTF8String:File::GetUserPath(D_STATESAVES_IDX).c_str()];
-  root = root.stringByStandardizingPath.stringByResolvingSymlinksInPath;
+  NSString* root = directory.stringByStandardizingPath.stringByResolvingSymlinksInPath;
   NSString* standardized = path.stringByStandardizingPath;
   NSString* parent = standardized.stringByDeletingLastPathComponent.stringByResolvingSymlinksInPath;
   if (root.length == 0 || ![parent isEqualToString:root] ||
@@ -143,6 +142,22 @@ static NSString* CheckedStateSavesPath(NSString* path)
                                                                 error:nil] != nil)
     return nil;
   return [parent stringByAppendingPathComponent:standardized.lastPathComponent];
+}
+
+static NSString* CheckedStateSavesPath(NSString* path)
+{
+  return CheckedDirectChildPath(
+      path, [NSString stringWithUTF8String:File::GetUserPath(D_STATESAVES_IDX).c_str()]);
+}
+
+// A boot-time load also takes a state received by Continuity hand-off, which is kept apart from the
+// player's own saves.
+static NSString* CheckedBootStatePath(NSString* path)
+{
+  NSString* user = [NSString stringWithUTF8String:File::GetUserPath(D_USER_IDX).c_str()];
+  return CheckedStateSavesPath(path) ?:
+             CheckedDirectChildPath(path,
+                                    [user stringByAppendingPathComponent:@"Continuity/Received"]);
 }
 
 // A failed lookup is not absence. Reject symlinks/directories even when replacement was approved.
@@ -342,8 +357,9 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     if (session != CurrentStateSessionIdentifier() ||
         (expectedGameID.length > 0 && ![[self currentGameID] isEqualToString:expectedGameID]))
       return NO;
+    // Held: skip both the save and the copy below, and still quit.
     if ([[NSUserDefaults standardUserDefaults] boolForKey:kResumeWhereLeftOffDefaultsKey] &&
-        Core::IsRunning(system))
+        Core::IsRunning(system) && ![self isResumeStateHeld])
     {
       autoPath = [self autoStateFilePath];
       if (autoPath.length > 0 && savedStatePath.length == 0)
@@ -748,7 +764,8 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
   {
     const Core::CPUThreadGuard guard(system);
     if (!Core::IsRunning(system) ||
-        s_resumeSettledSession.load() != CurrentStateSessionIdentifier())
+        s_resumeSettledSession.load() != CurrentStateSessionIdentifier() ||
+        [self isResumeStateHeld])
       return NO;
     NSString* autoPath = [self autoStateFilePath];
     if (autoPath.length == 0)
@@ -758,16 +775,39 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
   return completion.get();
 }
 
-+ (void)loadStateFromPath:(NSString*)path
+// The session whose resume state must not be written; 0 matches none.
+static std::atomic<uint64_t> s_resumeHeldSession{0};
+
++ (void)holdResumeState
 {
-  if (path.length == 0)
-    return;
-  std::string p(path.UTF8String);
-  Core::QueueHostJob([p](Core::System& system) {
-    // Checked when the job runs, not when it is queued: the core may still be booting then.
-    if (StateOperationAllowed(system, "path load"))
-      State::LoadAs(system, p);
-  });
+  s_resumeHeldSession.store(CurrentStateSessionIdentifier());
+}
+
++ (void)releaseResumeStateForSession:(uint64_t)session
+{
+  s_resumeHeldSession.compare_exchange_strong(session, 0);
+}
+
++ (BOOL)isResumeStateHeld
+{
+  return s_resumeHeldSession.load() == CurrentStateSessionIdentifier();
+}
+
++ (void)loadBootStateFromPath:(NSString*)path
+               expectedGameID:(NSString*)expectedGameID
+    expectedSessionIdentifier:(uint64_t)session
+                   completion:(void (^)(BOOL loaded))completion
+{
+  [self loadCheckedPath:path
+                       resolver:CheckedBootStatePath
+                 expectedGameID:expectedGameID
+      expectedSessionIdentifier:session
+                     completion:completion];
+}
+
++ (BOOL)isBootStatePathAllowed:(NSString*)path
+{
+  return CheckedBootStatePath(path) != nil;
 }
 
 + (BOOL)loadStateFromPath:(NSString*)path
@@ -805,13 +845,26 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
     expectedSessionIdentifier:(uint64_t)session
                    completion:(void (^)(BOOL loaded))completion
 {
+  [self loadCheckedPath:path
+                       resolver:CheckedStateSavesPath
+                 expectedGameID:expectedGameID
+      expectedSessionIdentifier:session
+                     completion:completion];
+}
+
++ (void)loadCheckedPath:(NSString*)path
+                     resolver:(NSString* (*)(NSString*))resolve
+               expectedGameID:(NSString*)expectedGameID
+    expectedSessionIdentifier:(uint64_t)session
+                   completion:(void (^)(BOOL loaded))completion
+{
   void (^callback)(BOOL) = [completion copy];
   auto finish = [callback](bool loaded) {
     dispatch_async(dispatch_get_main_queue(), ^{
       callback(loaded);
     });
   };
-  NSString* checkedPath = CheckedStateSavesPath(path);
+  NSString* checkedPath = resolve(path);
   if (!checkedPath || expectedGameID.length == 0 || ![self isStateOperationAllowed] ||
       session != CurrentStateSessionIdentifier() ||
       ![[self currentGameID] isEqualToString:expectedGameID] ||
@@ -823,7 +876,7 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
   std::string filename(checkedPath.fileSystemRepresentation);
   std::string expected(expectedGameID.UTF8String);
   Core::QueueHostJob(
-      [filename, expected, session, finish](Core::System& system) {
+      [filename, expected, session, finish, resolve](Core::System& system) {
         bool loaded = false;
         if (StateOperationAllowed(system, "completed path load"))
         {
@@ -834,7 +887,7 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
                 SConfig::GetInstance().GetGameID() == expected)
             {
               NSString* pathNow = [NSString stringWithUTF8String:filename.c_str()];
-              if ([CheckedStateSavesPath(pathNow) isEqualToString:pathNow] &&
+              if ([resolve(pathNow) isEqualToString:pathNow] &&
                   [TVEmulationBridge stateFileIsCompatibleAtPath:pathNow])
                 loaded = State::LoadAsAndWait(system, filename);
             }

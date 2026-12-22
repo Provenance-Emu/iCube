@@ -494,7 +494,7 @@ public enum SaveStateService {
 
     case .loadPending(let path):
       BootWatchdog.armBeforeBoot()
-      TVEmulationBridge.loadState(fromPath: path)
+      loadBootState(path: path)
       BootWatchdog.clearAfterLivenessWindow()
       return true
 
@@ -503,7 +503,7 @@ public enum SaveStateService {
 
     case .loadAuto(let path):
       BootWatchdog.armBeforeBoot()
-      TVEmulationBridge.loadState(fromPath: path)
+      loadBootState(path: path)
       BootWatchdog.clearAfterLivenessWindow()
       return true
 
@@ -511,6 +511,43 @@ public enum SaveStateService {
       // Matches the old behavior of clearing a requested-but-missing state
       // path unconditionally; a no-op when it was already nil.
       return false
+    }
+  }
+
+  /// What a boot-time load touches, so its failure handling can be tested without a core.
+  struct BootLoadEnvironment {
+    var session: () -> QuickSaveSurfaceSession
+    var holdResumeState: () -> Void
+    var releaseResumeState: (UInt64) -> Void
+    var load: (String, QuickSaveSurfaceSession, @escaping (Bool) -> Void) -> Void
+    var report: (String) -> Void
+
+    static var live: Self {
+      Self(session: { .init(gameID: TVEmulationBridge.currentGameID(), identifier: TVEmulationBridge.currentSessionIdentifier()) },
+           holdResumeState: { TVEmulationBridge.holdResumeState() },
+           releaseResumeState: { TVEmulationBridge.releaseResumeState(session: $0) },
+           load: { path, session, completion in
+             TVEmulationBridge.loadBootState(fromPath: path, expectedGameID: session.gameID,
+                                             expectedSessionIdentifier: session.identifier, completion: completion)
+           },
+           report: { text in
+             NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": text])
+           })
+    }
+  }
+
+  /// The checked load, with the resume state held from before the request until it has succeeded: a
+  /// quit or a background save in between, or after a failure, must not replace `.auto` with the freshly
+  /// booted game. "Start Fresh (Skip Resume)" loads nothing and so holds nothing.
+  static func loadBootState(path: String, environment: BootLoadEnvironment = .live) {
+    let session = environment.session()
+    environment.holdResumeState()
+    environment.load(path, session) { loaded in
+      if loaded {
+        environment.releaseResumeState(session.identifier)
+      } else if environment.session() == session {
+        environment.report(L("Couldn't resume"))
+      }
     }
   }
 
