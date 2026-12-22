@@ -6,6 +6,7 @@ import SkinKitWidgets
 /// Local to pause tiles. Existing installs and unknown preferences keep the native face.
 enum PauseTileStyle: String, CaseIterable {
   case classic, afterglow, workbench, bubble2000, walnut76, studioRGB, atomicViolet, aquaGT
+  case woodgrain, win31, win98, starship, aqua, nextstep, platinum
 
   static let key = "pauseTileStyle"
 
@@ -22,6 +23,13 @@ enum PauseTileStyle: String, CaseIterable {
     case .studioRGB: "Studio RGB"
     case .atomicViolet: "Atomic Violet"
     case .aquaGT: "Aqua GT"
+    case .woodgrain: "Woodgrain"
+    case .win31: "Program Manager 3.1"
+    case .win98: "Desktop 95/98"
+    case .starship: "Enterprise Console"
+    case .aqua: "Aqua Desktop"
+    case .nextstep: "NeXT Desktop"
+    case .platinum: "Platinum 8/9"
     }
   }
 
@@ -35,6 +43,13 @@ enum PauseTileStyle: String, CaseIterable {
     case .studioRGB: .studioRGB
     case .atomicViolet: .atomicViolet
     case .aquaGT: .aquaGT
+    case .woodgrain: .woodgrain
+    case .win31: .win31
+    case .win98: .win98
+    case .starship: .starship
+    case .aqua: .aqua
+    case .nextstep: .nextstep
+    case .platinum: .platinum
     }
   }
 }
