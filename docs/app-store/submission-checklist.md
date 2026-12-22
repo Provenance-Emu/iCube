@@ -11,9 +11,8 @@ Paths below are relative to the repo root. `APP` is the unzipped, distribution-s
 
 ## 1. Code decisions (before the build)
 
-- [ ] **iCloud Sync (Task 14).** Either provision it or hide it. Pick one.
-  - Provision: create/confirm container `iCloud.com.joemattiello.iCube` and enable iCloud (CloudKit) on `com.joemattiello.iCube` plus the extension ids listed in `docs/cloudkit-entitlements.patch`. Apply the patch to `iCube AppStore.entitlements` and `DolphiniOS.entitlements`, and set `CloudKitAvailability.containerIsProvisioned = true` (`Source/iOS/PVCloudSync/Sources/PVCloudSync/CloudKitAvailability.swift`; the patch header says both are required). In CloudKit Console deploy the Development schema to Production. Two-device sync test (iPhone and Apple TV) on a TestFlight build. Use the iCloud line of the description in `metadata.md` (1868 characters).
-  - Fallback if not done by submission day: wrap the `icloud` entry in `SettingsRootModelBuilder.sections` (`Source/iOS/App/Common/UI/Settings/SwiftUI/SettingsRootModelBuilder.swift:121`) in `#if !APPSTORE`. Commit `feat(appstore): hide iCloud Sync until provisioned`. Use the plain description.
+- [x] **iCloud Sync is provisioned in source (Task 14).** `iCube AppStore.entitlements`, `iCube AppStore-macCatalyst.entitlements` and `DolphiniOS.entitlements` request the `iCloud.com.joemattiello.iCube` container (plus the iFly and Provenance containers), `Common/Services/ICubeCloudSync.swift` sets `containerIsProvisioned: true`, and the settings row is in every build. The older "provision or hide" choice no longer applies. Use the iCloud description variant in `metadata.md`.
+- [ ] **iCloud Production (not verified).** In CloudKit Console confirm the schema is deployed to Production, confirm the signed build keeps the container entitlements (section 3), and run a two-device sync test (iPhone and Apple TV) on a TestFlight build.
 - [ ] **Web UI/WebDAV server.** It starts by itself in the foreground with no switch and no password (`Common/Services/WebServerLifecycleService.swift`, `ROMUploadServer.swift`: "anonymous access"). Review notes say so. Decide: ship as is, or add a toggle/password first (see `review-notes.md` OWNER list).
 - [ ] **RetroAchievements** ships in the store build (`USE_RETRO_ACHIEVEMENTS=1` in `Source/iOS/App/Project/Config/AppStore.xcconfig`). Confirm or exclude the Achievements settings from the iCloud file mirror (token is stored in `User/Config/*.ini`, `privacy-label.md`), and decide the User ID question there.
 - [ ] **Sentry project setting:** turn on "Prevent Storing of IP Addresses" (`privacy-label.md`, item 2).
@@ -24,8 +23,8 @@ Paths below are relative to the repo root. `APP` is the unzipped, distribution-s
 
 ## 2. Build
 
-- [ ] The build comes from `Release (AppStore)`, uploaded by `.github/workflows/testflight.yml` (scheme `iCube (AppStore)`, `CURRENT_PROJECT_VERSION` = epoch seconds of the run). iOS and tvOS are separate matrix jobs.
-  - Record version and build for each platform: iOS ____ / ____, tvOS ____ / ____ (`1.0.0`, build number from the `build=` job output or TestFlight).
+- [ ] The build comes from `Release (AppStore)`, uploaded by `.github/workflows/testflight.yml` (scheme `iCube (AppStore)`, `CURRENT_PROJECT_VERSION` = epoch seconds of the run). iOS, tvOS and Mac Catalyst are separate matrix jobs.
+  - Record version and build for each platform: iOS ____ / ____, tvOS ____ / ____, Mac ____ / ____ (`1.0.0`, build number from the `build=` job output or TestFlight).
   - From the local archive below: `/usr/libexec/PlistBuddy -c "Print :ApplicationProperties:CFBundleVersion" "/tmp/iCube-ios.xcarchive/Info.plist"`.
 - [ ] **Get the app that is actually submitted.** CI archives into `$RUNNER_TEMP` and discards it, so inspect an IPA instead. Either:
   - Local export (needs signing): archive, then export with a copy of `ExportOptions/ExportOptions-AppStore.plist` whose `destination` is `export` instead of `upload` (the CI plist uploads):
@@ -44,6 +43,7 @@ Paths below are relative to the repo root. `APP` is the unzipped, distribution-s
   Forbidden keys, expect `0`: `grep -c "com.apple.security.cs\.\|inter-app-audio\|get-task-allow" /tmp/ent.xml`
   Positive control, expect at least `1` (proves the dump is real; `com.apple.security.application-groups` and `com.apple.developer.kernel.increased-memory-limit` are both in `iCube AppStore.entitlements`): `grep -c "com.apple.security.application-groups\|increased-memory-limit" /tmp/ent.xml`
   (Source file already verified clean: `grep -c "cs\.\|inter-app" "Source/iOS/App/DolphiniOS/iCube AppStore.entitlements"` = 0.)
+  Mac Catalyst is the exception: it is signed with `iCube AppStore-macCatalyst.entitlements`, so its dump must show `com.apple.security.cs.allow-jit` and `com.apple.security.cs.allow-unsigned-executable-memory` and no other `com.apple.security.cs.` key.
 - [ ] **Private SecTask symbols not linked (Task 1).** Expect `0`, then `2` (the two `dlsym` name literals):
   `nm -u "$APP/iCube" | grep -ci sectask` and `strings -a "$APP/iCube" | grep -c SecTask`
 - [ ] **Wii System Update absent (Task 3).** Expect `0` for each:
@@ -64,7 +64,8 @@ Paths below are relative to the repo root. `APP` is the unzipped, distribution-s
 
 Use the App Store-config build on an iPhone and an Apple TV (TestFlight install = the "store" case).
 
-- [ ] **JIT hidden (Task 1/2).** On a store/TestFlight install: Settings has no Debug row, no JIT engine choices (the CPU engine picker lists only the interpreter engines) and no JIT text; Help has no JIT guide; games run on the Cached Interpreter.
+- [ ] **JIT hidden (Task 1/2), iPhone, iPad and Apple TV.** On a store/TestFlight install: Settings has no Debug row, no JIT engine choices (the CPU engine picker lists only the interpreter engines) and no JIT text; Help has no JIT guide; games run on the Cached Interpreter.
+- [ ] **JIT on the Mac build.** On a TestFlight Mac install: boot a game, confirm it runs, and confirm Settings > Debug > Environment shows JIT "Acquired". PR #307 was not run when it merged.
 - [ ] **JIT present when re-signed.** A re-signed install, or an Xcode run of the `iCube (AppStore)` scheme (gets `get-task-allow`): JIT is detected and the settings appear. The old comment warned of a LuckTXM handshake crash when attached; confirm none.
 - [ ] **Jailbroken/TrollStore install of the store IPA (Task 1), if you have such a device.** The ptrace path (SecTask resolved with `dlsym` in `JitManager+PTrace.m`) is only tried when the process can get JIT (`jitSupported`, i.e. `get-task-allow`). A store IPA gets JIT here only if the re-sign adds `get-task-allow`; otherwise it behaves like a normal install. Confirm which case you have and that nothing else changes.
 - [ ] **Crash-report toggle (Tasks 6, 7).** Settings > Privacy > Share Crash Reports. Off: no traffic to `*.sentry.io` (Proxyman/mitmproxy or Network Link, relaunch included) and the footer text is the App Store version. On: reports flow again.
@@ -78,7 +79,8 @@ Use the App Store-config build on an iPhone and an Apple TV (TestFlight install 
 
 ## 5. Website and art (owner)
 
-- [ ] Deploy website branches before submitting (`~/Workspace/Provenance/iCube/icube-emu.github.io`, unpushed): `docs/privacy-crash-reports` (privacy policy) and `docs/wii-system-files` (guide cited in review notes). Then `curl -sI https://icube-emu.com/privacy/` and `.../guide/wii-system-files/` return 200 with the new content.
+- [x] Website pages cited by the listing and review notes are live (2026-12-21): `https://icube-emu.com/privacy/` (mentions Sentry, not Bugsnag) and `https://icube-emu.com/guide/wii-system-files/`.
+- [ ] `https://icube-emu.com/guide/jit` still says 288 MB and has no Mac section (website repo).
 - [ ] Marketing and Support URLs land on sideload/JIT pages: add an App Store landing page or edit the lines listed in `metadata.md` ("OWNER: the marketing and support URLs...").
 - [ ] Stale website copy: `DownloadSection.tsx:80` "Plus purchases apply to the App Store build"; `Features.tsx:114` "JIT Recompiler on iOS 26" tile. `UpdateRequiredNoticeViewController` links `dolphinios.oatmealdome.me`: check it is unreachable or harmless in the store build.
 - [ ] Approve the art: Task 10 NoLogo icon/splash (before/after was sent; the GC template's black curved band may read as trade dress) and the Task 12 screenshot set in `docs/app-store/screenshots/` (untracked: iphone-6.9, ipad-13, appletv). A Release-config shader shot is optional (the briefed Shaders page shows a DEBUG-only section in Debug).
@@ -87,9 +89,9 @@ Use the App Store-config build on an iPhone and an Apple TV (TestFlight install 
 ## 6. App Store Connect
 
 - [ ] **Metadata pasted** (Task 13): name, subtitle, promo text, keywords, description, URLs, copyright, category from `metadata.md`. Counts verified: 5/22/155/95/1764 (1855 with iCloud line).
-- [ ] **App Review notes** pasted from `review-notes.md`, with the test-title line filled and the total under 4000 characters (3935 with the placeholder). Review contact filled (name, phone, `git@joemattiello.com`).
+- [ ] **App Review notes** pasted from `review-notes.md`, with the test-title line filled and the total under 4000 characters (the current count is at the top of that file). Review contact filled (name, phone, `git@joemattiello.com`).
 - [ ] **Privacy label** answered per `privacy-label.md` (Diagnostics: Crash Data, Performance Data, Other Diagnostic Data; not linked; no tracking; purpose App Functionality). Resolve its OWNER confirmations first (not linked despite Sentry's per-install ID, breadcrumbs, RetroAchievements) and the purpose decision (Task 5): sampled FPS summaries could count as Analytics, not only App Functionality; if so change `PrivacyInfo.xcprivacy`, the website policy and `privacy-label.md` together. Privacy Policy URL set.
-- [ ] **Age rating** questionnaire answered (expect 4+; the app ships no content, user-generated content: none; keep answers consistent with the review notes).
+- [ ] **Age rating** questionnaire answered (the app ships no content, but the homebrew and mod browsers offer third-party downloads, so **OWNER** must answer the content and user-generated content questions with that in mind before assuming 4+; keep answers consistent with the review notes).
 - [ ] **Export compliance** as in section 3 (`ITSAppUsesNonExemptEncryption` = false in both Info.plists).
 - [ ] Price, category (Entertainment suggested), copyright holder confirmed.
 - [ ] **Phased release on.**
@@ -105,4 +107,4 @@ Everything is `#if APPSTORE` (Swift and ObjC) via `Source/iOS/App/Project/Config
 3. **Web UI/WebDAV server.** Starts unprompted in the foreground, no password. Gate it behind a user toggle or password: `Common/Services/WebServerLifecycleService.swift`, `Source/iOS/PVWebServer/Sources/PVWebServer/WebServerLifecyclePolicy.swift`, settings page `WebUISettingsView` (row id `web-ui`, `SettingsRootModelBuilder.swift:120`). Note tvOS NAND import depends on it (Task 8); iOS has the file picker.
 4. **RetroAchievements.** Remove `USE_RETRO_ACHIEVEMENTS=1` from `Source/iOS/App/Project/Config/AppStore.xcconfig` (store builds only), and hide the Achievements settings.
 5. **Crash reporting.** If the privacy answers draw questions: set the default consent to off for `APPSTORE` in `Common/Services/TelemetryConsent.swift` (Settings > Privacy toggle stays).
-6. **If the reviewer sees JIT code in a `strings` scan.** Answer with the review-notes wording (inactive, hidden unless re-signed). Do not claim "no JIT code".
+6. **If the reviewer sees JIT code in a `strings` scan.** Answer with the review-notes wording (on iPhone, iPad and Apple TV inactive and hidden unless re-signed; used on Mac). Do not claim "no JIT code".

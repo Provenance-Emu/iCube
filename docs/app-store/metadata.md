@@ -34,6 +34,8 @@ emulator,retro,classic,controller,gamepad,touch,save state,shader,filter,homebre
 
 ## Description (1777 of 4000)
 
+**OWNER, before pasting either variant:** "iCube never downloads games" (and "does not include any games" read on its own) no longer matches the app. The homebrew browser (Dolphin Depot) and the mod browser (GameBanana) are on in every build (`HomebrewBrowser.isEnabled`, `ModBrowser.isEnabled`). Decide whether they ship, then reword the sentence or turn them off. The description also names no Mac.
+
 Use this text when iCloud Sync does **not** ship in 1.0. If Task 14 ships iCloud Sync, use the variant in the next section.
 
 ```
@@ -77,7 +79,7 @@ Notes on the description:
 
 ### Variant with iCloud Sync (1868 of 4000)
 
-Only if **OWNER** Task 14 ships iCloud Sync. It adds one line after the hand-off line; everything else is identical.
+iCloud Sync is provisioned in source (see `submission-checklist.md`), so use this unless the Production checks there fail. It adds one line after the hand-off line; everything else is identical.
 
 ```
 iCube plays GameCube and Wii games that you own on iPhone, iPad and Apple TV. It is built on the open source Dolphin emulator and made for touch screens, game controllers and the big screen.
@@ -126,12 +128,12 @@ Welcome to iCube 1.0.
 
 ## URLs
 
-| Field | URL | Status checked 2026-10-13 |
+| Field | URL | Status |
 |---|---|---|
-| Support URL | `https://icube-emu.com/support/` | Page exists (`src/app/support/page.tsx`), HTTP 200 live |
-| Marketing URL | `https://icube-emu.com/` | HTTP 200 live |
-| Privacy Policy URL | `https://icube-emu.com/privacy/` | Page exists, HTTP 200 live, but the live copy is the OLD policy (mentions Bugsnag). **OWNER:** deploy the website branch `docs/privacy-crash-reports` before submitting. |
-| Help guide cited in review notes | `https://icube-emu.com/guide/wii-system-files/` | Exists only on the unpushed website branch `docs/wii-system-files` (Task 9). **OWNER:** push and deploy before submitting. |
+| Support URL | `https://icube-emu.com/support/` | Page exists (`src/app/support/page.tsx`), HTTP 200 live (2026-12-21) |
+| Marketing URL | `https://icube-emu.com/` | HTTP 200 live (2026-12-21) |
+| Privacy Policy URL | `https://icube-emu.com/privacy/` | HTTP 200 live (2026-12-21). The live policy mentions Sentry and no longer mentions Bugsnag. |
+| Help guide cited in review notes | `https://icube-emu.com/guide/wii-system-files/` | HTTP 200 live (2026-12-21). |
 
 ### OWNER: the marketing and support URLs land on sideload-oriented pages
 

@@ -1,7 +1,28 @@
 # iCube 1.0 release plan
 
-Updated: 2026-10-20. **Status: owner quality requirements recorded; detailed transport/scope decisions remain open. No candidate is accepted for submission.**
-Baseline inspected: `8bad720220` on `develop`. No app builds or device tests were run for this planning pass.
+Updated: 2026-12-21. **Status: 1.0.0 is in TestFlight. All eight workstreams and every device acceptance box are still open. No candidate is accepted for submission.**
+Baseline for this status: `6b56d6d5fe` on `develop`. It was read from source and from GitHub; nothing was built or run on a device for this update. Live status stays on [#51](https://github.com/Provenance-Emu/iCube/issues/51) and its child issues.
+
+## Status on 2026-12-21
+
+**Shipped to TestFlight.** iCube 1.0.0 from `2d6a84ca027cc51f9f809862b58283602f4aa8a9` with core [`dolphin-core-917ebcbbe0`](https://github.com/Provenance-Emu/iCube/releases/tag/dolphin-core-917ebcbbe0), [TestFlight run 50639202536](https://github.com/Provenance-Emu/iCube/actions/runs/50639202536), 2026-12-20. iOS build 1797786829, tvOS 1797780878, Mac Catalyst 1797785662, each recorded on #51 as valid and in internal and external testing. This is distribution, not acceptance.
+
+Merged after that dispatch: #347, #348, #349, #351 to #356 and #358.
+
+| Workstream | On `develop` | Still open |
+|---|---|---|
+| [R1 #52](https://github.com/Provenance-Emu/iCube/issues/52) tvOS | Library, menu, save-slot and paging fixes; opt-in pause tile styles (#358, after 1.0.0) | Physical Apple TV acceptance, APPSTORE runtime check, full remote walk |
+| [R2 #53](https://github.com/Provenance-Emu/iCube/issues/53) settings | Settings inventory, Default ISO, Change Disc, Confirm on Stop; #60, #61 and #62 closed | Source defects listed in the 12-21 comment, persistence and reset matrix, device checks |
+| [R3 #54](https://github.com/Provenance-Emu/iCube/issues/54) sync | Sync safety tests and error mapping; payload and write totals (#338) | Production schema, distribution entitlements, device-pair convergence, Apple TV purge recovery |
+| [R4 #55](https://github.com/Provenance-Emu/iCube/issues/55) interoperability | Continuity v2 (`_pvcontinuity._tcp`, ContinuityKit 2.0.1) in both apps; nearby copy and play | Direction matrix, shared-folder decision, free-space check, device and cross-app acceptance |
+| [R5 #56](https://github.com/Provenance-Emu/iCube/issues/56) stability | Fixes for the main TestFlight crash (#292) and the SD transfer crash (#341, #343) | A boot-time crash still reported on TestFlight 1797789816, watchdog symbolication, internal resolution device checklist, performance measurements. No Sentry events yet for the 1.0.0 builds |
+| [R6 #57](https://github.com/Provenance-Emu/iCube/issues/57) submission | Extensions embedded, crash report toggle and privacy manifests present; #307 enables JIT in the Mac Catalyst build | Catalyst entitlement audit, exported artifact inspection, screenshots, metadata and submission; owner decisions (test title, Sentry IP setting, age rating, price, contact, Web UI exposure) |
+| [R7 #58](https://github.com/Provenance-Emu/iCube/issues/58) save states | Claimed branches from 11-30 merged; resume on background; delete and rename failures shown | 11-03 audit findings F3, F4, F7, F8, F11; device round trips and sync; Save & Quit overwrite decision |
+| [R8 #59](https://github.com/Provenance-Emu/iCube/issues/59) library editing | Title, cover and tag editor, favorites, platform assignment, single and batch delete, metadata sync | Deletion copy and policy approval, convergence with Provenance, device checks |
+
+The sections below keep the 2026-10-19 scope and acceptance text. Where they disagree with this section, this section is newer: in particular R4's instruction to preserve `_icube-continuity._tcp` and catalog v1 is superseded by Continuity v2, and old pairings do not carry over. The evidence table under "Evidence and corrections to older plans" is as of 2026-10-19.
+
+## Earlier updates (2026-10-20 and 2026-10-21)
 
 Subsequent execution evidence: [tvOS/settings audit](release-evidence/2026-10-19-tvos-audit.md), [TestFlight report and resolution decision](release-evidence/2026-10-19-testflight-user-report.md). The owner requested removing performance-driven resolution changes while keeping fixed scales and Auto (Fit Window); Native is the release default. Track removal in [#62](https://github.com/Provenance-Emu/iCube/issues/62), missing Default ISO controls in [#60](https://github.com/Provenance-Emu/iCube/issues/60), and manual disc swapping in [#61](https://github.com/Provenance-Emu/iCube/issues/61). These reports distinguish verified local results from pending shipping/device gates; none closes candidate acceptance.
 
