@@ -73,7 +73,7 @@ public enum SaveStateService {
   ///
   /// `wait` blocks until the state file has been written so the sidecar is
   /// consistent with the file on disk. Returns false if the core refused the save
-  /// (not running), the path could not be resolved, or the sidecar could not be written.
+  /// (not running), the path could not be resolved, or the write failed.
   @discardableResult
   public static func saveSlot(_ slot: Int,
                               title: String? = nil,
@@ -179,8 +179,7 @@ public enum SaveStateService {
     return QuickSaveHistoryPersistence(root: root, writeSnapshot: { url in
       guard let snapshot = TVEmulationBridge.saveStateSnapshot(toPath: url.path, expectedGameID: gameID,
                                                                expectedSessionIdentifier: session) else { return nil }
-      return SaveStateCompletedSnapshot(filePath: snapshot.filePath, gameID: snapshot.gameID,
-                                        playTimeSeconds: snapshot.playTimeSeconds, savedAt: snapshot.savedAt, sessionIdentifier: snapshot.sessionIdentifier)
+      return SaveStateCompletedSnapshot(snapshot)
     }, isCurrentSession: {
       TVEmulationBridge.currentGameID() == gameID && TVEmulationBridge.currentSessionIdentifier() == session &&
         TVEmulationBridge.isStateOperationAllowed()
@@ -190,6 +189,11 @@ public enum SaveStateService {
   /// Saving the snapshot (a history state, or `slot` in slots mode) and copying it to auto/queuing
   /// stop are one serialized request. A different queued save cannot replace this path between its
   /// completion and auto-state reuse.
+  static func reportQuitSave(_ outcome: UserQuitAttemptResult, sidecarFailed: Bool, report: (String) -> Void) {
+    guard sidecarFailed, case .stopped = outcome else { return }
+    report(L("Saved, but couldn't write its details"))
+  }
+
   @MainActor
   static func saveAndStopForUserAsync(_ slot: Int, mode: QuickSaveMode, expectedGameID: String,
                                       expectedSessionIdentifier: UInt64? = nil) async -> UserQuitAttemptResult {
@@ -198,6 +202,7 @@ public enum SaveStateService {
     return await withCheckedContinuation { continuation in
       saveQueue.async {
         var outcome = UserQuitAttemptResult.failed(.savingState)
+        var sidecarFailed = false
         UserStopRequest.saveAndQuit(save: {
           UserStopRequest.quitSavePath(mode: effectiveMode, history: {
             guard let snapshot = historyStore(gameID: expectedGameID, session: session)?
@@ -205,12 +210,20 @@ public enum SaveStateService {
             captureThumbnail(forStateFile: URL(fileURLWithPath: snapshot.filePath), sessionIdentifier: snapshot.sessionIdentifier)
             return snapshot.filePath
           }, slot: {
-            performSaveSlot(slot, title: nil, gameTitle: nil, expectedGameID: expectedGameID, expectedSessionIdentifier: session)?.filePath
+            let saved = performSaveSlot(slot, title: nil, gameTitle: nil, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
+            sidecarFailed = saved?.sidecarFailed == true
+            return saved?.filePath
           })
         }, quit: { path in
           outcome = TVEmulationBridge.stopForUser(savedStatePath: path, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
             ? .stopped : .failed(.finalizing(savedStatePath: path))
         }, failed: {})
+        let result = outcome, warn = sidecarFailed
+        DispatchQueue.main.async {
+          reportQuitSave(result, sidecarFailed: warn) {
+            NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": $0])
+          }
+        }
         continuation.resume(returning: outcome)
       }
     }
@@ -229,16 +242,33 @@ public enum SaveStateService {
       snapshot = TVEmulationBridge.saveStateSnapshot(toSlot: slot, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
     }
     guard let snapshot, snapshot.sessionIdentifier == TVEmulationBridge.currentSessionIdentifier() else { return nil }
-    let completed = SaveStateCompletedSnapshot(filePath: snapshot.filePath, gameID: snapshot.gameID,
-                                               playTimeSeconds: snapshot.playTimeSeconds, savedAt: snapshot.savedAt, sessionIdentifier: snapshot.sessionIdentifier)
-    let stateURL = URL(fileURLWithPath: completed.filePath)
-    let metadata = SaveStateMetadata(
+    let completed = SaveStateCompletedSnapshot(snapshot)
+    let metadata = slotMetadata(slot, title: title, gameTitle: gameTitle, for: completed)
+    let recorded = recordSidecar(metadata, for: completed)
+    captureThumbnail(forStateFile: URL(fileURLWithPath: recorded.filePath), sessionIdentifier: recorded.sessionIdentifier)
+    return recorded
+  }
+
+  static func slotMetadata(_ slot: Int, title: String?, gameTitle: String?,
+                           for completed: SaveStateCompletedSnapshot) -> SaveStateMetadata {
+    SaveStateMetadata(
       title: title ?? defaultTitle(slot: slot, date: completed.savedAt),
       gameID: completed.gameID, gameTitle: gameTitle, savedAt: completed.savedAt,
-      playTimeSeconds: Double(completed.playTimeSeconds), isAuto: false)
-    guard SaveStateMetadataStore.write(metadata, forStateFile: stateURL) else { return nil }
-    captureThumbnail(forStateFile: stateURL, sessionIdentifier: completed.sessionIdentifier)
-    return completed
+      playTimeSeconds: Double(completed.playTimeSeconds), isAuto: false, bootIdentity: completed.bootIdentity)
+  }
+
+  /// The sidecar step that follows a committed state file. The save already happened, so a failure
+  /// here is a warning on it. The replaced state's sidecar would describe the wrong bytes: remove it.
+  static func recordSidecar(_ metadata: SaveStateMetadata, for completed: SaveStateCompletedSnapshot,
+                            write: (SaveStateMetadata, URL) -> Bool = { SaveStateMetadataStore.write($0, forStateFile: $1) })
+    -> SaveStateCompletedSnapshot {
+    let stateURL = URL(fileURLWithPath: completed.filePath)
+    var recorded = completed
+    if !write(metadata, stateURL) {
+      SaveStateMetadataStore.delete(forStateFile: stateURL)
+      recorded.sidecarFailed = true
+    }
+    return recorded
   }
 
   // MARK: - Thumbnails
@@ -481,7 +511,7 @@ public enum SaveStateService {
 
     case .loadPending(let path):
       BootWatchdog.armBeforeBoot()
-      TVEmulationBridge.loadState(fromPath: path)
+      loadBootState(path: path)
       BootWatchdog.clearAfterLivenessWindow()
       return true
 
@@ -490,7 +520,7 @@ public enum SaveStateService {
 
     case .loadAuto(let path):
       BootWatchdog.armBeforeBoot()
-      TVEmulationBridge.loadState(fromPath: path)
+      loadBootState(path: path)
       BootWatchdog.clearAfterLivenessWindow()
       return true
 
@@ -498,6 +528,52 @@ public enum SaveStateService {
       // Matches the old behavior of clearing a requested-but-missing state
       // path unconditionally; a no-op when it was already nil.
       return false
+    }
+  }
+
+  /// What a boot-time load touches, so its failure handling can be tested without a core.
+  struct BootLoadEnvironment {
+    var session: () -> QuickSaveSurfaceSession
+    var holdResumeState: () -> Void
+    var releaseResumeState: (UInt64) -> Void
+    var load: (String, QuickSaveSurfaceSession, @escaping (Bool) -> Void) -> Void
+    var report: (String) -> Void
+    /// Why the state at a path does not fit the running game, or nil.
+    var mismatch: (String) -> String? = { _ in nil }
+
+    static var live: Self {
+      var environment = Self(session: { .init(gameID: TVEmulationBridge.currentGameID(), identifier: TVEmulationBridge.currentSessionIdentifier()) },
+                             holdResumeState: { TVEmulationBridge.holdResumeState() },
+                             releaseResumeState: { TVEmulationBridge.releaseResumeState(session: $0) },
+                             load: { path, session, completion in
+                               TVEmulationBridge.loadBootState(fromPath: path, expectedGameID: session.gameID,
+                                                               expectedSessionIdentifier: session.identifier, completion: completion)
+                             },
+                             report: { text in
+                               NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": text])
+                             })
+      environment.mismatch = { SaveStateBootIdentity.warning(forStateAt: URL(fileURLWithPath: $0), current: .running) }
+      return environment
+    }
+  }
+
+  /// The checked load, with the resume state held from before the request until it has succeeded: a
+  /// quit or a background save in between, or after a failure, must not replace `.auto` with the freshly
+  /// booted game. "Start Fresh (Skip Resume)" loads nothing and so holds nothing.
+  static func loadBootState(path: String, environment: BootLoadEnvironment = .live) {
+    let session = environment.session()
+    environment.holdResumeState()
+    // No one is there to ask at boot: leave it, and the resume state, for the pause menu.
+    if environment.mismatch(path) != nil {
+      environment.report(L("This save state was made with a different disc revision or mod, so it wasn't loaded."))
+      return
+    }
+    environment.load(path, session) { loaded in
+      if loaded {
+        environment.releaseResumeState(session.identifier)
+      } else if environment.session() == session {
+        environment.report(L("Couldn't resume"))
+      }
     }
   }
 
@@ -564,4 +640,30 @@ struct SaveStateCompletedSnapshot: Sendable {
   let playTimeSeconds: Int
   let savedAt: Date
   let sessionIdentifier: UInt64
+  var bootIdentity: SaveStateBootIdentity? = nil
+  /// The state is committed, but its details could not be written next to it.
+  var sidecarFailed = false
+}
+
+extension SaveStateCompletedSnapshot {
+  init(_ snapshot: TVSaveStateSnapshot) {
+    self.init(filePath: snapshot.filePath, gameID: snapshot.gameID, playTimeSeconds: snapshot.playTimeSeconds,
+              savedAt: snapshot.savedAt, sessionIdentifier: snapshot.sessionIdentifier,
+              bootIdentity: .init(discRevision: snapshot.discRevision, mod: snapshot.modIdentity))
+  }
+}
+
+/// The resume state has no sidecar of its own writer; the bridge calls this after committing `.auto`.
+@objc(DOLResumeStateRecorder)
+final class ResumeStateRecorder: NSObject {
+  @objc(recordStateFile:gameID:discRevision:playTimeSeconds:)
+  static func record(stateFile: String, gameID: String, discRevision: Int, playTimeSeconds: Int) {
+    let url = URL(fileURLWithPath: stateFile)
+    // A modded boot has no resume state, so this one is always the unmodified game's.
+    let metadata = SaveStateMetadata(title: "Continue", gameID: gameID, playTimeSeconds: Double(playTimeSeconds),
+                                     isAuto: true, bootIdentity: .init(discRevision: discRevision))
+    if !SaveStateMetadataStore.write(metadata, forStateFile: url) {
+      SaveStateMetadataStore.delete(forStateFile: url)
+    }
+  }
 }

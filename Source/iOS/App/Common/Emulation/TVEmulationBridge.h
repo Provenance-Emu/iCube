@@ -25,6 +25,9 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 @property(nonatomic, readonly) NSInteger playTimeSeconds;
 @property(nonatomic, readonly, copy) NSDate* savedAt;
 @property(nonatomic, readonly) uint64_t sessionIdentifier;
+/// Disc revision and mod (`ModdedBoot.currentModIdentity`) the state was taken from.
+@property(nonatomic, readonly) NSInteger discRevision;
+@property(nonatomic, readonly, copy, nullable) NSString* modIdentity;
 @end
 
 @interface TVEmulationBridge : NSObject
@@ -133,6 +136,7 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 // stateFilePathForSlot mirrors Core/State.cpp MakeStateFilename ("{dir}{GameID}.s{NN}");
 // returns nil when no game is running.
 + (NSString*)currentGameID;
++ (NSInteger)currentDiscRevision;
 + (nullable NSString*)stateFilePathForSlot:(NSInteger)slot;
 
 // Running title's cumulative play time (TimePlayed.ini via Core/TimePlayed.h),
@@ -163,7 +167,19 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 /// refuses: a save taken between boot and the resume load would replace the state about to be
 /// loaded with a freshly booted game.
 + (void)markResumeSettledAfterRequestedLoads;
-+ (void)loadStateFromPath:(NSString*)path;
+/// Keeps the resume state untouched for the current session: a boot-time load is pending or failed,
+/// and writing `.auto` now would replace a state that may still be loadable.
++ (void)holdResumeState;
++ (void)releaseResumeStateForSession:(uint64_t)session NS_SWIFT_NAME(releaseResumeState(session:));
++ (BOOL)isResumeStateHeld;
+/// Checked load for a boot-time state: a StateSaves file, or a received Continuity hand-off.
++ (void)loadBootStateFromPath:(NSString*)path
+               expectedGameID:(NSString*)expectedGameID
+    expectedSessionIdentifier:(uint64_t)session
+                   completion:(void (^)(BOOL loaded))completion
+    NS_SWIFT_NAME(loadBootState(fromPath:expectedGameID:expectedSessionIdentifier:completion:));
+/// Whether a boot-time load would accept the file's location.
++ (BOOL)isBootStatePathAllowed:(NSString*)path NS_SWIFT_NAME(isBootStatePathAllowed(_:));
 /// YES means requested, not completed. The queued job rechecks identity before loading.
 + (BOOL)loadStateFromPath:(NSString*)path
                expectedGameID:(NSString*)expectedGameID

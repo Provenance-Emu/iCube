@@ -272,6 +272,8 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   // Single-play mod descriptors (Cache/ModRuns) outlive their game only if the app was killed
   // mid-play.
   [DOLModDescriptorStore sweepRuns];
+  // Temporary files a save left behind when the app was killed mid-write. Runs off this thread.
+  [DOLStateTempSweeper sweepAtLaunch];
 
   [[MsgAlertManager shared] registerHandler];
 
