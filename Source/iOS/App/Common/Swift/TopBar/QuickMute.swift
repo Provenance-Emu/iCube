@@ -7,7 +7,7 @@ import Foundation
 /// had, so unmuting restores that level instead of guessing. One shared implementation (and one
 /// UserDefaults key), otherwise the two buttons could disagree about whether the game is muted.
 ///
-/// The volume goes through `DOLConfigBridge.setAudioVolume` (`SetBaseOrCurrent`), so a mute made here
+/// The volume goes through `DOLConfigBridge.setAudioVolume` (the player's own setting), so a mute made here
 /// persists into the next game until it is toggled back.
 enum QuickMute {
   static let volumeBeforeMuteKey = "icube_pause_menu_volume_before_mute"

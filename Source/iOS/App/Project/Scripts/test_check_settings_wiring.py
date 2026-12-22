@@ -75,6 +75,9 @@ class GlobalResetScopeTests(unittest.TestCase):
     def test_setter_base_write_cannot_cover_its_own_reset_gap(self):
         self.assertEqual(self.result('+ (void)setFlag:(bool)v { Config::SetBaseOrCurrent(Config::MAIN_ENABLE_CHEATS, v); Config::SetBase(Config::MAIN_ENABLE_CHEATS, v); }'), 1)
 
+    def test_player_choice_setter_is_a_write(self):
+        self.assertEqual(self.result('+ (void)setFlag:(bool)v { SetPlayerChoice(Config::MAIN_ENABLE_CHEATS, v); }'), 1)
+
     def test_page_reset_cannot_cover_a_global_reset_gap(self):
         self.assertEqual(self.result('+ (void)setFlag:(bool)v { Config::SetBaseOrCurrent(Config::MAIN_ENABLE_CHEATS, v); } + (void)resetPage { safe_delete(Config::MAIN_ENABLE_CHEATS); }'), 1)
 

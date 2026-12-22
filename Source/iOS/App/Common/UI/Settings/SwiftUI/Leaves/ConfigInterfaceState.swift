@@ -9,7 +9,6 @@ enum ConfigInterfaceDefaultsKey {
   static let showSubtitles = "library_show_subtitles"
   static let showPatchedSeparately = "library_show_patched_separately"
   static let recordingWatermark = "recording_watermark"
-  static let recordingCamera = "recording_camera_overlay"
 }
 
 /// UserDefaults keys for what the skin store shows (SkinKit#17, SkinKit#13). Unset is off. `SkinKitSetup` applies them to
@@ -33,7 +32,6 @@ struct ConfigInterfaceState: Equatable {
   var usePanicHandlers = true
   var osdMessages = true
   var recordingWatermark = true
-  var recordingCamera = false
   var showMatureSkins = false
 
   /// `@AppStorage` supplied `true` for an unset key; `bool(forKey:)` would read false.
@@ -58,6 +56,5 @@ enum ConfigInterfaceChange: Equatable {
   case usePanicHandlers(Bool)
   case osdMessages(Bool)
   case recordingWatermark(Bool)
-  case recordingCamera(Bool)
   case showMatureSkins(Bool)
 }

@@ -13,19 +13,20 @@ final class ConfigInterfaceModelBuilderTests: XCTestCase {
   }
 
   func test_rowOrder_andSections() {
+    let recordingIDs = ["recording-watermark"]
     #if os(iOS)
-    let recordingIDs = ["recording-watermark", "recording-camera"]
     let skinStoreIDs = ["show-mature-skins"]
+    let backgroundIDs = ["background-style"]
     let headers = ["Game List", "Library UI", "General", "Recording", "Skin Store"]
     let counts = [2, 3, 4, recordingIDs.count, skinStoreIDs.count]
     #else
-    let recordingIDs = ["recording-watermark"]
     let skinStoreIDs: [String] = []
+    let backgroundIDs: [String] = []
     let headers = ["Game List", "Library UI", "General", "Recording"]
-    let counts = [2, 3, 4, recordingIDs.count]
+    let counts = [2, 2, 4, recordingIDs.count]
     #endif
-    XCTAssertEqual(model().allItems.map(\.id),
-                   ["names-db", "covers", "background-style", "show-subtitles", "show-patched-separately", "pause-style", "confirm-on-stop", "panic-handlers", "osd-messages"] + recordingIDs + skinStoreIDs)
+    let ids = ["names-db", "covers"] + backgroundIDs + ["show-subtitles", "show-patched-separately", "pause-style", "confirm-on-stop", "panic-handlers", "osd-messages"]
+    XCTAssertEqual(model().allItems.map(\.id), ids + recordingIDs + skinStoreIDs)
     XCTAssertEqual(model().sections.map(\.header), headers)
     XCTAssertEqual(model().sections.map(\.items.count), counts)
   }
@@ -81,8 +82,22 @@ final class ConfigInterfaceModelBuilderTests: XCTestCase {
   }
   #endif
 
+  /// The library ignores the choice where the room is always animated (tvOS), so the row is not offered there.
+  func test_backgroundStyleRow_isHiddenWhereTheLibraryIgnoresIt() {
+    let hidden = ConfigInterfaceModelBuilder.make(state: ConfigInterfaceState(), showsBackgroundStyle: false) { _ in }
+    XCTAssertNil(hidden.item(id: "background-style"))
+    #if os(tvOS)
+    XCTAssertFalse(ConfigInterfaceModelBuilder.platformHasBackgroundChoice)
+    #else
+    XCTAssertTrue(ConfigInterfaceModelBuilder.platformHasBackgroundChoice)
+    #endif
+  }
+
   func test_backgroundStyleCycle_offersEveryStyle_andEmits() {
-    guard case .cycle(let options, let selection)? = model().item(id: "background-style")?.role else { return XCTFail("cycle") }
+    let model = { (s: ConfigInterfaceState) in
+      ConfigInterfaceModelBuilder.make(state: s, showsBackgroundStyle: true) { self.changes.append($0) }
+    }
+    guard case .cycle(let options, let selection)? = model(ConfigInterfaceState()).item(id: "background-style")?.role else { return XCTFail("cycle") }
     XCTAssertEqual(options.map { $0.0 }, LibraryBackgroundStyle.allCases.map(\.label))
     XCTAssertEqual(options.map { $0.1 }, LibraryBackgroundStyle.allCases.map { AnyHashable($0) })
     selection.wrappedValue = AnyHashable(LibraryBackgroundStyle.animated)
@@ -130,14 +145,12 @@ final class ConfigInterfaceModelBuilderTests: XCTestCase {
     XCTAssertEqual(ConfigInterfaceDefaultsKey.showPatchedSeparately, "library_show_patched_separately")
   }
 
-  func test_recordingDefaults_watermarkOn_cameraOff() {
+  func test_recordingDefaults_watermarkOn() {
     let s = ConfigInterfaceState()
     XCTAssertTrue(s.recordingWatermark)
-    XCTAssertFalse(s.recordingCamera)
     XCTAssertTrue(ConfigInterfaceState.storedRecordingWatermark(nil))
     XCTAssertFalse(ConfigInterfaceState.storedRecordingWatermark(false))
     XCTAssertEqual(ConfigInterfaceDefaultsKey.recordingWatermark, "recording_watermark")
-    XCTAssertEqual(ConfigInterfaceDefaultsKey.recordingCamera, "recording_camera_overlay")
   }
 
   func test_defaults_matchTheOldView() {
