@@ -801,7 +801,6 @@ internal struct PauseMenuView: View {
   private func headerButtons(closeFirst: Bool) -> some View {
     #if os(iOS)
     HStack(spacing: ICubeDesign.Spacing.s.rawValue) {
-      stylePicker
       if closeFirst {
         closeButton
         AirPlayRouteButton()
@@ -820,7 +819,7 @@ internal struct PauseMenuView: View {
       Label(L("Close"), systemImage: "xmark")
         .labelStyle(.iconOnly)
         .font(.system(size: 15, weight: .bold))
-        .foregroundStyle(ICubeDesign.color(.textPrimary))
+        .foregroundStyle(deck?.ink ?? ICubeDesign.color(.textPrimary))
         .frame(width: 36, height: 36)
         .background(Circle().fill(ICubeDesign.Card.surface.opacity(ICubeDesign.Card.restFillOpacity)))
         .overlay(Circle().strokeBorder(ICubeDesign.color(.accent).opacity(ICubeDesign.Card.restBorderOpacity),
@@ -847,7 +846,7 @@ internal struct PauseMenuView: View {
     #else
     let modal = confirmUp
     #endif
-    let model = deck == nil ? PauseMenuModelBuilder.touchLayout(pauseMenuModel) : PauseMenuModelBuilder.consoleLayout(pauseMenuModel)
+    let model = PauseMenuModelBuilder.touchMenu(pauseMenuModel, style: $pauseStyle)
     return MenuScreen(model: model, style: .cards(columns: columns, compact: compact), onBack: {
       guard !quitRequestInFlight else { return }
       guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
@@ -1393,6 +1392,19 @@ enum PauseMenuModelBuilder {
       row(.tabs, ConsoleSection.tabIDs),
       row(.footer, ConsoleSection.footerIDs),
     ].filter { !$0.items.isEmpty })
+  }
+
+  /// Keep the style control in the controller model. Tap to cycle or hold for the full list.
+  static func touchMenu(_ model: MenuModel, style: Binding<PauseTileStyle>) -> MenuModel {
+    let selection = Binding<AnyHashable>(get: { AnyHashable(style.wrappedValue) }, set: { value in
+      if let choice = value.base as? PauseTileStyle { style.wrappedValue = choice }
+    })
+    let options = PauseTileStyle.allCases.map { ($0.title, AnyHashable($0)) }
+    let picker = MenuItem(id: "pause-style", title: L("Pause Style"), icon: "paintpalette",
+                          role: .cycle(options: options, selection: selection))
+    var menu = model
+    menu.sections.append(MenuSection(id: "appearance", items: [picker]))
+    return style.wrappedValue == .classic ? touchLayout(menu) : consoleLayout(menu)
   }
 
   /// The iPhone and iPad session row: Resume spans half of it, Reset and Exit share the rest.

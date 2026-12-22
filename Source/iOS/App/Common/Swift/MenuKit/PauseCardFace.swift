@@ -213,6 +213,7 @@ struct PauseCardFace: View {
 #if os(iOS)
 /// The plain line under the iPhone and iPad tiles: what the focused or last touched tile does.
 struct PauseHintLine: View {
+  @AppStorage(PauseTileStyle.key) private var tileStyle = PauseTileStyle.classic
   let text: String
 
   private typealias Touch = ICubeDesign.PauseCard.Touch
@@ -220,7 +221,7 @@ struct PauseHintLine: View {
   var body: some View {
     Text(text)
       .font(Touch.hintFont)
-      .foregroundStyle(ICubeDesign.color(.textSecondary))
+      .foregroundStyle(ConsoleStyle(tileStyle.theme)?.ink ?? ICubeDesign.color(.textSecondary))
       .multilineTextAlignment(.center)
       .lineLimit(2)
       .minimumScaleFactor(Touch.valueMinimumScale)
