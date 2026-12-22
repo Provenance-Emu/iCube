@@ -35,7 +35,7 @@ struct PauseCardFace: View {
     if let deck = ConsoleStyle(tileStyle.theme) {
       let role: ConsoleKey = switch item.id {
       case "quick-save", "quick-load", "save-states": .save
-      case "exit": .quit
+      case "exit", "reset": .quit
       case "resume": .resume
       case "shaders", "controllers", "settings": .tab
       default: .action
@@ -45,7 +45,7 @@ struct PauseCardFace: View {
       #else
       let height = prominent ? size.leadHeight : size.cellHeight
       #endif
-      ConsoleTile(deck, item.title, icon: item.icon ?? "circle", value: role == .action ? value : nil,
+      ConsoleTile(deck, item.title, icon: item.icon ?? "circle", value: value,
                   key: role, focused: focused, height: height)
         .opacity(item.isEnabled ? 1 : Metrics.disabledOpacity)
         .accessibilityValue(value ?? "")

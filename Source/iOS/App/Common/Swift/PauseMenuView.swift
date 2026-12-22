@@ -711,7 +711,8 @@ internal struct PauseMenuView: View {
             VStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
               ConsoleBelt(deck, name: "iCube")
               HStack {
-                Text(game.title).font(ICubeDesign.PauseHero.titleFont).lineLimit(1)
+                PauseHeroView(game: game, layout: compactHeight ? .textOnly : .banner,
+                              engineChip: engineChipText, jitAcquired: jitAcquired)
                 Spacer()
                 headerButtons(closeFirst: false)
               }

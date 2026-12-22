@@ -28,7 +28,15 @@ struct PauseHeroView: View {
 
   private typealias Metrics = ICubeDesign.PauseHero
 
-  private var accent: Color { platformAccent ?? ICubeDesign.color(.accent) }
+  private var heroInk: Color? {
+    #if os(tvOS)
+    return nil
+    #else
+    return ConsoleStyle(tileStyle.theme)?.ink
+    #endif
+  }
+
+  private var accent: Color { heroInk ?? platformAccent ?? ICubeDesign.color(.accent) }
 
   var body: some View {
     switch layout {
@@ -72,7 +80,7 @@ struct PauseHeroView: View {
       HStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
         Text(game.gameID)
           .icubeText(.tag)
-          .foregroundStyle(ICubeDesign.color(.textSecondary))
+          .foregroundStyle(heroInk ?? ICubeDesign.color(.textSecondary))
         Text(engineChip)
           .icubeText(.tag)
           .foregroundStyle(ICubeDesign.color(.textPrimary))
@@ -95,7 +103,7 @@ struct PauseHeroView: View {
     Text(game.title)
       .font(Metrics.titleFont)
       .icubeText(.title)
-      .foregroundStyle(ICubeDesign.color(.textPrimary))
+      .foregroundStyle(heroInk ?? ICubeDesign.color(.textPrimary))
     #endif
   }
 

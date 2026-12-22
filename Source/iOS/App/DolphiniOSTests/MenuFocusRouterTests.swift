@@ -23,6 +23,20 @@ final class MenuFocusRouterTests: XCTestCase {
     MenuControllerNav.Config(initialRepeatDelay: 0.4, repeatInterval: 0.08, stickEngage: 0.6, stickRelease: 0.3)
   }
 
+  func test_singleColumnActionsKeepHeaderlessCardsInOneRow() {
+    var router = MenuFocusRouter(config: cfg)
+    let model = MenuModel(sections: [
+      MenuSection(id: "saves", items: [item("save"), item("load")]),
+      MenuSection(id: "actions", header: "Game", items: [item("reset"), item("speed")]),
+    ])
+    let right = router.update(.init(right: true), at: 0, model: model, focusedID: "save", isActive: true,
+                              columns: 1, stepsPickersInGrid: false, headerlessSectionIsOneRow: true)
+    XCTAssertEqual(right.focusedID, "load")
+    let down = router.update(.init(down: true), at: 1, model: model, focusedID: "save", isActive: true,
+                             columns: 1, stepsPickersInGrid: false, headerlessSectionIsOneRow: true)
+    XCTAssertEqual(down.focusedID, "reset")
+  }
+
   // MARK: Move
 
   func test_move_walksFlatFocusableOrder_noWrap() {
