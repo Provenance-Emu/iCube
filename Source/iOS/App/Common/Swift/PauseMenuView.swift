@@ -976,7 +976,8 @@ internal struct PauseMenuView: View {
         get: { AnyHashable(audioVolume) },
         set: { value in
           guard let percent = value as? Int else { return }
-          TVEmulationBridge.setAudioVolumePercent(percent)
+          // The player's setting, not this run's: the Audio settings and Mute write the same one.
+          DOLConfigBridge.setAudioVolume(percent)
           audioVolume = percent
         }),
       recording: Binding(get: { recorder.isRecording }, set: { RecordingToggle.set($0) }),

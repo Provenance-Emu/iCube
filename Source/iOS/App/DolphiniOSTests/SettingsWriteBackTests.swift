@@ -276,6 +276,98 @@ final class SettingsWriteBackTests: XCTestCase {
     XCTAssertEqual(DOLConfigBridge.mainCpuCore(), CpuEngine.cachedInterpreterIR.rawValue, "the CurrentRun copy no longer shadows Base")
   }
 
+  /// Fast-forward and a game profile leave copies on CurrentRun, which the game's end clears. An edit made while such a copy exists must show at once and still be there afterwards.
+  func testAnInGameVolumeEditSurvivesTheGameEnding() {
+    DOLConfigBridge.setAudioVolume(80)
+    TVEmulationBridge.setAudioVolumePercent(20) // the run's copy
+    DOLConfigBridge.setAudioVolume(60)
+    XCTAssertEqual(DOLConfigBridge.audioVolume(), 60)
+    DOLConfigBridge.endRunForTesting()
+    XCTAssertEqual(DOLConfigBridge.audioVolume(), 60)
+  }
+
+  func testAnInGameSpeedLimitEditSurvivesTheGameEnding() {
+    DOLConfigBridge.setMainEmulationSpeedPercent(100)
+    // Fast-forward leaves the speed it restored behind, equal to the player's own.
+    DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(100)
+    DOLConfigBridge.setMainEmulationSpeedPercent(150)
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
+    DOLConfigBridge.endRunForTesting()
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
+  }
+
+  /// While fast-forwarding, the run's copy is the fast-forward speed: the edit is saved under it.
+  func testASpeedLimitEditDuringFastForwardKeepsFastForwardAndIsSaved() {
+    DOLConfigBridge.setMainEmulationSpeedPercent(100)
+    DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(300)
+    DOLConfigBridge.setMainEmulationSpeedPercent(150)
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 300)
+    DOLConfigBridge.endRunForTesting()
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
+  }
+
+  /// Fast-forward reads as on while its speed differs from the saved limit; saving that very speed must not end it.
+  func testASpeedLimitEqualToTheFastForwardSpeedKeepsFastForwardOn() {
+    DOLConfigBridge.setMainEmulationSpeedPercent(100)
+    DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(300)
+    DOLConfigBridge.setMainEmulationSpeedPercent(300)
+    XCTAssertTrue(TVEmulationBridge.isFastForwardEnabled())
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 300)
+    DOLConfigBridge.endRunForTesting()
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 300)
+  }
+
+  /// Fast-forward off restores the speed it started from; that copy must not outlive the toggle.
+  func testASpeedLimitEditedDuringFastForwardAppliesWhenItTurnsOff() {
+    DOLConfigBridge.setMainEmulationSpeedPercent(100)
+    DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(300)
+    DOLConfigBridge.setMainEmulationSpeedPercent(150)
+    DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(100) // what turning it off restores
+    NotificationCenter.default.post(name: Notification.Name("DOLFastForwardToggled"), object: nil,
+                                    userInfo: ["enabled": false])
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
+    XCTAssertFalse(TVEmulationBridge.isFastForwardEnabled())
+    DOLConfigBridge.endRunForTesting()
+  }
+
+  func testAnInGameMuteOnSpeedLimitEditSurvivesTheGameEnding() {
+    DOLConfigBridge.setAudioMuteOnDisabledSpeedLimit(false)
+    DOLConfigBridge.setAudioMuteOnDisabledSpeedLimitCurrentRunForTesting(false)
+    DOLConfigBridge.setAudioMuteOnDisabledSpeedLimit(true)
+    XCTAssertTrue(DOLConfigBridge.audioMuteOnDisabledSpeedLimit())
+    DOLConfigBridge.endRunForTesting()
+    XCTAssertTrue(DOLConfigBridge.audioMuteOnDisabledSpeedLimit())
+  }
+
+  func testAnInGameWidescreenHackEditSurvivesTheGameEnding() {
+    DOLConfigBridge.setGfxWidescreenHack(false)
+    DOLConfigBridge.setCurrentRunGfxWidescreenHack(false) // a game profile
+    DOLConfigBridge.setGfxWidescreenHack(true)
+    XCTAssertTrue(DOLConfigBridge.gfxWidescreenHack())
+    DOLConfigBridge.endRunForTesting()
+    XCTAssertTrue(DOLConfigBridge.gfxWidescreenHack())
+  }
+
+  /// A value the running title's own INI sets is that game's: the edit stays with the run.
+  func testAnEditOverAGameINIValueDoesNotReachTheGlobalSetting() {
+    DOLConfigBridge.setAudioVolume(80)
+    DOLConfigBridge.addTestGameLayer(withAudioVolume: 30)
+    defer { DOLConfigBridge.removeTestGameLayer() }
+    DOLConfigBridge.setAudioVolume(50)
+    XCTAssertEqual(DOLConfigBridge.audioVolume(), 50)
+    DOLConfigBridge.endRunForTesting()
+    DOLConfigBridge.removeTestGameLayer()
+    XCTAssertEqual(DOLConfigBridge.audioVolume(), 80)
+  }
+
+  /// Clearing a game's profile drops the profile's copy, not the player's global choice.
+  func testDroppingAGameProfileWidescreenCopyKeepsTheGlobalSetting() {
+    DOLConfigBridge.setGfxWidescreenHack(true)
+    DOLConfigBridge.setCurrentRunGfxWidescreenHack(false)
+    DOLConfigBridge.clearCurrentRunGfxWidescreenHack()
+    XCTAssertTrue(DOLConfigBridge.gfxWidescreenHack())
+  }
+
   /// "Recommended" deletes every CIR key, so each knob follows its compiled default, including
   /// Dynamic Links and NEON paired-single math (both default ON), which the old hand-kept
   /// "recommended" list switched off.

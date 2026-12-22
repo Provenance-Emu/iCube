@@ -186,7 +186,7 @@ final class GameProfiles {
     }
     // Reset runtime-affecting settings to defaults that won’t surprise the user
     // Do not change global user prefs except those we might have overridden
-    DOLConfigBridge.setGfxWidescreenHack(false)
+    DOLConfigBridge.clearCurrentRunGfxWidescreenHack()
     ShaderQuickApply.session.clear(game: gameID)
   }
 

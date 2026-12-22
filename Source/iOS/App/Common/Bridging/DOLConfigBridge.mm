@@ -42,6 +42,7 @@
 #include "Common/StringUtil.h"
 #include "Core/HW/EXI/EXI_Device.h"
 #import "FastmemManager.h"
+#import "TVEmulationBridge.h"
 
 #include "Common/FileUtil.h"
 #include "Common/IniFile.h"
@@ -146,6 +147,43 @@ static void ICubeStoreDefaultISO(NSString* path)
   [NSUserDefaults.standardUserDefaults setObject:record forKey:ICubeDefaultISOSelectionKey];
 }
 
+static bool HasCurrentRunLayer()
+{
+  return Config::GetLayer(Config::LayerType::CurrentRun) != nullptr;
+}
+
+// A game INI, movie or netplay session holds the key: the value belongs to that run, not the
+// player.
+static bool IsSetByRunningTitle(const Config::Location& location)
+{
+  for (const auto type : {Config::LayerType::GlobalGame, Config::LayerType::LocalGame,
+                          Config::LayerType::Movie, Config::LayerType::Netplay})
+  {
+    const auto layer = Config::GetLayer(type);
+    if (layer && layer->Exists(location))
+      return true;
+  }
+  return false;
+}
+
+// The player's own edit, possibly made while a game runs. CurrentRun is cleared when the game ends
+// (BootManager::RestoreConfig), and the app can leave copies of these keys there (fast-forward
+// speed, a game profile's widescreen), so SetBaseOrCurrent lost the edit. Write Base and drop the
+// copy so the edit is live at once; only a title's own value keeps the write to that run.
+template <typename T>
+static void SetPlayerChoice(const Config::Info<T>& info, const std::common_type_t<T>& value,
+                            bool keepRunCopy = false)
+{
+  if (IsSetByRunningTitle(info.GetLocation()))
+  {
+    Config::SetCurrent(info, value);
+    return;
+  }
+  Config::SetBase(info, value);
+  if (!keepRunCopy && HasCurrentRunLayer())
+    Config::DeleteKey(Config::LayerType::CurrentRun, info);
+}
+
 @implementation DOLConfigBridge
 
 + (void)initializeConfigIfNeeded
@@ -165,6 +203,21 @@ static void ICubeStoreDefaultISO(NSString* path)
 {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
+    // Turning fast-forward off puts the speed it started from back on CurrentRun. Drop that copy,
+    // or a Speed Limit edited meanwhile stays hidden and the difference reads as still
+    // fast-forwarding.
+    [[NSNotificationCenter defaultCenter]
+        addObserverForName:@"DOLFastForwardToggled"
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification* note) {
+                  if ([note.userInfo[@"enabled"] boolValue] || !HasCurrentRunLayer() ||
+                      IsSetByRunningTitle(Config::MAIN_EMULATION_SPEED.GetLocation()))
+                  {
+                    return;
+                  }
+                  Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_EMULATION_SPEED);
+                }];
     [[maybe_unused]] Config::ConfigChangedCallbackID callbackID =
         Config::AddConfigChangedCallback([] {
           // (b) one UI-refresh notification per runloop tick (cheap no-op when no settings view
@@ -290,6 +343,28 @@ public:
   Config::Set(Config::LayerType::LocalGame, Config::GFX_EFB_SCALE, (int)scale);
   Config::Set(Config::LayerType::LocalGame, Config::MAIN_OVERCLOCK_ENABLE, true);
 }
++ (void)addTestGameLayerWithAudioVolume:(NSInteger)percent
+{
+  if (Config::GetLayer(Config::LayerType::LocalGame))
+    return;
+  Config::AddLayer(std::make_unique<InMemoryLayerLoader>(Config::LayerType::LocalGame));
+  Config::Set(Config::LayerType::LocalGame, Config::MAIN_AUDIO_VOLUME, (int)percent);
+}
++ (void)setMainEmulationSpeedCurrentRunForTesting:(NSInteger)percent
+{
+  Config::SetCurrent(Config::MAIN_EMULATION_SPEED, percent / 100.0f);
+}
++ (void)setAudioMuteOnDisabledSpeedLimitCurrentRunForTesting:(BOOL)enabled
+{
+  Config::SetCurrent(Config::MAIN_AUDIO_MUTE_ON_DISABLED_SPEED_LIMIT, (bool)enabled);
+}
++ (void)endRunForTesting
+{
+  Config::ClearCurrentRunLayer();
+  // Clearing alone leaves cached values in place; BootManager::RestoreConfig goes on to remove
+  // layers, which is what invalidates them.
+  Config::OnConfigChanged();
+}
 + (void)removeTestGameLayer
 {
   Config::RemoveLayer(Config::LayerType::LocalGame);
@@ -324,7 +399,7 @@ public:
 }
 + (void)setGfxWidescreenHack:(BOOL)enabled
 {
-  Config::SetBaseOrCurrent(Config::GFX_WIDESCREEN_HACK, (bool)enabled);
+  SetPlayerChoice(Config::GFX_WIDESCREEN_HACK, (bool)enabled);
 }
 // Disable Fog
 + (BOOL)gfxDisableFog
@@ -596,7 +671,17 @@ public:
 + (void)setMainEmulationSpeedPercent:(NSInteger)percent
 {
   float v = (percent <= 0 ? 0.0f : ((float)percent) / 100.0f);
-  Config::SetBaseOrCurrent(Config::MAIN_EMULATION_SPEED, v);
+  // While fast-forwarding, the run's copy is the fast-forward speed: leave it in place.
+  const bool fastForwarding = [TVEmulationBridge isFastForwardEnabled];
+  SetPlayerChoice(Config::MAIN_EMULATION_SPEED, v, fastForwarding);
+  // -isFastForwardEnabled reads "the two differ". A limit equal to the fast-forward speed would
+  // read as off while it is on, so keep the copy apart by less than the rows can show.
+  if (fastForwarding && HasCurrentRunLayer() && Config::Get(Config::MAIN_EMULATION_SPEED) == v &&
+      Config::GetActiveLayerForConfig(Config::MAIN_EMULATION_SPEED) ==
+          Config::LayerType::CurrentRun)
+  {
+    Config::SetCurrent(Config::MAIN_EMULATION_SPEED, v + 0.001f);
+  }
 }
 
 // Controllers > Touchscreen (iOS)
@@ -610,11 +695,6 @@ static bool IsGameOverride(const Config::Location& location)
 {
   return Core::IsRunning(Core::System::GetInstance()) &&
          Config::GetActiveLayerForConfig(location) != Config::LayerType::Base;
-}
-
-static bool HasCurrentRunLayer()
-{
-  return Config::GetLayer(Config::LayerType::CurrentRun) != nullptr;
 }
 
 + (float)mainTouchPadOpacity
@@ -1224,7 +1304,7 @@ static bool HasCurrentRunLayer()
 }
 + (void)setAudioVolume:(NSInteger)percent
 {
-  Config::SetBaseOrCurrent(Config::MAIN_AUDIO_VOLUME, (int)percent);
+  SetPlayerChoice(Config::MAIN_AUDIO_VOLUME, (int)percent);
   ICubeUpdateAudioVolumeAsync();
 }
 + (NSInteger)audioBufferSizeMs
@@ -1257,7 +1337,7 @@ static bool HasCurrentRunLayer()
 }
 + (void)setAudioMuteOnDisabledSpeedLimit:(BOOL)enabled
 {
-  Config::SetBaseOrCurrent(Config::MAIN_AUDIO_MUTE_ON_DISABLED_SPEED_LIMIT, (bool)enabled);
+  SetPlayerChoice(Config::MAIN_AUDIO_MUTE_ON_DISABLED_SPEED_LIMIT, (bool)enabled);
 }
 + (BOOL)audioMuteSwitchObey
 {
@@ -1583,6 +1663,11 @@ static bool HasCurrentRunLayer()
 + (void)setCurrentRunGfxWidescreenHack:(BOOL)enabled
 {
   Config::SetCurrent(Config::GFX_WIDESCREEN_HACK, (bool)enabled);
+}
++ (void)clearCurrentRunGfxWidescreenHack
+{
+  if (HasCurrentRunLayer())
+    Config::DeleteKey(Config::LayerType::CurrentRun, Config::GFX_WIDESCREEN_HACK);
 }
 + (void)setCurrentRunMainTouchPadIRMode:(NSInteger)mode
 {

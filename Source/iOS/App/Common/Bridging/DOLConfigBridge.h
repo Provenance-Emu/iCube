@@ -55,6 +55,12 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 // there is no game layer, so these never touch a real game's settings.
 + (void)addTestGameLayerWithEfbScale:(NSInteger)scale;
 + (void)removeTestGameLayer;
+/// Tests only: the same stand-in layer, holding the audio volume. Remove with removeTestGameLayer.
++ (void)addTestGameLayerWithAudioVolume:(NSInteger)percent;
+/// Tests only: seed the CurrentRun copies a running game can leave, and end that run.
++ (void)setMainEmulationSpeedCurrentRunForTesting:(NSInteger)percent;
++ (void)setAudioMuteOnDisabledSpeedLimitCurrentRunForTesting:(BOOL)enabled;
++ (void)endRunForTesting;
 // Maximum Internal Resolution supported by backend/device
 + (NSInteger)gfxEfbMaxScale;
 // GPU Texture Decoding
@@ -378,6 +384,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 // Per-game (CurrentRun layer) overrides. They live only for the running title: BootManager clears
 // the CurrentRun layer at every boot, and nothing here touches the persisted Base config.
 + (void)setCurrentRunGfxWidescreenHack:(BOOL)enabled;
+// Drops the running game's copy, so the player's own setting shows again. Never touches Base.
++ (void)clearCurrentRunGfxWidescreenHack;
 + (void)setCurrentRunMainTouchPadIRMode:(NSInteger)mode;
 + (void)setCurrentRunMainTouchPadOpacity:(float)opacity;
 + (void)setCurrentRunSysconfSensorBarSensitivity:(NSInteger)sens;

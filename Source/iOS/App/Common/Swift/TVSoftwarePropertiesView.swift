@@ -112,7 +112,15 @@ struct TVSoftwarePropertiesView: View, Identifiable {
                   }
                   .buttonStyle(.bordered)
                 }
-                Toggle(L("Widescreen Hack"), isOn: Binding(get: { DOLConfigBridge.gfxWidescreenHack() }, set: { DOLConfigBridge.setGfxWidescreenHack($0) }))
+                Toggle(L("Widescreen Hack"), isOn: Binding(get: { DOLConfigBridge.gfxWidescreenHack() }, set: { enabled in
+                  // Over a running game's profile the sheet edits this run, as before; "Save as Game
+                  // Settings" then stores it. Otherwise it is the global setting.
+                  if TVEmulationBridge.isRunning(), GameProfiles.shared.profile(for: item.gameID)?.widescreenHack != nil {
+                    DOLConfigBridge.setCurrentRunGfxWidescreenHack(enabled)
+                  } else {
+                    DOLConfigBridge.setGfxWidescreenHack(enabled)
+                  }
+                }))
               }
               // Per-game sensor bar sensitivity (SYSCONF)
               VStack(alignment: .leading) {
@@ -144,7 +152,7 @@ struct TVSoftwarePropertiesView: View, Identifiable {
                 Button(L("Clear Game Settings")) {
                   GameProfiles.shared.clearProfile(for: item.gameID)
                   // Force update for the toggles and pickers to reflect cleared state
-                  DOLConfigBridge.setGfxWidescreenHack(false)
+                  DOLConfigBridge.clearCurrentRunGfxWidescreenHack()
                   profilesVersion &+= 1
                 }
                 .buttonStyle(.bordered)
