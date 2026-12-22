@@ -62,4 +62,30 @@ final class BootStateLoadTests: XCTestCase {
     XCTAssertFalse(TVEmulationBridge.isBootStatePathAllowed(user.appendingPathComponent("Continuity/Received/../abc.s99").path))
     XCTAssertFalse(TVEmulationBridge.isBootStatePathAllowed("/tmp/GALE01.auto"))
   }
+
+  private func loadEvents(accepted: Bool) async -> [String] {
+    var events: [String] = []
+    var environment = QuickSaveActions.LoadEnvironment(
+      session: { .init(gameID: "GALE01", identifier: 3) }, isCurrent: { _ in true }, allowed: { true },
+      isModded: { false }, states: { _ in [] }, slotPath: { _ in URL(fileURLWithPath: "/x/GALE01.s01") },
+      exists: { _ in true }, compatible: { _ in true }, request: { _, _ in accepted })
+    environment.didLoad = { url, session in events.append("\(url.lastPathComponent) \(session.identifier)") }
+    _ = await QuickSaveActions.load(mode: .slots, slot: 1, environment: environment)
+    return events
+  }
+
+  func testOnlyAnAcceptedMenuLoadIsReported() async {
+    let accepted = await loadEvents(accepted: true)
+    let refused = await loadEvents(accepted: false)
+    XCTAssertEqual(accepted, ["GALE01.s01 3"])
+    XCTAssertEqual(refused, [])
+  }
+
+  /// Only loading the resume state itself makes it safe to write again.
+  func testOnlyTheResumeStateReleasesTheHold() {
+    let auto = URL(fileURLWithPath: "/x/GALE01.auto")
+    XCTAssertTrue(QuickSaveActions.isResumeState(auto, autoStatePath: "/x/GALE01.auto"))
+    XCTAssertFalse(QuickSaveActions.isResumeState(URL(fileURLWithPath: "/x/GALE01.s01"), autoStatePath: "/x/GALE01.auto"))
+    XCTAssertFalse(QuickSaveActions.isResumeState(auto, autoStatePath: nil))
+  }
 }

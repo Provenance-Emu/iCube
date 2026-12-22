@@ -88,6 +88,8 @@ enum QuickSaveActions {
     /// Why the state does not fit the running game, or nil, and the player's answer to loading it anyway.
     var mismatch: (URL) -> String? = { _ in nil }
     var confirmMismatch: (String) async -> Bool = { _ in false }
+    /// Runs after the core accepted a state.
+    var didLoad: (URL, QuickSaveSurfaceSession) -> Void = { _, _ in }
 
     static var live: Self {
       var environment = Self(session: { .init(gameID: TVEmulationBridge.currentGameID(), identifier: TVEmulationBridge.currentSessionIdentifier()) },
@@ -102,6 +104,12 @@ enum QuickSaveActions {
                              })
       environment.mismatch = { SaveStateBootIdentity.warning(forStateAt: $0, current: .running) }
       environment.confirmMismatch = { await SaveStateMismatchPrompt.confirm($0) }
+      // A boot load that failed or was skipped holds `.auto`. Once it is in memory, saving over it is safe.
+      environment.didLoad = { url, session in
+        if isResumeState(url, autoStatePath: TVEmulationBridge.autoStateFilePath()) {
+          TVEmulationBridge.releaseResumeState(session: session.identifier)
+        }
+      }
       return environment
     }
   }
@@ -132,8 +140,14 @@ enum QuickSaveActions {
     let loaded: Bool
     if let completed = environment.requestCompletion { loaded = await completed(url, session) }
     else { loaded = environment.request(url, session) }
+    if loaded { environment.didLoad(url, session) }
     guard environment.isCurrent(session) else { return .cancelled }
     return loadOutcome(url, loaded: loaded, allowed: environment.allowed())
+  }
+
+  static func isResumeState(_ url: URL, autoStatePath: String?) -> Bool {
+    guard let autoStatePath else { return false }
+    return url.standardizedFileURL.path == URL(fileURLWithPath: autoStatePath).standardizedFileURL.path
   }
 
   /// A refused load is "not ready" only when the core could not take state operations at all. When it was
@@ -191,7 +205,11 @@ enum QuickSaveActions {
     if let warning = SaveStateBootIdentity.warning(forStateAt: state.path, current: .running) {
       guard await SaveStateMismatchPrompt.confirm(warning) else { return .cancelled }
     }
-    return await requestLoad(state.path, session: session)
+    let outcome = await requestLoad(state.path, session: session)
+    if case .loadRequested = outcome {
+      LoadEnvironment.live.didLoad(state.path, .init(gameID: session.gameID, identifier: session.identifier))
+    }
+    return outcome
   }
 
   static func setKept(_ kept: Bool, for state: SaveStateInfo, expectedSession: QuickSaveSurfaceSession? = nil) async -> Outcome {
