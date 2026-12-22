@@ -145,7 +145,7 @@ enum QuickSaveActions {
     return loadOutcome(url, loaded: loaded, allowed: environment.allowed())
   }
 
-  static func isResumeState(_ url: URL, autoStatePath: String?) -> Bool {
+  nonisolated static func isResumeState(_ url: URL, autoStatePath: String?) -> Bool {
     guard let autoStatePath else { return false }
     return url.standardizedFileURL.path == URL(fileURLWithPath: autoStatePath).standardizedFileURL.path
   }
