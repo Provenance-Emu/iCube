@@ -5,7 +5,17 @@ import SwiftUI
 
 /// Pure: snapshot in, changes out (it cannot write). Descriptions are the captions the hand-built screen showed.
 enum ConfigInterfaceModelBuilder {
-  static func make(state: ConfigInterfaceState, apply: @escaping (ConfigInterfaceChange) -> Void) -> MenuModel {
+  /// tvOS always draws the animated room behind the library (`TVLibraryView.mainContent`), so the choice does nothing there.
+  static let platformHasBackgroundChoice: Bool = {
+    #if os(tvOS)
+    return false
+    #else
+    return true
+    #endif
+  }()
+
+  static func make(state: ConfigInterfaceState, showsBackgroundStyle: Bool = platformHasBackgroundChoice,
+                   apply: @escaping (ConfigInterfaceChange) -> Void) -> MenuModel {
     let gameList = MenuSection(id: "game-list", header: L("Game List"), items: [
       SettingsRow.toggle("names-db", L("Use Built-In Database of Game Names"), state.useNamesDB,
                          L("Replaces raw disc IDs with proper game titles from the built-in database."),
@@ -15,17 +25,22 @@ enum ConfigInterfaceModelBuilder {
                          set: { apply(.useCovers($0)) }),
     ])
 
-    let libraryUI = MenuSection(id: "library-ui", header: L("Library UI"), items: [
-      SettingsRow.cycle("background-style", L("Background Style"), LibraryBackgroundStyle.allCases.map { ($0.label, $0) }, state.backgroundStyle,
-                        L("Backdrop behind the game library. Animated adds full effects; Clean is the lightest."),
-                        icon: "paintbrush.fill", set: { apply(.backgroundStyle($0)) }),
+    var libraryItems: [MenuItem] = []
+    if showsBackgroundStyle {
+      libraryItems.append(
+        SettingsRow.cycle("background-style", L("Background Style"), LibraryBackgroundStyle.allCases.map { ($0.label, $0) }, state.backgroundStyle,
+                          L("Backdrop behind the game library. Animated adds full effects; Clean is the lightest."),
+                          icon: "paintbrush.fill", set: { apply(.backgroundStyle($0)) }))
+    }
+    libraryItems += [
       SettingsRow.toggle("show-subtitles", L("Show Game ID Subtitles"), state.showSubtitles,
                          L("Shows each game's disc ID under its title in the library."),
                          icon: "textformat.123", set: { apply(.showSubtitles($0)) }),
       SettingsRow.toggle("show-patched-separately", L("Show Patched Versions as Separate Library Items"), state.showPatchedSeparately,
                          L("Gives each patched copy and saved mod its own tile. Off hides them from the grid; they stay in their game's Patches & Mods menu."),
                          icon: "square.stack.3d.up", set: { apply(.showPatchedSeparately($0)) }),
-    ])
+    ]
+    let libraryUI = MenuSection(id: "library-ui", header: L("Library UI"), items: libraryItems)
 
     let general = MenuSection(id: "general", header: L("General"), items: [
       SettingsRow.cycle("pause-style", L("Pause Style"), PauseTileStyle.allCases.map { ($0.title, $0) }, state.pauseStyle,
@@ -42,19 +57,11 @@ enum ConfigInterfaceModelBuilder {
                          set: { apply(.osdMessages($0)) }),
     ])
 
-    var recordingItems = [
+    let recording = MenuSection(id: "recording", header: L("Recording"), items: [
       SettingsRow.toggle("recording-watermark", L("Recording Watermark"), state.recordingWatermark,
                          L("Draws the iCube badge and a QR code for icube-emu.com in the corner of recordings."),
                          icon: "qrcode", set: { apply(.recordingWatermark($0)) }),
-    ]
-    #if os(iOS)
-    recordingItems.append(
-      SettingsRow.toggle("recording-camera", L("Camera Overlay"), state.recordingCamera,
-                         L("Shows the front camera in a corner of recordings."),
-                         icon: "camera.fill", set: { apply(.recordingCamera($0)) })
-    )
-    #endif
-    let recording = MenuSection(id: "recording", header: L("Recording"), items: recordingItems)
+    ])
 
     var sections = [gameList, libraryUI, general, recording]
     #if os(iOS)

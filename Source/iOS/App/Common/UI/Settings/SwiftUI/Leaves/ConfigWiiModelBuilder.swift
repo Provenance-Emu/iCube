@@ -69,9 +69,6 @@ enum ConfigWiiModelBuilder {
       SettingsRow.toggle("rumble", L("Rumble"), state.wiimoteRumble,
                          L("No physical effect on this device, but some games gate behavior on rumble being enabled."),
                          set: { apply(.wiimoteRumble($0)) }),
-      SettingsRow.toggle("touchpad-ir-follow", L("Allow Touchpad IR Follow Without Click"), state.touchpadIRFollowWithoutClick,
-                         L("Moves the IR pointer as your finger hovers/drags without needing a tap. Helps aiming in some games."),
-                         set: { apply(.touchpadIRFollowWithoutClick($0)) }),
     ])
 
     let peripherals = MenuSection(

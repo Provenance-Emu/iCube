@@ -39,7 +39,7 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
     XCTAssertEqual(model().allItems.map(\.id), [
       "pal60", "aspect-ratio",
       "screensaver", "language", "sound-mode",
-      "sensor-bar-position", "sensor-bar-sensitivity", "speaker-volume", "rumble", "touchpad-ir-follow",
+      "sensor-bar-position", "sensor-bar-sensitivity", "speaker-volume", "rumble",
       "skylander-portal", "usb-keyboard", "wiilink", "sd-card", "sd-writes", "sd-folder-sync",
     ] + wiiSpeakRows)
     XCTAssertEqual(model().sections.map(\.id), ["video", "general", "wii-remotes", "usb-sd"] + wiiSpeakSections)
@@ -92,7 +92,7 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
   func test_everyToggleRow_emitsItsOwnChange() {
     let expected: [(String, (Bool) -> ConfigWiiChange)] = [
       ("pal60", { .pal60($0) }), ("screensaver", { .screensaver($0) }), ("rumble", { .wiimoteRumble($0) }),
-      ("touchpad-ir-follow", { .touchpadIRFollowWithoutClick($0) }), ("skylander-portal", { .skylanderPortal($0) }),
+      ("skylander-portal", { .skylanderPortal($0) }),
       ("usb-keyboard", { .keyboard($0) }), ("wiilink", { .wiilink($0) }),
       ("sd-card", { .sdCard($0) }), ("sd-writes", { .sdWrites($0) }), ("sd-folder-sync", { .sdFolderSync($0) }),
     ]
@@ -113,7 +113,6 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
     let on = state { $0.pal60 = true
       $0.screensaver = true
       $0.wiimoteRumble = false
-      $0.touchpadIRFollowWithoutClick = true
       $0.skylanderPortal = true
       $0.keyboard = true
       $0.wiilink = true
@@ -122,8 +121,7 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
       $0.sdFolderSync = true
     }
     let expected: [(String, Bool)] = [
-      ("pal60", true), ("screensaver", true), ("rumble", false), ("touchpad-ir-follow", true),
-      ("skylander-portal", true), ("usb-keyboard", true), ("wiilink", true), ("sd-card", true), ("sd-writes", true), ("sd-folder-sync", true),
+      ("pal60", true), ("screensaver", true), ("rumble", false), ("skylander-portal", true), ("usb-keyboard", true), ("wiilink", true), ("sd-card", true), ("sd-writes", true), ("sd-folder-sync", true),
     ]
     for (id, value) in expected {
       guard case .toggle(let binding)? = model(on).item(id: id)?.role else { XCTFail(id)
@@ -231,6 +229,6 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
     XCTAssertEqual(s.sensorBarSensitivity, 2)
     XCTAssertEqual(s.speakerVolume, 88, "the console's factory level on the SYSCONF's 0...127")
     XCTAssertTrue(s.wiimoteRumble)
-    XCTAssertEqual([s.pal60, s.widescreen, s.screensaver, s.touchpadIRFollowWithoutClick, s.skylanderPortal, s.keyboard, s.wiilink, s.sdCard, s.sdWrites, s.sdFolderSync], Array(repeating: false, count: 10))
+    XCTAssertEqual([s.pal60, s.widescreen, s.screensaver, s.skylanderPortal, s.keyboard, s.wiilink, s.sdCard, s.sdWrites, s.sdFolderSync], Array(repeating: false, count: 9))
   }
 }

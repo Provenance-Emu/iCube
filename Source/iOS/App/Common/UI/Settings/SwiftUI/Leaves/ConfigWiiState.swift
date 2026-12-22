@@ -34,7 +34,6 @@ struct ConfigWiiState: Equatable {
   var sensorBarSensitivity = 2
   var speakerVolume = ConfigWiiLimits.speakerVolumeDefault
   var wiimoteRumble = true
-  var touchpadIRFollowWithoutClick = false
   var skylanderPortal = false
   var keyboard = false
   var wiilink = false
@@ -45,11 +44,6 @@ struct ConfigWiiState: Equatable {
   /// Dolphin ships Wii Speak muted; the toggle is what makes it capture.
   var wiiSpeakMuted = true
   var wiiSpeakVolumeDb = 0
-}
-
-/// The UserDefaults key the touchpad IR setting is stored under; defined once so the host's read and write cannot drift.
-enum ConfigWiiDefaultsKey {
-  static let touchpadIRFollowWithoutClick = "touchpad_ir_follow_without_click"
 }
 
 /// One user edit. The host applies it to its snapshot AND to Config; the builder only emits it.
@@ -63,7 +57,6 @@ enum ConfigWiiChange: Equatable {
   case sensorBarSensitivity(Int)
   case speakerVolume(Int)
   case wiimoteRumble(Bool)
-  case touchpadIRFollowWithoutClick(Bool)
   case skylanderPortal(Bool)
   case keyboard(Bool)
   case wiilink(Bool)
