@@ -2820,61 +2820,6 @@ static NSString* BaseLayerKeyName(const Config::Location& location)
   Config::Save();
 }
 
-+ (void)resetPageToDefaults:(NSInteger)page
-{
-  auto safe_delete = [](auto info) {
-    // Only delete from CurrentRun if that layer exists and the active layer is CurrentRun
-    if (Config::GetActiveLayerForConfig(info) == Config::LayerType::CurrentRun)
-    {
-      if (Config::GetLayer(Config::LayerType::CurrentRun))
-      {
-        Config::DeleteKey(Config::LayerType::CurrentRun, info);
-      }
-    }
-  };
-
-  switch (page)
-  {
-  case 0:
-    safe_delete(Config::MAIN_CPU_THREAD);
-    safe_delete(Config::MAIN_ENABLE_CHEATS);
-    safe_delete(Config::MAIN_OVERRIDE_REGION_SETTINGS);
-    safe_delete(Config::MAIN_AUTO_DISC_CHANGE);
-    safe_delete(Config::MAIN_FAST_DISC_SPEED);
-    safe_delete(Config::MAIN_DSP_THREAD);
-    safe_delete(Config::MAIN_FALLBACK_REGION);
-    safe_delete(Config::MAIN_EMULATION_SPEED);
-    break;
-  case 1:
-    safe_delete(Config::MAIN_GFX_BACKEND);
-    safe_delete(Config::GFX_VSYNC);
-    safe_delete(Config::GFX_EFB_SCALE);
-    Config::SetBase(Config::GFX_EFB_SCALE, 1);  // Native: match launch and global reset.
-    safe_delete(Config::GFX_WIDESCREEN_HACK);
-    safe_delete(Config::GFX_DISABLE_FOG);
-    safe_delete(Config::GFX_ASYNC_PRESENT);
-    safe_delete(Config::GFX_SHADER_COMPILATION_MODE);
-    safe_delete(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING);
-    break;
-  case 2:
-    safe_delete(Config::MAIN_INPUT_BACKGROUND_INPUT);
-    for (int p = 1; p <= 4; ++p)
-    {
-      safe_delete(Config::GetInfoForSIDevice(p));
-      safe_delete(Config::GetInfoForWiimoteSource(p));
-    }
-    break;
-  case 3:
-    safe_delete(Config::MAIN_FASTMEM);
-    safe_delete(Config::MAIN_SYNC_ON_SKIP_IDLE);
-    break;
-  case 4:
-  default:
-    break;
-  }
-  Config::Save();
-}
-
 + (NSInteger)skylanderLoadFromPath:(NSString*)path
 {
   std::string p = std::string(path.UTF8String);

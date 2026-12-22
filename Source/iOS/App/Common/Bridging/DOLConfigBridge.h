@@ -607,8 +607,6 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 // keys added since are deleted, changed and deleted ones put back. Does not save.
 + (void)restoreBaseLayerSnapshot:(NSDictionary<NSString*, NSString*>*)snapshot
     NS_SWIFT_NAME(restoreBaseLayerSnapshot(_:));
-+ (void)resetPageToDefaults:(NSInteger)page
-    NS_SWIFT_NAME(resetPage(toDefaults:));  // 0=config, 1=graphics, 2=controllers, 3=debug, 4=about
 
 // Flush the in-memory Base config layer to disk. Most setters write Base via
 // SetBaseOrCurrent but do NOT Save() per-toggle, so settings only survive a relaunch

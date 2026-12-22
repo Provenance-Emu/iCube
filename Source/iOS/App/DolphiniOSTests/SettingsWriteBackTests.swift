@@ -44,11 +44,16 @@ final class SettingsWriteBackTests: XCTestCase {
     XCTAssertEqual(writes, [])
   }
 
-  func testGraphicsResetRestoresNativeResolution() {
+  func testResetAllRestoresNativeResolution() throws {
     DOLConfigBridge.setGfxEfbScale(0) // Auto can multiply GPU work on high-density displays.
-    DOLConfigBridge.resetPage(toDefaults: 1)
+    try resetAllPreservingUserDefaults()
     XCTAssertEqual(DOLConfigBridge.gfxEfbScaleBase(), 1,
                    "Reset must restore the performance-safe Native default, not fit the display")
+  }
+
+  /// The unused per-page reset cleared only the run's copies and indexed controller ports from 1; Reset All is the reset.
+  func testThereIsNoPerPageReset() {
+    XCTAssertFalse(DOLConfigBridge.responds(to: NSSelectorFromString("resetPageToDefaults:")))
   }
 
   func testResetAllRestoresBoundingBoxDefault() throws {
