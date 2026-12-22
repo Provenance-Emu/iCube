@@ -88,4 +88,17 @@ final class BootStateLoadTests: XCTestCase {
     XCTAssertFalse(QuickSaveActions.isResumeState(URL(fileURLWithPath: "/x/GALE01.s01"), autoStatePath: "/x/GALE01.auto"))
     XCTAssertFalse(QuickSaveActions.isResumeState(auto, autoStatePath: nil))
   }
+
+  /// The state list can spell a path through a symlink (`/private/var` for `/var`) that the core does not.
+  func testTheResumeStateIsRecognisedThroughASymlink() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let real = root.appendingPathComponent("real")
+    let alias = root.appendingPathComponent("alias")
+    try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: real)
+    try Data("x".utf8).write(to: real.appendingPathComponent("GALE01.auto"))
+    XCTAssertTrue(QuickSaveActions.isResumeState(alias.appendingPathComponent("GALE01.auto"),
+                                                 autoStatePath: real.appendingPathComponent("GALE01.auto").path))
+  }
 }

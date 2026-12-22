@@ -97,11 +97,16 @@ final class ModdedBoot: NSObject {
           let descriptor = try? JSONDecoder().decode(Descriptor.self, from: data) else { return "mod:unreadable" }
     let lines = (descriptor.riivolution?.patches ?? []).flatMap { patch -> [String] in
       let pack = URL(fileURLWithPath: patch.xml).lastPathComponent
+      // The XML's text catches an updated pack, or another with the same name. Files it pulls in do not count.
+      let xml = URL(fileURLWithPath: patch.xml, relativeTo: url.deletingLastPathComponent())
+      let content = (try? Data(contentsOf: xml)).map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
       // Every patch and listed option counts: a choice of 0 turns off what the XML may default to on.
-      return [pack] + (patch.options ?? []).map {
+      let options = (patch.options ?? []).map {
         "\(pack)|\($0.section ?? "")|\($0.id ?? $0.name ?? "")|\($0.choice ?? 0)"
       }
-    }.sorted()
+      // Patches keep the descriptor's order: a later one wins an address both write.
+      return ["\(pack)|\(content ?? "")"] + options.sorted()
+    }
     let digest = SHA256.hash(data: Data(lines.joined(separator: "\n").utf8))
     return "riivolution:" + digest.prefix(8).map { String(format: "%02x", $0) }.joined()
   }

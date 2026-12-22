@@ -189,6 +189,11 @@ public enum SaveStateService {
   /// Saving the snapshot (a history state, or `slot` in slots mode) and copying it to auto/queuing
   /// stop are one serialized request. A different queued save cannot replace this path between its
   /// completion and auto-state reuse.
+  static func reportQuitSave(_ outcome: UserQuitAttemptResult, sidecarFailed: Bool, report: (String) -> Void) {
+    guard sidecarFailed, case .stopped = outcome else { return }
+    report(L("Saved, but couldn't write its details"))
+  }
+
   @MainActor
   static func saveAndStopForUserAsync(_ slot: Int, mode: QuickSaveMode, expectedGameID: String,
                                       expectedSessionIdentifier: UInt64? = nil) async -> UserQuitAttemptResult {
@@ -197,6 +202,7 @@ public enum SaveStateService {
     return await withCheckedContinuation { continuation in
       saveQueue.async {
         var outcome = UserQuitAttemptResult.failed(.savingState)
+        var sidecarFailed = false
         UserStopRequest.saveAndQuit(save: {
           UserStopRequest.quitSavePath(mode: effectiveMode, history: {
             guard let snapshot = historyStore(gameID: expectedGameID, session: session)?
@@ -204,12 +210,20 @@ public enum SaveStateService {
             captureThumbnail(forStateFile: URL(fileURLWithPath: snapshot.filePath), sessionIdentifier: snapshot.sessionIdentifier)
             return snapshot.filePath
           }, slot: {
-            performSaveSlot(slot, title: nil, gameTitle: nil, expectedGameID: expectedGameID, expectedSessionIdentifier: session)?.filePath
+            let saved = performSaveSlot(slot, title: nil, gameTitle: nil, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
+            sidecarFailed = saved?.sidecarFailed == true
+            return saved?.filePath
           })
         }, quit: { path in
           outcome = TVEmulationBridge.stopForUser(savedStatePath: path, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
             ? .stopped : .failed(.finalizing(savedStatePath: path))
         }, failed: {})
+        let result = outcome, warn = sidecarFailed
+        DispatchQueue.main.async {
+          reportQuitSave(result, sidecarFailed: warn) {
+            NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": $0])
+          }
+        }
         continuation.resume(returning: outcome)
       }
     }

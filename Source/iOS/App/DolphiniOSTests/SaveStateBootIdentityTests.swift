@@ -120,6 +120,31 @@ final class SaveStateBootIdentityTests: XCTestCase {
     XCTAssertNotEqual(identity(defaulted), identity(otherDefaulted))
   }
 
+  /// Packs are applied in the descriptor's order, so a later one wins an address both patch.
+  func testReversedPatchOrderIsADifferentMod() throws {
+    func ordered(_ file: String, _ packs: [String]) throws -> String? {
+      let patches = packs.map { #"{"xml":"riivolution/\#($0).xml","root":".","options":[]}"# }.joined(separator: ",")
+      let url = root.appendingPathComponent(file)
+      try Data(#"{"base-file":"Game.iso","riivolution":{"patches":[\#(patches)]}}"#.utf8).write(to: url)
+      return identity(url)
+    }
+    let forwards = try ordered("a.json", ["First", "Second"])
+    let backwards = try ordered("b.json", ["Second", "First"])
+    XCTAssertNotEqual(forwards, backwards)
+  }
+
+  /// A pack update, or another pack with the same file name, changes what the XML applies.
+  func testChangedPatchXMLIsADifferentMod() throws {
+    let xml = root.appendingPathComponent("riivolution/Mod.xml")
+    try FileManager.default.createDirectory(at: xml.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let run = root.appendingPathComponent("a.json")
+    try Data(#"{"riivolution":{"patches":[{"xml":"riivolution/Mod.xml","root":".","options":[]}]}}"#.utf8).write(to: run)
+    try Data("<wiidisc version=\"1\"/>".utf8).write(to: xml)
+    let before = identity(run)
+    try Data("<wiidisc version=\"1\"><patch id=\"new\"/></wiidisc>".utf8).write(to: xml)
+    XCTAssertNotEqual(identity(run), before)
+  }
+
   func testPatchedDiscsAreIdentifiedByCacheKeyOrCopyName() {
     XCTAssertEqual(identity(root.appendingPathComponent("PatchedDiscs/0011aabb/Patched.iso")), "patch:0011aabb")
     XCTAssertEqual(identity(root.appendingPathComponent("Patched/Hard Mode.rvz")), "copy:Hard Mode.rvz")

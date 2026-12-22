@@ -55,4 +55,15 @@ final class SaveStateSidecarTests: XCTestCase {
     XCTAssertNotEqual(outcome.message, QuickSaveActions.Outcome.saved(url).message)
     XCTAssertEqual(QuickSaveActions.savedOutcome(url, sidecarFailed: false), .saved(url))
   }
+
+  /// Save & Quit leaves the game, so its warning is the only sign the saved state has no details.
+  @MainActor
+  func testSaveAndQuitReportsAMissingSidecarOnlyOnceTheGameStops() {
+    var reports: [String] = []
+    SaveStateService.reportQuitSave(.stopped, sidecarFailed: false) { reports.append($0) }
+    SaveStateService.reportQuitSave(.failed(.savingState), sidecarFailed: true) { reports.append($0) }
+    XCTAssertEqual(reports, [])
+    SaveStateService.reportQuitSave(.stopped, sidecarFailed: true) { reports.append($0) }
+    XCTAssertEqual(reports, [L("Saved, but couldn't write its details")])
+  }
 }

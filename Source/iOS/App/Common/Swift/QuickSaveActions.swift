@@ -147,7 +147,8 @@ enum QuickSaveActions {
 
   nonisolated static func isResumeState(_ url: URL, autoStatePath: String?) -> Bool {
     guard let autoStatePath else { return false }
-    return url.standardizedFileURL.path == URL(fileURLWithPath: autoStatePath).standardizedFileURL.path
+    func resolved(_ url: URL) -> String { url.resolvingSymlinksInPath().standardizedFileURL.path }
+    return resolved(url) == resolved(URL(fileURLWithPath: autoStatePath))
   }
 
   /// A refused load is "not ready" only when the core could not take state operations at all. When it was
