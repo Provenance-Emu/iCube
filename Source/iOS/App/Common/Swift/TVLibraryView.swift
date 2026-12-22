@@ -2849,7 +2849,8 @@ struct TVLibraryView: View {
       // Rescan library when a file import completes
       libraryObservers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("DOLImportFileFinishedNotification"), object: nil, queue: .main) { _ in
         Task { @MainActor in
-          LibraryAddedDateStore.recordRecentImportsInSoftwareFolder()
+          // The scan walks the software folder; it blocked main for seconds (ICUBE-18S).
+          await LibraryAddedDateStore.recordRecentImportsInSoftwareFolderOffMain()
           model.rescan()
         }
       })

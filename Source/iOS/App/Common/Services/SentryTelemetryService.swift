@@ -256,6 +256,9 @@ enum SentryTelemetryService {
       #endif
     }
 
+    // The crash handler has just installed its signal handlers; SIGPIPE must still be ignored.
+    BrokenPipeSignal.ensureIgnored(after: "SentrySDK.start")
+
     if !observersInstalled {
       observersInstalled = true
       installNotificationObservers()
