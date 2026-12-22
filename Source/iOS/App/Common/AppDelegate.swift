@@ -50,6 +50,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     SharedAppAvailability.start()
 
     let started = ServiceManager.shared.application(application, didFinishLaunchingWithOptions: launchOptions)
+    // DolphinCoreService has initialized the core by now; nothing at launch may take SIGPIPE back.
+    BrokenPipeSignal.ensureIgnored(after: "launch services")
     TemporaryServerGame.removeAbandoned()
     // Reconnects remote-library game downloads that ran while iCube was suspended or ended.
     BackgroundGameDownloader.shared.activate()

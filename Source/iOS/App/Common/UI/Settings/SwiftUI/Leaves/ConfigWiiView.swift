@@ -22,7 +22,6 @@ struct ConfigWiiView: View {
     s.sensorBarSensitivity = DOLConfigBridge.sysconfSensorBarSensitivity()
     s.speakerVolume = DOLConfigBridge.sysconfSpeakerVolume()
     s.wiimoteRumble = DOLConfigBridge.sysconfWiimoteMotor()
-    s.touchpadIRFollowWithoutClick = UserDefaults.standard.bool(forKey: ConfigWiiDefaultsKey.touchpadIRFollowWithoutClick)
     s.skylanderPortal = DOLConfigBridge.mainEmulateSkylanderPortal()
     s.keyboard = DOLConfigBridge.mainWiiKeyboard()
     s.wiilink = DOLConfigBridge.mainWiiWiiLinkEnable()
@@ -55,9 +54,6 @@ struct ConfigWiiView: View {
       DOLConfigBridge.setSysconfSpeakerVolume(v)
     case .wiimoteRumble(let v): state.wiimoteRumble = v
       DOLConfigBridge.setSysconfWiimoteMotor(v)
-    case .touchpadIRFollowWithoutClick(let v):
-      state.touchpadIRFollowWithoutClick = v
-      UserDefaults.standard.set(v, forKey: ConfigWiiDefaultsKey.touchpadIRFollowWithoutClick)
     case .skylanderPortal(let v): state.skylanderPortal = v
       DOLConfigBridge.setMainEmulateSkylanderPortal(v)
     case .keyboard(let v): state.keyboard = v

@@ -15,9 +15,9 @@ struct PauseAudioState {
   var backendOptions: [(String, String)] = []
   var surround = false
   var effects = AudioEffectsState()
-  /// SYSCONF sound mode (0 Mono, 1 Stereo, 2 Surround) and Wii Remote speaker volume (0...7).
+  /// SYSCONF sound mode (0 Mono, 1 Stereo, 2 Surround) and Wii Remote speaker volume (the raw 0...127).
   var wiiSoundMode = 1
-  var wiiSpeakerVolume = 4
+  var wiiSpeakerVolume = ConfigWiiLimits.speakerVolumeDefault
 }
 
 /// Live bindings for the in-place tiles. Writing one applies immediately; the host rebuilds the model.
@@ -28,7 +28,7 @@ struct PauseAudioBindings {
   var surround: Binding<Bool> = .constant(false)
   var effectEnabled: (AudioEffectPage) -> Binding<Bool> = { _ in .constant(false) }
   var wiiSoundMode: Binding<AnyHashable> = .constant(AnyHashable(1))
-  var wiiSpeakerVolume: Binding<AnyHashable> = .constant(AnyHashable(4))
+  var wiiSpeakerVolume: Binding<AnyHashable> = .constant(AnyHashable(ConfigWiiLimits.speakerVolumeDefault))
 }
 
 struct PauseAudioActions {
@@ -54,8 +54,12 @@ enum PauseAudioModelBuilder {
   static let settingsID = "audio-settings"
   static func effectID(_ page: AudioEffectPage) -> String { "audio-fx-\(page.rawValue)" }
 
-  static let speakerVolumeOptions: [(String, AnyHashable)] =
-    [(L("Off"), AnyHashable(0))] + (1 ... 7).map { ("\($0)", AnyHashable($0)) }
+  /// A short ladder over the console's 0...127, with a value set elsewhere kept in its place.
+  static func speakerVolumeOptions(including current: Int) -> [(String, AnyHashable)] {
+    let ladder = [(L("Off"), AnyHashable(0))]
+      + [32, 64, ConfigWiiLimits.speakerVolumeDefault, 112, Int(ConfigWiiLimits.speakerVolume.upperBound)].map { ("\($0)", AnyHashable($0)) }
+    return PauseMenuModelBuilder.options(ladder, including: current) { "\($0)" }
+  }
 
   static func make(state: PauseAudioState, bindings: PauseAudioBindings, actions: PauseAudioActions) -> MenuModel {
     let level = MenuSection(id: "level", items: [
@@ -79,7 +83,7 @@ enum PauseAudioModelBuilder {
                              description: L("The console's own output mode, as set on a real Wii. Long-press for the Wii settings."),
                              longPress: .action(actions.openWiiSettings)))
       output.append(MenuItem(id: speakerVolumeID, title: L("Remote Speaker"), icon: "gamecontroller", tint: .cyan,
-                             role: .cycle(options: speakerVolumeOptions, selection: bindings.wiiSpeakerVolume),
+                             role: .cycle(options: speakerVolumeOptions(including: state.wiiSpeakerVolume), selection: bindings.wiiSpeakerVolume),
                              description: L("Volume of the Wii Remote's speaker, played through the TV. Long-press for the Wii settings."),
                              longPress: .action(actions.openWiiSettings)))
     }

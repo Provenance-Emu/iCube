@@ -311,6 +311,10 @@
 {
   return [LibraryMetadataService customCoverFor:self] != nil || _hasCoverArt;
 }
+- (BOOL)hasOriginalCoverArt
+{
+  return _hasCoverArt;
+}
 
 - (BOOL)isFavorite
 {

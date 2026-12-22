@@ -24,7 +24,6 @@ struct ConfigInterfaceView: View {
     s.usePanicHandlers = DOLConfigBridge.mainUsePanicHandlers()
     s.osdMessages = DOLConfigBridge.mainOSDMessages()
     s.recordingWatermark = ConfigInterfaceState.storedRecordingWatermark(defaults.object(forKey: ConfigInterfaceDefaultsKey.recordingWatermark) as? Bool)
-    s.recordingCamera = defaults.bool(forKey: ConfigInterfaceDefaultsKey.recordingCamera)
     s.showMatureSkins = defaults.bool(forKey: SkinStoreVisibilityDefaultsKey.showMatureSkins)
     state = s
   }
@@ -52,8 +51,6 @@ struct ConfigInterfaceView: View {
       DOLConfigBridge.setMainOSDMessages(v)
     case .recordingWatermark(let v): state.recordingWatermark = v
       defaults.set(v, forKey: ConfigInterfaceDefaultsKey.recordingWatermark)
-    case .recordingCamera(let v): state.recordingCamera = v
-      defaults.set(v, forKey: ConfigInterfaceDefaultsKey.recordingCamera)
     case .showMatureSkins(let v): state.showMatureSkins = v
       defaults.set(v, forKey: SkinStoreVisibilityDefaultsKey.showMatureSkins)
     }

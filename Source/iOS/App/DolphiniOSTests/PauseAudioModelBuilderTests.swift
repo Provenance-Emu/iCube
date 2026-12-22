@@ -63,7 +63,10 @@ final class PauseAudioModelBuilderTests: XCTestCase {
     XCTAssertEqual(modes.map(\.0), ["Mono", "Stereo", "Surround"])
     XCTAssertEqual(selection.wrappedValue, AnyHashable(1))
     guard case .cycle(let speaker, _) = model.item(id: PauseAudioModelBuilder.speakerVolumeID)!.role else { return XCTFail("cycle") }
-    XCTAssertEqual(speaker.map(\.0), ["Off", "1", "2", "3", "4", "5", "6", "7"])
+    XCTAssertEqual(speaker.map(\.0), ["Off", "32", "64", "88", "112", "127"])
+    XCTAssertEqual(PauseAudioModelBuilder.speakerVolumeOptions(including: 7).map { $0.1.base as? Int }, [0, 7, 32, 64, 88, 112, 127],
+                   "a stored value off the ladder is shown as itself")
+    XCTAssertEqual(PauseAudioState().wiiSpeakerVolume, 88)
     guard case .action(let run)? = model.item(id: PauseAudioModelBuilder.soundModeID)?.effectiveLongPress else { return XCTFail("long press") }
     run()
     XCTAssertEqual(pages, ["wii"])

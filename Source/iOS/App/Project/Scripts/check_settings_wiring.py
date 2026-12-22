@@ -11,7 +11,7 @@ It also checks the NSUserDefaults gameplay keys the settings UI writes against t
 resetGameplayUserDefaults list.
 
 Source of truth, parsed from DOLConfigBridge.mm:
-  WRITABLE  = Config::SetBase / SetBaseOrCurrent / SetCurrent in actual UI set* methods
+  WRITABLE  = Config::SetBase / SetBaseOrCurrent / SetCurrent / SetPlayerChoice in actual UI set* methods
   COVERED   = del(...) / Config::SetBase(...) / explicit DeleteKey calls INSIDE
               resetGameplayConfigKeys, plus its invoked DeleteCirKeys' actual
               Main/Core/CIR Config locations (reset deletes or forces a value)
@@ -126,7 +126,7 @@ def ui_writable_keys(bridge):
     writable = set()
     for match in re.finditer(r"\+\s*\([^)]*\)\s*set[A-Z]\w*\b[^;{}]*\{", source):
         writable |= keys(
-            r"Config::(?:SetBaseOrCurrent|SetBase|SetCurrent)\s*\(\s*Config::([A-Z][A-Z0-9_]*)\s*,",
+            r"(?:Config::(?:SetBaseOrCurrent|SetBase|SetCurrent)|SetPlayerChoice)\s*\(\s*Config::([A-Z][A-Z0-9_]*)\s*,",
             body_after_open(source, match.end()),
         )
     return writable

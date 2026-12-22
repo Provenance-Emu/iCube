@@ -35,7 +35,7 @@ struct QuickSaveHistoryPersistence {
     }
     let metadata = SaveStateMetadata(title: "Quick Save", gameID: gameID, gameTitle: gameTitle,
                                      savedAt: snapshot.savedAt, playTimeSeconds: Double(snapshot.playTimeSeconds),
-                                     isAuto: false, isQuickSave: true, isKept: false)
+                                     isAuto: false, isQuickSave: true, isKept: false, bootIdentity: snapshot.bootIdentity)
     guard writeMetadata(metadata, url) else {
       _ = removeBundle(at: url)
       return Result()

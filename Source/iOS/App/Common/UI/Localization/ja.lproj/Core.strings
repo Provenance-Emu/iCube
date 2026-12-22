@@ -5610,6 +5610,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "This replaces the state in the selected classic slot." = "This replaces the state in the selected classic slot.";
 "Wii Pointer" = "Wii Pointer";
 "Couldn't create save state" = "Couldn't create save state";
+"Couldn't resume" = "Couldn't resume";
+"This save state was made with a different disc revision or mod, so it wasn't loaded." = "This save state was made with a different disc revision or mod, so it wasn't loaded.";
+"This save state was made with a different disc revision of the game." = "This save state was made with a different disc revision of the game.";
+"This save state was made with different game mods." = "This save state was made with different game mods.";
+"Load Anyway" = "Load Anyway";
+"Load this save state?" = "Load this save state?";
+"Saved, but couldn't write its details" = "Saved, but couldn't write its details";
 "Couldn't load save state" = "Couldn't load save state";
 "Couldn't update Keep" = "Couldn't update Keep";
 "Loading save state" = "Loading save state";

@@ -3,13 +3,43 @@
 
 import Foundation
 
+/// The disc and mod a state was taken from. They share a game id, so nothing else tells them apart.
+public struct SaveStateBootIdentity: Codable, Hashable, Sendable {
+  public var discRevision: Int
+  /// nil for the unmodified game.
+  public var mod: String?
+
+  public init(discRevision: Int, mod: String? = nil) {
+    self.discRevision = discRevision
+    self.mod = mod
+  }
+
+  static func warning(recorded: Self?, current: Self) -> String? {
+    guard let recorded else { return nil }
+    if recorded.mod != current.mod { return L("This save state was made with different game mods.") }
+    if recorded.discRevision != current.discRevision {
+      return L("This save state was made with a different disc revision of the game.")
+    }
+    return nil
+  }
+
+  /// The running game's identity.
+  static var running: Self {
+    .init(discRevision: TVEmulationBridge.currentDiscRevision(), mod: ModdedBoot.currentModIdentity)
+  }
+
+  static func warning(forStateAt url: URL, current: Self) -> String? {
+    warning(recorded: SaveStateMetadataStore.read(forStateFile: url)?.bootIdentity, current: current)
+  }
+}
+
 /// Rich metadata for a save state, persisted as a JSON sidecar next to the
 /// state file (e.g. `GALE01.s01.json`). Non-breaking by design: the state
 /// binary is untouched and STATE_VERSION is not bumped.
 /// See `docs/icube/save-management-adr.md`.
 public struct SaveStateMetadata: Codable, Hashable {
   /// Bump when the sidecar shape changes; readers tolerate older versions.
-  public static let currentSchemaVersion = 1
+  public static let currentSchemaVersion = 2
 
   public var schemaVersion: Int
   /// User-editable label. Defaults to a timestamped name on first save.
@@ -30,6 +60,8 @@ public struct SaveStateMetadata: Codable, Hashable {
   public var isQuickSave: Bool?
   /// Optional for backwards compatibility; only validated history entries rotate.
   public var isKept: Bool?
+  /// Absent on states saved before it was recorded; those load without a warning.
+  public var bootIdentity: SaveStateBootIdentity?
 
   public init(title: String,
               gameID: String,
@@ -40,7 +72,8 @@ public struct SaveStateMetadata: Codable, Hashable {
               isAuto: Bool = false,
               schemaVersion: Int = SaveStateMetadata.currentSchemaVersion,
               isQuickSave: Bool? = nil,
-              isKept: Bool? = nil) {
+              isKept: Bool? = nil,
+              bootIdentity: SaveStateBootIdentity? = nil) {
     self.schemaVersion = schemaVersion
     self.title = title
     self.gameID = gameID
@@ -51,5 +84,6 @@ public struct SaveStateMetadata: Codable, Hashable {
     self.isAuto = isAuto
     self.isQuickSave = isQuickSave
     self.isKept = isKept
+    self.bootIdentity = bootIdentity
   }
 }

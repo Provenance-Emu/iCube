@@ -63,15 +63,12 @@ enum ConfigWiiModelBuilder {
                           L("Mirrors the real Wii's IR sensitivity slider."),
                           set: { apply(.sensorBarSensitivity(Int($0))) }),
       SettingsRow.stepper("speaker-volume", L("Speaker Volume"), Double(state.speakerVolume),
-                          range: ConfigWiiLimits.speakerVolume, step: 1, format: number,
+                          range: ConfigWiiLimits.speakerVolume, step: ConfigWiiLimits.speakerVolumeStep, format: number,
                           L("Mirrors the real Wii's Wii Remote speaker volume slider."),
                           set: { apply(.speakerVolume(Int($0))) }),
       SettingsRow.toggle("rumble", L("Rumble"), state.wiimoteRumble,
                          L("No physical effect on this device, but some games gate behavior on rumble being enabled."),
                          set: { apply(.wiimoteRumble($0)) }),
-      SettingsRow.toggle("touchpad-ir-follow", L("Allow Touchpad IR Follow Without Click"), state.touchpadIRFollowWithoutClick,
-                         L("Moves the IR pointer as your finger hovers/drags without needing a tap. Helps aiming in some games."),
-                         set: { apply(.touchpadIRFollowWithoutClick($0)) }),
     ])
 
     let peripherals = MenuSection(
