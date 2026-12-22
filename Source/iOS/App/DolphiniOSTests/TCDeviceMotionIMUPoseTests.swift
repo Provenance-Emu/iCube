@@ -149,6 +149,46 @@ final class TCDeviceMotionIMUPoseTests: XCTestCase {
     }
   }
 
+  /// New Super Mario Bros. Wii with a Nunchuk tilts its lifts by twisting the upright remote and
+  /// never shows a pointer: the remote follows the phone in the touch modes too.
+  func testTiltGameFollowsThePhoneWithAnUprightRemoteInTouchModes() {
+    for irMode in [0, 1, 2] {
+      let policy = TCDeviceMotion.imuPolicy(irMode: irMode, full6DOF: true, nunchukIMU: false, sideways: false, tiltGame: true)
+      XCTAssertEqual(policy, .init(wiimote: .phone, nunchuk: .level), "irMode \(irMode)")
+    }
+  }
+
+  /// "Wiimote Motion Controls" off still rests the remote in a tilt game.
+  func testTiltGameRestsWithWiiRemoteMotionOff() {
+    let policy = TCDeviceMotion.imuPolicy(irMode: 2, full6DOF: true, nunchukIMU: false, wiimoteIMU: false, tiltGame: true)
+    XCTAssertEqual(policy.wiimote, .resting)
+  }
+
+  func testTiltGamesAreKnownByGameIDWhateverTheRegion() {
+    for gameID in ["SMNE01", "SMNP01", "SMNJ01", "smnk01"] {
+      XCTAssertTrue(TCDeviceMotion.isTiltGame(gameID: gameID), gameID)
+    }
+    // Super Mario Galaxy 2 points at the screen; nothing running reads as an empty ID.
+    for gameID in ["SB4E01", "", "SM"] {
+      XCTAssertFalse(TCDeviceMotion.isTiltGame(gameID: gameID), gameID)
+    }
+  }
+
+  /// Turning the phone like a steering wheel twists the upright remote: its left side rises when
+  /// the phone's right edge goes down.
+  func testTurningThePhoneLikeAWheelRollsTheUprightRemote() {
+    let held = Self.reclined(.landscapeRight, 30)
+    let mount = TCDeviceMotion.imuMount(gravity: Self.rawAtRest(held), orientation: .landscapeRight)
+    // 20 degrees clockwise as the player sees the screen: a turn about the axis out of it.
+    let turned = held * simd_quatd(angle: -20 * .pi / 180, axis: SIMD3(0, 0, 1))
+    let raw = Self.rawAtRest(turned)
+    let reading = TCDeviceMotion.imuAcceleration(
+      source: .phone, acceleration: raw, gravity: raw, mount: mount, orientation: .landscapeRight)
+    XCTAssertGreaterThan(reading.x, 1, "the remote's left is the high side")
+    XCTAssertEqual(reading.y, 0, accuracy: 0.5, "no pitch")
+    XCTAssertGreaterThan(reading.z, 8)
+  }
+
   func testUprightRemoteStaysLevelInTouchModesWithWiiRemoteMotionOn() {
     for irMode in [1, 2] {
       let policy = TCDeviceMotion.imuPolicy(irMode: irMode, full6DOF: true, nunchukIMU: false, wiimoteIMU: true, sideways: false)
