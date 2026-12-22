@@ -6,7 +6,16 @@ import Foundation
 /// Value ranges of the two Wii Remote sliders (the SYSCONF's own limits).
 enum ConfigWiiLimits {
   static let sensorBarSensitivity: ClosedRange<Double> = 1 ... 5
-  static let speakerVolume: ClosedRange<Double> = 0 ... 7
+  /// SYSCONF_SPEAKER_VOLUME holds the console's raw 0 to 127, as on desktop Dolphin; rows show and write it unscaled.
+  static let speakerVolume: ClosedRange<Double> = 0 ... 127
+  /// The console's factory level (0x58).
+  static let speakerVolumeDefault = 88
+  /// tvOS moves one step per press, so it steps coarsely (88 and 127 stay reachable); the iOS slider is exact.
+  #if os(tvOS)
+  static let speakerVolumeStep: Double = 8
+  #else
+  static let speakerVolumeStep: Double = 1
+  #endif
   /// MAIN_WII_SPEAK_VOLUME_MODIFIER, dB; the desktop slider's range.
   static let wiiSpeakVolumeDb: ClosedRange<Double> = -50 ... 50
 }
@@ -23,7 +32,7 @@ struct ConfigWiiState: Equatable {
   /// Bottom.
   var sensorBarPosition = 0
   var sensorBarSensitivity = 2
-  var speakerVolume = 4
+  var speakerVolume = ConfigWiiLimits.speakerVolumeDefault
   var wiimoteRumble = true
   var touchpadIRFollowWithoutClick = false
   var skylanderPortal = false

@@ -155,7 +155,7 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
   func test_steppers_haveTheirRanges_andEmitTheirOwnChange() {
     let expected: [(String, ClosedRange<Double>, Double, ConfigWiiChange)] = [
       ("sensor-bar-sensitivity", 1 ... 5, 4, .sensorBarSensitivity(4)),
-      ("speaker-volume", 0 ... 7, 6, .speakerVolume(6)),
+      ("speaker-volume", 0 ... 127, 96, .speakerVolume(96)),
     ]
     let m = model()
     for (id, range, value, change) in expected {
@@ -163,7 +163,7 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
         continue
       }
       XCTAssertEqual(stepper.range, range, id)
-      XCTAssertEqual(stepper.step, 1, id)
+      XCTAssertEqual(stepper.step, id == "speaker-volume" ? ConfigWiiLimits.speakerVolumeStep : 1, id)
       changes = []
       stepper.value.wrappedValue = value
       XCTAssertEqual(changes, [change], id)
@@ -172,10 +172,10 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
 
   func test_steppers_showTheirValueAsAWholeNumber() {
     let m = model(state { $0.sensorBarSensitivity = 3
-      $0.speakerVolume = 7
+      $0.speakerVolume = 100
     })
     XCTAssertEqual(m.item(id: "sensor-bar-sensitivity")?.currentValueTitle, "3")
-    XCTAssertEqual(m.item(id: "speaker-volume")?.currentValueTitle, "7")
+    XCTAssertEqual(m.item(id: "speaker-volume")?.currentValueTitle, "100")
   }
 
   func test_language_listsTheTenWiiLanguages_inIndexOrder() {
@@ -229,7 +229,7 @@ final class ConfigWiiModelBuilderTests: XCTestCase {
     XCTAssertEqual(s.soundMode, 1)
     XCTAssertEqual(s.sensorBarPosition, 0)
     XCTAssertEqual(s.sensorBarSensitivity, 2)
-    XCTAssertEqual(s.speakerVolume, 4)
+    XCTAssertEqual(s.speakerVolume, 88, "the console's factory level on the SYSCONF's 0...127")
     XCTAssertTrue(s.wiimoteRumble)
     XCTAssertEqual([s.pal60, s.widescreen, s.screensaver, s.touchpadIRFollowWithoutClick, s.skylanderPortal, s.keyboard, s.wiilink, s.sdCard, s.sdWrites, s.sdFolderSync], Array(repeating: false, count: 10))
   }

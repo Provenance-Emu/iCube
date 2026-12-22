@@ -63,7 +63,7 @@ enum ConfigWiiModelBuilder {
                           L("Mirrors the real Wii's IR sensitivity slider."),
                           set: { apply(.sensorBarSensitivity(Int($0))) }),
       SettingsRow.stepper("speaker-volume", L("Speaker Volume"), Double(state.speakerVolume),
-                          range: ConfigWiiLimits.speakerVolume, step: 1, format: number,
+                          range: ConfigWiiLimits.speakerVolume, step: ConfigWiiLimits.speakerVolumeStep, format: number,
                           L("Mirrors the real Wii's Wii Remote speaker volume slider."),
                           set: { apply(.speakerVolume(Int($0))) }),
       SettingsRow.toggle("rumble", L("Rumble"), state.wiimoteRumble,

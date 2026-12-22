@@ -129,7 +129,7 @@ internal struct PauseMenuView: View {
   @State private var audioState = ConfigAudioState()
   /// The Wii's SYSCONF sound mode and Remote speaker volume, shown on the Audio pane for a Wii title.
   @State private var wiiSoundMode: Int = 1
-  @State private var wiiSpeakerVolume: Int = 4
+  @State private var wiiSpeakerVolume: Int = ConfigWiiLimits.speakerVolumeDefault
   /// tvOS: the Audio pane's own last-focused tile, so Back from an effect page lands on that effect.
   @State private var tvAudioFocusID: String?
   /// The cover-column chip: the engine actually running.
