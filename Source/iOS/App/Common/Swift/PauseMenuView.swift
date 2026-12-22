@@ -4,9 +4,6 @@
 import SkinKitWidgets
 import SwiftUI
 
-#if os(iOS)
-#endif
-
 internal enum PlatformKind { case ios, tvos }
 
 /// The television submenu stays inside the pause session and its existing pause token.
@@ -1363,21 +1360,38 @@ enum PauseMenuModelBuilder {
     ])
   }
 
+  enum ConsoleSection: String {
+    case saves = "console-saves"
+    case actions = "console-actions"
+    case tabs = "console-tabs"
+    case footer = "console-footer"
+
+    static let resumeID = "resume"
+    static let saveIDs = ["quick-save", "quick-load", "save-states"]
+    static let tabIDs = ["shaders", "controllers", "settings"]
+    static let footerIDs = ["exit", resumeID]
+
+    static func key(for item: MenuItem) -> ConsoleKey {
+      if item.role.isDestructive { return .quit }
+      if item.id == resumeID { return .resume }
+      if saveIDs.contains(item.id) { return .save }
+      if tabIDs.contains(item.id) { return .tab }
+      return .action
+    }
+  }
+
   /// Reorder existing items without replacing activation, long presses or disabled states.
   static func consoleLayout(_ model: MenuModel) -> MenuModel {
     let items = model.sections.flatMap(\.items)
-    let saves = ["quick-save", "quick-load", "save-states"]
-    let footer = ["exit", "resume"]
-    let tabs = ["shaders", "controllers", "settings"]
-    func row(_ id: String, _ ids: [String]) -> MenuSection {
-      MenuSection(id: id, items: ids.compactMap { key in items.first { $0.id == key } })
+    func row(_ section: ConsoleSection, _ ids: [String]) -> MenuSection {
+      MenuSection(id: section.rawValue, items: ids.compactMap { key in items.first { $0.id == key } })
     }
-    let reserved = Set(saves + tabs + footer + audioPaneIDs)
+    let reserved = Set(ConsoleSection.saveIDs + ConsoleSection.tabIDs + ConsoleSection.footerIDs + audioPaneIDs)
     return MenuModel(sections: [
-      row("console-saves", saves),
-      MenuSection(id: "console-actions", header: L("Game"), items: items.filter { !reserved.contains($0.id) }),
-      row("console-tabs", tabs),
-      row("console-footer", footer),
+      row(.saves, ConsoleSection.saveIDs),
+      MenuSection(id: ConsoleSection.actions.rawValue, header: L("Game"), items: items.filter { !reserved.contains($0.id) }),
+      row(.tabs, ConsoleSection.tabIDs),
+      row(.footer, ConsoleSection.footerIDs),
     ].filter { !$0.items.isEmpty })
   }
 

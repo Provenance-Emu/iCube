@@ -694,6 +694,7 @@ struct MenuScreen: View {
   private var cardsBody: some View {
     let columns = style.columns
     typealias Touch = ICubeDesign.PauseCard.Touch
+    typealias ConsoleSection = PauseMenuModelBuilder.ConsoleSection
     return VStack(spacing: Touch.gridSpacing) {
       GeometryReader { viewport in
         ScrollViewReader { proxy in
@@ -702,7 +703,7 @@ struct MenuScreen: View {
               ForEach(model.sections) { section in
                 if let header = section.header {
                   VStack(alignment: .leading, spacing: Touch.sectionLabelSpacing) {
-                    if section.id != "console-actions" {
+                    if section.id != ConsoleSection.actions.rawValue {
                       Text(header)
                         .font(Touch.sectionFont)
                         .foregroundStyle(ICubeDesign.color(.textSecondary))
@@ -715,10 +716,10 @@ struct MenuScreen: View {
                     }
                   }
                 } else {
-                  if section.id.hasPrefix("console-") {
+                  if ConsoleSection(rawValue: section.id) != nil {
                     HStack(spacing: Touch.gridSpacing) {
                       ForEach(section.items) { item in
-                        card(item, prominent: true, isLead: item.id == "resume")
+                        card(item, prominent: true, isLead: item.id == ConsoleSection.resumeID)
                       }
                     }
                   } else {

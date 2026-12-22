@@ -352,6 +352,11 @@ final class PauseMenuModelBuilderTests: XCTestCase {
     }
   }
 
+  func test_consoleKey_respectsDestructiveRoleRegardlessOfID() {
+    let item = MenuItem(id: "custom-reset", title: "Reset", role: .destructive({}))
+    XCTAssertEqual(PauseMenuModelBuilder.ConsoleSection.key(for: item), .quit)
+  }
+
   func test_consoleLayout_preservesTouchActionsAndBindings() {
     let model = PauseMenuModelBuilder.make(state: state(), bindings: bindings(), actions: actions())
     let deck = PauseMenuModelBuilder.consoleLayout(model)

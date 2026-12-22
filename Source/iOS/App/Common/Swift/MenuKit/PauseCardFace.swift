@@ -33,13 +33,7 @@ struct PauseCardFace: View {
 
   var body: some View {
     if let deck = ConsoleStyle(tileStyle.theme) {
-      let role: ConsoleKey = switch item.id {
-      case "quick-save", "quick-load", "save-states": .save
-      case "exit", "reset": .quit
-      case "resume": .resume
-      case "shaders", "controllers", "settings": .tab
-      default: .action
-      }
+      let role = PauseMenuModelBuilder.ConsoleSection.key(for: item)
       #if os(tvOS)
       let height = Metrics.height(prominent: prominent)
       #else
