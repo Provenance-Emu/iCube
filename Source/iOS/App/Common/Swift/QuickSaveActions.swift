@@ -9,6 +9,7 @@ enum QuickSaveActions {
   enum Outcome: Equatable {
     case saved(URL)
     case savedWithCleanupWarning(URL)
+    case savedWithoutDetails(URL)
     case saveFailed
     case loadRequested(URL)
     /// The core was running and the request was admitted, but it rejected or could not read the state.
@@ -29,6 +30,7 @@ enum QuickSaveActions {
         }
         return L("Quick save created")
       case .savedWithCleanupWarning: return L("Quick save created; couldn't remove older saves")
+      case .savedWithoutDetails: return L("Saved, but couldn't write its details")
       case .saveFailed: return L("Couldn't create save state")
       case .loadRequested: return L("Loading save state")
       case .loadFailed: return L("Couldn't load save state")
@@ -43,7 +45,7 @@ enum QuickSaveActions {
 
     var isSuccess: Bool {
       switch self {
-      case .saved, .savedWithCleanupWarning, .loadRequested, .keepUpdated: return true
+      case .saved, .savedWithCleanupWarning, .savedWithoutDetails, .loadRequested, .keepUpdated: return true
       default: return false
       }
     }
@@ -61,6 +63,10 @@ enum QuickSaveActions {
       !gameID.isEmpty && gameID == TVEmulationBridge.currentGameID() &&
         identifier == TVEmulationBridge.currentSessionIdentifier()
     }
+  }
+
+  static func savedOutcome(_ url: URL, sidecarFailed: Bool) -> Outcome {
+    sidecarFailed ? .savedWithoutDetails(url) : .saved(url)
   }
 
   static func save(mode: QuickSaveMode, slot: Int) async -> Outcome {
@@ -162,7 +168,7 @@ enum QuickSaveActions {
     guard TVEmulationBridge.currentGameID() == request.session.gameID,
           TVEmulationBridge.currentSessionIdentifier() == request.session.identifier else { return .cancelled }
     guard let snapshot else { return .saveFailed }
-    return .saved(URL(fileURLWithPath: snapshot.filePath))
+    return savedOutcome(URL(fileURLWithPath: snapshot.filePath), sidecarFailed: snapshot.sidecarFailed)
   }
 
   static func loadSelected(_ state: SaveStateInfo, expectedSession: QuickSaveSurfaceSession? = nil) async -> Outcome {

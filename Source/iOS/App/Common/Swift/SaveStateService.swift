@@ -73,7 +73,7 @@ public enum SaveStateService {
   ///
   /// `wait` blocks until the state file has been written so the sidecar is
   /// consistent with the file on disk. Returns false if the core refused the save
-  /// (not running), the path could not be resolved, or the sidecar could not be written.
+  /// (not running), the path could not be resolved, or the write failed.
   @discardableResult
   public static func saveSlot(_ slot: Int,
                               title: String? = nil,
@@ -231,14 +231,27 @@ public enum SaveStateService {
     guard let snapshot, snapshot.sessionIdentifier == TVEmulationBridge.currentSessionIdentifier() else { return nil }
     let completed = SaveStateCompletedSnapshot(filePath: snapshot.filePath, gameID: snapshot.gameID,
                                                playTimeSeconds: snapshot.playTimeSeconds, savedAt: snapshot.savedAt, sessionIdentifier: snapshot.sessionIdentifier)
-    let stateURL = URL(fileURLWithPath: completed.filePath)
     let metadata = SaveStateMetadata(
       title: title ?? defaultTitle(slot: slot, date: completed.savedAt),
       gameID: completed.gameID, gameTitle: gameTitle, savedAt: completed.savedAt,
       playTimeSeconds: Double(completed.playTimeSeconds), isAuto: false)
-    guard SaveStateMetadataStore.write(metadata, forStateFile: stateURL) else { return nil }
-    captureThumbnail(forStateFile: stateURL, sessionIdentifier: completed.sessionIdentifier)
-    return completed
+    let recorded = recordSidecar(metadata, for: completed)
+    captureThumbnail(forStateFile: URL(fileURLWithPath: recorded.filePath), sessionIdentifier: recorded.sessionIdentifier)
+    return recorded
+  }
+
+  /// The sidecar step that follows a committed state file. The save already happened, so a failure
+  /// here is a warning on it. The replaced state's sidecar would describe the wrong bytes: remove it.
+  static func recordSidecar(_ metadata: SaveStateMetadata, for completed: SaveStateCompletedSnapshot,
+                            write: (SaveStateMetadata, URL) -> Bool = { SaveStateMetadataStore.write($0, forStateFile: $1) })
+    -> SaveStateCompletedSnapshot {
+    let stateURL = URL(fileURLWithPath: completed.filePath)
+    var recorded = completed
+    if !write(metadata, stateURL) {
+      SaveStateMetadataStore.delete(forStateFile: stateURL)
+      recorded.sidecarFailed = true
+    }
+    return recorded
   }
 
   // MARK: - Thumbnails
@@ -564,4 +577,6 @@ struct SaveStateCompletedSnapshot: Sendable {
   let playTimeSeconds: Int
   let savedAt: Date
   let sessionIdentifier: UInt64
+  /// The state is committed, but its details could not be written next to it.
+  var sidecarFailed = false
 }
