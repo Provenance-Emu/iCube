@@ -36,9 +36,9 @@ JIT AND DOWNLOADED CONTENT
 - The app downloads no native app code. Homebrew and mods are GameCube/Wii content that runs only inside the emulator. The developer debug server is disabled.
 
 NETWORK USE
-- Homebrew: the user can download titles from the Dolphin Depot catalogue (dolphindepot.org). Each has a Report link.
-- Mods: the user can download mods (patches, replacement game files, textures, cheat codes) from GameBanana (gamebanana.com). Each has a Report link. iCube hosts neither catalogue.
-- Web UI and WebDAV server, for importing files from the same network. It runs while the app is in the foreground and stops while a game runs, except during an upload. It has no password, so anyone on that network can reach it. It is not reachable from the internet. Nearby Devices uses Bonjour on the same network to hand off and copy games between the user's devices.
+- Homebrew: the user can download titles from the Dolphin Depot catalogue (dolphindepot.org). Each has a report option.
+- Mods: the user can download mods (patches, replacement game files, textures, cheat codes) from GameBanana (gamebanana.com). Each has a report option. iCube hosts neither catalogue.
+- Web UI and WebDAV server, for importing files from the same network. It runs while the app is in the foreground and stops while a game runs, except during an upload. It has no password, so anyone on that network can reach it. It is not reachable from the internet. Nearby Devices uses Bonjour on the same network to hand off and copy games between paired devices.
 - Servers the user adds (remote sources, RomM).
 - Cheats: memory patches (lists of addresses and values) from codes.rc24.xyz, or typed in.
 - Skins (iPhone, iPad): images and JSON layouts, no code, from provenance-emu.com and GitHub.

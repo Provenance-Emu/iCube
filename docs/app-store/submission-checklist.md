@@ -88,7 +88,7 @@ Use the App Store-config build on an iPhone and an Apple TV (TestFlight install 
 
 ## 6. App Store Connect
 
-- [ ] **Metadata pasted** (Task 13): name, subtitle, promo text, keywords, description, URLs, copyright, category from `metadata.md`. Counts verified: 5/22/155/95/1764 (1855 with iCloud line).
+- [ ] **Metadata pasted** (Task 13): name, subtitle, promo text, keywords, description, URLs, copyright, category from `metadata.md`. Counts verified: 5/22/155/95/1777 (1868 with iCloud line).
 - [ ] **App Review notes** pasted from `review-notes.md`, with the test-title line filled and the total under 4000 characters (the current count is at the top of that file). Review contact filled (name, phone, `git@joemattiello.com`).
 - [ ] **Privacy label** answered per `privacy-label.md` (Diagnostics: Crash Data, Performance Data, Other Diagnostic Data; not linked; no tracking; purpose App Functionality). Resolve its OWNER confirmations first (not linked despite Sentry's per-install ID, breadcrumbs, RetroAchievements) and the purpose decision (Task 5): sampled FPS summaries could count as Analytics, not only App Functionality; if so change `PrivacyInfo.xcprivacy`, the website policy and `privacy-label.md` together. Privacy Policy URL set.
 - [ ] **Age rating** questionnaire answered (the app ships no content, but the homebrew and mod browsers offer third-party downloads, so **OWNER** must answer the content and user-generated content questions with that in mind before assuming 4+; keep answers consistent with the review notes).
