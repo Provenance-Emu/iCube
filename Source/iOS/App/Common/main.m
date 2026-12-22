@@ -8,6 +8,10 @@
 
 int main(int argc, char* argv[])
 {
+  // First, and in the ptrace child too: a write to a closed socket must return EPIPE, not end the
+  // process (ICUBE-19G, ICUBE-17N). See DOLBrokenPipeSignal.
+  [DOLBrokenPipeSignal ignore];
+
   NSString* appDelegateClassName;
   @autoreleasepool
   {
