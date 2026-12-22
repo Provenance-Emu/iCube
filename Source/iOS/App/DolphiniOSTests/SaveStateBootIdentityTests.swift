@@ -81,12 +81,16 @@ final class SaveStateBootIdentityTests: XCTestCase {
   }
 
   private func descriptor(_ name: String, base: String, choice: Int) throws -> URL {
+    try descriptor(name, base: base, options: #"{"section-name":"S","option-id":"o","choice":\#(choice)}"#)
+  }
+
+  private func descriptor(_ name: String, base: String, options: String, patch: String = "Mod") throws -> URL {
     let url = root.appendingPathComponent(name)
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     let json = """
     {"type":"dolphin-game-mod-descriptor","version":1,"base-file":"\(base)","display-name":"\(name)",
-     "riivolution":{"patches":[{"xml":"\(base)/../riivolution/Mod.xml","root":"\(base)/..",
-      "options":[{"section-name":"S","option-id":"o","choice":\(choice)}]}]}}
+     "riivolution":{"patches":[{"xml":"\(base)/../riivolution/\(patch).xml","root":"\(base)/..",
+      "options":[\(options)]}]}}
     """
     try Data(json.utf8).write(to: url)
     return url
@@ -105,6 +109,15 @@ final class SaveStateBootIdentityTests: XCTestCase {
     XCTAssertEqual(identity(saved), first)
     XCTAssertNotEqual(identity(changed), first)
     XCTAssertFalse(first.contains("/"))
+  }
+
+  /// An omitted option takes the XML's default, which may be on: it is not the same as choice 0.
+  func testDisabledAndDefaultedPatchesKeepTheirOwnIdentity() throws {
+    let disabled = try descriptor("a.json", base: "Game.iso", choice: 0)
+    let defaulted = try descriptor("b.json", base: "Game.iso", options: "")
+    let otherDefaulted = try descriptor("c.json", base: "Game.iso", options: "", patch: "Other")
+    XCTAssertNotEqual(identity(disabled), identity(defaulted))
+    XCTAssertNotEqual(identity(defaulted), identity(otherDefaulted))
   }
 
   func testPatchedDiscsAreIdentifiedByCacheKeyOrCopyName() {

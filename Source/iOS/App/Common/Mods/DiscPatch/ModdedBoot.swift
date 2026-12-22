@@ -97,7 +97,8 @@ final class ModdedBoot: NSObject {
           let descriptor = try? JSONDecoder().decode(Descriptor.self, from: data) else { return "mod:unreadable" }
     let lines = (descriptor.riivolution?.patches ?? []).flatMap { patch -> [String] in
       let pack = URL(fileURLWithPath: patch.xml).lastPathComponent
-      return (patch.options ?? []).filter { ($0.choice ?? 0) > 0 }.map {
+      // Every patch and listed option counts: a choice of 0 turns off what the XML may default to on.
+      return [pack] + (patch.options ?? []).map {
         "\(pack)|\($0.section ?? "")|\($0.id ?? $0.name ?? "")|\($0.choice ?? 0)"
       }
     }.sorted()
