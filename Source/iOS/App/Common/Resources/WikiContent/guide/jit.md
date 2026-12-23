@@ -70,6 +70,29 @@ performance in CPU-bound games.
 | JIT Error | The last JIT-related error, if any |
 | Fastmem | Whether fast memory access is available (improves performance further) |
 
+## Running iCube in LiveContainer
+
+If iCube closes on launch, update LiveContainer and try opening iCube with
+**Launch with JIT** off. Test a game with the Cached Interpreter first.
+If that works, check the JIT setup before changing your game files.
+
+* **Opening files** — If the Files picker won't open or let you select a game,
+  long-press iCube in LiveContainer, open its settings and enable **Fix File Picker**.
+  You can also share a game from Files to LiveContainer and choose iCube.
+  Choose **Copy** to keep the original in place.
+* **JIT** — Configure StikDebug in LiveContainer's JIT settings. If StikDebug
+  itself runs in a separate LiveContainer, choose **StikDebug (Another LiveContainer)**.
+  Enable **Launch with JIT** in iCube's per-app settings in LiveContainer.
+  On devices that require a JIT launch script, select a compatible script
+  there before starting iCube. Check **Settings → Debug → Environment** in
+  iCube after launching. Opening StikDebug alone doesn't confirm JIT is active.
+
+See LiveContainer's [file picker guide](https://github.com/LiveContainer/LiveContainer#fix-file-picker--local-notification)
+and [JIT guide](https://github.com/LiveContainer/livecontainer.github.io/blob/main/docs/guides/jit-support.md).
+If the app still closes, report the iCube build, LiveContainer version, device,
+iOS version, whether JIT was off or on, and whether it closed before the library,
+when opening Files, or when starting a game.
+
 ## Troubleshooting StikDebug
 
 If StikDebug doesn't attach after tapping "Enable JIT via StikDebug", try
@@ -95,6 +118,5 @@ next time you open a game with a debugger attached.
 
 On iPhone, iPad and Apple TV, an unmodified App Store or TestFlight install of
 iCube can't use JIT, because Apple does not grant the `get-task-allow` entitlement to those builds. A
-re-signed install (sideloading with StikDebug, LiveContainer or a similar
-tool, or Xcode) carries it and can use JIT. If you want JIT, install iCube
-that way rather than through TestFlight or the App Store.
+development-signed install can use JIT if the running process has that
+entitlement and JIT activation succeeds.

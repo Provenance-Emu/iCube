@@ -14,6 +14,10 @@ struct MetricKitCrashFrame: Equatable, Sendable {
 
   /// iCube's own code: the app, the Dolphin core and the PV* and skin frameworks.
   var isAppCode: Bool {
+    Self.isAppBinary(binaryName)
+  }
+
+  static func isAppBinary(_ binaryName: String) -> Bool {
     binaryName.hasPrefix("iCube") || binaryName.hasPrefix("PV") || binaryName.hasPrefix("Skin")
   }
 }
@@ -31,6 +35,8 @@ struct MetricKitCrashReport: Equatable, Sendable {
 
   /// Frames of the crashed (attributed) thread, innermost first.
   let frames: [MetricKitCrashFrame]
+  /// Only true when the attributed stack identifies a different LiveContainer guest.
+  let isUnrelatedLiveContainerCrash: Bool
   let exceptionType: Int?
   let exceptionCode: Int?
   let signal: Int?
@@ -49,11 +55,13 @@ struct MetricKitCrashReport: Equatable, Sendable {
     terminationReason: String?, build: String?
   ) {
     switch Self.attributedFrames(in: callStackTreeJSON) {
-    case let .success(frames):
+    case let .success((frames, unrelated)):
       self.frames = frames
+      isUnrelatedLiveContainerCrash = unrelated
       parseError = nil
     case let .failure(error):
       frames = []
+      isUnrelatedLiveContainerCrash = false
       parseError = error.message
     }
     self.exceptionType = exceptionType
@@ -151,7 +159,7 @@ struct MetricKitCrashReport: Equatable, Sendable {
   /// `callStackTree` object, so both shapes are accepted. A stack-overflow crash nests one level
   /// per frame and can exceed `JSONSerialization`'s depth limit; that failure is reported rather
   /// than passed off as a frameless crash.
-  static func attributedFrames(in json: Data) -> Result<[MetricKitCrashFrame], ParseError> {
+  private static func attributedFrames(in json: Data) -> Result<([MetricKitCrashFrame], Bool), ParseError> {
     let parsed: Any
     do {
       parsed = try JSONSerialization.jsonObject(with: json)
@@ -169,7 +177,41 @@ struct MetricKitCrashReport: Equatable, Sendable {
     guard let roots = stack?["callStackRootFrames"] as? [[String: Any]] else {
       return .failure(ParseError(message: "no callStackRootFrames"))
     }
-    return .success(flatten(roots))
+    let frames = flatten(roots)
+    return .success((frames, isForeignGuest(frames, stacks: stacks)))
+  }
+
+  /// MetricKit can deliver a different guest's diagnostic on iCube's next launch. In the
+  /// observed stacks the faulting image also called UIApplicationMain on behalf of the host.
+  /// A host frame, bundle identifier or build version alone cannot identify the guest.
+  private static func isForeignGuest(_ frames: [MetricKitCrashFrame], stacks: [[String: Any]]) -> Bool {
+    guard let host = frames.firstIndex(where: { $0.binaryName == "LiveContainerShared" }),
+          host >= 3, frames[host - 2].binaryName == "UIKitCore",
+          frames.last?.binaryName == "dyld",
+          frames[host...].dropLast().allSatisfy({ $0.binaryName == "LiveContainerShared" }),
+          let fault = frames.first, fault.binaryName == frames[host - 1].binaryName,
+          !["LiveContainer", "UIKitCore", "CoreFoundation", "dyld"].contains(fault.binaryName),
+          let uuid = UUID(uuidString: fault.binaryUUID), uuid == UUID(uuidString: frames[host - 1].binaryUUID),
+          stacks.filter({ $0["threadAttributed"] as? Bool == true }).count == 1 else { return false }
+
+    // Never discard evidence of our app or core, even on another thread. Require complete,
+    // linear stacks so flattening separate branches cannot manufacture a caller relationship.
+    let executable = Bundle.main.object(forInfoDictionaryKey: "CFBundleExecutable") as? String
+    for stack in stacks {
+      guard stack["threadAttributed"] is Bool,
+            let roots = stack["callStackRootFrames"] as? [[String: Any]], roots.count == 1 else { return false }
+      var node = roots[0]
+      while true {
+        guard let name = node["binaryName"] as? String, !name.isEmpty, name != "??",
+              name != executable, !MetricKitCrashFrame.isAppBinary(name),
+              !name.lowercased().contains("dolphin"), !name.lowercased().contains("icube") else { return false }
+        guard let children = node["subFrames"] else { break }
+        guard let callers = children as? [[String: Any]], callers.count <= 1 else { return false }
+        guard let caller = callers.first else { break }
+        node = caller
+      }
+    }
+    return true
   }
 
   /// A root frame is the innermost call; its `subFrames` are its callers. Iterative, depth-first

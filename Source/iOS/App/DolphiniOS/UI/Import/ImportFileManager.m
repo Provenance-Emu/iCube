@@ -64,7 +64,8 @@ NSString* const DOLImportFileFinishedNotification = @"DOLImportFileFinishedNotif
 
   [self showWindowOnScene:mainScene];
 
-  if (![url startAccessingSecurityScopedResource])
+  const BOOL scoped = [url startAccessingSecurityScopedResource];
+  if (!scoped && ![DOLImportableFileTypes isReadableGameCopy:url])
   {
     UIAlertController* errorAlert = [UIAlertController
         alertControllerWithTitle:DOLCoreLocalizedString(@"Error")
@@ -83,7 +84,8 @@ NSString* const DOLImportFileFinishedNotification = @"DOLImportFileFinishedNotif
   }
 
   void (^finish)(void) = ^void() {
-    [url stopAccessingSecurityScopedResource];
+    if (scoped)
+      [url stopAccessingSecurityScopedResource];
 
     [self hideWindow];
 
