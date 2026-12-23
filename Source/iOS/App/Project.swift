@@ -922,16 +922,16 @@ let project = Project(
         // Externals/RomMClient, kept only until the server repo published it as a product.
         .remote(url: "https://github.com/Provenance-Emu/emulator-content-server.git", requirement: .exact("0.1.13")),
         .remote(url: "https://github.com/Provenance-Emu/PVWebServer.git", requirement: .upToNextMajor(from: "1.3.6")),
-        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("2.0.1")),
+        .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("2.0.2")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.4")),
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
-        .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.5")),
+        .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.6")),
         .remote(url: "https://github.com/Provenance-Emu/PVSyncRules.git", requirement: .exact("1.0.7")),
         .remote(url: "https://github.com/Provenance-Emu/PVHelp.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; iCube's choices are in
         // Common/Swift/Controllers/PhysicalProfile/ICubePhysicalProfile.swift.
         .remote(url: "https://github.com/Provenance-Emu/PVSlangRuntime.git", requirement: .exact("1.1.0")), // Verified source 6887b108e27c55476e2966e0c5b1403075e004c9
-        .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.4.1")),
+        .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.4.2")),
         .remote(url: "https://github.com/Provenance-Emu/PVHashing.git", requirement: .exact("1.0.1")),
         .remote(url: "https://github.com/Provenance-Emu/PVLogging.git", requirement: .exact("1.0.1")),
         // What closing the last Mac window does (menu bar, Dock icon, first-close prompt). Shared
@@ -944,7 +944,7 @@ let project = Project(
         // database bytes: see databases.lock.json and the "Fetch Lookup Databases" phase. Its
         // SQLite.swift and ZIPFoundation come from Provenance-Emu/PVDependencies, like SkinKit's.
         .remote(url: "https://github.com/Provenance-Emu/PVSystems.git", requirement: .upToNextMajor(from: "1.0.5")),
-        .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .exact("1.2.2")),
+        .remote(url: "https://github.com/Provenance-Emu/PVLookup.git", requirement: .exact("1.2.3")),
         // Keep the transitive SQLite and ZIPFoundation binaries on the symbol-bearing release.
         .remote(url: "https://github.com/Provenance-Emu/PVDependencies.git", requirement: .exact("1.0.2")),
         // Home screen game list widgets, shared with Provenance and iFly. 0.x: a minor may break.
