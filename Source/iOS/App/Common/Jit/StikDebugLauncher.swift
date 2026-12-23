@@ -6,14 +6,51 @@ import Foundation
 import UIKit
 #endif
 
-/// Bridges iCube to StikDebug's `enable-jit` URL scheme so the app can hand StikDebug its own
-/// bundled JIT broker script (`icube.js`) at runtime, instead of relying on the user pre-assigning
-/// a script in StikDebug's Scripts tab or on StikDebug's hardcoded per-app-name auto-assignment
-/// (which iCube's display name is not in). This is the only StikDebug path that lets a target app
-/// ship its own broker logic; StikDebug never reads scripts from the target app's bundle directly.
-///
-/// iOS only: StikDebug does not exist on tvOS, so every entry point is a no-op there.
+/// Process permission persists after a debugger leaves. TXM also needs a live broker
+/// at boot until the region has been authorized for the lifetime of this process.
+enum JITReadiness: String {
+  case unavailable, notAcquired, blocked, needsDebugger, pendingBoot, ready
+
+  init(supported: Bool, acquired: Bool, txm: Bool, authorized: Bool, attached: Bool, blocked: Bool) {
+    if !supported { self = .unavailable }
+    else if !acquired { self = .notAcquired }
+    else if !txm || authorized { self = .ready }
+    else if blocked { self = .blocked }
+    else { self = attached ? .pendingBoot : .needsDebugger }
+  }
+}
+
+/// Give a late attachment five seconds after returning, bounded even if the app stays inactive.
+struct StikDebugVerification {
+  enum Result: Equatable { case waiting, unconfirmed, blocked, pendingBoot, ready }
+
+  private var remainingSamples = 11 // Immediate read plus ten half-second intervals.
+
+  mutating func sample(_ status: JITReadiness?, elapsed: TimeInterval) -> Result {
+    switch status {
+    case .ready: return .ready
+    case .pendingBoot: return .pendingBoot
+    case .blocked: return .blocked
+    case .unavailable, .notAcquired, .needsDebugger: remainingSamples -= 1
+    case nil: break // Inactive. Do not spend the foreground budget.
+    }
+    return remainingSamples <= 0 || elapsed >= 90 ? .unconfirmed : .waiting
+  }
+}
+
+/// A request targets this running process and selects StikDebug's own universal.js.
 enum StikDebugLauncher {
+  /// Host hint for guidance and diagnostics only. Never collect the path or infer permissions.
+  static var isLiveContainer: Bool {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    return getenv("LC_HOME_PATH") != nil
+    #else
+    return false
+    #endif
+  }
+
+  static let handoffFinished = Notification.Name("ICubeStikDebugHandoffFinished")
+
   /// StikDebug's primary custom URL scheme. The app also registers the legacy `stikjit` scheme.
   private static let scheme = "stikdebug"
 
@@ -31,29 +68,71 @@ enum StikDebugLauncher {
     #endif
   }
 
-  /// Hands the bundled broker script to StikDebug and requests JIT for this app. StikDebug attaches
-  /// `debugserver`, runs the script to authorize the JIT region, then relaunches iCube. Returns
-  /// false (no-op) on tvOS, when StikDebug isn't installed, or when the deep link can't be built.
+  /// A true return means a request was submitted. Neither canOpenURL nor open verifies JIT.
+  @MainActor
   @discardableResult
   static func enableJIT() -> Bool {
     #if os(iOS)
-    guard let bundleID = Bundle.main.bundleIdentifier,
+    guard verification == nil else { return false }
+    let manager = JitManager.shared()
+    guard manager.jitSupported, let bundleID = Bundle.main.bundleIdentifier,
           let url = makeEnableJITURL(bundleID: bundleID),
           UIApplication.shared.canOpenURL(url) else {
+      finish("unavailable", message: L("StikDebug is unavailable."))
       return false
     }
-    // Explicit user intent: re-arm the handshake even if a previous attempt died on the brk.
-    let manager = JitManager.shared()
     SentryTelemetryService.recordJitStep(
-      "StikDebug hand-off",
-      data: ["cookie_was_set": manager.txmHandshakeBlocked, "debugger_attached": manager.debuggerAttached])
-    manager.clearTXMHandshakeCookie()
-    UIApplication.shared.open(url, options: [:], completionHandler: nil)
+      "StikDebug hand-off", data: ["cookie_was_set": manager.txmHandshakeBlocked, "livecontainer": isLiveContainer])
+    verification = Task {
+      defer { verification = nil }
+      guard await UIApplication.shared.open(url, options: [:]) else {
+        finish("open_failed", message: L("Could not open StikDebug."))
+        return
+      }
+      // Allow late attachment on return. Only observe the process, never start a game or
+      // clear the interrupted-handshake marker from an asynchronous callback.
+      let start = ProcessInfo.processInfo.systemUptime
+      var check = StikDebugVerification()
+      while !Task.isCancelled {
+        var status: JITReadiness?
+        if UIApplication.shared.applicationState == .active {
+          manager.recheckIfJitIsAcquired()
+          status = JITReadiness(supported: manager.jitSupported, acquired: manager.acquiredJit,
+                                txm: manager.deviceHasTxm, authorized: manager.txmAuthorized,
+                                attached: manager.debuggerAttached, blocked: manager.txmHandshakeBlocked)
+        }
+        switch check.sample(status, elapsed: ProcessInfo.processInfo.systemUptime - start) {
+        case .waiting:
+          do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+        case .blocked:
+          return finish("blocked", message: L("Use Retry JIT Authorization in Debug settings before starting a game."))
+        case .pendingBoot:
+          return finish("pendingBoot", message: L("Debugger attached. Open a game to authorize JIT."))
+        case .ready:
+          return finish("ready", message: L("JIT acquired."))
+        case .unconfirmed:
+          return finish("unconfirmed", message: isLiveContainer
+            ? L("JIT unconfirmed. Check Launch with JIT in LiveContainer.")
+            : L("JIT unconfirmed. Check StikDebug and try again."))
+        }
+      }
+    }
     return true
     #else
     return false
     #endif
   }
+
+  #if os(iOS)
+  @MainActor private static var verification: Task<Void, Never>?
+
+  @MainActor
+  private static func finish(_ result: String, message: String) {
+    SentryTelemetryService.recordJitStep("StikDebug result", data: ["result": result])
+    NotificationCenter.default.post(name: handoffFinished, object: nil)
+    NotificationCenter.default.post(name: Notification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": message])
+  }
+  #endif
 
   /// Builds `stikdebug://enable-jit?bundle-id=…&pid=…&script-name=universal.js`.
   ///

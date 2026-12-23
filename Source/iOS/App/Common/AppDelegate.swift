@@ -49,7 +49,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     // Whether iFly is on the App Store yet, for the Plus wording. Fetched in the background; never blocks launch.
     SharedAppAvailability.start()
 
+    LaunchSurvivalReporter.markPhase(.services)
     let started = ServiceManager.shared.application(application, didFinishLaunchingWithOptions: launchOptions)
+    LaunchSurvivalReporter.markPhase(.servicesComplete)
     // DolphinCoreService has initialized the core by now; nothing at launch may take SIGPIPE back.
     BrokenPipeSignal.ensureIgnored(after: "launch services")
     TemporaryServerGame.removeAbandoned()

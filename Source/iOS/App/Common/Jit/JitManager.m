@@ -166,11 +166,12 @@ typedef NS_ENUM(NSInteger, DOLJitType) {
 
   // A previous launch issued the handshake and never got to clear the cookie, i.e. the brk
   // killed us. Whatever is attached is not a broker, so do not try again; the user gets the
-  // Cached Interpreter, and "Enable JIT via StikDebug" re-arms it explicitly.
+  // Cached Interpreter, and "Retry JIT Authorization" re-arms it explicitly.
   if (self.txmHandshakeBlocked)
   {
-    self.acquisitionError = @"A previous attempt to authorize the JIT region did not complete, so "
-                             "JIT is off for safety. Use \"Enable JIT via StikDebug\" to retry.";
+    self.acquisitionError =
+        @"A previous attempt to authorize the JIT region did not complete, so "
+         "JIT is off for safety. Use \"Retry JIT Authorization\" in Debug settings.";
     return false;
   }
 

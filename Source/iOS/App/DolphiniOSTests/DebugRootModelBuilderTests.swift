@@ -249,6 +249,34 @@ final class DebugRootModelBuilderTests: XCTestCase {
     XCTAssertEqual(off.item(id: "launch-times")?.isEnabled, false)
   }
 
+  func test_hostedJitShowsSetupWithoutAStandaloneScheme() {
+    var s = populated
+    s.hydrated.liveContainer = true
+    s.hydrated.stikDebugInstalled = false
+    XCTAssertEqual(model(s).item(id: "runtime-host")?.badge, "LiveContainer")
+    XCTAssertNotNil(model(s).item(id: "livecontainer-jit-help"))
+    XCTAssertNil(model(s).item(id: "enable-jit-stikdebug"))
+    s.hydrated.jitSupported = false
+    XCTAssertNil(model(s).item(id: "livecontainer-jit-help"))
+    XCTAssertEqual(model(s).item(id: "jit-status")?.badge, "Unavailable")
+    XCTAssertNil(model().item(id: "runtime-host"))
+  }
+
+  func test_txmStatusUpdatesAfterReturningFromStikDebug() {
+    var s = populated
+    s.hydrated.jitAcquired = true
+    s.hydrated.txmHandshakeBlocked = false
+    XCTAssertEqual(model(s).item(id: "jit-status")?.badge, "Needs Debugger")
+    s.hydrated.debuggerAttached = true
+    XCTAssertEqual(model(s).item(id: "jit-status")?.badge, "Pending Boot")
+    s.hydrated.txmHandshakeBlocked = true
+    XCTAssertEqual(model(s).item(id: "jit-status")?.badge, "Retry Required")
+    s.hydrated.txmHandshakeBlocked = false
+    s.hydrated.txmAuthorized = true
+    s.hydrated.debuggerAttached = false
+    XCTAssertEqual(model(s).item(id: "jit-status")?.badge, "Acquired")
+  }
+
   func test_txmRegion_onlyOnATxmDevice() {
     XCTAssertNil(model(state { $0.hydrated.deviceHasTxm = false }).item(id: "txm-region"))
     XCTAssertNotNil(model(state { $0.hydrated.deviceHasTxm = true }).item(id: "txm-region"))

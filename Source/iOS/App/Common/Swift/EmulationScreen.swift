@@ -111,9 +111,12 @@ private final class EmuContainerViewController: UIViewController {
     let txmNeedsBroker = manager.deviceHasTxm && manager.acquiredJit
       && !manager.txmAuthorized && !manager.debuggerAttached
     if manager.jitSupported, !manager.acquiredJit || txmNeedsBroker, isJitCoreSelected, !skipPrompt {
-      let message = txmNeedsBroker
+      var message = txmNeedsBroker
         ? "This device uses TXM, so JIT needs StikDebug attached when a game boots. You can continue with a slower, no-JIT mode."
         : "iCube may need a remote debugger to enable JIT. You can continue with a slower, no-JIT mode."
+      if StikDebugLauncher.isLiveContainer {
+        message += " " + L("In LiveContainer, check Launch with JIT and the JIT launch script in iCube’s settings.")
+      }
       SentryTelemetryService.recordJitStep(
         "waiting-for-JIT prompt",
         data: [
@@ -124,10 +127,7 @@ private final class EmuContainerViewController: UIViewController {
         ])
       let alert = UIAlertController(title: "Waiting for JIT", message: message, preferredStyle: .alert)
       #if os(iOS)
-      // iOS 26 TXM devices: offer a one-tap hand-off to StikDebug. iCube ships its own broker
-      // script (icube.js) and passes it inline via the stikdebug:// URL scheme, so the user need
-      // not pre-assign a script. StikDebug attaches, authorizes the JIT region, then relaunches
-      // iCube — so returning to the library lets the fresh launch boot with JIT.
+      // Only offer the direct hand-off if the standalone scheme is reachable.
       if manager.jitSupported, manager.deviceHasTxm, StikDebugLauncher.isStikDebugInstalled {
         alert.addAction(UIAlertAction(title: "Enable JIT via StikDebug", style: .default, handler: { _ in
           StikDebugLauncher.enableJIT()

@@ -19,6 +19,14 @@ enum LaunchSurvivalReporter {
   private static let tracker = LaunchSurvivalTracker(store: DefaultsStore(), now: Date.init)
   private static var observers: [NSObjectProtocol] = []
 
+  // Do not update an old marker during a background launch or after the survival window.
+  @MainActor private static var tracking = false
+
+  @MainActor
+  static func markPhase(_ phase: LaunchPhase) {
+    if tracking { tracker.markPhase(phase) }
+  }
+
   /// Call from `didFinishLaunching`, after Sentry has started and before the launch's real work.
   @MainActor
   static func start(application: UIApplication) {
@@ -27,15 +35,20 @@ enum LaunchSurvivalReporter {
     guard !SentryTelemetryService.isUnitTestHost(), application.applicationState != .background else { return }
 
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
-    let report = tracker.beginLaunch(build: build)
+    let report = tracker.beginLaunch(build: build, liveContainer: StikDebugLauncher.isLiveContainer)
+    tracking = true
 
     DispatchQueue.main.asyncAfter(deadline: .now() + LaunchSurvivalTracker.survivalInterval) {
+      tracking = false
       tracker.markSurvived()
     }
     // Leaving the app, or the app being asked to quit, is not a failed launch either.
     for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
       observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-        tracker.markSurvived()
+        MainActor.assumeIsolated {
+          tracking = false
+          tracker.markSurvived()
+        }
       })
     }
 
