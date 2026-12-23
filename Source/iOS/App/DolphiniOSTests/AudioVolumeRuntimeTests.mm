@@ -288,9 +288,16 @@ struct AudioFixture
     [self waitForAudioUpdates];
     [self assertOutputGain:0];
 
+    // Check the raw multiplier: rounding to a whole percent hides a 0.001 speed offset.
+    [DOLConfigBridge setMainEmulationSpeedPercent:200];
+    XCTAssertEqual(Config::GetBase(Config::MAIN_EMULATION_SPEED), 2.0f);
+    XCTAssertEqual(Config::Get(Config::MAIN_EMULATION_SPEED), 2.0f);
+    XCTAssertTrue([TVEmulationBridge isFastForwardEnabled]);
+
     ++toggles;
     const BOOL disabled = [TVEmulationBridge toggleFastForward];
     XCTAssertFalse(disabled);
+    XCTAssertFalse([TVEmulationBridge isFastForwardEnabled]);
     [self waitForAudioUpdates];
     [self assertOutputGain:0.7f];
   }
@@ -298,8 +305,7 @@ struct AudioFixture
   {
     // XCTest can raise on an assertion because continueAfterFailure is NO.
     // An even number of production toggles restores the private FF flag even
-    // when the test failed after only its first toggle. Never infer that flag
-    // from isFastForwardEnabled(), which derives speed/throttler instead.
+    // when the test failed after only its first toggle.
     if (toggles % 2 != 0)
       [TVEmulationBridge toggleFastForward];
     Core::SetIsThrottlerTempDisabled(savedThrottler);

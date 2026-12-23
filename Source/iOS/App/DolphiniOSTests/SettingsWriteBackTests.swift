@@ -293,7 +293,7 @@ final class SettingsWriteBackTests: XCTestCase {
 
   func testAnInGameSpeedLimitEditSurvivesTheGameEnding() {
     DOLConfigBridge.setMainEmulationSpeedPercent(100)
-    // Fast-forward leaves the speed it restored behind, equal to the player's own.
+    // Simulate a leftover runtime copy equal to the saved limit.
     DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(100)
     DOLConfigBridge.setMainEmulationSpeedPercent(150)
     XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
@@ -301,38 +301,65 @@ final class SettingsWriteBackTests: XCTestCase {
     XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
   }
 
-  /// While fast-forwarding, the run's copy is the fast-forward speed: the edit is saved under it.
+  private func withFastForward(runSpeed: Int? = nil, _ body: () -> Void) {
+    let key = ConfigGeneralDefaultsKey.fastForwardSpeedPercent
+    let defaults = UserDefaults.standard
+    let saved = defaults.object(forKey: key)
+    defer {
+      if TVEmulationBridge.isFastForwardEnabled() { _ = TVEmulationBridge.toggleFastForward() }
+      defaults.set(saved, forKey: key)
+      DOLConfigBridge.endRunForTesting()
+    }
+    DOLConfigBridge.setMainEmulationSpeedPercent(100)
+    if let runSpeed { DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(runSpeed) }
+    TVEmulationBridge.setFastForwardSpeedPercent(300)
+    XCTAssertTrue(TVEmulationBridge.toggleFastForward())
+    body()
+  }
+
   func testASpeedLimitEditDuringFastForwardKeepsFastForwardAndIsSaved() {
-    DOLConfigBridge.setMainEmulationSpeedPercent(100)
-    DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(300)
-    DOLConfigBridge.setMainEmulationSpeedPercent(150)
-    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 300)
-    DOLConfigBridge.endRunForTesting()
+    withFastForward {
+      DOLConfigBridge.setMainEmulationSpeedPercent(150)
+      XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 300)
+    }
     XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
   }
 
-  /// Fast-forward reads as on while its speed differs from the saved limit; saving that very speed must not end it.
   func testASpeedLimitEqualToTheFastForwardSpeedKeepsFastForwardOn() {
-    DOLConfigBridge.setMainEmulationSpeedPercent(100)
-    DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(300)
-    DOLConfigBridge.setMainEmulationSpeedPercent(300)
-    XCTAssertTrue(TVEmulationBridge.isFastForwardEnabled())
-    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 300)
-    DOLConfigBridge.endRunForTesting()
+    withFastForward {
+      DOLConfigBridge.setMainEmulationSpeedPercent(300)
+      XCTAssertTrue(TVEmulationBridge.isFastForwardEnabled())
+      XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 300)
+    }
     XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 300)
   }
 
-  /// Fast-forward off restores the speed it started from; that copy must not outlive the toggle.
   func testASpeedLimitEditedDuringFastForwardAppliesWhenItTurnsOff() {
+    withFastForward {
+      DOLConfigBridge.setMainEmulationSpeedPercent(150)
+      XCTAssertFalse(TVEmulationBridge.toggleFastForward())
+      XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
+      XCTAssertFalse(TVEmulationBridge.isFastForwardEnabled())
+    }
+  }
+
+  func testUnlimitedFastForwardRestoresAnExistingRunOverride() {
+    withFastForward(runSpeed: 125) {
+      TVEmulationBridge.setFastForwardSpeedPercent(0)
+      XCTAssertTrue(TVEmulationBridge.isFastForwardEnabled())
+      XCTAssertFalse(TVEmulationBridge.toggleFastForward())
+      XCTAssertFalse(TVEmulationBridge.isFastForwardEnabled())
+      XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 125)
+    }
+  }
+
+  func testRunSpeedOverrideDoesNotEnableFastForward() {
+    defer { DOLConfigBridge.endRunForTesting() }
     DOLConfigBridge.setMainEmulationSpeedPercent(100)
     DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(300)
-    DOLConfigBridge.setMainEmulationSpeedPercent(150)
-    DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(100) // what turning it off restores
-    NotificationCenter.default.post(name: Notification.Name("DOLFastForwardToggled"), object: nil,
-                                    userInfo: ["enabled": false])
-    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
     XCTAssertFalse(TVEmulationBridge.isFastForwardEnabled())
-    DOLConfigBridge.endRunForTesting()
+    DOLConfigBridge.setMainEmulationSpeedPercent(150)
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
   }
 
   func testAnInGameMuteOnSpeedLimitEditSurvivesTheGameEnding() {

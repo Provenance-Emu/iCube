@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cerrno>
 #include <mutex>
+#include <optional>
 #include <sys/stat.h>
 #include "Common/Config/Config.h"
 #include "Common/FileUtil.h"
@@ -54,11 +55,9 @@
 extern std::unique_ptr<VideoCommon::Presenter> g_presenter;
 extern std::unique_ptr<FramebufferManager> g_framebuffer_manager;
 
-// Fast-forward: file-scope (not function-local) so both +toggleFastForward and
-// +setFastForwardSpeedPercent: can share them — a speed change while FF is already
-// running needs to re-apply the multiplier live without toggling isFastForwarding.
-static float g_fastForwardOriginalSpeed = 1.0f;
-static bool g_isFastForwarding = false;
+// A speed override can exist without fast-forward, and fast-forward can match Base exactly.
+static std::atomic<bool> g_isFastForwarding{false};
+static std::optional<float> g_previousRunSpeed;
 static NSString* const kFastForwardSpeedPercentDefaultsKey = @"fast_forward_speed_percent";
 
 // Reads the configured fast-forward speed and applies it to the live config.
@@ -118,6 +117,9 @@ static std::atomic<uint64_t> s_startedSessionIdentifier{0};
 static uint64_t CurrentStateSessionIdentifier()
 {
   static const auto hook = Core::AddOnStateChangedCallback([](Core::State state) {
+    // A game can end without another toggle. Its CurrentRun layer goes away with it.
+    if (state == Core::State::Uninitialized && g_isFastForwarding.exchange(false))
+      Core::SetIsThrottlerTempDisabled(false);
     if (state == Core::State::Stopping || state == Core::State::Uninitialized)
       s_coreTeardownGeneration.fetch_add(1);
     if (state == Core::State::Starting || state == Core::State::Stopping ||
@@ -1061,8 +1063,10 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
 {
   if (!g_isFastForwarding)
   {
-    // Store original speed and enable fast forward
-    g_fastForwardOriginalSpeed = Config::Get(Config::MAIN_EMULATION_SPEED);
+    (void)CurrentStateSessionIdentifier();  // Install the teardown hook before enabling.
+    // Save only a pre-existing run override. Base or game settings can change during fast-forward.
+    g_previousRunSpeed = Config::GetLayer(Config::LayerType::CurrentRun)
+                             ->Get<float>(Config::MAIN_EMULATION_SPEED.GetLocation());
     ApplyConfiguredFastForwardSpeed();
 
     // Mute audio if configured
@@ -1078,7 +1082,10 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
   {
     // Restore original speed and disable fast forward
     Core::SetIsThrottlerTempDisabled(false);
-    Config::SetCurrent(Config::MAIN_EMULATION_SPEED, g_fastForwardOriginalSpeed);
+    if (g_previousRunSpeed)
+      Config::SetCurrent(Config::MAIN_EMULATION_SPEED, *g_previousRunSpeed);
+    else
+      Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_EMULATION_SPEED);
 
     // Unmute audio if we muted it
     if (Config::Get(Config::MAIN_AUDIO_MUTED) &&
@@ -1094,22 +1101,20 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
   // gain as well as the Config flag so normal playback becomes audible again.
   ICubeUpdateAudioVolumeAsync();
 
+  const BOOL enabled = g_isFastForwarding.load();
   dispatch_async(dispatch_get_main_queue(), ^{
     [[NSNotificationCenter defaultCenter] postNotificationName:@"DOLFastForwardToggled"
                                                         object:nil
                                                       userInfo:@{
-                                                        @"enabled" : @(g_isFastForwarding)
+                                                        @"enabled" : @(enabled)
                                                       }];
   });
-  return g_isFastForwarding;
+  return enabled;
 }
 
 + (BOOL)isFastForwardEnabled
 {
-  // Check if current emulation speed is different from base speed or throttler is disabled
-  float currentSpeed = Config::Get(Config::MAIN_EMULATION_SPEED);
-  float baseSpeed = Config::GetBase(Config::MAIN_EMULATION_SPEED);
-  return (currentSpeed != baseSpeed) || Core::GetIsThrottlerTempDisabled();
+  return g_isFastForwarding.load();
 }
 
 + (void)setFastForwardSpeedPercent:(NSInteger)percent

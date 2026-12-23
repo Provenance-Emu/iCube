@@ -203,21 +203,6 @@ static void SetPlayerChoice(const Config::Info<T>& info, const std::common_type_
 {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    // Turning fast-forward off puts the speed it started from back on CurrentRun. Drop that copy,
-    // or a Speed Limit edited meanwhile stays hidden and the difference reads as still
-    // fast-forwarding.
-    [[NSNotificationCenter defaultCenter]
-        addObserverForName:@"DOLFastForwardToggled"
-                    object:nil
-                     queue:nil
-                usingBlock:^(NSNotification* note) {
-                  if ([note.userInfo[@"enabled"] boolValue] || !HasCurrentRunLayer() ||
-                      IsSetByRunningTitle(Config::MAIN_EMULATION_SPEED.GetLocation()))
-                  {
-                    return;
-                  }
-                  Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_EMULATION_SPEED);
-                }];
     [[maybe_unused]] Config::ConfigChangedCallbackID callbackID =
         Config::AddConfigChangedCallback([] {
           // (b) one UI-refresh notification per runloop tick (cheap no-op when no settings view
@@ -672,16 +657,7 @@ public:
 {
   float v = (percent <= 0 ? 0.0f : ((float)percent) / 100.0f);
   // While fast-forwarding, the run's copy is the fast-forward speed: leave it in place.
-  const bool fastForwarding = [TVEmulationBridge isFastForwardEnabled];
-  SetPlayerChoice(Config::MAIN_EMULATION_SPEED, v, fastForwarding);
-  // -isFastForwardEnabled reads "the two differ". A limit equal to the fast-forward speed would
-  // read as off while it is on, so keep the copy apart by less than the rows can show.
-  if (fastForwarding && HasCurrentRunLayer() && Config::Get(Config::MAIN_EMULATION_SPEED) == v &&
-      Config::GetActiveLayerForConfig(Config::MAIN_EMULATION_SPEED) ==
-          Config::LayerType::CurrentRun)
-  {
-    Config::SetCurrent(Config::MAIN_EMULATION_SPEED, v + 0.001f);
-  }
+  SetPlayerChoice(Config::MAIN_EMULATION_SPEED, v, [TVEmulationBridge isFastForwardEnabled]);
 }
 
 // Controllers > Touchscreen (iOS)
