@@ -712,7 +712,7 @@ internal struct PauseMenuView: View {
   /// The existing pre-pause capture is asynchronous. Never show a previous game's file.
   private func loadWindowFrame() async {
     guard windowFrame == nil else { return }
-    for _ in 0..<12 {
+    for _ in 0 ..< 12 {
       guard !Task.isCancelled else { return }
       if let preview = SaveStateService.currentPausePreview() {
         let url = preview.url
