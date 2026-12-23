@@ -31,6 +31,7 @@
 #import "FastmemManager.h"
 #import "FoundationStringUtil.h"
 #import "HostQueue.h"
+#import "TerminationDrain.h"
 #import "LocalizationUtil.h"
 #import "MsgAlertManager.h"
 #import "Swift.h"
@@ -42,7 +43,6 @@
 
 #include <chrono>
 #include <cstdlib>
-#include <thread>
 #include <unistd.h>
 #import "ICubeLog.h"
 
@@ -51,12 +51,9 @@ namespace
 /// One shared deadline for normal shutdown and the SIGTERM fallback. Leave room
 /// in the five-second watchdog window for UIKit and other services.
 constexpr auto kTerminateBudget = std::chrono::milliseconds(1500);
-constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
-dispatch_time_t TerminationDeadline()
+std::chrono::steady_clock::time_point TerminationDeadline()
 {
-  static const auto deadline =
-      dispatch_time(DISPATCH_TIME_NOW,
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(kTerminateBudget).count());
+  static const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
   return deadline;
 }
 
@@ -65,31 +62,23 @@ dispatch_group_t StartFinalWrites()
   static dispatch_group_t writes = dispatch_group_create();
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
+    const auto deadline = TerminationDeadline();
     auto queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     dispatch_group_async(writes, queue, ^{
-      DOLHostQueueRunSync(^{
-        auto& system = Core::System::GetInstance();
-        if (std::chrono::steady_clock::now() >= deadline)
-          return;
-        // CPU initialization can reset an early stop request to stepping.
-        while (Core::GetState(system) == Core::State::Starting)
-        {
-          if (std::chrono::steady_clock::now() >= deadline)
-            return;
-          std::this_thread::sleep_for(kTerminateStopPoll);
-        }
-        Core::Stop(system);
-        // EmuThread restores the game's config layers before publishing Uninitialized.
-        while (Core::GetState(system) != Core::State::Uninitialized)
-        {
-          if (std::chrono::steady_clock::now() >= deadline)
-            return;
-          std::this_thread::sleep_for(kTerminateStopPoll);
-        }
-        if (std::chrono::steady_clock::now() < deadline)
-          Config::Save();
-      });
+      // Give the Metal object-cache destructor the remaining budget to save dirty pipelines.
+      // Never serialize a live renderer (ICUBE-XF), even when teardown misses the deadline.
+      if (!DOLDrainForTermination(
+              deadline,
+              ^{
+                return Core::GetState(Core::System::GetInstance());
+              },
+              ^{
+                Core::Stop(Core::System::GetInstance());
+              },
+              ^{
+                Config::Save();
+              }))
+        os_log_error(OS_LOG_DEFAULT, "iCube shutdown timed out before final config save");
     });
     dispatch_group_async(writes, queue, ^{
       ICubePGOFlush();
@@ -110,8 +99,10 @@ dispatch_group_t StartFinalWrites()
 /// so registering this after UICommon::Init (and again in willTerminate) runs it before them.
 void ExitWithoutStaticDestructors()
 {
-  const auto deadline = TerminationDeadline();
-  if (dispatch_group_wait(StartFinalWrites(), deadline) != 0)
+  const auto writes = StartFinalWrites();
+  const auto remaining = TerminationDeadline() - std::chrono::steady_clock::now();
+  const auto timeout = std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count();
+  if (dispatch_group_wait(writes, dispatch_time(DISPATCH_TIME_NOW, timeout)) != 0)
     os_log_error(OS_LOG_DEFAULT, "iCube final writes exceeded the termination deadline");
   _exit(0);
 }
