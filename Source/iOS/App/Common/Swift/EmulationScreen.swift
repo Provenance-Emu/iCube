@@ -284,6 +284,13 @@ struct EmulationScreen: View {
   // Pause menu state
   @State private var showPauseMenu = false
   @State private var pendingWindowRequest: PauseWindowRequest?
+  @State private var quickWindowRequest: PauseWindowRequest?
+
+  private func handOffQuickMenuPreview() {
+    // The core stays paused through this transition, so only the pre-claim capture can supply a frame.
+    pendingWindowRequest = quickWindowRequest?.handedOff(to: TVEmulationBridge.currentSessionIdentifier())
+    quickWindowRequest = nil
+  }
 
   private func captureMenuPreview() {
     pendingWindowRequest = PauseWindowRequest(session: TVEmulationBridge.currentSessionIdentifier(), started: Date())
@@ -853,6 +860,7 @@ struct EmulationScreen: View {
     if showQuickMenu && !showPauseMenu {
       QuickMenuView(
         isPresented: $showQuickMenu,
+        windowRequest: $quickWindowRequest,
         showsBezels: ICubeBezels.offersSwitcher(bezelScreenState(canvas: bezelCanvas)),
         bindings: QuickMenuHost.bindings(selectedSlot: $selectedSlot, mode: $quickSaveMode),
         actions: QuickMenuHost.actions(quickActions: quickMenuSaveActions, openPerfOverlay: {
@@ -879,6 +887,7 @@ struct EmulationScreen: View {
             showBezelStrip = true
             return
           }
+          handOffQuickMenuPreview()
           pauseStartsInShaders = handoff == .shaders
           pauseStartsInExitConfirm = handoff == .exitConfirm
           // Runs before the quick menu releases its token: the pending claim keeps the core paused
@@ -911,7 +920,7 @@ struct EmulationScreen: View {
                          isActive: { showQuickMenu && !showPauseMenu && !quickStateActionInFlight },
                          dismiss: { showQuickMenu = false }, handoff: .shared, openBrowser: {
                            // Acquire before the Quick Menu relinquishes its claim; Pause adopts it before showing the browser.
-                           captureMenuPreview()
+                           handOffQuickMenuPreview()
                            PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
                            pauseStartsInSaveBrowser = true
                            showPauseMenu = true

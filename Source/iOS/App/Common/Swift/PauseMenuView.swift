@@ -24,6 +24,10 @@ struct PauseWindowRequest: Equatable {
   let session: UInt64
   let started: Date
 
+  func handedOff(to runningSession: UInt64) -> Self? {
+    session == runningSession ? self : nil
+  }
+
   func accepts(modified: Date, runningSession: UInt64) -> Bool {
     session == runningSession && modified >= started
   }
@@ -729,8 +733,9 @@ internal struct PauseMenuView: View {
   /// The existing pre-pause capture is asynchronous. Never show a previous game's file.
   private func loadWindowFrame() async {
     guard windowFrame == nil, let request = windowRequest else { return }
-    for _ in 0 ..< 12 {
-      guard !Task.isCancelled else { return }
+    // A delayed PNG write can outlive the transition. Back off while the window is visible.
+    var delay = 80
+    while !Task.isCancelled, request == windowRequest, request.session == TVEmulationBridge.currentSessionIdentifier() {
       if let preview = SaveStateService.currentPausePreview(),
          request.accepts(modified: preview.modified, runningSession: TVEmulationBridge.currentSessionIdentifier()) {
         let url = preview.url
@@ -742,7 +747,8 @@ internal struct PauseMenuView: View {
           return
         }
       }
-      try? await Task.sleep(for: .milliseconds(80))
+      try? await Task.sleep(for: .milliseconds(delay))
+      delay = min(delay * 2, 2000)
     }
   }
 
@@ -761,8 +767,8 @@ internal struct PauseMenuView: View {
                   .padding(.horizontal, 12)
               }
               ConsoleBelt(deck, name: "iCube")
-                .task(id: compactHeight ? nil : windowRequest) {
-                  if !compactHeight { await loadWindowFrame() }
+                .task(id: compactHeight || proxy.size.height < 650 ? nil : windowRequest) {
+                  if !compactHeight, proxy.size.height >= 650 { await loadWindowFrame() }
                 }
               HStack {
                 PauseHeroView(game: game, layout: compactHeight || (windowFrame != nil && proxy.size.height >= 650) ? .textOnly : .banner,
