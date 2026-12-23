@@ -20,13 +20,13 @@ enum JITReadiness: String {
   }
 }
 
-/// Give a late attachment five seconds after returning, bounded even if the app stays inactive.
+/// Only foreground observations spend the five-second attachment budget.
 struct StikDebugVerification {
   enum Result: Equatable { case waiting, unconfirmed, blocked, pendingBoot, ready }
 
   private var remainingSamples = 11 // Immediate read plus ten half-second intervals.
 
-  mutating func sample(_ status: JITReadiness?, elapsed: TimeInterval) -> Result {
+  mutating func sample(_ status: JITReadiness?) -> Result {
     switch status {
     case .ready: return .ready
     case .pendingBoot: return .pendingBoot
@@ -34,7 +34,7 @@ struct StikDebugVerification {
     case .unavailable, .notAcquired, .needsDebugger: remainingSamples -= 1
     case nil: break // Inactive. Do not spend the foreground budget.
     }
-    return remainingSamples <= 0 || elapsed >= 90 ? .unconfirmed : .waiting
+    return remainingSamples <= 0 ? .unconfirmed : .waiting
   }
 }
 
@@ -91,7 +91,6 @@ enum StikDebugLauncher {
       }
       // Allow late attachment on return. Only observe the process, never start a game or
       // clear the interrupted-handshake marker from an asynchronous callback.
-      let start = ProcessInfo.processInfo.systemUptime
       var check = StikDebugVerification()
       while !Task.isCancelled {
         var status: JITReadiness?
@@ -101,7 +100,12 @@ enum StikDebugLauncher {
                                 txm: manager.deviceHasTxm, authorized: manager.txmAuthorized,
                                 attached: manager.debuggerAttached, blocked: manager.txmHandshakeBlocked)
         }
-        switch check.sample(status, elapsed: ProcessInfo.processInfo.systemUptime - start) {
+        // A user may spend minutes in StikDebug. Suspend polling until UIKit reactivates us.
+        if status == nil {
+          for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) { break }
+          continue
+        }
+        switch check.sample(status) {
         case .waiting:
           do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
         case .blocked:

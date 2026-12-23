@@ -20,26 +20,24 @@ final class StikDebugLauncherTests: XCTestCase {
 
   func testVerificationWaitsForTheForegroundAndALateAttachment() {
     var check = StikDebugVerification()
-    for seconds in 0 ..< 60 {
-      XCTAssertEqual(check.sample(nil, elapsed: Double(seconds)), .waiting)
+    for _ in 0 ..< 200 {
+      XCTAssertEqual(check.sample(nil), .waiting)
     }
-    XCTAssertEqual(check.sample(.notAcquired, elapsed: 60), .waiting)
-    XCTAssertEqual(check.sample(.needsDebugger, elapsed: 61), .waiting)
-    XCTAssertEqual(check.sample(.pendingBoot, elapsed: 62), .pendingBoot)
+    XCTAssertEqual(check.sample(.notAcquired), .waiting)
+    XCTAssertEqual(check.sample(.needsDebugger), .waiting)
+    XCTAssertEqual(check.sample(.pendingBoot), .pendingBoot)
   }
 
-  func testVerificationBoundsBothWaitsAndHonorsInterruptedAuthorization() {
+  func testVerificationBoundsActiveWaitAndHonorsInterruptedAuthorization() {
     var check = StikDebugVerification()
-    for sample in 0 ..< 10 {
-      XCTAssertEqual(check.sample(.needsDebugger, elapsed: Double(sample) / 2), .waiting)
+    for _ in 0 ..< 10 {
+      XCTAssertEqual(check.sample(.needsDebugger), .waiting)
     }
-    XCTAssertEqual(check.sample(.needsDebugger, elapsed: 5), .unconfirmed)
-    var inactive = StikDebugVerification()
-    XCTAssertEqual(inactive.sample(nil, elapsed: 90), .unconfirmed)
+    XCTAssertEqual(check.sample(.needsDebugger), .unconfirmed)
     var interrupted = StikDebugVerification()
-    XCTAssertEqual(interrupted.sample(.blocked, elapsed: 0), .blocked)
+    XCTAssertEqual(interrupted.sample(.blocked), .blocked)
     var ready = StikDebugVerification()
-    XCTAssertEqual(ready.sample(.ready, elapsed: 0), .ready)
+    XCTAssertEqual(ready.sample(.ready), .ready)
   }
 
   func testReadinessUsesProcessStateAndTXMAuthorization() {

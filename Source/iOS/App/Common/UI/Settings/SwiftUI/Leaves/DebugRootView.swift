@@ -9,12 +9,13 @@ import UIKit
 struct DebugRootView: View {
   var scope: DebugLeafScope = .full
   @State private var state = DebugRootState()
-  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     SettingsLeafScreen(model: DebugRootModelBuilder.make(state: state, scope: scope, apply: apply), title: L("Debug"), sync: sync)
-      .task(id: scenePhase) {
-        if scenePhase == .active { state.hydrated = Self.readHydratedState() }
+      // UIKit hosts the root view, so SwiftUI scenePhase does not track the return.
+      .task { state.hydrated = Self.readHydratedState() }
+      .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+        state.hydrated = Self.readHydratedState()
       }
       .onReceive(NotificationCenter.default.publisher(for: StikDebugLauncher.handoffFinished)) { _ in
         state.hydrated = Self.readHydratedState()
