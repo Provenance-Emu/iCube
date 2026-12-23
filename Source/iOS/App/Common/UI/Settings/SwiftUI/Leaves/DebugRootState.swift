@@ -17,7 +17,7 @@ enum DebugDefaultsKey {
   static let showTestSkins = SkinStoreVisibilityDefaultsKey.showTestSkins
 }
 
-/// Facts about the device and the process that the host reads ONCE, when the screen first appears. Reading them has side
+/// Facts about the device and the process that the host reads on appearance and on return to the app. Reading them has side
 /// effects (`JitManager.recheckIfJitIsAcquired()`) or asks the system (installed apps, the user folder), so `sync()` never
 /// re-reads them; it carries this struct forward from the previous snapshot.
 struct DebugHydratedState: Equatable {
@@ -31,7 +31,13 @@ struct DebugHydratedState: Equatable {
   var deviceHasTxm = false
   var jitSupported = false
   var stikDebugInstalled = false
+  var liveContainer = false
   var approvedClients: [String] = []
+
+  var readiness: JITReadiness {
+    JITReadiness(supported: jitSupported, acquired: jitAcquired, txm: deviceHasTxm,
+                 authorized: txmAuthorized, attached: debuggerAttached, blocked: txmHandshakeBlocked)
+  }
 }
 
 /// Snapshot of Config, UserDefaults and (through `hydrated`) the JIT state for the Debug screen. Defaults match the old view's `@State` defaults.
@@ -64,8 +70,8 @@ struct DebugRootState: Equatable {
 
   /// Shown only when actionable: JIT not acquired, or acquired on a TXM device with no broker attached and no region yet.
   var showsStikDebugEnable: Bool {
-    isIOS && hydrated.jitSupported && hydrated.deviceHasTxm && hydrated.stikDebugInstalled
-      && (!hydrated.jitAcquired || (hydrated.deviceHasTxm && !hydrated.txmAuthorized && !hydrated.debuggerAttached))
+    isIOS && hydrated.deviceHasTxm && hydrated.stikDebugInstalled
+      && (hydrated.readiness == .notAcquired || hydrated.readiness == .needsDebugger)
   }
 
   /// Shown only after StikDebug has been asked and did not attach.

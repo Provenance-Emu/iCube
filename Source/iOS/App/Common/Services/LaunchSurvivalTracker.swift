@@ -9,6 +9,11 @@ protocol LaunchSurvivalStore: AnyObject {
   func saveLaunchState(_ data: Data)
 }
 
+/// Only fixed labels reach diagnostics. An older marker has no host or phase.
+enum LaunchPhase: String, Codable, Sendable {
+  case startup, services, jit, afterJit, servicesComplete, active
+}
+
 /// The previous launch ended before it was marked as survived.
 struct LaunchFailureReport: Equatable, Sendable {
   /// The build that failed, which may be older than the one running now.
@@ -20,6 +25,9 @@ struct LaunchFailureReport: Equatable, Sendable {
   /// Launches in a row that did not survive, this one's predecessor included.
   let consecutiveFailures: Int
 
+  var liveContainer: Bool?
+  var phase: LaunchPhase? = .startup
+
   var title: String { "Previous launch ended in its first seconds" }
 
   var fingerprint: [String] {
@@ -27,11 +35,14 @@ struct LaunchFailureReport: Equatable, Sendable {
   }
 
   var sentryTags: [String: String] {
-    [
+    var tags = [
       "launch.build": build,
       "launch.first_of_build": wasFirstLaunchOfBuild ? "yes" : "no",
       "launch.consecutive_failures": String(consecutiveFailures),
     ]
+    if let liveContainer { tags["launch.livecontainer"] = liveContainer ? "yes" : "no" }
+    if let phase { tags["launch.phase"] = phase.rawValue }
+    return tags
   }
 }
 
@@ -52,13 +63,15 @@ struct LaunchSurvivalTracker {
     var survived: Bool
     var firstLaunchOfBuild: Bool
     var consecutiveFailures: Int
+    var liveContainer: Bool?
+    var phase: LaunchPhase?
   }
 
   let store: LaunchSurvivalStore
   let now: () -> Date
 
   /// Records this launch, and returns a report if the one before it did not survive.
-  func beginLaunch(build: String) -> LaunchFailureReport? {
+  func beginLaunch(build: String, liveContainer: Bool? = nil) -> LaunchFailureReport? {
     let previous = load()
     var report: LaunchFailureReport?
     if let previous, !previous.survived {
@@ -66,13 +79,21 @@ struct LaunchSurvivalTracker {
         build: previous.build,
         wasFirstLaunchOfBuild: previous.firstLaunchOfBuild,
         secondsUntilNextLaunch: max(0, Int(now().timeIntervalSince(previous.startedAt))),
-        consecutiveFailures: previous.consecutiveFailures + 1)
+        consecutiveFailures: previous.consecutiveFailures + 1,
+        liveContainer: previous.liveContainer, phase: previous.phase)
     }
     save(State(
       build: build, startedAt: now(), survived: false,
       firstLaunchOfBuild: previous?.build != build,
-      consecutiveFailures: report?.consecutiveFailures ?? 0))
+      consecutiveFailures: report?.consecutiveFailures ?? 0,
+      liveContainer: liveContainer, phase: .startup))
     return report
+  }
+
+  func markPhase(_ phase: LaunchPhase) {
+    guard var state = load(), !state.survived, state.phase != phase else { return }
+    state.phase = phase
+    save(state)
   }
 
   func markSurvived() {

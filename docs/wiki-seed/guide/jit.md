@@ -46,8 +46,8 @@ first game:
 * **StikDebug** (recommended for most users) — a free, App Store–adjacent
   sideloading tool that can also act as a JIT broker. In iCube, go to
   **Settings → Debug → Environment** and tap **"Enable JIT via StikDebug"**.
-  iCube hands StikDebug its bundled broker script and StikDebug relaunches
-  the app; reopen a game afterward to run with JIT.
+  iCube asks standalone StikDebug to attach to the running app using
+  StikDebug’s universal.js. Return to iCube and check the JIT row.
 * **Xcode** — build and run iCube from Xcode with a device attached. Xcode's
   LLDB automatically installs the JIT bless hook the first time it launches
   the app, no extra setup required.
@@ -64,13 +64,24 @@ performance in CPU-bound games.
 
 | Row | Meaning |
 | --- | --- |
-| JIT | Whether the runtime acquired a JIT entitlement this launch |
+| JIT | Current JIT readiness for the next game |
 | Debugger | Whether a debugger is currently attached |
 | TXM JIT Region | (iOS 26+ devices only) Whether the JIT code region has been authorized |
 | JIT Error | The last JIT-related error, if any |
 | Fastmem | Whether fast memory access is available (improves performance further) |
 
+**Needs Debugger** means the process received JIT permission but the debugger
+has detached before authorization. **Pending Boot** means a debugger is
+attached and iCube will request authorization when you start a game.
+**Retry Required** means the previous authorization was interrupted.
+Use **Retry JIT Authorization** after checking your setup. **Acquired**
+indicates readiness, even if you have selected the interpreter for a game.
+
 ## Running iCube in LiveContainer
+
+Use the regular **Non-Jailbroken.ipa**. A detected host appears as
+**Launch Host → LiveContainer** in the Environment section. JIT depends
+on the running host and its settings.
 
 If iCube closes on launch, update LiveContainer and try opening iCube with
 **Launch with JIT** off. Test a game with the Cached Interpreter first.

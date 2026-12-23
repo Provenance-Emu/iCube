@@ -806,6 +806,10 @@ final class DebugAPIRoutes {
         let manager = JitManager.shared()
         manager.recheckIfJitIsAcquired()
         return [
+          "livecontainer": StikDebugLauncher.isLiveContainer,
+          "jit_status": JITReadiness(supported: manager.jitSupported, acquired: manager.acquiredJit,
+                                     txm: manager.deviceHasTxm, authorized: manager.txmAuthorized,
+                                     attached: manager.debuggerAttached, blocked: manager.txmHandshakeBlocked).rawValue,
           "jit_supported": manager.jitSupported,
           "jit_acquired": manager.acquiredJit,
           "device_has_txm": manager.deviceHasTxm,
@@ -819,7 +823,7 @@ final class DebugAPIRoutes {
       return ["ok": true, "data": data]
     }
 
-    // POST /api/debug/jit/stikdebug — hand iCube's broker script to StikDebug (iOS only)
+    // POST /api/debug/jit/stikdebug — request a hand-off. Poll GET for actual status.
     server.addCustomHandler(forMethod: "POST", path: "/api/debug/jit/stikdebug") { _, _, _, _ in
       var launched = false
       DispatchQueue.main.sync { launched = StikDebugLauncher.enableJIT() }

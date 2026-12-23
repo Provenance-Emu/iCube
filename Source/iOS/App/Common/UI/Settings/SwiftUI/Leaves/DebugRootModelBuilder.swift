@@ -56,15 +56,29 @@ enum DebugRootModelBuilder {
     ])
   }
 
+  private static func jitBadge(_ readiness: JITReadiness) -> String {
+    switch readiness {
+    case .unavailable: return L("Unavailable")
+    case .notAcquired: return L("Not Acquired")
+    case .blocked: return L("Retry Required")
+    case .needsDebugger: return L("Needs Debugger")
+    case .pendingBoot: return L("Pending Boot")
+    case .ready: return L("Acquired")
+    }
+  }
+
   private static func environment(_ state: DebugRootState, _ apply: @escaping Apply, readOnly: Bool = false) -> MenuSection {
     let h = state.hydrated
     var items = [
       userFolder(h.userFolder),
       status("jit-status", L("JIT"), L("Whether the emulator can generate native code on this device right now."),
-             badge: h.jitAcquired ? L("Acquired") : L("Not Acquired")),
+             badge: jitBadge(h.readiness)),
       status("debugger-status", L("Debugger"), L("Whether a debugger is attached; iOS 26 needs one to switch JIT on."),
              badge: h.debuggerAttached ? L("Attached") : L("Not Attached")),
     ]
+    if h.liveContainer {
+      items.append(status("runtime-host", L("Launch Host"), L("iCube is running inside LiveContainer."), badge: "LiveContainer"))
+    }
     if h.deviceHasTxm {
       items.append(status("txm-region", L("TXM JIT Region"), L("Whether this device's JIT memory region has been authorized for iCube."),
                           badge: h.txmAuthorized ? L("Authorized") : L("Not Authorized")))
@@ -83,9 +97,13 @@ enum DebugRootModelBuilder {
                                       L("A previous attempt to authorize the JIT region never finished, so iCube is declining to retry on its own. This re-arms it for the next time you open a game with a debugger attached."),
                                       run: { apply(.retryJitAuthorization) }))
     }
+    if h.liveContainer, h.jitSupported, h.readiness != .ready {
+      items.append(SettingsRow.caption("livecontainer-jit-help",
+                                       L("In LiveContainer, open iCube’s settings and check Launch with JIT and the JIT launch script. If StikDebug runs in another container, select it in LiveContainer’s JIT settings.")))
+    }
     if state.showsStikDebugEnable {
       items.append(SettingsRow.action("enable-jit-stikdebug", L("Enable JIT via StikDebug"),
-                                      L("Hands iCube's bundled JIT script to StikDebug and enables JIT for this app. StikDebug will relaunch iCube; reopen a game afterward to run with JIT."),
+                                      L("Ask standalone StikDebug to attach to this session. Return to iCube and check JIT status before opening a game."),
                                       run: { apply(.enableJitViaStikDebug) }))
     }
     if state.showsStikDebugHelp {

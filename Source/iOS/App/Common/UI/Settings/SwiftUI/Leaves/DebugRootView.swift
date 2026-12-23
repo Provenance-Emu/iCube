@@ -5,17 +5,19 @@ import SwiftUI
 import UIKit
 
 /// Debug, on the menu engine. `sync()` reads Config and UserDefaults into the snapshot and writes nothing; `apply(_:)` is the only writer.
-/// The JIT, fastmem and user-folder facts are read once by `.task` (reading them rechecks JIT) and carried forward by `sync()`.
+/// The JIT, fastmem and user-folder facts are refreshed on return (reading them rechecks JIT) and carried forward by `sync()`.
 struct DebugRootView: View {
   var scope: DebugLeafScope = .full
   @State private var state = DebugRootState()
-  @State private var hydrated = false
 
   var body: some View {
     SettingsLeafScreen(model: DebugRootModelBuilder.make(state: state, scope: scope, apply: apply), title: L("Debug"), sync: sync)
-      .task {
-        guard !hydrated else { return }
-        hydrated = true
+      // UIKit hosts the root view, so SwiftUI scenePhase does not track the return.
+      .task { state.hydrated = Self.readHydratedState() }
+      .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+        state.hydrated = Self.readHydratedState()
+      }
+      .onReceive(NotificationCenter.default.publisher(for: StikDebugLauncher.handoffFinished)) { _ in
         state.hydrated = Self.readHydratedState()
       }
   }
@@ -34,6 +36,7 @@ struct DebugRootView: View {
       deviceHasTxm: manager.deviceHasTxm,
       jitSupported: manager.jitSupported,
       stikDebugInstalled: StikDebugLauncher.isStikDebugInstalled,
+      liveContainer: StikDebugLauncher.isLiveContainer,
       approvedClients: BenchAccessApproval.shared.rememberedAddresses)
   }
 

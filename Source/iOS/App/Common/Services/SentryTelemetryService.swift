@@ -263,6 +263,9 @@ enum SentryTelemetryService {
       observersInstalled = true
       installNotificationObservers()
     }
+    if StikDebugLauncher.isLiveContainer {
+      SentrySDK.configureScope { $0.setTag(value: "livecontainer", key: "runtime.host") }
+    }
     reportStuckTXMHandshakeIfNeeded()
   }
 

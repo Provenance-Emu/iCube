@@ -80,6 +80,28 @@ final class LaunchSurvivalTrackerTests: XCTestCase {
     XCTAssertEqual(tracker.beginLaunch(build: "101")?.build, "100")
   }
 
+  func testFailedGuestReportsItsOwnHostAndLastPhaseAfterSwitchingHosts() {
+    let tracker = tracker()
+    _ = tracker.beginLaunch(build: "100", liveContainer: true)
+    tracker.markPhase(.services)
+    tracker.markPhase(.jit)
+    let report = tracker.beginLaunch(build: "101", liveContainer: false)
+    XCTAssertEqual(report?.sentryTags["launch.livecontainer"], "yes")
+    XCTAssertEqual(report?.sentryTags["launch.phase"], "jit")
+    XCTAssertEqual(report?.build, "100")
+    tracker.markSurvived()
+    tracker.markPhase(.active)
+    XCTAssertNil(tracker.beginLaunch(build: "102", liveContainer: true))
+  }
+
+  func testOldLaunchMarkerDoesNotBorrowCurrentHost() throws {
+    store.data = Data(#"{"build":"100","startedAt":0,"survived":false,"firstLaunchOfBuild":true,"consecutiveFailures":0}"#.utf8)
+    let report = try XCTUnwrap(tracker().beginLaunch(build: "101", liveContainer: true))
+    XCTAssertEqual(report.build, "100")
+    XCTAssertNil(report.sentryTags["launch.livecontainer"])
+    XCTAssertNil(report.sentryTags["launch.phase"])
+  }
+
   func testUnreadableStateIsTreatedAsNoHistory() {
     store.data = Data("garbage".utf8)
     XCTAssertNil(tracker().beginLaunch(build: "100"))
