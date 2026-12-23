@@ -283,6 +283,13 @@ struct EmulationScreen: View {
 
   // Pause menu state
   @State private var showPauseMenu = false
+  @State private var pendingWindowRequest: PauseWindowRequest?
+
+  private func captureMenuPreview() {
+    pendingWindowRequest = PauseWindowRequest(session: TVEmulationBridge.currentSessionIdentifier(), started: Date())
+    SaveStateService.capturePausePreview()
+  }
+
   /// The quick menu (spec §7): an overlay over the running game, never a cover.
   @State private var showQuickMenu = false
   /// Shared admission fence for quick actions from either platform's Quick menu.
@@ -528,7 +535,7 @@ struct EmulationScreen: View {
     case .reset:
       // The pause menu's own Reset System confirmation, not an unconfirmed reset.
       pauseStartsInResetConfirm = true
-      SaveStateService.capturePausePreview()
+      captureMenuPreview()
       PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
       showPauseMenu = true
     case .quickSave: quickSaveFromTopBar()
@@ -773,6 +780,7 @@ struct EmulationScreen: View {
   }
 
   private func pauseCoverDismissed() {
+    pendingWindowRequest = nil
     #if targetEnvironment(macCatalyst)
     MacGameMenu.settingsBlockedByPause = false
     #endif
@@ -903,7 +911,7 @@ struct EmulationScreen: View {
                          isActive: { showQuickMenu && !showPauseMenu && !quickStateActionInFlight },
                          dismiss: { showQuickMenu = false }, handoff: .shared, openBrowser: {
                            // Acquire before the Quick Menu relinquishes its claim; Pause adopts it before showing the browser.
-                           SaveStateService.capturePausePreview()
+                           captureMenuPreview()
                            PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
                            pauseStartsInSaveBrowser = true
                            showPauseMenu = true
@@ -926,6 +934,7 @@ struct EmulationScreen: View {
       pauseStartsInSaveBrowser = true
       showPauseMenu = true
     }
+    menu.earlyWindowRequest = pendingWindowRequest
     menu.startsInSaveBrowser = pauseStartsInSaveBrowser
     menu.startsInPerformance = pauseStartsInPerformance
     #if os(iOS)
@@ -2417,7 +2426,7 @@ struct EmulationScreen: View {
       controllerSettingsToken = PauseArbiter.shared.claim("controller-settings")
       showControllerSettings = true
     case .pauseMenu:
-      SaveStateService.capturePausePreview()
+      captureMenuPreview()
       PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
       showPauseMenu = true
     case .saveStates: presentQuickSavePicker()

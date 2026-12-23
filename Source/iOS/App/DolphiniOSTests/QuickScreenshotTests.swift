@@ -10,6 +10,17 @@ final class QuickScreenshotTests: XCTestCase {
   /// 2026-10-01 12:30:45 UTC.
   private let date = Date(timeIntervalSince1970: 1_790_857_845)
 
+  func testPauseWindowRejectsPreviousPauseInSameSession() {
+    let second = PauseWindowRequest(session: 7, started: date)
+    XCTAssertFalse(second.accepts(modified: date.addingTimeInterval(-0.1), runningSession: 7))
+    XCTAssertTrue(second.accepts(modified: date.addingTimeInterval(0.1), runningSession: 7))
+  }
+
+  func testPauseWindowRejectsRapidGameSwitch() {
+    let first = PauseWindowRequest(session: 7, started: date)
+    XCTAssertFalse(first.accepts(modified: date.addingTimeInterval(0.1), runningSession: 8))
+  }
+
   private func makeTempDirectory() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("QuickScreenshotTests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

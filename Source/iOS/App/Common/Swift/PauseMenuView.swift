@@ -18,7 +18,20 @@ enum PausePerfHUDRoute {
   }
 }
 
+/// Save thumbnails may reuse a previous frame. The game window requires a write
+/// from this pause, without the thumbnail cache's one-second clock tolerance.
+struct PauseWindowRequest: Equatable {
+  let session: UInt64
+  let started: Date
+
+  func accepts(modified: Date, runningSession: UInt64) -> Bool {
+    session == runningSession && modified >= started
+  }
+}
+
 internal struct PauseMenuView: View {
+  var earlyWindowRequest: PauseWindowRequest?
+  @State private var windowRequest: PauseWindowRequest?
   @AppStorage(PauseTileStyle.key) private var pauseStyle = PauseTileStyle.classic
   @Environment(\.colorScheme) private var hostScheme
 
@@ -361,7 +374,7 @@ internal struct PauseMenuView: View {
       #if os(tvOS)
       // iFly's full-bleed room behind every pane, edge to edge: no black pillars at the sides.
       ICubeTVRoomBackground(art: game.bannerImage ?? (game.hasCoverArt ? game.coverImage : nil))
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, pane == .main ? gridScheme : .dark)
       #else
       // Full screen black background
       Color.black
@@ -426,6 +439,10 @@ internal struct PauseMenuView: View {
       #endif
       // Grab the last live frame for a save thumbnail BEFORE pausing, so a save made
       // from this menu still gets a screenshot even though presenting is about to stop.
+      if pauseToken == nil {
+        windowFrame = nil
+        windowRequest = earlyWindowRequest ?? PauseWindowRequest(session: TVEmulationBridge.currentSessionIdentifier(), started: Date())
+      }
       SaveStateService.capturePausePreview()
       // onAppear runs again each time a child sheet closes: keep the token we already hold.
       if pauseToken == nil {
@@ -711,13 +728,15 @@ internal struct PauseMenuView: View {
 
   /// The existing pre-pause capture is asynchronous. Never show a previous game's file.
   private func loadWindowFrame() async {
-    guard windowFrame == nil else { return }
+    guard windowFrame == nil, let request = windowRequest else { return }
     for _ in 0 ..< 12 {
       guard !Task.isCancelled else { return }
-      if let preview = SaveStateService.currentPausePreview() {
+      if let preview = SaveStateService.currentPausePreview(),
+         request.accepts(modified: preview.modified, runningSession: TVEmulationBridge.currentSessionIdentifier()) {
         let url = preview.url
         let data = await Task.detached(priority: .utility) { try? Data(contentsOf: url) }.value
         if !Task.isCancelled, let data, let image = UIImage(data: data),
+           request == windowRequest, request.session == TVEmulationBridge.currentSessionIdentifier(),
            SaveStateService.currentPausePreview()?.modified == preview.modified {
           windowFrame = image
           return
@@ -742,7 +761,7 @@ internal struct PauseMenuView: View {
                   .padding(.horizontal, 12)
               }
               ConsoleBelt(deck, name: "iCube")
-                .task(id: compactHeight) {
+                .task(id: compactHeight ? nil : windowRequest) {
                   if !compactHeight { await loadWindowFrame() }
                 }
               HStack {
