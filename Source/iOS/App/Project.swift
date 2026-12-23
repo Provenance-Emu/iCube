@@ -975,7 +975,7 @@ let project = Project(
         // gitignored), so the floor is what keeps 9.29.1 out.
         // Floor 9.32.0: EmulationPerfSessionRecorder uses the options-based Application Metrics API
         // (`SentrySDK.metrics.distribution(_:value:options:)`), which first shipped in 9.32.0.
-        .remote(url: "https://github.com/getsentry/sentry-cocoa", requirement: .exact("9.37.1")),
+        .remote(url: "https://github.com/getsentry/sentry-cocoa", requirement: .exact("9.38.0")),
     ],
     settings: .settings(
         base: projectBase,
