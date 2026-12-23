@@ -10,6 +10,55 @@ final class QuickScreenshotTests: XCTestCase {
   /// 2026-10-01 12:30:45 UTC.
   private let date = Date(timeIntervalSince1970: 1_790_857_845)
 
+  func testControllerCapturePrecedesClaimAndSurvivesNotification() throws {
+    var events: [String] = []
+    let request = PauseWindowRequest.captureBeforePause(session: 7, capture: { events.append("capture") },
+                                                        claim: { events.append("claim") })
+    XCTAssertEqual(events, ["capture", "claim"])
+    let notification = Notification(name: Notification.Name("DOLShowPauseMenu"), object: request)
+    let received = try XCTUnwrap(notification.object as? PauseWindowRequest)
+    XCTAssertEqual(received.handedOff(to: 7), request)
+    XCTAssertNil(received.handedOff(to: 8))
+  }
+
+  func testBezelKeepOrCancelReopensPauseWithOriginalFrame() {
+    let request = PauseWindowRequest(session: 7, started: date)
+    let destination = BezelStripReturn.pause(request)
+    var reopened: [PauseWindowRequest?] = []
+    destination.finish(session: 7) { reopened.append($0) }
+    XCTAssertEqual(reopened, [request])
+  }
+
+  func testBezelReturnDropsStaleFrameAndSkipsPauseForGameplay() {
+    let request = PauseWindowRequest(session: 7, started: date)
+    var reopened: [PauseWindowRequest?] = []
+    BezelStripReturn.pause(request).finish(session: 8) { reopened.append($0) }
+    BezelStripReturn.pause(nil).finish(session: 7) { reopened.append($0) }
+    BezelStripReturn.gameplay.finish(session: 7) { reopened.append($0) }
+    XCTAssertEqual(reopened, [nil, nil])
+  }
+
+  func testQuickMenuHandoffKeepsTheLastLiveFrame() throws {
+    let capture = PauseWindowRequest(session: 7, started: date)
+    let frame = date.addingTimeInterval(0.1)
+    let handoff = try XCTUnwrap(capture.handedOff(to: 7))
+    XCTAssertEqual(handoff.started, date)
+    XCTAssertTrue(handoff.accepts(modified: frame, runningSession: 7))
+    XCTAssertFalse(handoff.accepts(modified: date.addingTimeInterval(-1), runningSession: 7))
+    XCTAssertNil(capture.handedOff(to: 8))
+  }
+
+  func testPauseWindowRejectsPreviousPauseInSameSession() {
+    let second = PauseWindowRequest(session: 7, started: date)
+    XCTAssertFalse(second.accepts(modified: date.addingTimeInterval(-0.1), runningSession: 7))
+    XCTAssertTrue(second.accepts(modified: date.addingTimeInterval(0.1), runningSession: 7))
+  }
+
+  func testPauseWindowRejectsRapidGameSwitch() {
+    let first = PauseWindowRequest(session: 7, started: date)
+    XCTAssertFalse(first.accepts(modified: date.addingTimeInterval(0.1), runningSession: 8))
+  }
+
   private func makeTempDirectory() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("QuickScreenshotTests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

@@ -18,8 +18,55 @@ enum PausePerfHUDRoute {
   }
 }
 
+/// Save thumbnails may reuse a previous frame. The game window requires a write
+/// from this pause, without the thumbnail cache's one-second clock tolerance.
+struct PauseWindowRequest: Equatable {
+  let session: UInt64
+  let started: Date
+
+  static func captureBeforePause(session: UInt64, capture: () -> Void, claim: () -> Void) -> Self {
+    let request = Self(session: session, started: Date())
+    capture()
+    claim()
+    return request
+  }
+
+  func handedOff(to runningSession: UInt64) -> Self? {
+    session == runningSession ? self : nil
+  }
+
+  func accepts(modified: Date, runningSession: UInt64) -> Bool {
+    session == runningSession && modified >= started
+  }
+}
+
+/// Keep and Cancel share the same destination. The strip owns the original
+/// capture request while the pause cover is gone and the core stays paused.
+enum BezelStripReturn {
+  case gameplay
+  case pause(PauseWindowRequest?)
+
+  func finish(session: UInt64, reopen: (PauseWindowRequest?) -> Void) {
+    if case let .pause(request) = self {
+      reopen(request?.handedOff(to: session))
+    }
+  }
+}
+
 internal struct PauseMenuView: View {
+  var earlyWindowRequest: PauseWindowRequest?
+  @State private var windowRequest: PauseWindowRequest?
   @AppStorage(PauseTileStyle.key) private var pauseStyle = PauseTileStyle.classic
+  @Environment(\.colorScheme) private var hostScheme
+
+  // Classic uses the dark room. Older SkinKit releases still own their fixed
+  // scheme inside consolePanel, so opt in only when the palette is available.
+  private var gridScheme: ColorScheme {
+    guard let appearance = pauseStyle.theme?.document.appearance,
+          appearance.light != nil, appearance.dark != nil else { return .dark }
+    return hostScheme
+  }
+
   private var deck: ConsoleStyle? { ConsoleStyle(pauseStyle.theme) }
   private var stylePicker: some View {
     ConsoleStylePicker(selection: Binding(get: { pauseStyle.rawValue },
@@ -48,7 +95,7 @@ internal struct PauseMenuView: View {
   var startsInResetConfirm = false
   /// Shows the TV switcher over the paused game. Set by the emulation screen only where a TV could show now; the
   /// screen closes this menu for it, since a cover hides the game the strip previews on. `nil` hides the item.
-  var onOpenBezels: (() -> Void)? = nil
+  var onOpenBezels: ((PauseWindowRequest?) -> Void)? = nil
   @State private var initialPerformancePaneConsumed = false
   @State private var initialControllersPaneConsumed = false
   @State private var initialQuickHandoffConsumed = false
@@ -351,7 +398,7 @@ internal struct PauseMenuView: View {
       #if os(tvOS)
       // iFly's full-bleed room behind every pane, edge to edge: no black pillars at the sides.
       ICubeTVRoomBackground(art: game.bannerImage ?? (game.hasCoverArt ? game.coverImage : nil))
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, pane == .main ? gridScheme : .dark)
       #else
       // Full screen black background
       Color.black
@@ -416,6 +463,10 @@ internal struct PauseMenuView: View {
       #endif
       // Grab the last live frame for a save thumbnail BEFORE pausing, so a save made
       // from this menu still gets a screenshot even though presenting is about to stop.
+      if pauseToken == nil {
+        windowFrame = nil
+        windowRequest = earlyWindowRequest ?? PauseWindowRequest(session: TVEmulationBridge.currentSessionIdentifier(), started: Date())
+      }
       SaveStateService.capturePausePreview()
       // onAppear runs again each time a child sheet closes: keep the token we already hold.
       if pauseToken == nil {
@@ -658,7 +709,7 @@ internal struct PauseMenuView: View {
       }
       EmulationToastOverlay(barHeight: 0, barVisible: false)
     }
-    .environment(\.colorScheme, .dark)
+    .environment(\.colorScheme, gridScheme)
     // The system dialog, as iFly's Quit and Hard Restart: the focus engine owns it, and Menu cancels it. Each action
     // clears its flag first: a flag still up when the action closes the menu holds the pause (`isPauseMenuChildPresented`).
     .confirmationDialog(L("Exit Game"), isPresented: $showExitDialog, titleVisibility: .visible) {
@@ -697,6 +748,30 @@ internal struct PauseMenuView: View {
   }
   #endif
 
+  @State private var windowFrame: UIImage?
+
+  /// The existing pre-pause capture is asynchronous. Never show a previous game's file.
+  private func loadWindowFrame() async {
+    guard windowFrame == nil, let request = windowRequest else { return }
+    // A delayed PNG write can outlive the transition. Back off while the window is visible.
+    var delay = 80
+    while !Task.isCancelled, request == windowRequest, request.session == TVEmulationBridge.currentSessionIdentifier() {
+      if let preview = SaveStateService.currentPausePreview(),
+         request.accepts(modified: preview.modified, runningSession: TVEmulationBridge.currentSessionIdentifier()) {
+        let url = preview.url
+        let data = await Task.detached(priority: .utility) { try? Data(contentsOf: url) }.value
+        if !Task.isCancelled, let data, let image = UIImage(data: data),
+           request == windowRequest, request.session == TVEmulationBridge.currentSessionIdentifier(),
+           SaveStateService.currentPausePreview()?.modified == preview.modified {
+          windowFrame = image
+          return
+        }
+      }
+      try? await Task.sleep(for: .milliseconds(delay))
+      delay = min(delay * 2, 2000)
+    }
+  }
+
   private var touchMainMenu: some View {
     GeometryReader { proxy in
       let compactHeight = isCompactHeight
@@ -706,9 +781,17 @@ internal struct PauseMenuView: View {
         Group {
           if let deck {
             VStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
+              if !compactHeight, proxy.size.height >= 650, let windowFrame {
+                ConsoleWindow(deck, image: Image(uiImage: windowFrame))
+                  .frame(height: min(175, proxy.size.height * 0.18))
+                  .padding(.horizontal, 12)
+              }
               ConsoleBelt(deck, name: "iCube")
+                .task(id: compactHeight || proxy.size.height < 650 ? nil : windowRequest) {
+                  if !compactHeight, proxy.size.height >= 650 { await loadWindowFrame() }
+                }
               HStack {
-                PauseHeroView(game: game, layout: compactHeight ? .textOnly : .banner,
+                PauseHeroView(game: game, layout: compactHeight || (windowFrame != nil && proxy.size.height >= 650) ? .textOnly : .banner,
                               engineChip: engineChipText, jitAcquired: jitAcquired)
                 Spacer()
                 headerButtons(closeFirst: false)
@@ -781,10 +864,8 @@ internal struct PauseMenuView: View {
       // A background, not a ZStack sibling: the fill-scaled art would otherwise widen the ZStack past the window.
       .background { ICubeTVRoomBackground(art: game.hasCoverArt ? game.coverImage : game.bannerImage, artForward: true) }
     }
-    // `MenuScreen` row text takes no explicit color; pin the dark-mode values so titles stay legible over the
-    // always-dark room whatever the system appearance. `.environment`, not `.preferredColorScheme`, so the
-    // Settings/Controllers/Shaders sheets opened from here are unaffected.
-    .environment(\.colorScheme, .dark)
+    // Scope the override to the grid so presented sheets keep their appearance.
+    .environment(\.colorScheme, gridScheme)
     .environment(\.icubePlatformAccent, platformAccent)
   }
 
@@ -1089,7 +1170,7 @@ internal struct PauseMenuView: View {
         #endif
       },
       openShaders: { showShaders = true },
-      openBezels: { onOpenBezels?() },
+      openBezels: { onOpenBezels?(windowRequest) },
       openSkins: skinPicker == nil ? nil : { showSkinPicker = true },
       openContinuity: { showContinuitySheet = true },
       openSettings: {

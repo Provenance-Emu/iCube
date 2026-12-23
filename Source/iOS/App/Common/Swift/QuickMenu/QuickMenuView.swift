@@ -21,6 +21,7 @@ struct QuickMenuView: View {
   private static let scrimOpacity = 0.35
 
   @Binding var isPresented: Bool
+  @Binding private var windowRequest: PauseWindowRequest?
   /// A TV could be drawn around the picture right now, so the Bezels tile is offered.
   let showsBezels: Bool
   let bindings: PauseMenuBindings
@@ -30,9 +31,11 @@ struct QuickMenuView: View {
 
   @State private var token: PauseArbiter.Token?
 
-  init(isPresented: Binding<Bool>, showsBezels: Bool = false, bindings: PauseMenuBindings, actions: PauseMenuActions,
+  init(isPresented: Binding<Bool>, windowRequest: Binding<PauseWindowRequest?> = .constant(nil),
+       showsBezels: Bool = false, bindings: PauseMenuBindings, actions: PauseMenuActions,
        onOpenPauseMenu: @escaping (QuickMenuHandoff) -> Void) {
     _isPresented = isPresented
+    _windowRequest = windowRequest
     self.showsBezels = showsBezels
     self.bindings = bindings
     self.actions = actions
@@ -101,8 +104,10 @@ struct QuickMenuView: View {
     .onAppear {
       // Before the claim, as the pause menu does: the Screenshot tile and the quick-save thumbnail read
       // this frame, and nothing else refreshes it while the panel is up.
+      guard token == nil else { return }
+      windowRequest = PauseWindowRequest(session: TVEmulationBridge.currentSessionIdentifier(), started: Date())
       SaveStateService.capturePausePreview()
-      if token == nil { token = PauseArbiter.shared.claim(PauseArbiter.Reason.quickMenu) }
+      token = PauseArbiter.shared.claim(PauseArbiter.Reason.quickMenu)
     }
     .onDisappear { releaseClaim() }
   }

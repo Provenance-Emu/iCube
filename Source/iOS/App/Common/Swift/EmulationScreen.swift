@@ -283,6 +283,20 @@ struct EmulationScreen: View {
 
   // Pause menu state
   @State private var showPauseMenu = false
+  @State private var pendingWindowRequest: PauseWindowRequest?
+  @State private var quickWindowRequest: PauseWindowRequest?
+
+  private func handOffQuickMenuPreview() {
+    // The core stays paused through this transition, so only the pre-claim capture can supply a frame.
+    pendingWindowRequest = quickWindowRequest?.handedOff(to: TVEmulationBridge.currentSessionIdentifier())
+    quickWindowRequest = nil
+  }
+
+  private func captureMenuPreview() {
+    pendingWindowRequest = PauseWindowRequest(session: TVEmulationBridge.currentSessionIdentifier(), started: Date())
+    SaveStateService.capturePausePreview()
+  }
+
   /// The quick menu (spec §7): an overlay over the running game, never a cover.
   @State private var showQuickMenu = false
   /// Shared admission fence for quick actions from either platform's Quick menu.
@@ -295,8 +309,7 @@ struct EmulationScreen: View {
   /// The Mac menu bar's Reset System opens the pause menu on its reset confirmation.
   @State private var pauseStartsInSettings = false
   @State private var pauseStartsInResetConfirm = false
-  /// The TV strip was opened from the quick menu, so closing it returns to the game.
-  @State private var bezelStripFromQuickMenu = false
+  @State private var bezelStripReturn: BezelStripReturn = .gameplay
   /// The pause menu opens on the Controllers hub (the no-controller notice's Controllers button).
   @State private var pauseStartsInControllers = false
   #if os(tvOS)
@@ -528,7 +541,7 @@ struct EmulationScreen: View {
     case .reset:
       // The pause menu's own Reset System confirmation, not an unconfirmed reset.
       pauseStartsInResetConfirm = true
-      SaveStateService.capturePausePreview()
+      captureMenuPreview()
       PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
       showPauseMenu = true
     case .quickSave: quickSaveFromTopBar()
@@ -754,9 +767,9 @@ struct EmulationScreen: View {
 
   /// The pause menu's Bezels item. The menu is a cover, which hides the game, so it closes and the strip shows
   /// over the paused game in its place.
-  private func openBezelStrip() {
+  private func openBezelStrip(returningTo destination: BezelStripReturn) {
     guard bezelStripToken == nil else { return }
-    bezelStripFromQuickMenu = false
+    bezelStripReturn = destination
     // Claimed before the menu lets go of its own, so the game never runs in between.
     bezelStripToken = PauseArbiter.shared.claim(ICubeBezels.pauseReason)
     // Aspect Ratio may have been changed in the pause menu this strip opens from.
@@ -773,6 +786,7 @@ struct EmulationScreen: View {
   }
 
   private func pauseCoverDismissed() {
+    pendingWindowRequest = nil
     #if targetEnvironment(macCatalyst)
     MacGameMenu.settingsBlockedByPause = false
     #endif
@@ -784,14 +798,11 @@ struct EmulationScreen: View {
     guard showBezelStrip else { return }
     showBezelStrip = false
     bezels.bezelPreview = nil
-    if bezelStripFromQuickMenu {
-      // Opened over the running game from the quick menu: back to the game, not into the pause menu.
-      bezelStripFromQuickMenu = false
-      releaseBezelStripToken()
-      return
+    bezelStripReturn.finish(session: TVEmulationBridge.currentSessionIdentifier()) { request in
+      pendingWindowRequest = request
+      PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
+      showPauseMenu = true
     }
-    PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
-    showPauseMenu = true
     releaseBezelStripToken()
   }
 
@@ -825,6 +836,7 @@ struct EmulationScreen: View {
   }
 
   private func releaseBezelStripToken() {
+    bezelStripReturn = .gameplay
     if let token = bezelStripToken {
       PauseArbiter.shared.release(token)
       bezelStripToken = nil
@@ -845,6 +857,7 @@ struct EmulationScreen: View {
     if showQuickMenu && !showPauseMenu {
       QuickMenuView(
         isPresented: $showQuickMenu,
+        windowRequest: $quickWindowRequest,
         showsBezels: ICubeBezels.offersSwitcher(bezelScreenState(canvas: bezelCanvas)),
         bindings: QuickMenuHost.bindings(selectedSlot: $selectedSlot, mode: $quickSaveMode),
         actions: QuickMenuHost.actions(quickActions: quickMenuSaveActions, openPerfOverlay: {
@@ -866,11 +879,11 @@ struct EmulationScreen: View {
           #endif
           if handoff == .bezels {
             // The quick menu is an overlay, not a cover: there is no dismissal to wait for.
-            openBezelStrip()
-            bezelStripFromQuickMenu = true
+            openBezelStrip(returningTo: .gameplay)
             showBezelStrip = true
             return
           }
+          handOffQuickMenuPreview()
           pauseStartsInShaders = handoff == .shaders
           pauseStartsInExitConfirm = handoff == .exitConfirm
           // Runs before the quick menu releases its token: the pending claim keeps the core paused
@@ -903,7 +916,7 @@ struct EmulationScreen: View {
                          isActive: { showQuickMenu && !showPauseMenu && !quickStateActionInFlight },
                          dismiss: { showQuickMenu = false }, handoff: .shared, openBrowser: {
                            // Acquire before the Quick Menu relinquishes its claim; Pause adopts it before showing the browser.
-                           SaveStateService.capturePausePreview()
+                           handOffQuickMenuPreview()
                            PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
                            pauseStartsInSaveBrowser = true
                            showPauseMenu = true
@@ -926,6 +939,7 @@ struct EmulationScreen: View {
       pauseStartsInSaveBrowser = true
       showPauseMenu = true
     }
+    menu.earlyWindowRequest = pendingWindowRequest
     menu.startsInSaveBrowser = pauseStartsInSaveBrowser
     menu.startsInPerformance = pauseStartsInPerformance
     #if os(iOS)
@@ -937,12 +951,15 @@ struct EmulationScreen: View {
     menu.startsInResetConfirm = pauseStartsInResetConfirm
     menu.startsInControllers = pauseStartsInControllers
     // Offered only where a TV the player chose could show right now (landscape, no skin, this screen).
-    if ICubeBezels.offersSwitcher(bezelScreenState(canvas: bezelCanvas)) { menu.onOpenBezels = openBezelStrip }
+    if ICubeBezels.offersSwitcher(bezelScreenState(canvas: bezelCanvas)) {
+      menu.onOpenBezels = { openBezelStrip(returningTo: .pause($0)) }
+    }
     return menu
   }
 
   private func showControllerQuitMenu() {
     pauseStartsInExitConfirm = true
+    captureMenuPreview()
     PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
     showPauseMenu = true
   }
@@ -1009,6 +1026,7 @@ struct EmulationScreen: View {
       TVEmulationBridge.isRunning() && !TVEmulationBridge.isPaused() && !PauseArbiter.shared.isHeld
         && !showPauseMenu && !showQuickMenu
     }, onPause: {
+      captureMenuPreview()
       PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
       showPauseMenu = true
     }, onControllerUnavailable: {
@@ -1194,7 +1212,8 @@ struct EmulationScreen: View {
       logCurrentControllers()
 
       // Handle pause menu events
-      obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { _ in
+      obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { note in
+        pendingWindowRequest = (note.object as? PauseWindowRequest)?.handedOff(to: TVEmulationBridge.currentSessionIdentifier())
         PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
         livePerformance.closeForPause()
         showPauseMenu = true
@@ -2013,7 +2032,8 @@ struct EmulationScreen: View {
       guard EmulationState.shared.matchesBoot(note) else { return }
       dismiss()
     }
-    obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { _ in
+    obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { note in
+      pendingWindowRequest = (note.object as? PauseWindowRequest)?.handedOff(to: TVEmulationBridge.currentSessionIdentifier())
       showPauseMenu = true
     }
     obsShowQuickMenu = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowQuickMenu"), object: nil, queue: .main) { note in
@@ -2407,8 +2427,7 @@ struct EmulationScreen: View {
     case .shaderParameters: showShaderParams = true
     case .shaderOptions: showShaderOptions = true
     case .bezels:
-      openBezelStrip()
-      bezelStripFromQuickMenu = true
+      openBezelStrip(returningTo: .gameplay)
       showBezelStrip = true
     case .skins:
       controllerSettingsToken = PauseArbiter.shared.claim("skin-picker")
@@ -2417,7 +2436,7 @@ struct EmulationScreen: View {
       controllerSettingsToken = PauseArbiter.shared.claim("controller-settings")
       showControllerSettings = true
     case .pauseMenu:
-      SaveStateService.capturePausePreview()
+      captureMenuPreview()
       PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
       showPauseMenu = true
     case .saveStates: presentQuickSavePicker()
