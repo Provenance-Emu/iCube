@@ -12,7 +12,6 @@
 #import "Core/HW/GCPad.h"
 #import "Core/HW/Wiimote.h"
 #import "Core/System.h"
-#import "VideoBackends/Metal/VideoBackend.h"
 #import "VideoCommon/VideoConfig.h"  // Defines TriState enum (GraphicsSettings.h only forward-declares it)
 #ifdef USE_RETRO_ACHIEVEMENTS
 #import "Core/AchievementManager.h"
@@ -35,6 +34,7 @@
 #import "LocalizationUtil.h"
 #import "MsgAlertManager.h"
 #import "Swift.h"
+#import "TerminationDrain.h"
 
 #import "PGOFlush.h"
 #import "TVEmulationBridge.h"
@@ -43,7 +43,6 @@
 
 #include <chrono>
 #include <cstdlib>
-#include <thread>
 #include <unistd.h>
 #import "ICubeLog.h"
 
@@ -52,12 +51,9 @@ namespace
 /// One shared deadline for normal shutdown and the SIGTERM fallback. Leave room
 /// in the five-second watchdog window for UIKit and other services.
 constexpr auto kTerminateBudget = std::chrono::milliseconds(1500);
-constexpr auto kTerminateStopPoll = std::chrono::milliseconds(5);
-dispatch_time_t TerminationDeadline()
+std::chrono::steady_clock::time_point TerminationDeadline()
 {
-  static const auto deadline =
-      dispatch_time(DISPATCH_TIME_NOW,
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(kTerminateBudget).count());
+  static const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
   return deadline;
 }
 
@@ -66,35 +62,26 @@ dispatch_group_t StartFinalWrites()
   static dispatch_group_t writes = dispatch_group_create();
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
+    const auto deadline = TerminationDeadline();
     auto queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     dispatch_group_async(writes, queue, ^{
-      DOLHostQueueRunSync(^{
-        auto& system = Core::System::GetInstance();
-        if (std::chrono::steady_clock::now() >= deadline)
-          return;
-        // CPU initialization can reset an early stop request to stepping.
-        while (Core::GetState(system) == Core::State::Starting)
-        {
-          if (std::chrono::steady_clock::now() >= deadline)
-            return;
-          std::this_thread::sleep_for(kTerminateStopPoll);
-        }
-        Core::Stop(system);
-        // EmuThread restores the game's config layers before publishing Uninitialized.
-        while (Core::GetState(system) != Core::State::Uninitialized)
-        {
-          if (std::chrono::steady_clock::now() >= deadline)
-            return;
-          std::this_thread::sleep_for(kTerminateStopPoll);
-        }
-        if (std::chrono::steady_clock::now() < deadline)
-          Config::Save();
-      });
+      // Give the Metal object-cache destructor the remaining budget to save dirty pipelines.
+      // Never serialize a live renderer (ICUBE-XF), even when teardown misses the deadline.
+      if (!DOLDrainForTermination(
+              deadline,
+              ^{
+                return Core::GetState(Core::System::GetInstance());
+              },
+              ^{
+                Core::Stop(Core::System::GetInstance());
+              },
+              ^{
+                Config::Save();
+              }))
+        os_log_error(OS_LOG_DEFAULT, "iCube shutdown timed out before final config save");
     });
     dispatch_group_async(writes, queue, ^{
       ICubePGOFlush();
-      Metal::FlushPipelineArchive();
     });
   });
   return writes;
@@ -112,8 +99,10 @@ dispatch_group_t StartFinalWrites()
 /// so registering this after UICommon::Init (and again in willTerminate) runs it before them.
 void ExitWithoutStaticDestructors()
 {
-  const auto deadline = TerminationDeadline();
-  if (dispatch_group_wait(StartFinalWrites(), deadline) != 0)
+  const auto writes = StartFinalWrites();
+  const auto remaining = TerminationDeadline() - std::chrono::steady_clock::now();
+  const auto timeout = std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count();
+  if (dispatch_group_wait(writes, dispatch_time(DISPATCH_TIME_NOW, timeout)) != 0)
     os_log_error(OS_LOG_DEFAULT, "iCube final writes exceeded the termination deadline");
   _exit(0);
 }
@@ -374,19 +363,8 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   if (ICubePGOAvailable())
     ICubePGOFlush();
 
-  __block UIBackgroundTaskIdentifier archiveTask = UIBackgroundTaskInvalid;
-  void (^endArchiveTask)(void) = ^{
-    if (archiveTask == UIBackgroundTaskInvalid)
-      return;
-    [application endBackgroundTask:archiveTask];
-    archiveTask = UIBackgroundTaskInvalid;
-  };
-  archiveTask = [application beginBackgroundTaskWithName:@"Persist Metal pipeline archive"
-                                       expirationHandler:endArchiveTask];
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-    Metal::FlushPipelineArchive();
-    dispatch_async(dispatch_get_main_queue(), endArchiveTask);
-  });
+  // The Metal renderer persists its pipeline archive during teardown. Serializing it here
+  // while the game is live has crashed inside the Metal driver (ICUBE-XF).
 
   // "Resume Where I Left Off" used to save only at a clean Quit, so a game the system ended in the
   // background (memory pressure, swipe-away, low battery) resumed from the last Quit or not at all.
