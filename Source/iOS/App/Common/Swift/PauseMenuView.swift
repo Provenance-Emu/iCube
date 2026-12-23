@@ -707,6 +707,26 @@ internal struct PauseMenuView: View {
   }
   #endif
 
+  @State private var windowFrame: UIImage?
+
+  /// The existing pre-pause capture is asynchronous. Never show a previous game's file.
+  private func loadWindowFrame() async {
+    guard windowFrame == nil else { return }
+    for _ in 0..<12 {
+      guard !Task.isCancelled else { return }
+      if let preview = SaveStateService.currentPausePreview() {
+        let url = preview.url
+        let data = await Task.detached(priority: .utility) { try? Data(contentsOf: url) }.value
+        if !Task.isCancelled, let data, let image = UIImage(data: data),
+           SaveStateService.currentPausePreview()?.modified == preview.modified {
+          windowFrame = image
+          return
+        }
+      }
+      try? await Task.sleep(for: .milliseconds(80))
+    }
+  }
+
   private var touchMainMenu: some View {
     GeometryReader { proxy in
       let compactHeight = isCompactHeight
@@ -716,9 +736,17 @@ internal struct PauseMenuView: View {
         Group {
           if let deck {
             VStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
+              if !compactHeight, proxy.size.height >= 650, let windowFrame {
+                ConsoleWindow(deck, image: Image(uiImage: windowFrame))
+                  .frame(height: min(175, proxy.size.height * 0.18))
+                  .padding(.horizontal, 12)
+              }
               ConsoleBelt(deck, name: "iCube")
+                .task(id: compactHeight) {
+                  if !compactHeight { await loadWindowFrame() }
+                }
               HStack {
-                PauseHeroView(game: game, layout: compactHeight ? .textOnly : .banner,
+                PauseHeroView(game: game, layout: compactHeight || (windowFrame != nil && proxy.size.height >= 650) ? .textOnly : .banner,
                               engineChip: engineChipText, jitAcquired: jitAcquired)
                 Spacer()
                 headerButtons(closeFirst: false)
