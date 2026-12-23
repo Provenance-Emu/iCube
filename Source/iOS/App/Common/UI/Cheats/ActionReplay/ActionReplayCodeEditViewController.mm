@@ -3,6 +3,8 @@
 
 #import "ActionReplayCodeEditViewController.h"
 
+#include <memory>
+
 #import "Common/Event.h"
 
 #import "Core/ARDecrypt.h"
@@ -124,8 +126,8 @@ static bool TextViewNeedsRowResize(UITextView* textView)
       {
         __block bool continueParsing;
 
-        Common::Event waitEvent;
-        Common::Event* waitEventPtr = &waitEvent;
+        // Set() can still be notifying after Wait() returns. Each action owns the event too.
+        auto waitEvent = std::make_shared<Common::Event>();
 
         dispatch_async(dispatch_get_main_queue(), ^{
           NSString* alertTextFormat = DOLCoreLocalizedStringWithArgs(
@@ -145,7 +147,7 @@ static bool TextViewNeedsRowResize(UITextView* textView)
                                                        handler:^(UIAlertAction*) {
                                                          continueParsing = false;
 
-                                                         waitEventPtr->Set();
+                                                         waitEvent->Set();
                                                        }]];
 
           [errorAlert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"OK")
@@ -153,13 +155,13 @@ static bool TextViewNeedsRowResize(UITextView* textView)
                                                        handler:^(UIAlertAction*) {
                                                          continueParsing = true;
 
-                                                         waitEventPtr->Set();
+                                                         waitEvent->Set();
                                                        }]];
 
           [self presentViewController:errorAlert animated:true completion:nil];
         });
 
-        waitEvent.Wait();
+        waitEvent->Wait();
 
         if (!continueParsing)
         {
@@ -178,8 +180,8 @@ static bool TextViewNeedsRowResize(UITextView* textView)
       {
         __block DOLActionReplayCodeMixedResult mixedResult;
 
-        Common::Event waitEvent;
-        Common::Event* waitEventPtr = &waitEvent;
+        // Set() can still be notifying after Wait() returns. Each action owns the event too.
+        auto waitEvent = std::make_shared<Common::Event>();
 
         dispatch_async(dispatch_get_main_queue(), ^{
           UIAlertController* errorAlert = [UIAlertController
@@ -198,7 +200,7 @@ static bool TextViewNeedsRowResize(UITextView* textView)
                                                          mixedResult =
                                                              DOLActionReplayCodeMixedResultOK;
 
-                                                         waitEventPtr->Set();
+                                                         waitEvent->Set();
                                                        }]];
 
           [errorAlert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
@@ -207,7 +209,7 @@ static bool TextViewNeedsRowResize(UITextView* textView)
                                                          mixedResult =
                                                              DOLActionReplayCodeMixedResultCancel;
 
-                                                         waitEventPtr->Set();
+                                                         waitEvent->Set();
                                                        }]];
 
           [errorAlert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Abort")
@@ -216,13 +218,13 @@ static bool TextViewNeedsRowResize(UITextView* textView)
                                                          mixedResult =
                                                              DOLActionReplayCodeMixedResultAbort;
 
-                                                         waitEventPtr->Set();
+                                                         waitEvent->Set();
                                                        }]];
 
           [self presentViewController:errorAlert animated:true completion:nil];
         });
 
-        waitEvent.Wait();
+        waitEvent->Wait();
 
         if (mixedResult == DOLActionReplayCodeMixedResultOK)
         {
