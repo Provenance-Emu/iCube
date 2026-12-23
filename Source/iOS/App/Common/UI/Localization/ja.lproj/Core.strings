@@ -6210,3 +6210,20 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Native Display" = "ディスプレイ解像度";
 
 "Limits output pixels independently of internal resolution." = "内部解像度とは別に出力画素数を制限します。";
+
+/* LiveContainer and StikDebug */
+"Ask standalone StikDebug to attach to this session. Return to iCube and check JIT status before opening a game." = "Ask standalone StikDebug to attach to this session. Return to iCube and check JIT status before opening a game.";
+"Could not open StikDebug." = "Could not open StikDebug.";
+"Debugger attached. Open a game to authorize JIT." = "Debugger attached. Open a game to authorize JIT.";
+"In LiveContainer, check Launch with JIT and the JIT launch script in iCube’s settings." = "In LiveContainer, check Launch with JIT and the JIT launch script in iCube’s settings.";
+"In LiveContainer, open iCube’s settings and check Launch with JIT and the JIT launch script. If StikDebug runs in another container, select it in LiveContainer’s JIT settings." = "In LiveContainer, open iCube’s settings and check Launch with JIT and the JIT launch script. If StikDebug runs in another container, select it in LiveContainer’s JIT settings.";
+"JIT acquired." = "JIT acquired.";
+"JIT unconfirmed. Check Launch with JIT in LiveContainer." = "JIT unconfirmed. Check Launch with JIT in LiveContainer.";
+"JIT unconfirmed. Check StikDebug and try again." = "JIT unconfirmed. Check StikDebug and try again.";
+"Launch Host" = "Launch Host";
+"Needs Debugger" = "Needs Debugger";
+"Pending Boot" = "Pending Boot";
+"Retry Required" = "Retry Required";
+"StikDebug is unavailable." = "StikDebug is unavailable.";
+"Use Retry JIT Authorization in Debug settings before starting a game." = "Use Retry JIT Authorization in Debug settings before starting a game.";
+"iCube is running inside LiveContainer." = "iCube is running inside LiveContainer.";
