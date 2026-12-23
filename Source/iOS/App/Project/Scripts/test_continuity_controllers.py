@@ -84,7 +84,7 @@ import PackageDescription
 // there rather than declaring local copies with the same module names.
 let package = Package(name: "ContinuityControllerHarness", platforms: [.macOS(.v14)], dependencies: [
     .package(path: "ContinuityKit"),
-    .package(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", exact: "0.3.5"),
+    .package(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", exact: "0.3.6"),
     .package(url: "https://github.com/Provenance-Emu/PVSystems.git", from: "1.0.5")
 ], targets: [
     .target(name: "PVSyncRules"),
