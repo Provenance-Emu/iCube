@@ -281,7 +281,7 @@ struct AudioFixture
     [self assertOutputGain:0.7f];
 
     ++toggles;
-    const BOOL enabled = [TVEmulationBridge toggleFastForward];
+    const BOOL enabled = [TVEmulationBridge toggleFastForwardForTesting];
     XCTAssertTrue(enabled, @"This idle test host must start with fast-forward off");
     if (!enabled)
       return;
@@ -295,7 +295,7 @@ struct AudioFixture
     XCTAssertTrue([TVEmulationBridge isFastForwardEnabled]);
 
     ++toggles;
-    const BOOL disabled = [TVEmulationBridge toggleFastForward];
+    const BOOL disabled = [TVEmulationBridge toggleFastForwardForTesting];
     XCTAssertFalse(disabled);
     XCTAssertFalse([TVEmulationBridge isFastForwardEnabled]);
     [self waitForAudioUpdates];
@@ -304,11 +304,11 @@ struct AudioFixture
   @finally
   {
     // XCTest can raise on an assertion because continueAfterFailure is NO.
-    // An even number of production toggles restores the private FF flag even
+    // An even number of fixture toggles restores the private FF flag even
     // when the test failed after only its first toggle.
     if (toggles % 2 != 0)
-      [TVEmulationBridge toggleFastForward];
-    Core::SetIsThrottlerTempDisabled(savedThrottler);
+      [TVEmulationBridge toggleFastForwardForTesting];
+    XCTAssertEqual(Core::GetIsThrottlerTempDisabled(), savedThrottler);
     if (savedPercent)
       [defaults setObject:savedPercent forKey:speedKey];
     else

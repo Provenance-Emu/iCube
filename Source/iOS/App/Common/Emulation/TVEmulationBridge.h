@@ -205,8 +205,6 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 // missing thumbnail). Used to capture save-state thumbnails at save time.
 + (void)captureScreenshotToPath:(NSString*)path;
 
-// Speed / Fast-forward
-// Toggle temporary throttler disable (turbo). Returns the new state.
 // Overscan compensation (external display on iOS, main TV on tvOS)
 + (BOOL)isOverscanCompensationApplicable;
 + (BOOL)overscanFullscreenEnabled;
@@ -217,8 +215,10 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 + (void)redrawPausedFrame;
 + (void)reloadShadersNow;
 // Speed / Fast-forward
-// Toggle temporary throttler disable (turbo). Returns the new state.
+// Toggle the current game's speed override. Ignore requests outside a running or paused game.
 + (BOOL)toggleFastForward;
+/// Exercise the same config and audio path in an idle test host. Refuses a live game.
++ (BOOL)toggleFastForwardForTesting;
 + (BOOL)isFastForwardEnabled;
 // Persists `percent` under the shared "fast_forward_speed_percent" UserDefaults key
 // (0 = unlimited) and, if fast-forward is already running, re-applies it live so a

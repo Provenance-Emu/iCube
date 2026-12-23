@@ -306,14 +306,14 @@ final class SettingsWriteBackTests: XCTestCase {
     let defaults = UserDefaults.standard
     let saved = defaults.object(forKey: key)
     defer {
-      if TVEmulationBridge.isFastForwardEnabled() { _ = TVEmulationBridge.toggleFastForward() }
+      if TVEmulationBridge.isFastForwardEnabled() { _ = TVEmulationBridge.toggleFastForwardForTesting() }
       defaults.set(saved, forKey: key)
       DOLConfigBridge.endRunForTesting()
     }
     DOLConfigBridge.setMainEmulationSpeedPercent(100)
     if let runSpeed { DOLConfigBridge.setMainEmulationSpeedCurrentRunForTesting(runSpeed) }
     TVEmulationBridge.setFastForwardSpeedPercent(300)
-    XCTAssertTrue(TVEmulationBridge.toggleFastForward())
+    XCTAssertTrue(TVEmulationBridge.toggleFastForwardForTesting())
     body()
   }
 
@@ -337,17 +337,26 @@ final class SettingsWriteBackTests: XCTestCase {
   func testASpeedLimitEditedDuringFastForwardAppliesWhenItTurnsOff() {
     withFastForward {
       DOLConfigBridge.setMainEmulationSpeedPercent(150)
-      XCTAssertFalse(TVEmulationBridge.toggleFastForward())
+      XCTAssertFalse(TVEmulationBridge.toggleFastForwardForTesting())
       XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 150)
       XCTAssertFalse(TVEmulationBridge.isFastForwardEnabled())
     }
   }
 
+  func testLateFastForwardToggleAfterGameExitIsIgnored() {
+    DOLConfigBridge.setMainEmulationSpeedPercent(125)
+    DOLConfigBridge.endRunForTesting()
+    XCTAssertFalse(TVEmulationBridge.toggleFastForward())
+    XCTAssertFalse(TVEmulationBridge.isFastForwardEnabled())
+    XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 125)
+  }
+
   func testUnlimitedFastForwardRestoresAnExistingRunOverride() {
     withFastForward(runSpeed: 125) {
       TVEmulationBridge.setFastForwardSpeedPercent(0)
+      XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 0)
       XCTAssertTrue(TVEmulationBridge.isFastForwardEnabled())
-      XCTAssertFalse(TVEmulationBridge.toggleFastForward())
+      XCTAssertFalse(TVEmulationBridge.toggleFastForwardForTesting())
       XCTAssertFalse(TVEmulationBridge.isFastForwardEnabled())
       XCTAssertEqual(DOLConfigBridge.mainEmulationSpeedPercent(), 125)
     }
