@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cerrno>
 #include <mutex>
+#include <optional>
 #include <sys/stat.h>
 #include "Common/Config/Config.h"
 #include "Common/FileUtil.h"
@@ -54,11 +55,12 @@
 extern std::unique_ptr<VideoCommon::Presenter> g_presenter;
 extern std::unique_ptr<FramebufferManager> g_framebuffer_manager;
 
-// Fast-forward: file-scope (not function-local) so both +toggleFastForward and
-// +setFastForwardSpeedPercent: can share them — a speed change while FF is already
-// running needs to re-apply the multiplier live without toggling isFastForwarding.
-static float g_fastForwardOriginalSpeed = 1.0f;
-static bool g_isFastForwarding = false;
+// A speed override can exist without fast-forward, and fast-forward can match Base exactly.
+// Serialize CurrentRun edits with the synchronous stop hook. Readers in config callbacks must
+// be able to query the flag without reentering this lock.
+static std::mutex s_fastForwardMutex;
+static std::atomic<bool> g_isFastForwarding{false};
+static std::optional<float> g_previousRunSpeed;
 static NSString* const kFastForwardSpeedPercentDefaultsKey = @"fast_forward_speed_percent";
 
 // Reads the configured fast-forward speed and applies it to the live config.
@@ -76,18 +78,9 @@ static void ApplyConfiguredFastForwardSpeed()
     ffSpeedPercent = 300;
   }
 
-  if (ffSpeedPercent == 0)
-  {
-    // Unlimited speed - use throttler disable
-    Core::SetIsThrottlerTempDisabled(true);
-  }
-  else
-  {
-    // Use configured speed multiplier
-    Core::SetIsThrottlerTempDisabled(false);
-    float speedMultiplier = (float)ffSpeedPercent / 100.0f;
-    Config::SetCurrent(Config::MAIN_EMULATION_SPEED, speedMultiplier);
-  }
+  // CoreTiming treats a zero CurrentRun speed as unlimited. Unlike the process-wide
+  // temporary throttler flag, this override expires with the game and never races its CPU.
+  Config::SetCurrent(Config::MAIN_EMULATION_SPEED, static_cast<float>(ffSpeedPercent) / 100.0f);
 }
 
 // Save-state operations need a running core. Core::IsRunning covers a user pause too: pausing only
@@ -118,11 +111,17 @@ static std::atomic<uint64_t> s_startedSessionIdentifier{0};
 static uint64_t CurrentStateSessionIdentifier()
 {
   static const auto hook = Core::AddOnStateChangedCallback([](Core::State state) {
-    if (state == Core::State::Stopping || state == Core::State::Uninitialized)
+    if (state != Core::State::Starting && state != Core::State::Stopping &&
+        state != Core::State::Uninitialized)
+      return;
+    // Stop publishes Stopping before dismantling CurrentRun. Drain an in-flight toggle
+    // here without dispatching to main, which may itself be waiting for the core.
+    std::lock_guard lock(s_fastForwardMutex);
+    g_isFastForwarding = false;
+    g_previousRunSpeed.reset();
+    if (state != Core::State::Starting)
       s_coreTeardownGeneration.fetch_add(1);
-    if (state == Core::State::Starting || state == Core::State::Stopping ||
-        state == Core::State::Uninitialized)
-      s_stateSessionIdentifier.fetch_add(1);
+    s_stateSessionIdentifier.fetch_add(1);
   });
   (void)hook;
   return s_stateSessionIdentifier.load();
@@ -1056,13 +1055,21 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
   ICubeUpdateAudioVolumeAsync();
 }
 
-// Fast-forward (configurable speed multiplier)
-+ (BOOL)toggleFastForward
+static BOOL ToggleFastForward(bool idleFixture)
 {
+  // Register before locking: registration and state delivery share the core event lock.
+  const auto session = CurrentStateSessionIdentifier();
+  std::unique_lock lock(s_fastForwardMutex);
+  auto& system = Core::System::GetInstance();
+  if (session != s_stateSessionIdentifier.load() ||
+      !(idleFixture ? Core::IsUninitialized(system) : Core::IsRunning(system)))
+    return NO;
+
   if (!g_isFastForwarding)
   {
-    // Store original speed and enable fast forward
-    g_fastForwardOriginalSpeed = Config::Get(Config::MAIN_EMULATION_SPEED);
+    // Save only a pre-existing run override. Base or game settings can change during fast-forward.
+    g_previousRunSpeed = Config::GetLayer(Config::LayerType::CurrentRun)
+                             ->Get<float>(Config::MAIN_EMULATION_SPEED.GetLocation());
     ApplyConfiguredFastForwardSpeed();
 
     // Mute audio if configured
@@ -1076,9 +1083,11 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
   }
   else
   {
-    // Restore original speed and disable fast forward
-    Core::SetIsThrottlerTempDisabled(false);
-    Config::SetCurrent(Config::MAIN_EMULATION_SPEED, g_fastForwardOriginalSpeed);
+    // Restore the exact speed override that preceded fast-forward.
+    if (g_previousRunSpeed)
+      Config::SetCurrent(Config::MAIN_EMULATION_SPEED, *g_previousRunSpeed);
+    else
+      Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_EMULATION_SPEED);
 
     // Unmute audio if we muted it
     if (Config::Get(Config::MAIN_AUDIO_MUTED) &&
@@ -1087,36 +1096,50 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
       Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_AUDIO_MUTED);
     }
 
+    g_previousRunSpeed.reset();
     g_isFastForwarding = false;
   }
 
+  const BOOL enabled = g_isFastForwarding.load();
+  lock.unlock();
   // Fast-forward may add/remove the runtime mute override; apply its effective
   // gain as well as the Config flag so normal playback becomes audible again.
   ICubeUpdateAudioVolumeAsync();
 
   dispatch_async(dispatch_get_main_queue(), ^{
+    if (session != s_stateSessionIdentifier.load() || enabled != g_isFastForwarding.load())
+      return;
     [[NSNotificationCenter defaultCenter] postNotificationName:@"DOLFastForwardToggled"
                                                         object:nil
                                                       userInfo:@{
-                                                        @"enabled" : @(g_isFastForwarding)
+                                                        @"enabled" : @(enabled)
                                                       }];
   });
-  return g_isFastForwarding;
+  return enabled;
+}
+
++ (BOOL)toggleFastForward
+{
+  return ToggleFastForward(false);
+}
+
++ (BOOL)toggleFastForwardForTesting
+{
+  return ToggleFastForward(true);
 }
 
 + (BOOL)isFastForwardEnabled
 {
-  // Check if current emulation speed is different from base speed or throttler is disabled
-  float currentSpeed = Config::Get(Config::MAIN_EMULATION_SPEED);
-  float baseSpeed = Config::GetBase(Config::MAIN_EMULATION_SPEED);
-  return (currentSpeed != baseSpeed) || Core::GetIsThrottlerTempDisabled();
+  return g_isFastForwarding.load();
 }
 
 + (void)setFastForwardSpeedPercent:(NSInteger)percent
 {
+  const auto session = CurrentStateSessionIdentifier();
   [[NSUserDefaults standardUserDefaults] setInteger:percent
                                              forKey:kFastForwardSpeedPercentDefaultsKey];
-  if (g_isFastForwarding)
+  std::lock_guard lock(s_fastForwardMutex);
+  if (session == s_stateSessionIdentifier.load() && g_isFastForwarding)
   {
     ApplyConfiguredFastForwardSpeed();
   }
