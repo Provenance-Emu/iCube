@@ -6,7 +6,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <thread>
 
 namespace
 {
@@ -36,6 +35,42 @@ __attribute__((noinline)) int ChangedSlotsInReusedStack(uint64_t* firstChange)
   }
   return changed;
 }
+
+struct StressRun
+{
+  dispatch_group_t workers = dispatch_group_create();
+  std::atomic<bool> cancelled{false};
+  std::atomic<int> completed{0};
+  uint64_t firstChange = 0;
+};
+
+std::shared_ptr<StressRun> StartRun(int calls, void (^call)())
+{
+  auto run = std::make_shared<StressRun>();
+  // Run off the main (host) thread so every call takes the cross-thread path.
+  dispatch_group_async(run->workers, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    for (int i = 0; i < calls && !run->cancelled.load(); ++i)
+    {
+      call();
+      if (ChangedSlotsInReusedStack(&run->firstChange) > 0)
+        break;
+      ++run->completed;
+    }
+  });
+  return run;
+}
+
+bool FinishRun(const std::shared_ptr<StressRun>& run, dispatch_time_t deadline)
+{
+  if (dispatch_group_wait(run->workers, deadline) == 0)
+    return true;
+
+  // A lost wakeup is one of the regressions under test. An in-flight RunSync cannot be
+  // interrupted. Let a slow call drain, but never wait forever or touch XCTest from the worker.
+  run->cancelled.store(true);
+  dispatch_group_wait(run->workers, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC));
+  return false;
+}
 }  // namespace
 
 @interface HostQueueRunSyncTests : XCTestCase
@@ -50,31 +85,37 @@ __attribute__((noinline)) int ChangedSlotsInReusedStack(uint64_t* firstChange)
 - (void)testRunSyncDoesNotTouchTheCallersStackAfterItReturns
 {
   static const int kCalls = 20000;
-  auto changedSlots = std::make_shared<std::atomic<int>>(0);
-  auto firstChange = std::make_shared<std::atomic<uint64_t>>(0);
-  auto completedCalls = std::make_shared<std::atomic<int>>(0);
-  XCTestExpectation* finished = [self expectationWithDescription:@"every call returned"];
-
-  // A plain thread: never the host thread, so every call takes the cross-thread path.
-  std::thread([=] {
-    for (int i = 0; i < kCalls; i++)
-    {
-      DOLHostQueueRunSync(^{
-      });
-      uint64_t value = 0;
-      if (ChangedSlotsInReusedStack(&value) > 0 && changedSlots->fetch_add(1) == 0)
-        firstChange->store(value);
-      completedCalls->fetch_add(1);
-    }
-    [finished fulfill];
-  }).detach();
-
-  const XCTWaiterResult result = [XCTWaiter waitForExpectations:@[ finished ] timeout:120.0];
-  XCTAssertEqual(result, XCTWaiterResultCompleted,
-                 @"DOLHostQueueRunSync stopped returning after %d calls", completedCalls->load());
-  XCTAssertEqual(changedSlots->load(), 0,
+  auto run = StartRun(kCalls, ^{
+    DOLHostQueueRunSync(^{
+    });
+  });
+  if (!FinishRun(run, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC)))
+  {
+    XCTFail(@"DOLHostQueueRunSync timed out after %d calls", run->completed.load());
+    return;
+  }
+  XCTAssertEqual(run->completed.load(), kCalls,
                  @"the host queue wrote into the caller's stack: 0x%016llx became 0x%016llx",
-                 (unsigned long long)kPattern, (unsigned long long)firstChange->load());
+                 (unsigned long long)kPattern, (unsigned long long)run->firstChange);
+}
+
+- (void)testTimeoutStopsTheLoopAfterTheInFlightCall
+{
+  dispatch_semaphore_t entered = dispatch_semaphore_create(0);
+  dispatch_semaphore_t resume = dispatch_semaphore_create(0);
+  auto run = StartRun(2, ^{
+    dispatch_semaphore_signal(entered);
+    dispatch_semaphore_wait(resume, DISPATCH_TIME_FOREVER);
+  });
+  XCTAssertEqual(
+      dispatch_semaphore_wait(entered, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+  XCTAssertFalse(FinishRun(run, DISPATCH_TIME_NOW));
+  // Release both potential calls so even a regression cannot strand the test worker.
+  dispatch_semaphore_signal(resume);
+  dispatch_semaphore_signal(resume);
+  XCTAssertEqual(
+      dispatch_group_wait(run->workers, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)), 0L);
+  XCTAssertEqual(run->completed.load(), 1);
 }
 
 @end
