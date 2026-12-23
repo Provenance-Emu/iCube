@@ -10,6 +10,17 @@ final class QuickScreenshotTests: XCTestCase {
   /// 2026-10-01 12:30:45 UTC.
   private let date = Date(timeIntervalSince1970: 1_790_857_845)
 
+  func testControllerCapturePrecedesClaimAndSurvivesNotification() throws {
+    var events: [String] = []
+    let request = PauseWindowRequest.captureBeforePause(session: 7, capture: { events.append("capture") },
+                                                        claim: { events.append("claim") })
+    XCTAssertEqual(events, ["capture", "claim"])
+    let notification = Notification(name: Notification.Name("DOLShowPauseMenu"), object: request)
+    let received = try XCTUnwrap(notification.object as? PauseWindowRequest)
+    XCTAssertEqual(received.handedOff(to: 7), request)
+    XCTAssertNil(received.handedOff(to: 8))
+  }
+
   func testQuickMenuHandoffKeepsTheLastLiveFrame() throws {
     let capture = PauseWindowRequest(session: 7, started: date)
     let frame = date.addingTimeInterval(0.1)

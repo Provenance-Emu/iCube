@@ -961,6 +961,7 @@ struct EmulationScreen: View {
 
   private func showControllerQuitMenu() {
     pauseStartsInExitConfirm = true
+    captureMenuPreview()
     PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
     showPauseMenu = true
   }
@@ -1027,6 +1028,7 @@ struct EmulationScreen: View {
       TVEmulationBridge.isRunning() && !TVEmulationBridge.isPaused() && !PauseArbiter.shared.isHeld
         && !showPauseMenu && !showQuickMenu
     }, onPause: {
+      captureMenuPreview()
       PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
       showPauseMenu = true
     }, onControllerUnavailable: {
@@ -1212,7 +1214,8 @@ struct EmulationScreen: View {
       logCurrentControllers()
 
       // Handle pause menu events
-      obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { _ in
+      obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { note in
+        pendingWindowRequest = (note.object as? PauseWindowRequest)?.handedOff(to: TVEmulationBridge.currentSessionIdentifier())
         PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
         livePerformance.closeForPause()
         showPauseMenu = true
@@ -2031,7 +2034,8 @@ struct EmulationScreen: View {
       guard EmulationState.shared.matchesBoot(note) else { return }
       dismiss()
     }
-    obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { _ in
+    obsShowPause = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowPauseMenu"), object: nil, queue: .main) { note in
+      pendingWindowRequest = (note.object as? PauseWindowRequest)?.handedOff(to: TVEmulationBridge.currentSessionIdentifier())
       showPauseMenu = true
     }
     obsShowQuickMenu = NotificationCenter.default.addObserver(forName: Notification.Name("DOLShowQuickMenu"), object: nil, queue: .main) { note in

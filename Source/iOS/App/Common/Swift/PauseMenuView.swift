@@ -24,6 +24,13 @@ struct PauseWindowRequest: Equatable {
   let session: UInt64
   let started: Date
 
+  static func captureBeforePause(session: UInt64, capture: () -> Void, claim: () -> Void) -> Self {
+    let request = Self(session: session, started: Date())
+    capture()
+    claim()
+    return request
+  }
+
   func handedOff(to runningSession: UInt64) -> Self? {
     session == runningSession ? self : nil
   }
