@@ -232,6 +232,15 @@ final class ControllerManager: NSObject, ObservableObject {
     guard !isObserving else { return }
     isObserving = true
 
+    #if !os(tvOS)
+    // iOS 27 keeps the Home button for the Game Overlay until the user adds the app to
+    // Home Button Overrides; no API does it for them. Never asks mid-game.
+    Task { @MainActor in
+      HomeButtonOverridePrompter.shared.canPrompt = { !TVEmulationBridge.isRunning() }
+      HomeButtonOverridePrompter.shared.start()
+    }
+    #endif
+
     // Pads connected before the observer starts get no connect notification here: wrap them now,
     // so `controllers` (and every route installed from it) sees the wrapper, never the real pad.
     for controller in GCController.controllers() { _ = physicalProfileWrapper(for: controller) }
