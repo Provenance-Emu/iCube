@@ -12,7 +12,6 @@
 #import "Core/HW/GCPad.h"
 #import "Core/HW/Wiimote.h"
 #import "Core/System.h"
-#import "VideoBackends/Metal/VideoBackend.h"
 #import "VideoCommon/VideoConfig.h"  // Defines TriState enum (GraphicsSettings.h only forward-declares it)
 #ifdef USE_RETRO_ACHIEVEMENTS
 #import "Core/AchievementManager.h"
@@ -94,7 +93,6 @@ dispatch_group_t StartFinalWrites()
     });
     dispatch_group_async(writes, queue, ^{
       ICubePGOFlush();
-      Metal::FlushPipelineArchive();
     });
   });
   return writes;
@@ -374,19 +372,8 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   if (ICubePGOAvailable())
     ICubePGOFlush();
 
-  __block UIBackgroundTaskIdentifier archiveTask = UIBackgroundTaskInvalid;
-  void (^endArchiveTask)(void) = ^{
-    if (archiveTask == UIBackgroundTaskInvalid)
-      return;
-    [application endBackgroundTask:archiveTask];
-    archiveTask = UIBackgroundTaskInvalid;
-  };
-  archiveTask = [application beginBackgroundTaskWithName:@"Persist Metal pipeline archive"
-                                       expirationHandler:endArchiveTask];
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-    Metal::FlushPipelineArchive();
-    dispatch_async(dispatch_get_main_queue(), endArchiveTask);
-  });
+  // The Metal renderer persists its pipeline archive during teardown. Serializing it here
+  // while the game is live has crashed inside the Metal driver (ICUBE-XF).
 
   // "Resume Where I Left Off" used to save only at a clean Quit, so a game the system ended in the
   // background (memory pressure, swipe-away, low battery) resumed from the last Quit or not at all.
