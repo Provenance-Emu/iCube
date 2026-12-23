@@ -21,6 +21,23 @@ final class QuickScreenshotTests: XCTestCase {
     XCTAssertNil(received.handedOff(to: 8))
   }
 
+  func testBezelKeepOrCancelReopensPauseWithOriginalFrame() {
+    let request = PauseWindowRequest(session: 7, started: date)
+    let destination = BezelStripReturn.pause(request)
+    var reopened: [PauseWindowRequest?] = []
+    destination.finish(session: 7) { reopened.append($0) }
+    XCTAssertEqual(reopened, [request])
+  }
+
+  func testBezelReturnDropsStaleFrameAndSkipsPauseForGameplay() {
+    let request = PauseWindowRequest(session: 7, started: date)
+    var reopened: [PauseWindowRequest?] = []
+    BezelStripReturn.pause(request).finish(session: 8) { reopened.append($0) }
+    BezelStripReturn.pause(nil).finish(session: 7) { reopened.append($0) }
+    BezelStripReturn.gameplay.finish(session: 7) { reopened.append($0) }
+    XCTAssertEqual(reopened, [nil, nil])
+  }
+
   func testQuickMenuHandoffKeepsTheLastLiveFrame() throws {
     let capture = PauseWindowRequest(session: 7, started: date)
     let frame = date.addingTimeInterval(0.1)

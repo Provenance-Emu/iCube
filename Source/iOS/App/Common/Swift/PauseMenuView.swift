@@ -40,6 +40,19 @@ struct PauseWindowRequest: Equatable {
   }
 }
 
+/// Keep and Cancel share the same destination. The strip owns the original
+/// capture request while the pause cover is gone and the core stays paused.
+enum BezelStripReturn {
+  case gameplay
+  case pause(PauseWindowRequest?)
+
+  func finish(session: UInt64, reopen: (PauseWindowRequest?) -> Void) {
+    if case let .pause(request) = self {
+      reopen(request?.handedOff(to: session))
+    }
+  }
+}
+
 internal struct PauseMenuView: View {
   var earlyWindowRequest: PauseWindowRequest?
   @State private var windowRequest: PauseWindowRequest?
@@ -82,7 +95,7 @@ internal struct PauseMenuView: View {
   var startsInResetConfirm = false
   /// Shows the TV switcher over the paused game. Set by the emulation screen only where a TV could show now; the
   /// screen closes this menu for it, since a cover hides the game the strip previews on. `nil` hides the item.
-  var onOpenBezels: (() -> Void)? = nil
+  var onOpenBezels: ((PauseWindowRequest?) -> Void)? = nil
   @State private var initialPerformancePaneConsumed = false
   @State private var initialControllersPaneConsumed = false
   @State private var initialQuickHandoffConsumed = false
@@ -1157,7 +1170,7 @@ internal struct PauseMenuView: View {
         #endif
       },
       openShaders: { showShaders = true },
-      openBezels: { onOpenBezels?() },
+      openBezels: { onOpenBezels?(windowRequest) },
       openSkins: skinPicker == nil ? nil : { showSkinPicker = true },
       openContinuity: { showContinuitySheet = true },
       openSettings: {
