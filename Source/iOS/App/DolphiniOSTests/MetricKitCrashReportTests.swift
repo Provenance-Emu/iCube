@@ -60,6 +60,47 @@ final class MetricKitCrashReportTests: XCTestCase {
     XCTAssertEqual(report().culprit?.line, "PVlibDolphin-ios +0x54dc0")
   }
 
+  // Reduced ICUBE-19N stack. The same binary faults and enters UIKit from LiveContainer.
+  private func hostedReport(
+    guest: String = "OtherGuest", host: String = "LiveContainerShared",
+    extraThread: String = "libsystem_pthread.dylib", attributed: Bool = true, otherAttributed: Bool = false,
+    entryUUID: String = "0D388A00-F125-3217-9604-6AA682B79B1A"
+  ) throws -> MetricKitCrashReport {
+    let uuid = "0D388A00-F125-3217-9604-6AA682B79B1A"
+    var callers: [[String: Any]] = []
+    let names = ["dyld", host, host, guest, "UIKitCore", "CoreFoundation", "UIKitCore", guest]
+    for (index, name) in names.enumerated() {
+      let image = index == 3 ? entryUUID : (name == guest ? uuid : UUID().uuidString)
+      callers = [["binaryName": name, "binaryUUID": image, "subFrames": callers]]
+    }
+    let stacks: [[String: Any]] = [
+      ["threadAttributed": attributed, "callStackRootFrames": callers],
+      ["threadAttributed": otherAttributed, "callStackRootFrames": [["binaryName": extraThread]]],
+    ]
+    return report(json: try JSONSerialization.data(withJSONObject: ["callStacks": stacks]), build: "3.8.0")
+  }
+
+  func testOnlyDropsAnIdentifiedForeignGuest() throws {
+    XCTAssertTrue(try hostedReport(guest: "KisakBlack").isUnrelatedLiveContainerCrash)
+    XCTAssertTrue(try hostedReport().isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(guest: "UIKitCore").isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(otherAttributed: true).isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(host: "OtherFramework").isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(entryUUID: UUID().uuidString).isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(entryUUID: "").isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(attributed: false).isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(extraThread: "??").isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(report(json: Data()).isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(report(build: "3.8.0").isUnrelatedLiveContainerCrash)
+  }
+
+  func testKeepsAppAndCoreEvidenceOnAnyThreadUnderLiveContainer() throws {
+    for name in ["iCube", "custom-iCube", "PVlibDolphin-ios", "Dolphin", "libDolphin", "SkinKit"] {
+      XCTAssertFalse(try hostedReport(guest: name).isUnrelatedLiveContainerCrash, name)
+      XCTAssertFalse(try hostedReport(extraThread: name).isUnrelatedLiveContainerCrash, name)
+    }
+  }
+
   func testNamesTheSignalAndMachException() {
     XCTAssertEqual(report().exceptionLabel, "SIGSEGV / EXC_BAD_ACCESS")
     XCTAssertEqual(report().title, "MetricKit crash: SIGSEGV / EXC_BAD_ACCESS in PVlibDolphin-ios")

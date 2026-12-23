@@ -45,6 +45,8 @@ enum MetricKitDiagnosticsReporter {
       terminationReason: crash.terminationReason,
       build: crash.metaData.applicationBuildVersion)
 
+    guard !report.isUnrelatedLiveContainerCrash else { return }
+
     var details: [String: Any] = ["exception": report.exceptionLabel, "frames": report.contextFrames]
     details["termination_reason"] = report.terminationReason
     details["vm_region"] = crash.virtualMemoryRegionInfo
