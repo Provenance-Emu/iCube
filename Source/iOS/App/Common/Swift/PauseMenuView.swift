@@ -20,6 +20,16 @@ enum PausePerfHUDRoute {
 
 internal struct PauseMenuView: View {
   @AppStorage(PauseTileStyle.key) private var pauseStyle = PauseTileStyle.classic
+  @Environment(\.colorScheme) private var hostScheme
+
+  // Classic uses the dark room. Older SkinKit releases still own their fixed
+  // scheme inside consolePanel, so opt in only when the palette is available.
+  private var gridScheme: ColorScheme {
+    guard let appearance = pauseStyle.theme?.document.appearance,
+          appearance.light != nil, appearance.dark != nil else { return .dark }
+    return hostScheme
+  }
+
   private var deck: ConsoleStyle? { ConsoleStyle(pauseStyle.theme) }
   private var stylePicker: some View {
     ConsoleStylePicker(selection: Binding(get: { pauseStyle.rawValue },
@@ -658,7 +668,7 @@ internal struct PauseMenuView: View {
       }
       EmulationToastOverlay(barHeight: 0, barVisible: false)
     }
-    .environment(\.colorScheme, .dark)
+    .environment(\.colorScheme, gridScheme)
     // The system dialog, as iFly's Quit and Hard Restart: the focus engine owns it, and Menu cancels it. Each action
     // clears its flag first: a flag still up when the action closes the menu holds the pause (`isPauseMenuChildPresented`).
     .confirmationDialog(L("Exit Game"), isPresented: $showExitDialog, titleVisibility: .visible) {
@@ -781,10 +791,8 @@ internal struct PauseMenuView: View {
       // A background, not a ZStack sibling: the fill-scaled art would otherwise widen the ZStack past the window.
       .background { ICubeTVRoomBackground(art: game.hasCoverArt ? game.coverImage : game.bannerImage, artForward: true) }
     }
-    // `MenuScreen` row text takes no explicit color; pin the dark-mode values so titles stay legible over the
-    // always-dark room whatever the system appearance. `.environment`, not `.preferredColorScheme`, so the
-    // Settings/Controllers/Shaders sheets opened from here are unaffected.
-    .environment(\.colorScheme, .dark)
+    // Scope the override to the grid so presented sheets keep their appearance.
+    .environment(\.colorScheme, gridScheme)
     .environment(\.icubePlatformAccent, platformAccent)
   }
 
