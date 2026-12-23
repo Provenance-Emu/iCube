@@ -194,6 +194,15 @@ final class ImportableFileTypesBridge: NSObject {
     Array(ImportableFileTypes.archiveExtensions).sorted()
   }
 
+  /// A picker may hand us an already-readable copy without a security scope. Only accept
+  /// regular game files here, since a host can also broaden the picker to folders or any item.
+  @objc(isReadableGameCopy:)
+  static func isReadableGameCopy(_ url: URL) -> Bool {
+    guard url.isFileURL, ImportableFileTypes.isSoftwareFile(url),
+          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey]) else { return false }
+    return values.isRegularFile == true && values.isReadable == true
+  }
+
   @objc(isSoftwarePath:)
   static func isSoftwarePath(_ path: String) -> Bool {
     ImportableFileTypes.isSoftwareFile(URL(fileURLWithPath: path))

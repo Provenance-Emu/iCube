@@ -12,6 +12,21 @@ final class OpenedFileRouterTests: XCTestCase {
     XCTAssertEqual(OpenedFileRouter.importableFiles(in: urls), urls)
   }
 
+  func testOnlyReadableGameCopiesCanProceedWithoutASecurityScope() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".iso")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let game = folder.appendingPathComponent("Game.RVZ")
+    let other = folder.appendingPathComponent("notes.txt")
+    try Data([1]).write(to: game)
+    try Data([2]).write(to: other)
+    XCTAssertTrue(ImportableFileTypesBridge.isReadableGameCopy(game))
+    XCTAssertFalse(ImportableFileTypesBridge.isReadableGameCopy(other))
+    XCTAssertFalse(ImportableFileTypesBridge.isReadableGameCopy(folder))
+    XCTAssertFalse(ImportableFileTypesBridge.isReadableGameCopy(folder.appendingPathComponent("missing.iso")))
+    XCTAssertFalse(ImportableFileTypesBridge.isReadableGameCopy(try XCTUnwrap(URL(string: "https://example.org/game.iso"))))
+  }
+
   func testLinksAreLeftForTheURLRouter() throws {
     let links = [try XCTUnwrap(URL(string: "dolphinios://play?id=GALE01")),
                  try XCTUnwrap(URL(string: "https://icube-emu.com/play?id=GALE01")),
