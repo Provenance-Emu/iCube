@@ -370,6 +370,15 @@ enum TVToolbarSheet: String, Identifiable, CaseIterable {
   }
 }
 
+/// ICUBE-1AD exhausted the stack while building the compact empty state inside the
+/// navigation and destination builders. Store the builder so those frames unwind
+/// before SwiftUI evaluates the empty state. Wrapping an already-built view is too late.
+struct EmptyLibraryScene<Content: View>: View {
+  let content: () -> Content
+
+  var body: some View { content() }
+}
+
 struct TVLibraryView: View {
 
   // MARK: - UI Settings
@@ -1072,7 +1081,7 @@ struct TVLibraryView: View {
       if showsNearbyColumn {
         libraryView
       } else if model.games.isEmpty {
-        emptyLibraryView
+        EmptyLibraryScene { emptyLibraryView }
       } else if matchingGames(from: model.games).isEmpty {
         filteredEmptyLibraryView
       } else {
