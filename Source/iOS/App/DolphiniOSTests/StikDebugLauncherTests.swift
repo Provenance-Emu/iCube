@@ -52,6 +52,7 @@ final class StikDebugLauncherTests: XCTestCase {
     XCTAssertEqual(status(), .needsDebugger)
     XCTAssertEqual(status(attached: true), .pendingBoot)
     XCTAssertEqual(status(attached: true, blocked: true), .blocked)
+    XCTAssertEqual(status(acquired: false, blocked: true), .blocked)
     XCTAssertEqual(status(authorized: true), .ready)
   }
 }

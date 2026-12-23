@@ -70,8 +70,8 @@ struct DebugRootState: Equatable {
 
   /// Shown only when actionable: JIT not acquired, or acquired on a TXM device with no broker attached and no region yet.
   var showsStikDebugEnable: Bool {
-    isIOS && hydrated.jitSupported && hydrated.deviceHasTxm && hydrated.stikDebugInstalled
-      && (!hydrated.jitAcquired || (hydrated.deviceHasTxm && !hydrated.txmAuthorized && !hydrated.debuggerAttached))
+    isIOS && hydrated.deviceHasTxm && hydrated.stikDebugInstalled
+      && (hydrated.readiness == .notAcquired || hydrated.readiness == .needsDebugger)
   }
 
   /// Shown only after StikDebug has been asked and did not attach.

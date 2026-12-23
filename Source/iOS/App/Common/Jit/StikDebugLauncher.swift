@@ -13,9 +13,9 @@ enum JITReadiness: String {
 
   init(supported: Bool, acquired: Bool, txm: Bool, authorized: Bool, attached: Bool, blocked: Bool) {
     if !supported { self = .unavailable }
+    else if txm, !authorized, blocked { self = .blocked }
     else if !acquired { self = .notAcquired }
     else if !txm || authorized { self = .ready }
-    else if blocked { self = .blocked }
     else { self = attached ? .pendingBoot : .needsDebugger }
   }
 }
@@ -75,6 +75,10 @@ enum StikDebugLauncher {
     #if os(iOS)
     guard verification == nil else { return false }
     let manager = JitManager.shared()
+    if manager.deviceHasTxm, !manager.txmAuthorized, manager.txmHandshakeBlocked {
+      finish("blocked", message: L("Use Retry JIT Authorization in Debug settings before starting a game."))
+      return false
+    }
     guard manager.jitSupported, let bundleID = Bundle.main.bundleIdentifier,
           let url = makeEnableJITURL(bundleID: bundleID),
           UIApplication.shared.canOpenURL(url) else {

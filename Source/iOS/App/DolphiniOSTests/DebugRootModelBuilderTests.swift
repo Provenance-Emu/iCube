@@ -90,7 +90,7 @@ final class DebugRootModelBuilderTests: XCTestCase {
   func test_rowOrder_populatedState() {
     let expected = ["fastmem", "instant-replay",
                     "user-folder", "jit-status", "debugger-status", "txm-region", "jit-error", "retry-jit-authorization",
-                    "enable-jit-stikdebug", "stikdebug-help", "jit-guide", "fastmem-available",
+                    "jit-guide", "fastmem-available",
                     "launch-times", "reset-launch-times"] + debugOnlyDiagnostics + ["stall-metrics", "show-test-skins", "perf-bench", "bench-token", "forget-approved-devices",
                                                                                     "wireframe", "console-logging", "logging-verbosity", "input-debug", "template-covers"]
     XCTAssertEqual(model(populated).allItems.map(\.id), expected)
@@ -195,10 +195,11 @@ final class DebugRootModelBuilderTests: XCTestCase {
       ("enable-jit-stikdebug", .enableJitViaStikDebug),
       ("forget-approved-devices", .forgetApprovedDevices),
     ]
-    let m = model(populated)
     for (id, change) in rows {
       changes = []
-      run(m.item(id: id))
+      var s = populated
+      if id == "enable-jit-stikdebug" { s.hydrated.txmHandshakeBlocked = false }
+      run(model(s).item(id: id))
       XCTAssertEqual(changes, [change], id)
     }
   }
@@ -239,6 +240,7 @@ final class DebugRootModelBuilderTests: XCTestCase {
       XCTAssertEqual(on.item(id: id)?.isEnabled, false, id)
       XCTAssertEqual(model(s).item(id: id)?.badge, onBadge, id)
       var d = populated
+      d.hydrated.txmHandshakeBlocked = false
       d.hydrated.jitAcquired = false
       d.hydrated.debuggerAttached = false
       d.hydrated.txmAuthorized = false
@@ -260,6 +262,16 @@ final class DebugRootModelBuilderTests: XCTestCase {
     XCTAssertNil(model(s).item(id: "livecontainer-jit-help"))
     XCTAssertEqual(model(s).item(id: "jit-status")?.badge, "Unavailable")
     XCTAssertNil(model().item(id: "runtime-host"))
+  }
+
+  func test_interruptedAuthorizationRequiresExplicitRetryBeforeAnotherHandoff() {
+    var s = populated
+    XCTAssertEqual(model(s).item(id: "jit-status")?.badge, "Retry Required")
+    XCTAssertNotNil(model(s).item(id: "retry-jit-authorization"))
+    XCTAssertNil(model(s).item(id: "enable-jit-stikdebug"))
+    s.hydrated.txmHandshakeBlocked = false
+    XCTAssertEqual(model(s).item(id: "jit-status")?.badge, "Not Acquired")
+    XCTAssertNotNil(model(s).item(id: "enable-jit-stikdebug"))
   }
 
   func test_txmStatusUpdatesAfterReturningFromStikDebug() {
@@ -355,7 +367,9 @@ final class DebugRootModelBuilderTests: XCTestCase {
   }
 
   func test_stikDebugHelp_isAReadOnlyCaption() {
-    let item = model(populated).item(id: "stikdebug-help")
+    var s = populated
+    s.hydrated.txmHandshakeBlocked = false
+    let item = model(s).item(id: "stikdebug-help")
     XCTAssertEqual(item?.isEnabled, false)
     XCTAssertTrue(item?.title.contains("Reset Developer Disk Image") == true)
   }
