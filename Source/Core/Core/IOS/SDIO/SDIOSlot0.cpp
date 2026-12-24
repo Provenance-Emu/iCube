@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Common/ChunkFile.h"
+#include "Common/CommonFuncs.h"
 #include "Common/CommonTypes.h"
 #include "Common/FileUtil.h"
 #include "Common/IOFile.h"
@@ -59,7 +60,15 @@ void SDIOSlot0Device::DoState(PointerWrap& p)
   {
     // IOS restores every device, including closed slots. The image is external to the state.
     if (m_is_active)
-      m_card.Open(File::GetUserPath(F_WIISDCARDIMAGE_IDX), "r+b");
+    {
+      const auto& filename = File::GetUserPath(F_WIISDCARDIMAGE_IDX);
+      if (!m_card.Open(filename, "r+b"))
+      {
+        const int error = errno;
+        ERROR_LOG_FMT(IOS_SD, "Could not restore SD card image '{}': {}", filename,
+                      Common::StrerrorString(error));
+      }
+    }
     else if (m_card.IsOpen())
       m_card.Close();
   }

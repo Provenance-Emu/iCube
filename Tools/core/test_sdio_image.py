@@ -58,7 +58,16 @@ HARNESS = r"""
 #include <optional>
 #include "Common/IOFile.h"
 #include "Common/SDCardUtil.h"
-#define ERROR_LOG_FMT(...)
+int restore_error = 0;
+namespace Common {
+int StrerrorString(int error) { return error; }
+}
+void capture(const std::string& path, int error) {
+  assert(path == "sd.raw");
+  restore_error = error;
+}
+void capture(const std::string&) {}
+#define ERROR_LOG_FMT(category, format, ...) capture(__VA_ARGS__)
 constexpr int F_WIISDCARDIMAGE_IDX = 0, IPC_SUCCESS = 0;
 namespace File {
 u64 GetSize(std::FILE*) { return 0; }
@@ -105,7 +114,9 @@ int main() {
   PointerWrap closed{false}, active{true};
   slot.DoState(closed);
   assert(!slot.m_card.IsOpen());
+  assert(!restore_error);
   slot.DoState(active);
+  assert(restore_error == ENOENT);
   assert(!slot.m_card.IsOpen());
   assert(!std::filesystem::exists("sd.raw"));
   slot.Open({});

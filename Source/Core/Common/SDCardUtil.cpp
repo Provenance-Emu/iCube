@@ -45,8 +45,10 @@
 #include "Common/IOFile.h"
 #include "Common/Logging/Log.h"
 
-#ifndef _WIN32
-#include <unistd.h>  // for unlink()
+#ifdef _WIN32
+#include "Common/StringUtil.h"
+#else
+#include <unistd.h>
 #endif
 
 namespace Common
@@ -199,53 +201,63 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
   boot_sector_init(boot_sector, fsinfo_sector, disk_size, nullptr);
   fat_init(fat_head);
 
-#ifdef __APPLE__
-  // Publish only a closed, fully formatted image. A second launch can never open a partial card.
+  // Stage beside the destination so publication never exposes an incomplete image.
+#ifdef _WIN32
+  const auto destination = UTF8ToWString(filename);
+  auto staging = destination + L".XXXXXX";
+  if (_wmktemp_s(staging.data(), staging.size() + 1) != 0)
+    return false;
+  std::FILE* stream = nullptr;
+  if (_wfopen_s(&stream, staging.c_str(), L"wbx") != 0)
+    return false;
+  File::IOFile file(stream);
+  const auto discard = [&] { return _wremove(staging.c_str()); };
+#else
   std::string staging = filename + ".XXXXXX";
   const int fd = mkstemp(staging.data());
   if (fd < 0)
     return false;
-  File::IOFile file(fdopen(fd, "wb"));
-  if (!file)
+  const auto discard = [&] { return unlink(staging.c_str()); };
+  std::FILE* stream = fdopen(fd, "wb");
+  if (!stream)
   {
     close(fd);
-    unlink(staging.c_str());
+    discard();
     return false;
   }
-#else
-  const std::string& staging = filename;
-  File::IOFile file(filename, "wbx");
-  if (!file)
-  {
-    ERROR_LOG_FMT(COMMON, "Could not create file '{}', aborting...", filename);
-    return false;
-  }
+  File::IOFile file(stream);
 #endif
 
   // Extend the new file once. Unwritten sectors read as zero without streaming the entire
   // image through fwrite. Only the boot records and the start of each FAT need data.
+  bool published = false;
   if (file.Resize(disk_size) && write_sector(file, 0, boot_sector) &&
-      write_sector(file, 1, fsinfo_sector) &&
-      write_sector(file, BACKUP_BOOT_SECTOR, boot_sector) &&
+      write_sector(file, 1, fsinfo_sector) && write_sector(file, BACKUP_BOOT_SECTOR, boot_sector) &&
       write_sector(file, BACKUP_BOOT_SECTOR + 1, fsinfo_sector) &&
       write_sector(file, RESERVED_SECTORS, fat_head) &&
       write_sector(file, RESERVED_SECTORS + sectors_per_fat, fat_head) && file.Close())
   {
+    // Never replace a competing creator's card. POSIX link creates the destination
+    // atomically, leaving the staging name to remove even on success.
 #ifdef __APPLE__
-    if (renamex_np(staging.c_str(), filename.c_str(), RENAME_EXCL) != 0)
-    {
-      unlink(staging.c_str());
-      return false;
-    }
+    if (renamex_np(staging.c_str(), filename.c_str(), RENAME_EXCL) == 0)
+      return true;
+#elif defined(_WIN32)
+    if (_wrename(staging.c_str(), destination.c_str()) == 0)
+      return true;
+#else
+    published = link(staging.c_str(), filename.c_str()) == 0;
 #endif
-    return true;
   }
-
-  if (file.IsOpen())
-    file.Close();
-  ERROR_LOG_FMT(COMMON, "Could not write to '{}', aborting...", filename);
-  if (unlink(staging.c_str()) < 0)
-    ERROR_LOG_FMT(COMMON, "unlink({}) failed: {}", staging, LastStrerrorString());
-  return false;
+  else
+  {
+    if (file.IsOpen())
+      file.Close();
+    ERROR_LOG_FMT(COMMON, "Could not write to '{}', aborting...", filename);
+  }
+  if (discard() != 0)
+    ERROR_LOG_FMT(COMMON, "Could not remove staging file for '{}': {}", filename,
+                  LastStrerrorString());
+  return published;
 }
 }  // namespace Common
