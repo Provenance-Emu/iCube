@@ -49,6 +49,13 @@
 #include "Common/StringUtil.h"
 #else
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/stdio.h>
+#elif defined(__linux__)
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
 #endif
 
 namespace Common
@@ -246,6 +253,12 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
     if (_wrename(staging.c_str(), destination.c_str()) == 0)
       return true;
 #else
+#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+    // FAT and Android external storage may support exclusive rename but not hard links.
+    if (syscall(SYS_renameat2, AT_FDCWD, staging.c_str(), AT_FDCWD, filename.c_str(),
+                RENAME_NOREPLACE) == 0)
+      return true;
+#endif
     published = link(staging.c_str(), filename.c_str()) == 0;
 #endif
   }

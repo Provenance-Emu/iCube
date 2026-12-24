@@ -85,10 +85,10 @@ void SDIOSlot0Device::EventNotify()
   if (!m_event)
     return;
 
-  if ((m_sd_card_inserted && m_event->type == EVENT_INSERT) ||
-      (!m_sd_card_inserted && m_event->type == EVENT_REMOVE))
+  const bool inserted = m_sd_card_inserted && m_card.IsOpen();
+  if ((inserted && m_event->type == EVENT_INSERT) || (!inserted && m_event->type == EVENT_REMOVE))
   {
-    if (m_sd_card_inserted)
+    if (inserted)
       INFO_LOG_FMT(IOS_SD, "Notifying PPC of SD card insertion");
     else
       INFO_LOG_FMT(IOS_SD, "Notifying PPC of SD card removal");
@@ -489,6 +489,12 @@ std::optional<IPCReply> SDIOSlot0Device::SendCommand(const IOCtlRequest& request
 
 IPCReply SDIOSlot0Device::GetStatus(const IOCtlRequest& request)
 {
+  if (!m_card.IsOpen())
+  {
+    GetSystem().GetMemory().Write_U32(CARD_NOT_EXIST, request.buffer_out);
+    return IPCReply(IPC_SUCCESS);
+  }
+
   // Since IOS does the SD initialization itself, we just say we're always initialized.
   if (m_card.GetSize() <= SDSC_MAX_SIZE)
   {

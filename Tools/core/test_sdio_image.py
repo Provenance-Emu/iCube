@@ -13,6 +13,8 @@ class SDImageTests(unittest.TestCase):
                        slot.index("void SDIOSlot0Device::EventNotify")]
         opening = slot[slot.index("std::optional<IPCReply> SDIOSlot0Device::Open("):
                        slot.index("std::optional<IPCReply> SDIOSlot0Device::Close(")]
+        status = slot[slot.index("IPCReply SDIOSlot0Device::GetStatus("):
+                      slot.index("IPCReply SDIOSlot0Device::GetOCRegister(")]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             common = root / "Common"
@@ -21,7 +23,7 @@ class SDImageTests(unittest.TestCase):
             (common / "CommonFuncs.h").touch()
             (common / "FileUtil.h").write_text("namespace File { u64 GetSize(std::FILE*); }\n")
             source = root / "slot.cpp"
-            source.write_text(HARNESS.replace("// SLOT", restore + opening))
+            source.write_text(HARNESS.replace("// SLOT", restore + opening + status))
             subprocess.run(["c++", "-std=c++20", "-I", root, "-I", core, source,
                             core / "Common/IOFile.cpp", core / "Common/SDCardUtil.cpp",
                             "-o", root / "test"], check=True)
@@ -75,6 +77,17 @@ std::string GetUserPath(int) { return "sd.raw"; }
 }
 using IPCReply = int;
 struct OpenRequest {};
+struct IOCtlRequest { u32 buffer_out{}; };
+namespace Config {
+constexpr bool MAIN_WII_SD_CARD = true, MAIN_ALLOW_SD_WRITES = true;
+bool Get(bool flag) { return flag; }
+}
+#define INFO_LOG_FMT(...)
+struct System {
+  u32 result = 0;
+  System& GetMemory() { return *this; }
+  void Write_U32(u32 value, u32) { result = value; }
+};
 struct PointerWrap {
   bool active;
   bool IsReadMode() const { return true; }
@@ -103,6 +116,12 @@ struct Card : File::IOFile {
 };
 struct SDIOSlot0Device : Device {
   Card m_card;
+  System system;
+  System& GetSystem() { return system; }
+  void InitSDHC() {}
+  static constexpr u32 CARD_NOT_EXIST=0, CARD_INITIALIZED=1, CARD_INSERTED=2,
+                       CARD_LOCKED=4, CARD_SDHC=8, SDSC_MAX_SIZE=0x7fffffff;
+  IPCReply GetStatus(const IOCtlRequest&);
   int m_status{}, m_block_length{}, m_bus_width{}, m_protocol{}, m_sdhc_supported{};
   std::array<int, 1> m_registers{};
   void DoState(PointerWrap&);
@@ -117,10 +136,16 @@ int main() {
   assert(!restore_error);
   slot.DoState(active);
   assert(restore_error == ENOENT);
+  slot.m_status = slot.CARD_INITIALIZED;
+  slot.system.result = slot.CARD_INSERTED;
+  slot.GetStatus({});
+  assert(slot.system.result == slot.CARD_NOT_EXIST);
   assert(!slot.m_card.IsOpen());
   assert(!std::filesystem::exists("sd.raw"));
   slot.Open({});
   assert(slot.m_card.IsOpen());
+  slot.GetStatus({});
+  assert(slot.system.result & slot.CARD_INSERTED);
   assert(slot.m_card.Seek(10000000, File::SeekOrigin::Begin));
   assert(slot.m_card.WriteBytes("save", 4));
   slot.DoState(closed);
@@ -139,6 +164,8 @@ int main() {
   slot.m_card.race = true;
   slot.Open({});
   assert(slot.m_card.IsOpen());
+  slot.GetStatus({});
+  assert(slot.system.result & slot.CARD_INSERTED);
   assert(slot.m_card.Seek(10000000, File::SeekOrigin::Begin));
   char marker[4];
   assert(slot.m_card.ReadBytes(marker, 4));
