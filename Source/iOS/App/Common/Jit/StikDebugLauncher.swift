@@ -3,6 +3,7 @@
 
 import Foundation
 import PVJITLinks
+import PVLiveContainer
 #if os(iOS)
 import UIKit
 #endif
@@ -41,14 +42,7 @@ struct StikDebugVerification {
 
 /// A request targets this running process and selects StikDebug's own universal.js.
 enum StikDebugLauncher {
-  /// Host hint for guidance and diagnostics only. Never collect the path or infer permissions.
-  static var isLiveContainer: Bool {
-    #if os(iOS) && !targetEnvironment(macCatalyst)
-    return getenv("LC_HOME_PATH") != nil
-    #else
-    return false
-    #endif
-  }
+  static var isLiveContainer: Bool { LiveContainer.isGuest }
 
   static let handoffFinished = Notification.Name("ICubeStikDebugHandoffFinished")
 

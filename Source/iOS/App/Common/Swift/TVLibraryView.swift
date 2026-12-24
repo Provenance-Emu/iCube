@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import GameController
 import PVHelp
+import PVLiveContainer
 import PVWebServer
 import UniformTypeIdentifiers
 #if os(iOS)
@@ -3082,20 +3083,22 @@ struct TVLibraryView: View {
 #if os(iOS) || targetEnvironment(macCatalyst)
     // iOS Document Pickers
       .sheet(isPresented: $showImportSoftwarePicker) {
-        let useCopies = StikDebugLauncher.isLiveContainer
+        let useCopies = LiveContainer.isGuest
         NavigationStack {
-          DocumentPickerView(
-            contentTypes: DocumentPickerView.softwareContentTypes,
+          LibraryDocumentPicker(
+            types: ImportableFileTypes.documentPickerTypes,
             allowsMultipleSelection: true,
             asCopy: useCopies,
-            onPick: { urls in
+            finish: { urls in
+              showImportSoftwarePicker = false
+              guard !urls.isEmpty else { return }
               ImportFileManager.shared().importFiles(at: urls as [NSURL], pickerCopies: useCopies)
             }
           )
           .navigationTitle(L("Import Game"))
         }
         .safeAreaInset(edge: .bottom) {
-          if useCopies, let guide = URL(string: "https://livecontainer.github.io/docs/guides/app-settings") {
+          if useCopies, let guide = LiveContainer.appSettingsGuide {
             VStack(alignment: .leading, spacing: ICubeDesign.Spacing.xxs.rawValue) {
               Text(L("Files are copied. If Open does nothing, press and hold iCube in LiveContainer, enable Fix File Picker in Settings, then reopen iCube."))
               Link(L("LiveContainer App Settings Guide"), destination: guide)
@@ -3108,9 +3111,12 @@ struct TVLibraryView: View {
       }
       .sheet(isPresented: $showImportNANDPicker) {
         NavigationStack {
-          DocumentPickerView(
-            contentTypes: [DocumentPickerView.binType],
-            onPick: { urls in
+          LibraryDocumentPicker(
+            types: [ImportableFileTypes.binPickerType],
+            allowsMultipleSelection: false,
+            asCopy: false,
+            finish: { urls in
+              showImportNANDPicker = false
               guard let url = urls.first else { return }
               NANDImportManager.importNAND(from: url)
             }
