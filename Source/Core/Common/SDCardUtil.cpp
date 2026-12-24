@@ -33,7 +33,6 @@
 
 #include "Common/SDCardUtil.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -172,26 +171,10 @@ static void fat_init(u8* fat)
   WriteData<u32>(fat + 8, 0x0fffffff);  // End of cluster chain for root dir
 }
 
-static bool write_sector(File::IOFile& file, const u8* sector)
+static bool write_sector(File::IOFile& file, u32 sector, const u8* data)
 {
-  return file.WriteBytes(sector, BYTES_PER_SECTOR);
-}
-
-static bool write_empty(File::IOFile& file, std::size_t count)
-{
-  static constexpr u8 empty[64 * 1024] = {};
-
-  count *= BYTES_PER_SECTOR;
-  while (count > 0)
-  {
-    const std::size_t len = std::min(sizeof(empty), count);
-
-    if (!file.WriteBytes(empty, len))
-      return false;
-
-    count -= len;
-  }
-  return true;
+  return file.Seek(static_cast<s64>(sector) * BYTES_PER_SECTOR, File::SeekOrigin::Begin) &&
+         file.WriteBytes(data, BYTES_PER_SECTOR);
 }
 
 bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
@@ -206,77 +189,30 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
     return false;
   }
 
-  // Pretty unlikely to overflow.
-  const u32 sectors_per_disk = static_cast<u32>(disk_size / BYTES_PER_SECTOR);
   const u32 sectors_per_fat = get_sectors_per_fat(disk_size, get_sectors_per_cluster(disk_size));
 
   boot_sector_init(s_boot_sector, s_fsinfo_sector, disk_size, nullptr);
   fat_init(s_fat_head);
 
-  File::IOFile file(filename, "wb");
+  File::IOFile file(filename, "wbx");
   if (!file)
   {
     ERROR_LOG_FMT(COMMON, "Could not create file '{}', aborting...", filename);
     return false;
   }
 
-  /* Here's the layout:
-   *
-   *  boot_sector
-   *  fsinfo_sector
-   *  empty
-   *  backup boot sector
-   *  backup fsinfo sector
-   *  RESERVED_SECTORS - 4 empty sectors (if backup sectors), or RESERVED_SECTORS - 2 (if no backup)
-   *  first fat
-   *  second fat
-   *  zero sectors
-   */
+  // Extend the new file once. Unwritten sectors read as zero without streaming the entire
+  // image through fwrite. Only the boot records and the start of each FAT need data.
+  if (file.Resize(disk_size) && write_sector(file, 0, s_boot_sector) &&
+      write_sector(file, 1, s_fsinfo_sector) &&
+      write_sector(file, BACKUP_BOOT_SECTOR, s_boot_sector) &&
+      write_sector(file, BACKUP_BOOT_SECTOR + 1, s_fsinfo_sector) &&
+      write_sector(file, RESERVED_SECTORS, s_fat_head) &&
+      write_sector(file, RESERVED_SECTORS + sectors_per_fat, s_fat_head) && file.Close())
+    return true;
 
-  if (!write_sector(file, s_boot_sector))
-    goto FailWrite;
-
-  if (!write_sector(file, s_fsinfo_sector))
-    goto FailWrite;
-
-  if constexpr (BACKUP_BOOT_SECTOR > 0)
-  {
-    if (!write_empty(file, BACKUP_BOOT_SECTOR - 2))
-      goto FailWrite;
-
-    if (!write_sector(file, s_boot_sector))
-      goto FailWrite;
-
-    if (!write_sector(file, s_fsinfo_sector))
-      goto FailWrite;
-
-    if (!write_empty(file, RESERVED_SECTORS - 2 - BACKUP_BOOT_SECTOR))
-      goto FailWrite;
-  }
-  else
-  {
-    if (!write_empty(file, RESERVED_SECTORS - 2))
-      goto FailWrite;
-  }
-
-  if (!write_sector(file, s_fat_head))
-    goto FailWrite;
-
-  if (!write_empty(file, sectors_per_fat - 1))
-    goto FailWrite;
-
-  if (!write_sector(file, s_fat_head))
-    goto FailWrite;
-
-  if (!write_empty(file, sectors_per_fat - 1))
-    goto FailWrite;
-
-  if (!write_empty(file, sectors_per_disk - RESERVED_SECTORS - 2 * sectors_per_fat))
-    goto FailWrite;
-
-  return true;
-
-FailWrite:
+  if (file.IsOpen())
+    file.Close();
   ERROR_LOG_FMT(COMMON, "Could not write to '{}', aborting...", filename);
   if (unlink(filename.c_str()) < 0)
     ERROR_LOG_FMT(COMMON, "unlink({}) failed: {}", filename, LastStrerrorString());

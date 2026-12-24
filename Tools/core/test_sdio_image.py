@@ -1,0 +1,113 @@
+"""Exercise the SD slot's restore/open paths with the real image formatter and IOFile."""
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+class SDImageTests(unittest.TestCase):
+    def test_restore_and_format(self):
+        core = Path(__file__).resolve().parents[2] / "Source/Core"
+        slot = (core / "Core/IOS/SDIO/SDIOSlot0.cpp").read_text()
+        restore = slot[slot.index("void SDIOSlot0Device::DoState"):
+                       slot.index("void SDIOSlot0Device::EventNotify")]
+        opening = slot[slot.index("std::optional<IPCReply> SDIOSlot0Device::Open("):
+                       slot.index("std::optional<IPCReply> SDIOSlot0Device::Close(")]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            common = root / "Common"
+            (common / "Logging").mkdir(parents=True)
+            (common / "Logging/Log.h").write_text("#define ERROR_LOG_FMT(...)\n")
+            (common / "CommonFuncs.h").touch()
+            (common / "FileUtil.h").write_text("namespace File { u64 GetSize(std::FILE*); }\n")
+            source = root / "slot.cpp"
+            source.write_text(HARNESS.replace("// SLOT", restore + opening))
+            subprocess.run(["c++", "-std=c++20", "-I", root, "-I", core, source,
+                            core / "Common/IOFile.cpp", core / "Common/SDCardUtil.cpp",
+                            "-o", root / "test"], check=True)
+            subprocess.run([root / "test"], cwd=root, check=True)
+            image = root / "sd.raw"
+            self.assertEqual(image.stat().st_size, 128 * 1024 * 1024)
+            # Filesystems may allocate more than the six metadata sectors (e.g. APFS
+            # allocates extents around the FATs). The data area should remain sparse.
+            self.assertLess(image.stat().st_blocks * 512, image.stat().st_size // 8)
+            with image.open("rb") as card:
+                def sector(index):
+                    card.seek(index * 512)
+                    return card.read(512)
+
+                boot = sector(0)
+                self.assertEqual(boot[-2:], b"\x55\xaa")
+                self.assertEqual(boot, sector(6))
+                self.assertEqual(sector(1)[:4], b"RRaA")
+                self.assertEqual(sector(1), sector(7))
+                fat_size = int.from_bytes(boot[36:40], "little")
+                self.assertGreater(fat_size, 0)
+                self.assertEqual(sector(32)[:4], b"\xf8\xff\xff\x0f")
+                self.assertEqual(sector(32), sector(32 + fat_size))
+                for index in (2, 31, 33, 32 + 2 * fat_size, 128 * 2048 - 1):
+                    self.assertEqual(sector(index), bytes(512))
+
+
+HARNESS = r"""
+#include <array>
+#include <cassert>
+#include <cerrno>
+#include <filesystem>
+#include <optional>
+#include "Common/IOFile.h"
+#include "Common/SDCardUtil.h"
+#define ERROR_LOG_FMT(...)
+constexpr int F_WIISDCARDIMAGE_IDX = 0, IPC_SUCCESS = 0;
+namespace File {
+u64 GetSize(std::FILE*) { return 0; }
+std::string GetUserPath(int) { return "sd.raw"; }
+}
+using IPCReply = int;
+struct OpenRequest {};
+struct PointerWrap {
+  bool active;
+  bool IsReadMode() const { return true; }
+  template<class T> void Do(T&) {}
+};
+struct Device {
+  bool m_is_active = false;
+  void DoState(PointerWrap& p) { m_is_active = p.active; }
+};
+struct SDIOSlot0Device : Device {
+  File::IOFile m_card;
+  int m_status{}, m_block_length{}, m_bus_width{}, m_protocol{}, m_sdhc_supported{};
+  std::array<int, 1> m_registers{};
+  void DoState(PointerWrap&);
+  std::optional<IPCReply> Open(const OpenRequest&);
+};
+// SLOT
+int main() {
+  SDIOSlot0Device slot;
+  PointerWrap closed{false}, active{true};
+  slot.DoState(closed);
+  assert(!slot.m_card.IsOpen());
+  slot.DoState(active);
+  assert(!slot.m_card.IsOpen());
+  assert(!std::filesystem::exists("sd.raw"));
+  slot.Open({});
+  assert(slot.m_card.IsOpen());
+  assert(slot.m_card.Seek(10000000, File::SeekOrigin::Begin));
+  assert(slot.m_card.WriteBytes("save", 4));
+  slot.DoState(closed);
+  assert(!slot.m_card.IsOpen());
+  assert(!Common::SDCardCreate(128, "sd.raw"));
+  for (int i = 0; i < 8; ++i) {
+    slot.DoState(active);
+    assert(slot.m_card.Seek(10000000, File::SeekOrigin::Begin));
+    char bytes[4];
+    assert(slot.m_card.ReadBytes(bytes, 4));
+    assert(std::string(bytes, 4) == "save");
+  }
+  std::filesystem::remove("sd.raw");
+  slot.DoState(active);
+  assert(!slot.m_card.IsOpen() && !std::filesystem::exists("sd.raw"));
+  slot.Open({});
+  assert(slot.m_card.IsOpen());
+}
+"""

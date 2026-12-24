@@ -3,6 +3,7 @@
 
 #include "Core/IOS/SDIO/SDIOSlot0.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <memory>
 #include <vector>
@@ -56,7 +57,11 @@ void SDIOSlot0Device::DoState(PointerWrap& p)
   Device::DoState(p);
   if (p.IsReadMode())
   {
-    OpenInternal();
+    // IOS restores every device, including closed slots. The image is external to the state.
+    if (m_is_active)
+      m_card.Open(File::GetUserPath(F_WIISDCARDIMAGE_IDX), "r+b");
+    else if (m_card.IsOpen())
+      m_card.Close();
   }
   p.Do(m_status);
   p.Do(m_block_length);
@@ -84,29 +89,14 @@ void SDIOSlot0Device::EventNotify()
   }
 }
 
-void SDIOSlot0Device::OpenInternal()
-{
-  const std::string filename = File::GetUserPath(F_WIISDCARDIMAGE_IDX);
-  m_card.Open(filename, "r+b");
-  if (!m_card)
-  {
-    WARN_LOG_FMT(IOS_SD, "Failed to open SD Card image, trying to create a new 128 MB image...");
-    if (Common::SDCardCreate(128, filename))
-    {
-      INFO_LOG_FMT(IOS_SD, "Successfully created {}", filename);
-      m_card.Open(filename, "r+b");
-    }
-    if (!m_card)
-    {
-      ERROR_LOG_FMT(IOS_SD, "Could not open SD Card image or create a new one, are you running "
-                            "from a read-only directory?");
-    }
-  }
-}
-
 std::optional<IPCReply> SDIOSlot0Device::Open(const OpenRequest& request)
 {
-  OpenInternal();
+  const std::string filename = File::GetUserPath(F_WIISDCARDIMAGE_IDX);
+  if (!m_card.Open(filename, "r+b") && errno == ENOENT && Common::SDCardCreate(128, filename))
+    m_card.Open(filename, "r+b");
+  if (!m_card)
+    ERROR_LOG_FMT(IOS_SD, "Could not open SD card image '{}'", filename);
+
   m_registers.fill(0);
 
   m_is_active = true;
