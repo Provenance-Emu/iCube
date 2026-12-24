@@ -3,11 +3,13 @@
 
 #include "Core/IOS/SDIO/SDIOSlot0.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <memory>
 #include <vector>
 
 #include "Common/ChunkFile.h"
+#include "Common/CommonFuncs.h"
 #include "Common/CommonTypes.h"
 #include "Common/FileUtil.h"
 #include "Common/IOFile.h"
@@ -56,7 +58,19 @@ void SDIOSlot0Device::DoState(PointerWrap& p)
   Device::DoState(p);
   if (p.IsReadMode())
   {
-    OpenInternal();
+    // IOS restores every device, including closed slots. The image is external to the state.
+    if (m_is_active)
+    {
+      const auto& filename = File::GetUserPath(F_WIISDCARDIMAGE_IDX);
+      if (!m_card.Open(filename, "r+b"))
+      {
+        const int error = errno;
+        ERROR_LOG_FMT(IOS_SD, "Could not restore SD card image '{}': {}", filename,
+                      Common::StrerrorString(error));
+      }
+    }
+    else if (m_card.IsOpen())
+      m_card.Close();
   }
   p.Do(m_status);
   p.Do(m_block_length);
@@ -64,6 +78,58 @@ void SDIOSlot0Device::DoState(PointerWrap& p)
   p.Do(m_registers);
   p.Do(m_protocol);
   p.Do(m_sdhc_supported);
+
+  // Pending requests are host-side and not serialized. Only reply if the restored
+  // guest still has the same registration at this address.
+  if (p.IsReadMode() && m_event)
+  {
+    const auto& pending = m_event->request;
+    auto& memory = GetSystem().GetMemory();
+    const auto matches_registration = [&] {
+      // IOCTLV ends at the vector pointer. Only IOCTL has an output size at +0x1c.
+      const u32 header_size = pending.command == IPC_CMD_IOCTLV ? 0x1c : 0x20;
+      if (!m_is_active || !memory.GetPointerForRange(pending.address, header_size))
+        return false;
+      const Request restored(GetSystem(), pending.address);
+      if (restored.command != pending.command || restored.fd != pending.fd)
+        return false;
+
+      u32 input, size;
+      if (restored.command == IPC_CMD_IOCTL)
+      {
+        const IOCtlRequest ctl(GetSystem(), pending.address);
+        if (ctl.request != IOCTL_SENDCMD)
+          return false;
+        input = ctl.buffer_in;
+        size = ctl.buffer_in_size;
+      }
+      else if (restored.command == IPC_CMD_IOCTLV)
+      {
+        // Check the two inputs and one output before reading the command vector.
+        if (memory.Read_U32(pending.address + 0x0c) != IOCTLV_SENDCMD ||
+            memory.Read_U32(pending.address + 0x10) != 2 ||
+            memory.Read_U32(pending.address + 0x14) != 1)
+          return false;
+        const u32 vectors = memory.Read_U32(pending.address + 0x18);
+        if (!memory.GetPointerForRange(vectors, 24))
+          return false;
+        input = memory.Read_U32(vectors);
+        size = memory.Read_U32(vectors + 4);
+      }
+      else
+      {
+        return false;
+      }
+
+      return size >= 16 && memory.GetPointerForRange(input, 16) &&
+             memory.Read_U32(input) == EVENT_REGISTER &&
+             memory.Read_U32(input + 12) == m_event->type;
+    };
+    if (!matches_registration())
+      m_event.reset();
+    else
+      EventNotify();
+  }
 }
 
 void SDIOSlot0Device::EventNotify()
@@ -71,10 +137,10 @@ void SDIOSlot0Device::EventNotify()
   if (!m_event)
     return;
 
-  if ((m_sd_card_inserted && m_event->type == EVENT_INSERT) ||
-      (!m_sd_card_inserted && m_event->type == EVENT_REMOVE))
+  const bool inserted = m_sd_card_inserted && m_card.IsOpen();
+  if ((inserted && m_event->type == EVENT_INSERT) || (!inserted && m_event->type == EVENT_REMOVE))
   {
-    if (m_sd_card_inserted)
+    if (inserted)
       INFO_LOG_FMT(IOS_SD, "Notifying PPC of SD card insertion");
     else
       INFO_LOG_FMT(IOS_SD, "Notifying PPC of SD card removal");
@@ -84,38 +150,35 @@ void SDIOSlot0Device::EventNotify()
   }
 }
 
-void SDIOSlot0Device::OpenInternal()
-{
-  const std::string filename = File::GetUserPath(F_WIISDCARDIMAGE_IDX);
-  m_card.Open(filename, "r+b");
-  if (!m_card)
-  {
-    WARN_LOG_FMT(IOS_SD, "Failed to open SD Card image, trying to create a new 128 MB image...");
-    if (Common::SDCardCreate(128, filename))
-    {
-      INFO_LOG_FMT(IOS_SD, "Successfully created {}", filename);
-      m_card.Open(filename, "r+b");
-    }
-    if (!m_card)
-    {
-      ERROR_LOG_FMT(IOS_SD, "Could not open SD Card image or create a new one, are you running "
-                            "from a read-only directory?");
-    }
-  }
-}
-
 std::optional<IPCReply> SDIOSlot0Device::Open(const OpenRequest& request)
 {
-  OpenInternal();
+  const std::string filename = File::GetUserPath(F_WIISDCARDIMAGE_IDX);
+  if (!m_card.Open(filename, "r+b") && errno == ENOENT)
+  {
+    // Another instance may have published its image since the failed open. Reopen the winner.
+    Common::SDCardCreate(128, filename);
+    m_card.Open(filename, "r+b");
+  }
+  if (!m_card)
+  {
+    const int error = errno;
+    ERROR_LOG_FMT(IOS_SD, "Could not open SD card image '{}': {}", filename,
+                  Common::StrerrorString(error));
+  }
+
   m_registers.fill(0);
 
   m_is_active = true;
+  if (m_card.IsOpen())
+    EventNotify();
 
   return IPCReply(IPC_SUCCESS);
 }
 
 std::optional<IPCReply> SDIOSlot0Device::Close(u32 fd)
 {
+  if (m_event && m_event->request.fd == fd)
+    m_event.reset();
   m_card.Close();
   m_block_length = 0;
   m_bus_width = 0;
@@ -200,6 +263,9 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
   req.pad0 = memory.Read_U32(buffer_in + 32);
 
   // Note: req.addr is the virtual address of _rwBuffer
+
+  if (!m_card.IsOpen() && req.command != EVENT_REGISTER && req.command != EVENT_UNREGISTER)
+    return IPC_EIO;
 
   s32 ret = RET_OK;
 
@@ -437,7 +503,7 @@ IPCReply SDIOSlot0Device::ResetCard(const IOCtlRequest& request)
   auto& memory = system.GetMemory();
 
   // Returns 16bit RCA and 16bit 0s (meaning success)
-  memory.Write_U32(m_status, request.buffer_out);
+  memory.Write_U32(m_card.IsOpen() ? m_status : CARD_NOT_EXIST, request.buffer_out);
 
   return IPCReply(IPC_SUCCESS);
 }
@@ -486,6 +552,12 @@ std::optional<IPCReply> SDIOSlot0Device::SendCommand(const IOCtlRequest& request
 
 IPCReply SDIOSlot0Device::GetStatus(const IOCtlRequest& request)
 {
+  if (!m_card.IsOpen())
+  {
+    GetSystem().GetMemory().Write_U32(CARD_NOT_EXIST, request.buffer_out);
+    return IPCReply(IPC_SUCCESS);
+  }
+
   // Since IOS does the SD initialization itself, we just say we're always initialized.
   if (m_card.GetSize() <= SDSC_MAX_SIZE)
   {
@@ -536,8 +608,11 @@ IPCReply SDIOSlot0Device::GetOCRegister(const IOCtlRequest& request)
   return IPCReply(IPC_SUCCESS);
 }
 
-IPCReply SDIOSlot0Device::SendCommand(const IOCtlVRequest& request)
+std::optional<IPCReply> SDIOSlot0Device::SendCommand(const IOCtlVRequest& request)
 {
+  if (request.in_vectors.size() != 2 || request.io_vectors.size() != 1)
+    return IPCReply(IPC_EINVAL);
+
   auto& system = GetSystem();
   auto& memory = system.GetMemory();
 
@@ -549,11 +624,19 @@ IPCReply SDIOSlot0Device::SendCommand(const IOCtlVRequest& request)
                      request.in_vectors[1].address, request.in_vectors[1].size,
                      request.io_vectors[0].address, request.io_vectors[0].size);
 
+  if (return_value == RET_EVENT_REGISTER)
+  {
+    EventNotify();
+    return std::nullopt;
+  }
   return IPCReply(return_value);
 }
 
 u32 SDIOSlot0Device::GetOCRegister() const
 {
+  if (!m_card.IsOpen())
+    return 0;
+
   u32 ocr = 0x00ff8000;
   if (m_status & CARD_INITIALIZED)
     ocr |= 0x80000000;

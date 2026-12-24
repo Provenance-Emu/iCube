@@ -33,9 +33,10 @@
 
 #include "Common/SDCardUtil.h"
 
-#include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <string>
@@ -45,8 +46,23 @@
 #include "Common/IOFile.h"
 #include "Common/Logging/Log.h"
 
-#ifndef _WIN32
-#include <unistd.h>  // for unlink()
+#ifdef ANDROID
+#include "jni/AndroidCommon/AndroidCommon.h"
+#endif
+
+#ifdef _WIN32
+#include <io.h>
+
+#include "Common/StringUtil.h"
+#else
+#include <unistd.h>
+#ifdef __APPLE__
+#include <sys/stdio.h>
+#elif defined(__linux__)
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
 #endif
 
 namespace Common
@@ -60,10 +76,6 @@ enum : u32
   NUM_FATS = 2
 };
 
-static u8 s_boot_sector[BYTES_PER_SECTOR];   /* Boot sector */
-static u8 s_fsinfo_sector[BYTES_PER_SECTOR]; /* FS Info sector */
-static u8 s_fat_head[BYTES_PER_SECTOR];      /* First FAT sector */
-
 template <typename T>
 static void WriteData(u8* out, T data)
 {
@@ -74,7 +86,12 @@ static void WriteData(u8* out, T data)
 static unsigned int get_serial_id()
 {
   const time_t now = std::time(nullptr);
+#ifdef _WIN32
   const struct tm tm = std::gmtime(&now)[0];
+#else
+  struct tm tm{};
+  gmtime_r(&now, &tm);
+#endif
 
   const u16 lo = static_cast<u16>(tm.tm_mday + ((tm.tm_mon + 1) << 8) + (tm.tm_sec << 8));
   const u16 hi = static_cast<u16>(tm.tm_min + (tm.tm_hour << 8) + (tm.tm_year + 1900));
@@ -172,26 +189,10 @@ static void fat_init(u8* fat)
   WriteData<u32>(fat + 8, 0x0fffffff);  // End of cluster chain for root dir
 }
 
-static bool write_sector(File::IOFile& file, const u8* sector)
+static bool write_sector(File::IOFile& file, u32 sector, const u8* data)
 {
-  return file.WriteBytes(sector, BYTES_PER_SECTOR);
-}
-
-static bool write_empty(File::IOFile& file, std::size_t count)
-{
-  static constexpr u8 empty[64 * 1024] = {};
-
-  count *= BYTES_PER_SECTOR;
-  while (count > 0)
-  {
-    const std::size_t len = std::min(sizeof(empty), count);
-
-    if (!file.WriteBytes(empty, len))
-      return false;
-
-    count -= len;
-  }
-  return true;
+  return file.Seek(static_cast<s64>(sector) * BYTES_PER_SECTOR, File::SeekOrigin::Begin) &&
+         file.WriteBytes(data, BYTES_PER_SECTOR);
 }
 
 bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
@@ -206,80 +207,112 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
     return false;
   }
 
-  // Pretty unlikely to overflow.
-  const u32 sectors_per_disk = static_cast<u32>(disk_size / BYTES_PER_SECTOR);
   const u32 sectors_per_fat = get_sectors_per_fat(disk_size, get_sectors_per_cluster(disk_size));
 
-  boot_sector_init(s_boot_sector, s_fsinfo_sector, disk_size, nullptr);
-  fat_init(s_fat_head);
+  u8 boot_sector[BYTES_PER_SECTOR]{};
+  u8 fsinfo_sector[BYTES_PER_SECTOR]{};
+  u8 fat_head[BYTES_PER_SECTOR]{};
+  boot_sector_init(boot_sector, fsinfo_sector, disk_size, nullptr);
+  fat_init(fat_head);
 
-  File::IOFile file(filename, "wb");
-  if (!file)
+#ifdef ANDROID
+  // Existing documents open through IOFile. A content URI has no exclusive-create
+  // mode or sibling staging path, and opening it for write could truncate a save.
+  if (IsPathAndroidContent(filename))
   {
-    ERROR_LOG_FMT(COMMON, "Could not create file '{}', aborting...", filename);
+    ERROR_LOG_FMT(COMMON, "Cannot create an SD image at a document URI without exclusive creation");
     return false;
   }
+#endif
 
-  /* Here's the layout:
-   *
-   *  boot_sector
-   *  fsinfo_sector
-   *  empty
-   *  backup boot sector
-   *  backup fsinfo sector
-   *  RESERVED_SECTORS - 4 empty sectors (if backup sectors), or RESERVED_SECTORS - 2 (if no backup)
-   *  first fat
-   *  second fat
-   *  zero sectors
-   */
-
-  if (!write_sector(file, s_boot_sector))
-    goto FailWrite;
-
-  if (!write_sector(file, s_fsinfo_sector))
-    goto FailWrite;
-
-  if constexpr (BACKUP_BOOT_SECTOR > 0)
+  // Stage beside the destination so publication never exposes an incomplete image.
+#ifdef _WIN32
+  const auto destination = UTF8ToWString(filename);
+  auto staging = destination + L".XXXXXX";
+  if (const int error = _wmktemp_s(staging.data(), staging.size() + 1); error != 0)
   {
-    if (!write_empty(file, BACKUP_BOOT_SECTOR - 2))
-      goto FailWrite;
+    ERROR_LOG_FMT(COMMON, "Cannot choose staging name for '{}': {}", filename,
+                  StrerrorString(error));
+    return false;
+  }
+  std::FILE* stream = nullptr;
+  if (const int error = _wfopen_s(&stream, staging.c_str(), L"wbx"); error != 0)
+  {
+    ERROR_LOG_FMT(COMMON, "Cannot stage SD image '{}': {}", filename, StrerrorString(error));
+    return false;
+  }
+  File::IOFile file(stream);
+  const auto discard = [&] { return _wremove(staging.c_str()); };
+#else
+  std::string staging = filename + ".XXXXXX";
+  // Keep new save data private. Never change the process-wide umask on an emulation thread.
+  const int fd = mkstemp(staging.data());
+  if (fd < 0)
+  {
+    const int error = errno;
+    ERROR_LOG_FMT(COMMON, "Cannot stage SD image '{}': {}", filename, StrerrorString(error));
+    return false;
+  }
+  const auto discard = [&] { return unlink(staging.c_str()); };
+  std::FILE* stream = fdopen(fd, "wb");
+  if (!stream)
+  {
+    const int error = errno;
+    close(fd);
+    discard();
+    ERROR_LOG_FMT(COMMON, "Cannot open staging stream for '{}': {}", filename,
+                  StrerrorString(error));
+    return false;
+  }
+  File::IOFile file(stream);
+#endif
 
-    if (!write_sector(file, s_boot_sector))
-      goto FailWrite;
-
-    if (!write_sector(file, s_fsinfo_sector))
-      goto FailWrite;
-
-    if (!write_empty(file, RESERVED_SECTORS - 2 - BACKUP_BOOT_SECTOR))
-      goto FailWrite;
+  // Extend the new file once. Unwritten sectors read as zero without streaming the entire
+  // image through fwrite. Only the boot records and the start of each FAT need data.
+  bool published = false;
+  if (file.Resize(disk_size) && write_sector(file, 0, boot_sector) &&
+      write_sector(file, 1, fsinfo_sector) && write_sector(file, BACKUP_BOOT_SECTOR, boot_sector) &&
+      write_sector(file, BACKUP_BOOT_SECTOR + 1, fsinfo_sector) &&
+      write_sector(file, RESERVED_SECTORS, fat_head) &&
+      write_sector(file, RESERVED_SECTORS + sectors_per_fat, fat_head) && file.Close())
+  {
+    // Never replace a competing creator's card. POSIX link creates the destination
+    // atomically, leaving the staging name to remove even on success.
+#ifdef _WIN32
+    if (_wrename(staging.c_str(), destination.c_str()) == 0)
+      return true;
+#else
+#ifdef __APPLE__
+    if (renamex_np(staging.c_str(), filename.c_str(), RENAME_EXCL) == 0)
+      return true;
+#elif defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+    // FAT and Android external storage may support exclusive rename but not hard links.
+    if (syscall(SYS_renameat2, AT_FDCWD, staging.c_str(), AT_FDCWD, filename.c_str(),
+                RENAME_NOREPLACE) == 0)
+      return true;
+#endif
+    published = link(staging.c_str(), filename.c_str()) == 0;
+#endif
+    // A direct copy would make partially written data visible to other openers.
+    const int error = errno;
+    bool already_exists = error == EEXIST;
+#ifdef _WIN32
+    // The Windows CRT also reports EACCES when a competing creator won.
+    already_exists |= error == EACCES && _waccess(destination.c_str(), 0) == 0;
+#endif
+    if (!published && !already_exists)
+      ERROR_LOG_FMT(COMMON, "Cannot publish SD image '{}': {}", filename, StrerrorString(error));
   }
   else
   {
-    if (!write_empty(file, RESERVED_SECTORS - 2))
-      goto FailWrite;
+    const int error = errno;
+    if (file.IsOpen())
+      file.Close();
+    ERROR_LOG_FMT(COMMON, "Cannot format SD image '{}': {}", filename, StrerrorString(error));
   }
-
-  if (!write_sector(file, s_fat_head))
-    goto FailWrite;
-
-  if (!write_empty(file, sectors_per_fat - 1))
-    goto FailWrite;
-
-  if (!write_sector(file, s_fat_head))
-    goto FailWrite;
-
-  if (!write_empty(file, sectors_per_fat - 1))
-    goto FailWrite;
-
-  if (!write_empty(file, sectors_per_disk - RESERVED_SECTORS - 2 * sectors_per_fat))
-    goto FailWrite;
-
-  return true;
-
-FailWrite:
-  ERROR_LOG_FMT(COMMON, "Could not write to '{}', aborting...", filename);
-  if (unlink(filename.c_str()) < 0)
-    ERROR_LOG_FMT(COMMON, "unlink({}) failed: {}", filename, LastStrerrorString());
-  return false;
+  if (discard() != 0)
+    ERROR_LOG_FMT(COMMON, "Could not remove staging file for '{}': {}", filename,
+                  LastStrerrorString());
+  return published;
 }
 }  // namespace Common
