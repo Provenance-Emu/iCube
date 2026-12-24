@@ -40,7 +40,12 @@ enum LaunchSurvivalReporter {
 
     DispatchQueue.main.asyncAfter(deadline: .now() + LaunchSurvivalTracker.survivalInterval) {
       tracking = false
-      tracker.markSurvived()
+      guard tracker.markSurvived(), SentrySDK.isEnabled, TelemetryConsent.isEnabled() else { return }
+      // ICUBE-3 can end with only an "active" breadcrumb. Record that the main
+      // queue ran again after the launch window, even if the user did nothing.
+      let crumb = Breadcrumb(level: .info, category: "launch")
+      crumb.message = "survival window elapsed"
+      SentrySDK.addBreadcrumb(crumb)
     }
     // Leaving the app, or the app being asked to quit, is not a failed launch either.
     for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
