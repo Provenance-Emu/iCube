@@ -22,6 +22,18 @@ final class LaunchSurvivalTrackerTests: XCTestCase {
     now = Date(timeIntervalSince1970: 1_795_000_000)
   }
 
+  func testBackgroundCompletionPreventsALateForegroundMilestone() {
+    let tracker = tracker()
+    XCTAssertFalse(tracker.markSurvived())
+    _ = tracker.beginLaunch(build: "1622")
+    XCTAssertTrue(tracker.markSurvived()) // didEnterBackground
+    now += LaunchSurvivalTracker.survivalInterval
+    XCTAssertFalse(tracker.markSurvived()) // delayed callback after resuming
+    XCTAssertNil(tracker.beginLaunch(build: "1622"))
+    now += LaunchSurvivalTracker.survivalInterval
+    XCTAssertTrue(tracker.markSurvived())
+  }
+
   func testTheFirstLaunchEverReportsNothing() {
     XCTAssertNil(tracker().beginLaunch(build: "100"))
   }
