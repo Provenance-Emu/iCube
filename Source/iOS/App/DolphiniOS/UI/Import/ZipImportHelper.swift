@@ -85,31 +85,7 @@ final class ZipImportHelper: NSObject {
     case notARegularFile
   }
 
-  private enum ArchiveKind {
-    case zip
-    case sevenZip
-    case rar
-    case gzip
-    case bzip2
-    case tar
-    case tarGz
-    case tarBz2
-    case xz
-  }
-
-  private static func mapArchiveKind(_ kind: ImportableFileTypes.ArchiveKind) -> ArchiveKind {
-    switch kind {
-    case .zip: return .zip
-    case .sevenZip: return .sevenZip
-    case .rar: return .rar
-    case .gzip: return .gzip
-    case .bzip2: return .bzip2
-    case .tar: return .tar
-    case .tarGz: return .tarGz
-    case .tarBz2: return .tarBz2
-    case .xz: return .xz
-    }
-  }
+  private typealias ArchiveKind = ImportableFileTypes.ArchiveKind
 
   /// File extensions treated as importable archives across all import paths.
   @objc(supportedArchivePathExtensions)
@@ -513,7 +489,7 @@ final class ZipImportHelper: NSObject {
     let copyKind = try copyURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
     guard copyKind.isRegularFile == true, copyKind.isSymbolicLink != true else { throw ArchiveImportError.notARegularFile }
     try fm.createDirectory(at: destination, withIntermediateDirectories: true)
-    try extractArchive(kind: mapArchiveKind(sourceKind), sourceURL: copyURL, to: destination)
+    try extractArchive(kind: sourceKind, sourceURL: copyURL, to: destination)
   }
 
   /// Throws `unsafeEntry` for the first archive item path that could be written outside the extraction folder.
