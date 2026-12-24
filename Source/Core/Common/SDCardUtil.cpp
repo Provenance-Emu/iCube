@@ -35,6 +35,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <string>
@@ -59,10 +60,6 @@ enum : u32
   NUM_FATS = 2
 };
 
-static u8 s_boot_sector[BYTES_PER_SECTOR];   /* Boot sector */
-static u8 s_fsinfo_sector[BYTES_PER_SECTOR]; /* FS Info sector */
-static u8 s_fat_head[BYTES_PER_SECTOR];      /* First FAT sector */
-
 template <typename T>
 static void WriteData(u8* out, T data)
 {
@@ -73,7 +70,12 @@ static void WriteData(u8* out, T data)
 static unsigned int get_serial_id()
 {
   const time_t now = std::time(nullptr);
+#ifdef _WIN32
   const struct tm tm = std::gmtime(&now)[0];
+#else
+  struct tm tm{};
+  gmtime_r(&now, &tm);
+#endif
 
   const u16 lo = static_cast<u16>(tm.tm_mday + ((tm.tm_mon + 1) << 8) + (tm.tm_sec << 8));
   const u16 hi = static_cast<u16>(tm.tm_min + (tm.tm_hour << 8) + (tm.tm_year + 1900));
@@ -191,31 +193,59 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
 
   const u32 sectors_per_fat = get_sectors_per_fat(disk_size, get_sectors_per_cluster(disk_size));
 
-  boot_sector_init(s_boot_sector, s_fsinfo_sector, disk_size, nullptr);
-  fat_init(s_fat_head);
+  u8 boot_sector[BYTES_PER_SECTOR]{};
+  u8 fsinfo_sector[BYTES_PER_SECTOR]{};
+  u8 fat_head[BYTES_PER_SECTOR]{};
+  boot_sector_init(boot_sector, fsinfo_sector, disk_size, nullptr);
+  fat_init(fat_head);
 
+#ifdef __APPLE__
+  // Publish only a closed, fully formatted image. A second launch can never open a partial card.
+  std::string staging = filename + ".XXXXXX";
+  const int fd = mkstemp(staging.data());
+  if (fd < 0)
+    return false;
+  File::IOFile file(fdopen(fd, "wb"));
+  if (!file)
+  {
+    close(fd);
+    unlink(staging.c_str());
+    return false;
+  }
+#else
+  const std::string& staging = filename;
   File::IOFile file(filename, "wbx");
   if (!file)
   {
     ERROR_LOG_FMT(COMMON, "Could not create file '{}', aborting...", filename);
     return false;
   }
+#endif
 
   // Extend the new file once. Unwritten sectors read as zero without streaming the entire
   // image through fwrite. Only the boot records and the start of each FAT need data.
-  if (file.Resize(disk_size) && write_sector(file, 0, s_boot_sector) &&
-      write_sector(file, 1, s_fsinfo_sector) &&
-      write_sector(file, BACKUP_BOOT_SECTOR, s_boot_sector) &&
-      write_sector(file, BACKUP_BOOT_SECTOR + 1, s_fsinfo_sector) &&
-      write_sector(file, RESERVED_SECTORS, s_fat_head) &&
-      write_sector(file, RESERVED_SECTORS + sectors_per_fat, s_fat_head) && file.Close())
+  if (file.Resize(disk_size) && write_sector(file, 0, boot_sector) &&
+      write_sector(file, 1, fsinfo_sector) &&
+      write_sector(file, BACKUP_BOOT_SECTOR, boot_sector) &&
+      write_sector(file, BACKUP_BOOT_SECTOR + 1, fsinfo_sector) &&
+      write_sector(file, RESERVED_SECTORS, fat_head) &&
+      write_sector(file, RESERVED_SECTORS + sectors_per_fat, fat_head) && file.Close())
+  {
+#ifdef __APPLE__
+    if (renamex_np(staging.c_str(), filename.c_str(), RENAME_EXCL) != 0)
+    {
+      unlink(staging.c_str());
+      return false;
+    }
+#endif
     return true;
+  }
 
   if (file.IsOpen())
     file.Close();
   ERROR_LOG_FMT(COMMON, "Could not write to '{}', aborting...", filename);
-  if (unlink(filename.c_str()) < 0)
-    ERROR_LOG_FMT(COMMON, "unlink({}) failed: {}", filename, LastStrerrorString());
+  if (unlink(staging.c_str()) < 0)
+    ERROR_LOG_FMT(COMMON, "unlink({}) failed: {}", staging, LastStrerrorString());
   return false;
 }
 }  // namespace Common

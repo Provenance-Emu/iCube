@@ -26,6 +26,7 @@ class SDImageTests(unittest.TestCase):
                             core / "Common/IOFile.cpp", core / "Common/SDCardUtil.cpp",
                             "-o", root / "test"], check=True)
             subprocess.run([root / "test"], cwd=root, check=True)
+            self.assertEqual(list(root.glob("sd.raw.*")), [])
             image = root / "sd.raw"
             self.assertEqual(image.stat().st_size, 128 * 1024 * 1024)
             # Filesystems may allocate more than the six metadata sectors (e.g. APFS
@@ -74,8 +75,25 @@ struct Device {
   bool m_is_active = false;
   void DoState(PointerWrap& p) { m_is_active = p.active; }
 };
+// Make a competing opener win exactly between the missing-file check and creation.
+struct Card : File::IOFile {
+  bool race = false;
+  bool Open(const std::string& path, const char* mode) {
+    if (!race)
+      return File::IOFile::Open(path, mode);
+    race = false;
+    assert(!File::IOFile::Open(path, mode) && errno == ENOENT);
+    assert(Common::SDCardCreate(128, path));
+    File::IOFile winner(path, "r+b");
+    assert(winner.Seek(10000000, File::SeekOrigin::Begin));
+    assert(winner.WriteBytes("wins", 4));
+    assert(winner.Close());
+    errno = ENOENT;
+    return false;
+  }
+};
 struct SDIOSlot0Device : Device {
-  File::IOFile m_card;
+  Card m_card;
   int m_status{}, m_block_length{}, m_bus_width{}, m_protocol{}, m_sdhc_supported{};
   std::array<int, 1> m_registers{};
   void DoState(PointerWrap&);
@@ -107,7 +125,12 @@ int main() {
   std::filesystem::remove("sd.raw");
   slot.DoState(active);
   assert(!slot.m_card.IsOpen() && !std::filesystem::exists("sd.raw"));
+  slot.m_card.race = true;
   slot.Open({});
   assert(slot.m_card.IsOpen());
+  assert(slot.m_card.Seek(10000000, File::SeekOrigin::Begin));
+  char marker[4];
+  assert(slot.m_card.ReadBytes(marker, 4));
+  assert(std::string(marker, 4) == "wins");
 }
 """

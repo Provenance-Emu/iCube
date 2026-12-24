@@ -92,8 +92,12 @@ void SDIOSlot0Device::EventNotify()
 std::optional<IPCReply> SDIOSlot0Device::Open(const OpenRequest& request)
 {
   const std::string filename = File::GetUserPath(F_WIISDCARDIMAGE_IDX);
-  if (!m_card.Open(filename, "r+b") && errno == ENOENT && Common::SDCardCreate(128, filename))
+  if (!m_card.Open(filename, "r+b") && errno == ENOENT)
+  {
+    // Another instance may have published its image since the failed open. Reopen the winner.
+    Common::SDCardCreate(128, filename);
     m_card.Open(filename, "r+b");
+  }
   if (!m_card)
     ERROR_LOG_FMT(IOS_SD, "Could not open SD card image '{}'", filename);
 
