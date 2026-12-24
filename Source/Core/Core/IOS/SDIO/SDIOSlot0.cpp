@@ -86,7 +86,9 @@ void SDIOSlot0Device::DoState(PointerWrap& p)
     const auto& pending = m_event->request;
     auto& memory = GetSystem().GetMemory();
     const auto matches_registration = [&] {
-      if (!m_is_active || !memory.GetPointerForRange(pending.address, 32))
+      // IOCTLV ends at the vector pointer. Only IOCTL has an output size at +0x1c.
+      const u32 header_size = pending.command == IPC_CMD_IOCTLV ? 0x1c : 0x20;
+      if (!m_is_active || !memory.GetPointerForRange(pending.address, header_size))
         return false;
       const Request restored(GetSystem(), pending.address);
       if (restored.command != pending.command || restored.fd != pending.fd)

@@ -110,9 +110,9 @@ bool Get(bool flag) { return flag; }
 #define INFO_LOG_FMT(...)
 struct System {
   u32 result = 0, registration = EVENT_REGISTER;
-  u32 command = IPC_CMD_IOCTL, inputs = 2;
+  u32 command = IPC_CMD_IOCTL, inputs = 2, headerBytes = 32;
   bool GetPointerForRange(u32 addr, u32 n) {
-    return (addr == 42 && n == 32) || (addr == 200 && n == 24) || (addr == 100 && n == 16);
+    return (addr == 42 && n <= headerBytes) || (addr == 200 && n == 24) || (addr == 100 && n == 16);
   }
   u32 Read_U32(u32 addr) {
     switch (addr) {
@@ -254,8 +254,19 @@ int main() {
   vectorRequest.command = IPC_CMD_IOCTLV;
   vectorSlot.m_event = SDIOSlot0Device::Event{slot.EVENT_REMOVE, vectorRequest};
   std::filesystem::rename("sd.raw", "held.raw");
+  vectorSlot.system.headerBytes = 28;
   vectorSlot.DoState(active);
   assert(!vectorSlot.m_event && vectorSlot.replies == 1);
+  vectorSlot.m_event = SDIOSlot0Device::Event{slot.EVENT_REMOVE, vectorRequest};
+  vectorSlot.system.headerBytes = 27;
+  vectorSlot.DoState(active);
+  assert(!vectorSlot.m_event && vectorSlot.replies == 1);
+  vectorSlot.system.headerBytes = 28;
+  vectorSlot.system.command = IPC_CMD_IOCTL;
+  vectorSlot.m_event = SDIOSlot0Device::Event{slot.EVENT_REMOVE, IOCtlRequest{}};
+  vectorSlot.DoState(active);
+  assert(!vectorSlot.m_event && vectorSlot.replies == 1);
+  vectorSlot.system.command = IPC_CMD_IOCTLV;
   vectorSlot.m_event = SDIOSlot0Device::Event{slot.EVENT_REMOVE, vectorRequest};
   vectorSlot.system.inputs = 0;
   vectorSlot.DoState(active);
