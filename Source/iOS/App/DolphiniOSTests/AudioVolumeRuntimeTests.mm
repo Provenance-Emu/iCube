@@ -361,32 +361,76 @@ struct AudioFixture
   XCTAssertTrue(accepted);
 }
 
-- (void)testObeySwitchChangesPlaybackToSoloAmbient
+- (void)withSavedMuteSwitch:(void (^)(void))body
 {
-  const auto layer = Config::GetLayer(Config::LayerType::CurrentRun);
   const auto& key = Config::MAIN_MUTE_SWITCH_MODE;
-  const auto previous = layer->Get<int>(key.GetLocation());
-  AVAudioSession* session = AVAudioSession.sharedInstance;
+  const auto base = Config::GetLayer(Config::LayerType::Base)->Get<int>(key.GetLocation());
+  const auto current = Config::GetLayer(Config::LayerType::CurrentRun)->Get<int>(key.GetLocation());
   @try
   {
-    Config::SetCurrent(key, 1);
+    body();
+  }
+  @finally
+  {
+    if (base)
+      Config::SetBase(key, *base);
+    else
+      Config::DeleteKey(Config::LayerType::Base, key);
+    if (current)
+      Config::SetCurrent(key, *current);
+    else
+      Config::DeleteKey(Config::LayerType::CurrentRun, key);
+    [self applyAndWait];
+    [DOLConfigBridge flushSettingsToDisk];
+  }
+}
+
+- (void)testObeySwitchChangesPlaybackToSoloAmbient
+{
+  [self withSavedMuteSwitch:^{
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    Config::SetCurrent(Config::MAIN_MUTE_SWITCH_MODE, 1);
     [self applyAndWait];
     XCTAssertEqualObjects(session.category, AVAudioSessionCategoryPlayback);
     XCTAssertEqualObjects(session.mode, AVAudioSessionModeMoviePlayback);
 
-    Config::SetCurrent(key, 0);
+    Config::SetCurrent(Config::MAIN_MUTE_SWITCH_MODE, 0);
     [self applyAndWait];
     XCTAssertEqualObjects(session.category, AVAudioSessionCategorySoloAmbient);
     XCTAssertEqualObjects(session.mode, AVAudioSessionModeDefault);
-  }
-  @finally
-  {
-    if (previous)
-      Config::SetCurrent(key, *previous);
-    else
-      Config::DeleteKey(Config::LayerType::CurrentRun, key);
-    [self applyAndWait];
-  }
+  }];
+}
+
+- (void)checkMuteSwitchWritesToLayer:(Config::LayerType)layer
+{
+  [self withSavedMuteSwitch:^{
+    const auto& key = Config::MAIN_MUTE_SWITCH_MODE;
+    [DOLConfigBridge setAudioMuteSwitchObey:NO];
+    XCTAssertEqual(Config::Get(layer, key), 1);
+    XCTAssertFalse([DOLConfigBridge audioMuteSwitchObey]);
+
+    [DOLConfigBridge setAudioMuteSwitchObey:YES];
+    XCTAssertEqual(Config::Get(layer, key), 0);
+    XCTAssertTrue([DOLConfigBridge audioMuteSwitchObey]);
+  }];
+}
+
+- (void)testMuteSwitchUsesStoredAudioSessionModes
+{
+  [self withSavedMuteSwitch:^{
+    const auto& key = Config::MAIN_MUTE_SWITCH_MODE;
+    Config::DeleteKey(Config::LayerType::CurrentRun, key);
+    [self checkMuteSwitchWritesToLayer:Config::LayerType::Base];
+    XCTAssertEqual(Config::GetActiveLayerForConfig(key), Config::LayerType::Base);
+
+    // A pre-existing override must survive the same edit and cleanup, including its layer.
+    Config::SetBase(key, 0);
+    Config::SetCurrent(key, 1);
+    [self checkMuteSwitchWritesToLayer:Config::LayerType::CurrentRun];
+    XCTAssertEqual(Config::GetBase(key), 0);
+    XCTAssertEqual(Config::GetActiveLayerForConfig(key), Config::LayerType::CurrentRun);
+    XCTAssertEqual(Config::Get(key), 1);
+  }];
 }
 @end
 #endif
