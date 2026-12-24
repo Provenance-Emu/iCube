@@ -6446,6 +6446,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Click or press Z for A. Press X for B. Use WASD for the stick, arrows for the D-pad, C and V for X and Y, 1 for Z, Q and E for the triggers, and Return for Start." = "Click or press Z for A. Press X for B. Use WASD for the stick, arrows for the D-pad, C and V for X and Y, 1 for Z, Q and E for the triggers, and Return for Start.";
 
 /* LiveContainer and StikDebug */
+"Files are copied. If Open does nothing, press and hold iCube in LiveContainer, enable Fix File Picker in Settings, then reopen iCube." = "Files are copied. If Open does nothing, press and hold iCube in LiveContainer, enable Fix File Picker in Settings, then reopen iCube.";
+"LiveContainer App Settings Guide" = "LiveContainer App Settings Guide";
 "Ask standalone StikDebug to attach to this session. Return to iCube and check JIT status before opening a game." = "Ask standalone StikDebug to attach to this session. Return to iCube and check JIT status before opening a game.";
 "Could not open StikDebug." = "Could not open StikDebug.";
 "Debugger attached. Open a game to authorize JIT." = "Debugger attached. Open a game to authorize JIT.";
