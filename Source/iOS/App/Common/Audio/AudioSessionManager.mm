@@ -116,49 +116,42 @@ static const double kPreferredSampleRate = 48000.0;
   });
 }
 
-- (void)applySessionCategory
+- (BOOL)configureCategoryForSession:(AVAudioSession*)session
 {
-  AVAudioSession* session = [AVAudioSession sharedInstance];
-  NSError* error = nil;
-
+  AVAudioSessionCategory category = AVAudioSessionCategoryPlayback;
+  AVAudioSessionMode mode = AVAudioSessionModeMoviePlayback;
+  AVAudioSessionCategoryOptions options = 0;
 #if !TARGET_OS_TV
   if (_microphoneActive)
   {
-    // Recording: Bluetooth stays on A2DP for output (built-in microphone for input) rather than
-    // dropping to the low-quality HFP profile, and the speaker stays the default output. tvOS has
-    // no app-accessible microphone, so the core never asks for this there.
-    AVAudioSessionCategoryOptions options = AVAudioSessionCategoryOptionAllowBluetoothA2DP |
-                                            AVAudioSessionCategoryOptionDefaultToSpeaker |
-                                            AVAudioSessionCategoryOptionAllowAirPlay;
-    if (![session setCategory:AVAudioSessionCategoryPlayAndRecord
-                         mode:AVAudioSessionModeDefault
-                      options:options
-                        error:&error])
-    {
-      NSLog(@"[Audio] setCategory(PlayAndRecord) failed: %@", error);
-    }
+    // Keep Bluetooth output on A2DP while recording through the built-in microphone.
+    category = AVAudioSessionCategoryPlayAndRecord;
+    mode = AVAudioSessionModeDefault;
+    options = AVAudioSessionCategoryOptionAllowBluetoothA2DP |
+              AVAudioSessionCategoryOptionDefaultToSpeaker |
+              AVAudioSessionCategoryOptionAllowAirPlay;
   }
-  else
-#endif
+  else if (Config::Get(Config::MAIN_MUTE_SWITCH_MODE) == AudioMuteSwitchModeObey)
   {
-    AudioMuteSwitchMode mode = (AudioMuteSwitchMode)Config::Get(Config::MAIN_MUTE_SWITCH_MODE);
-    NSString* category = AVAudioSessionCategoryPlayback;
-#if !TARGET_OS_TV
-    if (mode == AudioMuteSwitchModeObey)
-    {
-      category = AVAudioSessionCategorySoloAmbient;
-    }
-#else
-    (void)mode;
-#endif
-    // Playback categories route to Bluetooth and AirPlay on their own; the AllowBluetoothA2DP /
-    // AllowAirPlay options are PlayAndRecord-only and tvOS rejects them.
-    if (![session setCategory:category mode:AVAudioSessionModeMoviePlayback options:0 error:&error])
-    {
-      NSLog(@"[Audio] setCategory(%@) failed: %@", category, error);
-    }
+    // MoviePlayback is valid only with Playback. SoloAmbient rejects it with OSStatus -50.
+    category = AVAudioSessionCategorySoloAmbient;
+    mode = AVAudioSessionModeDefault;
   }
+#endif
 
+  NSError* error = nil;
+  if (![session setCategory:category mode:mode options:options error:&error])
+  {
+    NSLog(@"[Audio] setCategory(%@, %@) failed: %@", category, mode, error);
+    return NO;
+  }
+  return YES;
+}
+
+- (void)applySessionCategory
+{
+  AVAudioSession* session = [AVAudioSession sharedInstance];
+  [self configureCategoryForSession:session];
   [session setPreferredSampleRate:kPreferredSampleRate error:nil];
   [session setPreferredIOBufferDuration:kPreferredIOBufferDuration error:nil];
   NSError* activateError = nil;

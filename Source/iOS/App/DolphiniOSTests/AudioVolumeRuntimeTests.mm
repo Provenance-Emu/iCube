@@ -1,6 +1,8 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
+#import <AVFoundation/AVFoundation.h>
 #import <XCTest/XCTest.h>
+#import "../Common/Audio/AudioSessionManager.h"
 #import "../Common/Bridging/DOLConfigBridge.h"
 #import "../Common/Emulation/TVEmulationBridge.h"
 #import "HostQueue.h"
@@ -18,6 +20,7 @@
 #include "AudioCommon/CoreAudioSoundStream.h"
 #include "Common/Config/Config.h"
 #include "Core/Config/MainSettings.h"
+#include "Core/Config/iOSSettings.h"
 #include "Core/Core.h"
 #include "Core/System.h"
 
@@ -332,3 +335,102 @@ struct AudioFixture
   XCTAssertEqual([DOLConfigBridge audioVolume], 23);
 }
 @end
+
+#if !TARGET_OS_TV
+// Wait for the same serial queue that applies launch and settings changes.
+@interface AudioSessionManager (SessionTests)
++ (dispatch_queue_t)sessionQueue;
+- (BOOL)configureCategoryForSession:(AVAudioSession*)session;
+@end
+
+@interface AudioSessionTests : XCTestCase
+@end
+
+@implementation AudioSessionTests
+- (void)applyAndWait
+{
+  __block BOOL accepted = NO;
+  XCTestExpectation* applied = [self expectationWithDescription:@"audio session updated"];
+  dispatch_async([AudioSessionManager sessionQueue], ^{
+    accepted =
+        [[AudioSessionManager shared] configureCategoryForSession:AVAudioSession.sharedInstance];
+    [applied fulfill];
+  });
+  [self waitForExpectations:@[ applied ] timeout:5];
+  // iPadOS can report SoloAmbient / Default even after rejecting the request with -50.
+  XCTAssertTrue(accepted);
+}
+
+- (void)withSavedMuteSwitch:(void (^)(void))body
+{
+  const auto& key = Config::MAIN_MUTE_SWITCH_MODE;
+  const auto base = Config::GetLayer(Config::LayerType::Base)->Get<int>(key.GetLocation());
+  const auto current = Config::GetLayer(Config::LayerType::CurrentRun)->Get<int>(key.GetLocation());
+  @try
+  {
+    body();
+  }
+  @finally
+  {
+    if (base)
+      Config::SetBase(key, *base);
+    else
+      Config::DeleteKey(Config::LayerType::Base, key);
+    if (current)
+      Config::SetCurrent(key, *current);
+    else
+      Config::DeleteKey(Config::LayerType::CurrentRun, key);
+    [self applyAndWait];
+    [DOLConfigBridge flushSettingsToDisk];
+  }
+}
+
+- (void)testObeySwitchChangesPlaybackToSoloAmbient
+{
+  [self withSavedMuteSwitch:^{
+    AVAudioSession* session = AVAudioSession.sharedInstance;
+    Config::SetCurrent(Config::MAIN_MUTE_SWITCH_MODE, 1);
+    [self applyAndWait];
+    XCTAssertEqualObjects(session.category, AVAudioSessionCategoryPlayback);
+    XCTAssertEqualObjects(session.mode, AVAudioSessionModeMoviePlayback);
+
+    Config::SetCurrent(Config::MAIN_MUTE_SWITCH_MODE, 0);
+    [self applyAndWait];
+    XCTAssertEqualObjects(session.category, AVAudioSessionCategorySoloAmbient);
+    XCTAssertEqualObjects(session.mode, AVAudioSessionModeDefault);
+  }];
+}
+
+- (void)checkMuteSwitchWritesToLayer:(Config::LayerType)layer
+{
+  [self withSavedMuteSwitch:^{
+    const auto& key = Config::MAIN_MUTE_SWITCH_MODE;
+    [DOLConfigBridge setAudioMuteSwitchObey:NO];
+    XCTAssertEqual(Config::Get(layer, key), 1);
+    XCTAssertFalse([DOLConfigBridge audioMuteSwitchObey]);
+
+    [DOLConfigBridge setAudioMuteSwitchObey:YES];
+    XCTAssertEqual(Config::Get(layer, key), 0);
+    XCTAssertTrue([DOLConfigBridge audioMuteSwitchObey]);
+  }];
+}
+
+- (void)testMuteSwitchUsesStoredAudioSessionModes
+{
+  [self withSavedMuteSwitch:^{
+    const auto& key = Config::MAIN_MUTE_SWITCH_MODE;
+    Config::DeleteKey(Config::LayerType::CurrentRun, key);
+    [self checkMuteSwitchWritesToLayer:Config::LayerType::Base];
+    XCTAssertEqual(Config::GetActiveLayerForConfig(key), Config::LayerType::Base);
+
+    // A pre-existing override must survive the same edit and cleanup, including its layer.
+    Config::SetBase(key, 0);
+    Config::SetCurrent(key, 1);
+    [self checkMuteSwitchWritesToLayer:Config::LayerType::CurrentRun];
+    XCTAssertEqual(Config::GetBase(key), 0);
+    XCTAssertEqual(Config::GetActiveLayerForConfig(key), Config::LayerType::CurrentRun);
+    XCTAssertEqual(Config::Get(key), 1);
+  }];
+}
+@end
+#endif

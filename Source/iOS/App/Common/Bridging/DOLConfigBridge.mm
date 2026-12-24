@@ -1317,11 +1317,12 @@ static bool IsGameOverride(const Config::Location& location)
 }
 + (BOOL)audioMuteSwitchObey
 {
-  return ((int)Config::Get(Config::MAIN_MUTE_SWITCH_MODE)) != 0;
+  return Config::Get(Config::MAIN_MUTE_SWITCH_MODE) == AudioMuteSwitchModeObey;
 }
 + (void)setAudioMuteSwitchObey:(BOOL)obey
 {
-  Config::SetBaseOrCurrent(Config::MAIN_MUTE_SWITCH_MODE, (int)(obey ? 1 : 0));
+  const auto mode = obey ? AudioMuteSwitchModeObey : AudioMuteSwitchModeIgnore;
+  Config::SetBaseOrCurrent(Config::MAIN_MUTE_SWITCH_MODE, static_cast<int>(mode));
   // The category is what makes the switch matter; applying it here makes the toggle live.
   [[AudioSessionManager shared] setSessionCategory];
 }
