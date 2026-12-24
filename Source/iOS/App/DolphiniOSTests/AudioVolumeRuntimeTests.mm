@@ -1,6 +1,8 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
+#import <AVFoundation/AVFoundation.h>
 #import <XCTest/XCTest.h>
+#import "../Common/Audio/AudioSessionManager.h"
 #import "../Common/Bridging/DOLConfigBridge.h"
 #import "../Common/Emulation/TVEmulationBridge.h"
 #import "HostQueue.h"
@@ -18,6 +20,7 @@
 #include "AudioCommon/CoreAudioSoundStream.h"
 #include "Common/Config/Config.h"
 #include "Core/Config/MainSettings.h"
+#include "Core/Config/iOSSettings.h"
 #include "Core/Core.h"
 #include "Core/System.h"
 
@@ -332,3 +335,58 @@ struct AudioFixture
   XCTAssertEqual([DOLConfigBridge audioVolume], 23);
 }
 @end
+
+#if !TARGET_OS_TV
+// Wait for the same serial queue that applies launch and settings changes.
+@interface AudioSessionManager (SessionTests)
++ (dispatch_queue_t)sessionQueue;
+- (BOOL)configureCategoryForSession:(AVAudioSession*)session;
+@end
+
+@interface AudioSessionTests : XCTestCase
+@end
+
+@implementation AudioSessionTests
+- (void)applyAndWait
+{
+  __block BOOL accepted = NO;
+  XCTestExpectation* applied = [self expectationWithDescription:@"audio session updated"];
+  dispatch_async([AudioSessionManager sessionQueue], ^{
+    accepted =
+        [[AudioSessionManager shared] configureCategoryForSession:AVAudioSession.sharedInstance];
+    [applied fulfill];
+  });
+  [self waitForExpectations:@[ applied ] timeout:5];
+  // iPadOS can report SoloAmbient / Default even after rejecting the request with -50.
+  XCTAssertTrue(accepted);
+}
+
+- (void)testObeySwitchChangesPlaybackToSoloAmbient
+{
+  const auto layer = Config::GetLayer(Config::LayerType::CurrentRun);
+  const auto& key = Config::MAIN_MUTE_SWITCH_MODE;
+  const auto previous = layer->Get<int>(key.GetLocation());
+  AVAudioSession* session = AVAudioSession.sharedInstance;
+  @try
+  {
+    Config::SetCurrent(key, 1);
+    [self applyAndWait];
+    XCTAssertEqualObjects(session.category, AVAudioSessionCategoryPlayback);
+    XCTAssertEqualObjects(session.mode, AVAudioSessionModeMoviePlayback);
+
+    Config::SetCurrent(key, 0);
+    [self applyAndWait];
+    XCTAssertEqualObjects(session.category, AVAudioSessionCategorySoloAmbient);
+    XCTAssertEqualObjects(session.mode, AVAudioSessionModeDefault);
+  }
+  @finally
+  {
+    if (previous)
+      Config::SetCurrent(key, *previous);
+    else
+      Config::DeleteKey(Config::LayerType::CurrentRun, key);
+    [self applyAndWait];
+  }
+}
+@end
+#endif
