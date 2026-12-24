@@ -78,6 +78,22 @@ void SDIOSlot0Device::DoState(PointerWrap& p)
   p.Do(m_registers);
   p.Do(m_protocol);
   p.Do(m_sdhc_supported);
+
+  // Pending requests are host-side and not serialized. Only reply if the restored
+  // guest still has the same registration at this address.
+  if (p.IsReadMode() && m_event)
+  {
+    const IOCtlRequest restored(GetSystem(), m_event->request.address);
+    auto& memory = GetSystem().GetMemory();
+    if (!m_is_active || restored.command != IPC_CMD_IOCTL || restored.fd != m_event->request.fd ||
+        restored.request != IOCTL_SENDCMD || restored.buffer_in_size < 16 ||
+        !memory.GetPointerForRange(restored.buffer_in, 16) ||
+        memory.Read_U32(restored.buffer_in) != EVENT_REGISTER ||
+        memory.Read_U32(restored.buffer_in + 12) != m_event->type)
+      m_event.reset();
+    else
+      EventNotify();
+  }
 }
 
 void SDIOSlot0Device::EventNotify()
@@ -205,6 +221,9 @@ s32 SDIOSlot0Device::ExecuteCommand(const Request& request, u32 buffer_in, u32 b
   req.pad0 = memory.Read_U32(buffer_in + 32);
 
   // Note: req.addr is the virtual address of _rwBuffer
+
+  if (!m_card.IsOpen() && req.command != EVENT_REGISTER && req.command != EVENT_UNREGISTER)
+    return IPC_EIO;
 
   s32 ret = RET_OK;
 
@@ -442,7 +461,7 @@ IPCReply SDIOSlot0Device::ResetCard(const IOCtlRequest& request)
   auto& memory = system.GetMemory();
 
   // Returns 16bit RCA and 16bit 0s (meaning success)
-  memory.Write_U32(m_status, request.buffer_out);
+  memory.Write_U32(m_card.IsOpen() ? m_status : CARD_NOT_EXIST, request.buffer_out);
 
   return IPCReply(IPC_SUCCESS);
 }
@@ -565,6 +584,9 @@ IPCReply SDIOSlot0Device::SendCommand(const IOCtlVRequest& request)
 
 u32 SDIOSlot0Device::GetOCRegister() const
 {
+  if (!m_card.IsOpen())
+    return 0;
+
   u32 ocr = 0x00ff8000;
   if (m_status & CARD_INITIALIZED)
     ocr |= 0x80000000;

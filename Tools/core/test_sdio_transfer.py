@@ -9,6 +9,8 @@ class SDTransferTests(unittest.TestCase):
     def test_unavailable_card(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "Source/Core/Core/IOS/SDIO/SDIOSlot0.cpp").read_text()
+        guard = source[source.index("  if (!m_card.IsOpen() && req.command"):
+                       source.index("  s32 ret = RET_OK;")]
         start = source.index("case READ_MULTIPLE_BLOCK:")
         end = source.index("case EVENT_REGISTER:", start)
         handler = source.index("SDIOSlot0Device::SendCommand(const IOCtlRequest&")
@@ -18,7 +20,7 @@ class SDTransferTests(unittest.TestCase):
             binary = Path(directory) / "transfer"
             subprocess.run(
                 ["c++", "-std=c++20", "-x", "c++", "-", "-o", str(binary)],
-                input=HARNESS.replace("// COMMANDS", source[start:end]).replace("// REPLY", reply),
+                input=HARNESS.replace("// GUARD", guard).replace("// COMMANDS", source[start:end]).replace("// REPLY", reply),
                 text=True, check=True,
             )
             subprocess.run([binary], check=True)
@@ -68,7 +70,9 @@ struct Memory {
 } memory;
 u64 GetAddressFromRequest(u32 arg) { return arg; }
 int transfer(int command) {
-  struct { u32 bsize = 4, blocks = 1, arg = 0, addr = 0; } req;
+  constexpr int EVENT_REGISTER = 64, EVENT_UNREGISTER = 65;
+  struct { int command; u32 bsize = 4, blocks = 1, arg = 0, addr = 0; } req{command};
+  // GUARD
   memory.response = 0;
   int ret = 0;
   u32 buffer_out = 0;
@@ -83,6 +87,8 @@ std::optional<IPCReply> regularReply(int return_value) {
   // REPLY
 }
 int main() {
+  assert(transfer(9) == IPC_EIO);  // SEND_CSD cannot derive geometry without media.
+  assert(transfer(64) == 0 && transfer(65) == 0);
   assert(!regularReply(RET_EVENT_REGISTER));
   assert(regularReply(RET_LOCKED) == IPC_SUCCESS);
   assert(regularReply(IPC_SUCCESS) == IPC_SUCCESS);
