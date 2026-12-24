@@ -938,7 +938,7 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVSlangRuntime.git", requirement: .exact("1.1.0")), // Verified source 6887b108e27c55476e2966e0c5b1403075e004c9
         .remote(url: "https://github.com/Provenance-Emu/GamepadKit.git", requirement: .exact("0.4.2")),
         .remote(url: "https://github.com/Provenance-Emu/PVHashing.git", requirement: .exact("1.0.1")),
-        .remote(url: "https://github.com/Provenance-Emu/PVJIT.git", requirement: .exact("1.2.0")),
+        .remote(url: "https://github.com/Provenance-Emu/PVJIT.git", requirement: .exact("1.2.1")),
         .remote(url: "https://github.com/Provenance-Emu/PVLogging.git", requirement: .exact("1.0.1")),
         // What closing the last Mac window does (menu bar, Dock icon, first-close prompt). Shared
         // with Provenance, iFly and the Drobo apps; iCube's settings are in Common/Mac/DesktopPresence.swift.
