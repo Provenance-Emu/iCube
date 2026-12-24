@@ -137,6 +137,8 @@ std::optional<IPCReply> SDIOSlot0Device::Open(const OpenRequest& request)
 
 std::optional<IPCReply> SDIOSlot0Device::Close(u32 fd)
 {
+  if (m_event && m_event->request.fd == fd)
+    m_event.reset();
   m_card.Close();
   m_block_length = 0;
   m_bus_width = 0;

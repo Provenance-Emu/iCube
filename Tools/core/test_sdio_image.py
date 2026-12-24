@@ -12,7 +12,7 @@ class SDImageTests(unittest.TestCase):
         restore = slot[slot.index("void SDIOSlot0Device::DoState"):
                        slot.index("std::optional<IPCReply> SDIOSlot0Device::Open(")]
         opening = slot[slot.index("std::optional<IPCReply> SDIOSlot0Device::Open("):
-                       slot.index("std::optional<IPCReply> SDIOSlot0Device::Close(")]
+                       slot.index("std::optional<IPCReply> SDIOSlot0Device::IOCtl(")]
         status = slot[slot.index("IPCReply SDIOSlot0Device::GetStatus("):
                       slot.index("IPCReply SDIOSlot0Device::GetOCRegister(")]
         reset = slot[slot.index("IPCReply SDIOSlot0Device::ResetCard("):
@@ -107,6 +107,7 @@ struct PointerWrap {
 };
 struct Device {
   bool m_is_active = false;
+  std::optional<IPCReply> Close(u32) { m_is_active = false; return IPC_SUCCESS; }
   void DoState(PointerWrap& p) { m_is_active = p.active; }
 };
 // Make a competing opener win exactly between the missing-file check and creation.
@@ -152,6 +153,7 @@ struct SDIOSlot0Device : Device {
   std::array<int, 1> m_registers{};
   void DoState(PointerWrap&);
   std::optional<IPCReply> Open(const OpenRequest&);
+  std::optional<IPCReply> Close(u32);
 };
 // SLOT
 int main() {
@@ -203,6 +205,9 @@ int main() {
   slot.system.registration = 0;
   slot.DoState(active);
   assert(!slot.m_event && slot.replies == 2);
+  slot.m_event = SDIOSlot0Device::Event{slot.EVENT_INSERT, {}};
+  slot.Close(7);
+  assert(!slot.m_event && slot.replies == 2);
   slot.m_card.race = true;
   slot.Open({});
   assert(slot.m_card.IsOpen());
@@ -210,6 +215,7 @@ int main() {
   assert(slot.system.result & slot.CARD_INSERTED);
   assert(slot.m_card.Seek(10000000, File::SeekOrigin::Begin));
   assert(slot.GetOCRegister() & 0x80000000);
+  assert(slot.replies == 2);
   char marker[4];
   assert(slot.m_card.ReadBytes(marker, 4));
   assert(std::string(marker, 4) == "wins");

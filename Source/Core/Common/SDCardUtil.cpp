@@ -33,6 +33,7 @@
 
 #include "Common/SDCardUtil.h"
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -44,6 +45,10 @@
 #include "Common/CommonTypes.h"
 #include "Common/IOFile.h"
 #include "Common/Logging/Log.h"
+
+#ifdef ANDROID
+#include "jni/AndroidCommon/AndroidCommon.h"
+#endif
 
 #ifdef _WIN32
 #include "Common/StringUtil.h"
@@ -208,6 +213,16 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
   boot_sector_init(boot_sector, fsinfo_sector, disk_size, nullptr);
   fat_init(fat_head);
 
+#ifdef ANDROID
+  // Existing documents open through IOFile. A content URI has no exclusive-create
+  // mode or sibling staging path, and opening it for write could truncate a save.
+  if (IsPathAndroidContent(filename))
+  {
+    ERROR_LOG_FMT(COMMON, "Cannot create an SD image at a document URI without exclusive creation");
+    return false;
+  }
+#endif
+
   // Stage beside the destination so publication never exposes an incomplete image.
 #ifdef _WIN32
   const auto destination = UTF8ToWString(filename);
@@ -221,6 +236,7 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
   const auto discard = [&] { return _wremove(staging.c_str()); };
 #else
   std::string staging = filename + ".XXXXXX";
+  // Keep new save data private. Never change the process-wide umask on an emulation thread.
   const int fd = mkstemp(staging.data());
   if (fd < 0)
     return false;
@@ -246,14 +262,14 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
   {
     // Never replace a competing creator's card. POSIX link creates the destination
     // atomically, leaving the staging name to remove even on success.
-#ifdef __APPLE__
-    if (renamex_np(staging.c_str(), filename.c_str(), RENAME_EXCL) == 0)
-      return true;
-#elif defined(_WIN32)
+#ifdef _WIN32
     if (_wrename(staging.c_str(), destination.c_str()) == 0)
       return true;
 #else
-#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+#ifdef __APPLE__
+    if (renamex_np(staging.c_str(), filename.c_str(), RENAME_EXCL) == 0)
+      return true;
+#elif defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
     // FAT and Android external storage may support exclusive rename but not hard links.
     if (syscall(SYS_renameat2, AT_FDCWD, staging.c_str(), AT_FDCWD, filename.c_str(),
                 RENAME_NOREPLACE) == 0)
@@ -261,6 +277,9 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
 #endif
     published = link(staging.c_str(), filename.c_str()) == 0;
 #endif
+    // A direct copy would make partially written data visible to other openers.
+    if (!published && errno != EEXIST)
+      ERROR_LOG_FMT(COMMON, "Cannot publish SD image '{}': {}", filename, LastStrerrorString());
   }
   else
   {
