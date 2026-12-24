@@ -8,6 +8,12 @@ import UniformTypeIdentifiers
 
 /// Single source of truth for importable disc images, archives, and document-picker UTTypes.
 enum ImportableFileTypes {
+  /// Moving a picker-provided copy would leave the original in place. Use the
+  /// batch copy path for these files even when the user selected only one.
+  static func shouldOfferMove(for files: [URL], pickerCopies: Bool) -> Bool {
+    !pickerCopies && files.count == 1 && !isArchiveFile(files[0])
+  }
+
   /// Finder providers can deliver public.file-url as an NSURL or its data representation.
   static func droppedFileURL(_ item: Any?) -> URL? {
     let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }

@@ -87,7 +87,8 @@ If iCube closes on launch, update LiveContainer and try opening iCube with
 **Launch with JIT** off. Test a game with the Cached Interpreter first.
 If that works, check the JIT setup before changing your game files.
 
-* **Opening files** — If the Files picker won't open or let you select a game,
+* **Opening files** — Import Game requests a copy in LiveContainer and leaves the original in Files.
+  If Open does nothing,
   long-press iCube in LiveContainer, open its settings and enable **Fix File Picker**.
   You can also share a game from Files to LiveContainer and choose iCube.
   Choose **Copy** to keep the original in place.
@@ -97,9 +98,11 @@ If that works, check the JIT setup before changing your game files.
   On devices that require a JIT launch script, select a compatible script
   there before starting iCube. Check **Settings → Debug → Environment** in
   iCube after launching. Opening StikDebug alone doesn't confirm JIT is active.
+  If it reports an expired pairing, follow the [StikDebug pairing guide](https://github.com/StikDebug/StikDebug-Guide/blob/main/pairing_file.md)
+  for this device before retrying.
 
-See LiveContainer's [file picker guide](https://github.com/LiveContainer/LiveContainer#fix-file-picker--local-notification)
-and [JIT guide](https://github.com/LiveContainer/livecontainer.github.io/blob/main/docs/guides/jit-support.md).
+See LiveContainer's [file picker guide](https://livecontainer.github.io/docs/guides/app-settings)
+and [JIT guide](https://livecontainer.github.io/docs/guides/jit-support).
 If the app still closes, report the iCube build, LiveContainer version, device,
 iOS version, whether JIT was off or on, and whether it closed before the library,
 when opening Files, or when starting a game.
