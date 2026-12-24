@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import PVJITLinks
 #if os(iOS)
 import UIKit
 #endif
@@ -51,17 +52,10 @@ enum StikDebugLauncher {
 
   static let handoffFinished = Notification.Name("ICubeStikDebugHandoffFinished")
 
-  /// StikDebug's primary custom URL scheme. The app also registers the legacy `stikjit` scheme.
-  private static let scheme = "stikdebug"
-
-  /// StikDebug's own bundled TXM broker script. Not ours: see makeEnableJITURL for why we stopped
-  /// shipping `icube.js` through the URL.
-  private static let brokerScript = "universal.js"
-
   /// True when StikDebug is installed and reachable via its URL scheme. Always false on tvOS.
   static var isStikDebugInstalled: Bool {
     #if os(iOS)
-    guard let url = URL(string: "\(scheme)://") else { return false }
+    guard let url = URL(string: "stikdebug://") else { return false }
     return UIApplication.shared.canOpenURL(url)
     #else
     return false
@@ -198,11 +192,6 @@ enum StikDebugLauncher {
   /// `TxmLegacyRejected`), and we then migrate to `brk #0xf00d` with x16 = 1 (CMD_PREPARE_REGION)
   /// and x16 = 0 (CMD_DETACH), which is exactly what that script implements.
   static func makeEnableJITURL(bundleID: String) -> URL? {
-    let allowed = CharacterSet(charactersIn:
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")
-    let safeBundleID = bundleID.addingPercentEncoding(withAllowedCharacters: allowed) ?? bundleID
-    return URL(string:
-      "\(scheme)://enable-jit?bundle-id=\(safeBundleID)&pid=\(getpid())"
-        + "&script-name=\(brokerScript)")
+    StikDebugLink.makeEnableJITURL(bundleID: bundleID)
   }
 }
