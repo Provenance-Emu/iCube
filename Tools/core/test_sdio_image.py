@@ -10,7 +10,7 @@ class SDImageTests(unittest.TestCase):
         core = Path(__file__).resolve().parents[2] / "Source/Core"
         slot = (core / "Core/IOS/SDIO/SDIOSlot0.cpp").read_text()
         restore = slot[slot.index("void SDIOSlot0Device::DoState"):
-                       slot.index("void SDIOSlot0Device::EventNotify")]
+                       slot.index("std::optional<IPCReply> SDIOSlot0Device::Open(")]
         opening = slot[slot.index("std::optional<IPCReply> SDIOSlot0Device::Open("):
                        slot.index("std::optional<IPCReply> SDIOSlot0Device::Close(")]
         status = slot[slot.index("IPCReply SDIOSlot0Device::GetStatus("):
@@ -116,6 +116,17 @@ struct Card : File::IOFile {
 };
 struct SDIOSlot0Device : Device {
   Card m_card;
+  static constexpr int EVENT_INSERT = 1, EVENT_REMOVE = 2;
+  struct Event { int type, request; };
+  std::optional<Event> m_event;
+  bool m_sd_card_inserted = true;
+  int replies = 0;
+  SDIOSlot0Device& GetEmulationKernel() { return *this; }
+  void EnqueueIPCReply(int request, int type) {
+    assert(request == 42 && type == EVENT_INSERT && m_is_active && m_card.IsOpen());
+    ++replies;
+  }
+  void EventNotify();
   System system;
   System& GetSystem() { return system; }
   void InitSDHC() {}
@@ -142,7 +153,13 @@ int main() {
   assert(slot.system.result == slot.CARD_NOT_EXIST);
   assert(!slot.m_card.IsOpen());
   assert(!std::filesystem::exists("sd.raw"));
+  slot.m_event = SDIOSlot0Device::Event{slot.EVENT_INSERT, 42};
+  slot.EventNotify();
+  assert(slot.m_event && slot.replies == 0);
   slot.Open({});
+  assert(!slot.m_event && slot.replies == 1);
+  slot.EventNotify();
+  assert(slot.replies == 1);
   assert(slot.m_card.IsOpen());
   slot.GetStatus({});
   assert(slot.system.result & slot.CARD_INSERTED);

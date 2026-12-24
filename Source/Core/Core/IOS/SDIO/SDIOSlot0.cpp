@@ -113,6 +113,8 @@ std::optional<IPCReply> SDIOSlot0Device::Open(const OpenRequest& request)
   m_registers.fill(0);
 
   m_is_active = true;
+  if (m_card.IsOpen())
+    EventNotify();
 
   return IPCReply(IPC_SUCCESS);
 }
