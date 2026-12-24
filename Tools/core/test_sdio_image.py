@@ -1,5 +1,6 @@
 """Exercise the SD slot's restore/open paths with the real image formatter and IOFile."""
 from pathlib import Path
+import errno
 import subprocess
 import tempfile
 import unittest
@@ -23,7 +24,15 @@ class SDImageTests(unittest.TestCase):
             root = Path(directory)
             common = root / "Common"
             (common / "Logging").mkdir(parents=True)
-            (common / "Logging/Log.h").write_text("#define ERROR_LOG_FMT(...)\n")
+            (common / "Logging/Log.h").write_text(
+                '#include <cstdio>\n#include <string>\n'
+                'namespace Common { inline int LastStrerrorString() { return errno; } '
+                'int StrerrorString(int); }\n'
+                'template<class... Args> void log_error(const char*, const Args&...) {}\n'
+                'inline void log_error(const char* step, const std::string& path, int error) { '
+                'std::fprintf(stderr, "%s %s %d\\n", step, path.c_str(), error); }\n'
+                '#define ERROR_LOG_FMT(category, ...) log_error(__VA_ARGS__)\n'
+            )
             (common / "CommonFuncs.h").touch()
             (common / "FileUtil.h").write_text("namespace File { u64 GetSize(std::FILE*); }\n")
             source = root / "slot.cpp"
@@ -31,7 +40,9 @@ class SDImageTests(unittest.TestCase):
             subprocess.run(["c++", "-std=c++20", "-I", root, "-I", core, source,
                             core / "Common/IOFile.cpp", core / "Common/SDCardUtil.cpp",
                             "-o", root / "test"], check=True)
-            subprocess.run([root / "test"], cwd=root, check=True)
+            result = subprocess.run([root / "test"], cwd=root, check=True, stderr=subprocess.PIPE, text=True)
+            self.assertIn("Cannot stage SD image", result.stderr)
+            self.assertIn(f"missing/sd.raw {errno.ENOENT}", result.stderr)
             self.assertEqual(list(root.glob("sd.raw.*")), [])
             image = root / "sd.raw"
             self.assertEqual(image.stat().st_size, 128 * 1024 * 1024)
@@ -177,6 +188,7 @@ struct SDIOSlot0Device : Device {
 };
 // SLOT
 int main() {
+  assert(!Common::SDCardCreate(128, "missing/sd.raw"));
   SDIOSlot0Device slot;
   PointerWrap closed{false}, active{true};
   slot.DoState(closed);

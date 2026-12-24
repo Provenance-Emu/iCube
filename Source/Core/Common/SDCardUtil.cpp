@@ -229,11 +229,18 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
 #ifdef _WIN32
   const auto destination = UTF8ToWString(filename);
   auto staging = destination + L".XXXXXX";
-  if (_wmktemp_s(staging.data(), staging.size() + 1) != 0)
+  if (const int error = _wmktemp_s(staging.data(), staging.size() + 1); error != 0)
+  {
+    ERROR_LOG_FMT(COMMON, "Cannot choose staging name for '{}': {}", filename,
+                  StrerrorString(error));
     return false;
+  }
   std::FILE* stream = nullptr;
-  if (_wfopen_s(&stream, staging.c_str(), L"wbx") != 0)
+  if (const int error = _wfopen_s(&stream, staging.c_str(), L"wbx"); error != 0)
+  {
+    ERROR_LOG_FMT(COMMON, "Cannot stage SD image '{}': {}", filename, StrerrorString(error));
     return false;
+  }
   File::IOFile file(stream);
   const auto discard = [&] { return _wremove(staging.c_str()); };
 #else
@@ -241,13 +248,20 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
   // Keep new save data private. Never change the process-wide umask on an emulation thread.
   const int fd = mkstemp(staging.data());
   if (fd < 0)
+  {
+    const int error = errno;
+    ERROR_LOG_FMT(COMMON, "Cannot stage SD image '{}': {}", filename, StrerrorString(error));
     return false;
+  }
   const auto discard = [&] { return unlink(staging.c_str()); };
   std::FILE* stream = fdopen(fd, "wb");
   if (!stream)
   {
+    const int error = errno;
     close(fd);
     discard();
+    ERROR_LOG_FMT(COMMON, "Cannot open staging stream for '{}': {}", filename,
+                  StrerrorString(error));
     return false;
   }
   File::IOFile file(stream);
@@ -291,9 +305,10 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
   }
   else
   {
+    const int error = errno;
     if (file.IsOpen())
       file.Close();
-    ERROR_LOG_FMT(COMMON, "Could not write to '{}', aborting...", filename);
+    ERROR_LOG_FMT(COMMON, "Cannot format SD image '{}': {}", filename, StrerrorString(error));
   }
   if (discard() != 0)
     ERROR_LOG_FMT(COMMON, "Could not remove staging file for '{}': {}", filename,

@@ -158,7 +158,11 @@ std::optional<IPCReply> SDIOSlot0Device::Open(const OpenRequest& request)
     m_card.Open(filename, "r+b");
   }
   if (!m_card)
-    ERROR_LOG_FMT(IOS_SD, "Could not open SD card image '{}'", filename);
+  {
+    const int error = errno;
+    ERROR_LOG_FMT(IOS_SD, "Could not open SD card image '{}': {}", filename,
+                  Common::StrerrorString(error));
+  }
 
   m_registers.fill(0);
 
