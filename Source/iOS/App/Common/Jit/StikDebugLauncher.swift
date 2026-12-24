@@ -73,7 +73,13 @@ enum StikDebugLauncher {
   @discardableResult
   static func enableJIT() -> Bool {
     #if os(iOS)
-    guard verification == nil else { return false }
+    guard verification == nil else {
+      // The Settings action can be tapped again before the first check completes.
+      // This is progress, not a second handoffFinished event.
+      NotificationCenter.default.post(name: Notification.Name("DOLShowSnackbar"), object: nil,
+                                      userInfo: ["text": checkingMessage])
+      return false
+    }
     let manager = JitManager.shared()
     if manager.deviceHasTxm, !manager.txmAuthorized, manager.txmHandshakeBlocked {
       finish("blocked", message: L("Use Retry JIT Authorization in Debug settings before starting a game."))
@@ -133,6 +139,30 @@ enum StikDebugLauncher {
 
   #if os(iOS)
   @MainActor private static var verification: Task<Void, Never>?
+
+  static var checkingMessage: String { String(format: L("Checking %@…"), "StikDebug") }
+
+  /// UIKit dismisses an alert on any enabled action. Keep the pending game prompt
+  /// interactive without letting a second tap discard the boot during verification.
+  @MainActor
+  static func protectGamePrompt(_ alert: UIAlertController, action: UIAlertAction) {
+    guard let verification else { return }
+    showProgress(on: alert, action: action, until: verification)
+  }
+
+  @MainActor
+  @discardableResult
+  static func showProgress(on alert: UIAlertController, action: UIAlertAction,
+                           until pending: Task<Void, Never>) -> Task<Void, Never> {
+    let original = alert.message
+    alert.message = checkingMessage
+    action.isEnabled = false
+    return Task { [weak alert, weak action] in
+      await pending.value
+      alert?.message = original
+      action?.isEnabled = true
+    }
+  }
 
   @MainActor
   private static func finish(_ result: String, message: String) {

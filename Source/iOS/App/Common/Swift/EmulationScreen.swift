@@ -133,10 +133,12 @@ private final class EmuContainerViewController: UIViewController {
       #if os(iOS)
       // Only offer the direct hand-off if the standalone scheme is reachable.
       if !blocked, manager.deviceHasTxm, StikDebugLauncher.isStikDebugInstalled {
-        alert.addAction(UIAlertAction(title: "Enable JIT via StikDebug", style: .default, handler: { _ in
+        let enable = UIAlertAction(title: "Enable JIT via StikDebug", style: .default) { _ in
           StikDebugLauncher.enableJIT()
           NotificationCenter.default.post(name: Notification.Name("DOLEmulationDidEndNotification"), object: nil)
-        }))
+        }
+        alert.addAction(enable)
+        StikDebugLauncher.protectGamePrompt(alert, action: enable)
       }
       #endif
       alert.addAction(UIAlertAction(title: "Help", style: .default, handler: { _ in
