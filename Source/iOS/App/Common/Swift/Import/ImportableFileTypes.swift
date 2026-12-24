@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import PVArchivingFormats
 #if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
 #endif
@@ -39,9 +40,7 @@ enum ImportableFileTypes {
   }
 
   /// Archive formats handled by `ZipImportHelper`.
-  static let archiveExtensions: Set<String> = [
-    "zip", "7z", "rar", "gz", "gzip", "tar", "tgz", "xz", "bz2", "tbz", "tbz2",
-  ]
+  static let archiveExtensions = ArchiveContainer.supportedExtensions
 
   /// Cover-art extensions shown when browsing remote WebDAV libraries.
   static let webDAVCoverExtensions: Set<String> = ["png", "jpg", "jpeg", "webp"]
@@ -52,17 +51,7 @@ enum ImportableFileTypes {
   }
 
   /// Archive shape used by the extraction pipeline.
-  enum ArchiveKind {
-    case zip
-    case sevenZip
-    case rar
-    case gzip
-    case bzip2
-    case tar
-    case tarGz
-    case tarBz2
-    case xz
-  }
+  typealias ArchiveKind = ArchiveContainer
 
   /// Lowercased path extension for `url`, or empty when absent.
   static func pathExtension(for url: URL) -> String {
@@ -86,24 +75,7 @@ enum ImportableFileTypes {
 
   /// Classifies supported archives, including compound extensions such as `.tar.gz`.
   static func archiveKind(for url: URL) -> ArchiveKind? {
-    let ext = pathExtension(for: url)
-    let parentExt = url.deletingPathExtension().pathExtension.lowercased()
-
-    if ext == "gz", parentExt == "tar" { return .tarGz }
-    if ext == "bz2", parentExt == "tar" { return .tarBz2 }
-    if ext == "tgz" { return .tarGz }
-    if ext == "tbz" || ext == "tbz2" { return .tarBz2 }
-
-    switch ext {
-    case "zip": return .zip
-    case "7z": return .sevenZip
-    case "rar": return .rar
-    case "gz", "gzip": return .gzip
-    case "bz2": return .bzip2
-    case "tar": return .tar
-    case "xz": return .xz
-    default: return nil
-    }
+    ArchiveKind(url: url)
   }
 
   /// Expands dropped/picked directories and keeps only importable files, plus disc patches, which

@@ -96,11 +96,15 @@ struct LaunchSurvivalTracker {
     save(state)
   }
 
-  func markSurvived() {
-    guard var state = load(), !state.survived else { return }
+  /// Only the first completion owns the milestone. Backgrounding or termination
+  /// can clear the marker before the delayed main-queue callback runs.
+  @discardableResult
+  func markSurvived() -> Bool {
+    guard var state = load(), !state.survived else { return false }
     state.survived = true
     state.consecutiveFailures = 0
     save(state)
+    return true
   }
 
   private func load() -> State? {

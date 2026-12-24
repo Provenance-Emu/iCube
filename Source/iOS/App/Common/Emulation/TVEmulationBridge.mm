@@ -10,6 +10,7 @@
 #import "EmulationBootType.h"
 #import "EmulationCoordinator.h"
 #import "HostQueue.h"
+#import "ResumeStateStaging.h"
 #import "iCube-Swift.h"
 
 #import "TVControllerMappingBridge.h"
@@ -391,13 +392,9 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
       ![savedStatePath isEqualToString:autoPath])
   {
     temporary = [autoPath stringByAppendingFormat:@".%@.tmp", NSUUID.UUID.UUIDString];
-    if (!File::CopyRegularFile(savedStatePath.fileSystemRepresentation,
-                               temporary.fileSystemRepresentation))
-    {
-      if (File::Exists(temporary.fileSystemRepresentation))
-        File::Delete(temporary.fileSystemRepresentation);
+    if (!DOLStageResumeState(savedStatePath.fileSystemRepresentation,
+                             temporary.fileSystemRepresentation))
       return NO;
-    }
   }
   const Core::CPUThreadGuard guard(system);
   if (session != CurrentStateSessionIdentifier() ||
