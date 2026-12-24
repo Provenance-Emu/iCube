@@ -81,7 +81,11 @@ std::string GetUserPath(int) { return "sd.raw"; }
 }
 using IPCReply = int;
 struct OpenRequest {};
-constexpr u32 IPC_CMD_IOCTL = 6, IOCTL_SENDCMD = 7, EVENT_REGISTER = 64;
+constexpr u32 IPC_CMD_IOCTL = 6, IPC_CMD_IOCTLV = 7, IOCTL_SENDCMD = 7, IOCTLV_SENDCMD = 7, EVENT_REGISTER = 64;
+struct Request {
+  u32 command, fd = 7;
+  Request(struct System&, u32);
+};
 struct IOCtlRequest {
   u32 buffer_out{}, command = IPC_CMD_IOCTL, request = IOCTL_SENDCMD, buffer_in_size = 36;
   u32 buffer_in = 100, fd = 7, address = 42;
@@ -95,11 +99,27 @@ bool Get(bool flag) { return flag; }
 #define INFO_LOG_FMT(...)
 struct System {
   u32 result = 0, registration = EVENT_REGISTER;
-  bool GetPointerForRange(u32 addr, u32 n) { return addr == 100 && n == 16; }
-  u32 Read_U32(u32 addr) { return addr == 100 ? registration : 2; }
+  u32 command = IPC_CMD_IOCTL, inputs = 2;
+  bool GetPointerForRange(u32 addr, u32 n) {
+    return (addr == 42 && n == 32) || (addr == 200 && n == 24) || (addr == 100 && n == 16);
+  }
+  u32 Read_U32(u32 addr) {
+    switch (addr) {
+    case 42 + 12: return IOCTLV_SENDCMD;
+    case 42 + 16: return inputs;
+    case 42 + 20: return 1;
+    case 42 + 24: return 200;
+    case 200: return 100;
+    case 204: return 36;
+    case 100: return registration;
+    case 112: return 2;
+    default: assert(false); return 0;
+    }
+  }
   System& GetMemory() { return *this; }
   void Write_U32(u32 value, u32) { result = value; }
 };
+Request::Request(System& s, u32) : command(s.command) {}
 struct PointerWrap {
   bool active;
   bool IsReadMode() const { return true; }
@@ -216,6 +236,19 @@ int main() {
   assert(slot.m_card.Seek(10000000, File::SeekOrigin::Begin));
   assert(slot.GetOCRegister() & 0x80000000);
   assert(slot.replies == 2);
+  SDIOSlot0Device vectorSlot;
+  vectorSlot.system.command = IPC_CMD_IOCTLV;
+  IOCtlRequest vectorRequest;
+  vectorRequest.command = IPC_CMD_IOCTLV;
+  vectorSlot.m_event = SDIOSlot0Device::Event{slot.EVENT_REMOVE, vectorRequest};
+  std::filesystem::rename("sd.raw", "held.raw");
+  vectorSlot.DoState(active);
+  assert(!vectorSlot.m_event && vectorSlot.replies == 1);
+  vectorSlot.m_event = SDIOSlot0Device::Event{slot.EVENT_REMOVE, vectorRequest};
+  vectorSlot.system.inputs = 0;
+  vectorSlot.DoState(active);
+  assert(!vectorSlot.m_event && vectorSlot.replies == 1);
+  std::filesystem::rename("held.raw", "sd.raw");
   char marker[4];
   assert(slot.m_card.ReadBytes(marker, 4));
   assert(std::string(marker, 4) == "wins");

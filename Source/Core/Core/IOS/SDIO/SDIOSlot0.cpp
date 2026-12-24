@@ -83,13 +83,47 @@ void SDIOSlot0Device::DoState(PointerWrap& p)
   // guest still has the same registration at this address.
   if (p.IsReadMode() && m_event)
   {
-    const IOCtlRequest restored(GetSystem(), m_event->request.address);
+    const auto& pending = m_event->request;
     auto& memory = GetSystem().GetMemory();
-    if (!m_is_active || restored.command != IPC_CMD_IOCTL || restored.fd != m_event->request.fd ||
-        restored.request != IOCTL_SENDCMD || restored.buffer_in_size < 16 ||
-        !memory.GetPointerForRange(restored.buffer_in, 16) ||
-        memory.Read_U32(restored.buffer_in) != EVENT_REGISTER ||
-        memory.Read_U32(restored.buffer_in + 12) != m_event->type)
+    const auto matches_registration = [&] {
+      if (!m_is_active || !memory.GetPointerForRange(pending.address, 32))
+        return false;
+      const Request restored(GetSystem(), pending.address);
+      if (restored.command != pending.command || restored.fd != pending.fd)
+        return false;
+
+      u32 input, size;
+      if (restored.command == IPC_CMD_IOCTL)
+      {
+        const IOCtlRequest ctl(GetSystem(), pending.address);
+        if (ctl.request != IOCTL_SENDCMD)
+          return false;
+        input = ctl.buffer_in;
+        size = ctl.buffer_in_size;
+      }
+      else if (restored.command == IPC_CMD_IOCTLV)
+      {
+        // Check the two inputs and one output before reading the command vector.
+        if (memory.Read_U32(pending.address + 0x0c) != IOCTLV_SENDCMD ||
+            memory.Read_U32(pending.address + 0x10) != 2 ||
+            memory.Read_U32(pending.address + 0x14) != 1)
+          return false;
+        const u32 vectors = memory.Read_U32(pending.address + 0x18);
+        if (!memory.GetPointerForRange(vectors, 24))
+          return false;
+        input = memory.Read_U32(vectors);
+        size = memory.Read_U32(vectors + 4);
+      }
+      else
+      {
+        return false;
+      }
+
+      return size >= 16 && memory.GetPointerForRange(input, 16) &&
+             memory.Read_U32(input) == EVENT_REGISTER &&
+             memory.Read_U32(input + 12) == m_event->type;
+    };
+    if (!matches_registration())
       m_event.reset();
     else
       EventNotify();
@@ -568,8 +602,11 @@ IPCReply SDIOSlot0Device::GetOCRegister(const IOCtlRequest& request)
   return IPCReply(IPC_SUCCESS);
 }
 
-IPCReply SDIOSlot0Device::SendCommand(const IOCtlVRequest& request)
+std::optional<IPCReply> SDIOSlot0Device::SendCommand(const IOCtlVRequest& request)
 {
+  if (request.in_vectors.size() != 2 || request.io_vectors.size() != 1)
+    return IPCReply(IPC_EINVAL);
+
   auto& system = GetSystem();
   auto& memory = system.GetMemory();
 
@@ -581,6 +618,11 @@ IPCReply SDIOSlot0Device::SendCommand(const IOCtlVRequest& request)
                      request.in_vectors[1].address, request.in_vectors[1].size,
                      request.io_vectors[0].address, request.io_vectors[0].size);
 
+  if (return_value == RET_EVENT_REGISTER)
+  {
+    EventNotify();
+    return std::nullopt;
+  }
   return IPCReply(return_value);
 }
 

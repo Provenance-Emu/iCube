@@ -51,6 +51,8 @@
 #endif
 
 #ifdef _WIN32
+#include <io.h>
+
 #include "Common/StringUtil.h"
 #else
 #include <unistd.h>
@@ -278,8 +280,14 @@ bool SDCardCreate(u64 disk_size /*in MB*/, const std::string& filename)
     published = link(staging.c_str(), filename.c_str()) == 0;
 #endif
     // A direct copy would make partially written data visible to other openers.
-    if (!published && errno != EEXIST)
-      ERROR_LOG_FMT(COMMON, "Cannot publish SD image '{}': {}", filename, LastStrerrorString());
+    const int error = errno;
+    bool already_exists = error == EEXIST;
+#ifdef _WIN32
+    // The Windows CRT also reports EACCES when a competing creator won.
+    already_exists |= error == EACCES && _waccess(destination.c_str(), 0) == 0;
+#endif
+    if (!published && !already_exists)
+      ERROR_LOG_FMT(COMMON, "Cannot publish SD image '{}': {}", filename, StrerrorString(error));
   }
   else
   {
