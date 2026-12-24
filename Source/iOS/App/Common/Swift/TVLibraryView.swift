@@ -3082,15 +3082,27 @@ struct TVLibraryView: View {
 #if os(iOS) || targetEnvironment(macCatalyst)
     // iOS Document Pickers
       .sheet(isPresented: $showImportSoftwarePicker) {
+        let useCopies = StikDebugLauncher.isLiveContainer
         NavigationStack {
           DocumentPickerView(
             contentTypes: DocumentPickerView.softwareContentTypes,
             allowsMultipleSelection: true,
+            asCopy: useCopies,
             onPick: { urls in
-              ImportFileManager.shared().importFiles(at: urls as [NSURL])
+              ImportFileManager.shared().importFiles(at: urls as [NSURL], pickerCopies: useCopies)
             }
           )
           .navigationTitle(L("Import Game"))
+        }
+        .safeAreaInset(edge: .bottom) {
+          if useCopies, let guide = URL(string: "https://livecontainer.github.io/docs/guides/app-settings") {
+            VStack(alignment: .leading, spacing: ICubeDesign.Spacing.xxs.rawValue) {
+              Text(L("Files are copied. If Open does nothing, press and hold iCube in LiveContainer, enable Fix File Picker in Settings, then reopen iCube."))
+              Link(L("LiveContainer App Settings Guide"), destination: guide)
+            }
+            .icubeText(.detail)
+            .padding()
+          }
         }
         .claimsController()
       }

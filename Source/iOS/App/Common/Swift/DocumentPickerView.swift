@@ -8,6 +8,8 @@ struct DocumentPickerView: UIViewControllerRepresentable {
   let contentTypes: [UTType]
   /// Whether the user may select multiple files at once.
   var allowsMultipleSelection: Bool = false
+  /// Request a temporary copy when a guest cannot open provider URLs in place.
+  var asCopy = false
   /// Called when one or more URLs are picked.
   let onPick: ([URL]) -> Void
 
@@ -24,9 +26,9 @@ struct DocumentPickerView: UIViewControllerRepresentable {
   func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
     let controller: UIDocumentPickerViewController
     if #available(iOS 14.0, *) {
-      controller = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: false)
+      controller = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: asCopy)
     } else {
-      controller = UIDocumentPickerViewController(documentTypes: contentTypes.map { $0.identifier }, in: .open)
+      controller = UIDocumentPickerViewController(documentTypes: contentTypes.map { $0.identifier }, in: asCopy ? .import : .open)
     }
     controller.delegate = context.coordinator
     controller.allowsMultipleSelection = allowsMultipleSelection

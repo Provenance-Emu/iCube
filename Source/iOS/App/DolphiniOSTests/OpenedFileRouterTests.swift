@@ -7,6 +7,15 @@ import XCTest
 final class OpenedFileRouterTests: XCTestCase {
   private func file(_ name: String) -> URL { URL(fileURLWithPath: "/tmp/opened-file-router/\(name)") }
 
+  func testOnlySingleInPlacePicksOfferMove() {
+    let game = file("Game.rvz")
+    XCTAssertTrue(ImportableFileTypes.shouldOfferMove(for: [game], pickerCopies: false))
+    XCTAssertFalse(ImportableFileTypes.shouldOfferMove(for: [game], pickerCopies: true))
+    XCTAssertFalse(ImportableFileTypes.shouldOfferMove(for: [file("Pack.zip")], pickerCopies: false))
+    XCTAssertFalse(ImportableFileTypes.shouldOfferMove(for: [game, file("Game.iso")], pickerCopies: false))
+    XCTAssertFalse(ImportableFileTypes.shouldOfferMove(for: [], pickerCopies: false))
+  }
+
   func testGameImagesAndArchivesAreImported() {
     let urls = [file("Game.iso"), file("Game.rvz"), file("Game.wbfs"), file("Pack.zip")]
     XCTAssertEqual(OpenedFileRouter.importableFiles(in: urls), urls)
