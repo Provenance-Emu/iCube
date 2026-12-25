@@ -123,6 +123,7 @@ enum ICubeBezels {
   }
 
   private static let log = ICubeLog.logger("Bezels")
+  static let settings = UserDefaultsBezelSettings(prefix: settingsKeyPrefix)
   private static let lock = NSLock()
   private static var isConfigured = false
 
@@ -141,7 +142,7 @@ enum ICubeBezels {
     BezelEnvironment.current = BezelEnvironment(
       libraryRootURL: libraryRoot,
       userAgent: userAgent,
-      settings: UserDefaultsBezelSettings(prefix: settingsKeyPrefix),
+      settings: settings,
       systems: {
         [BezelEnvironment.System(id: gameCubeSystemID, name: "GameCube"),
          BezelEnvironment.System(id: wiiSystemID, name: "Wii")]

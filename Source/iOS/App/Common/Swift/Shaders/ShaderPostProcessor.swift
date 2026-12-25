@@ -148,6 +148,18 @@ private let fileLog = ICubeLog.logger("ShaderPostProcessor")
     }
   }
 
+  /// Query the loaded picture pass without advancing the render retry counter.
+  func hasPictureFilter(for renderer: GameplayBezelRenderer) -> Bool {
+    stateLock.withLock {
+      guard bezelRenderer === renderer, copyRetryAfter == 0 else { return false }
+      switch bezelPictureShader {
+      case .host: return filter?.hasShader == true && cachedPresetPath != nil
+      case .off: return false
+      case .builtIn: return bezelPictureFilter != nil
+      }
+    }
+  }
+
   @objc var bezelPictureInViewport: CGRect {
     stateLock.withLock { bezelRenderer?.pictureInViewport ?? .null }
   }
