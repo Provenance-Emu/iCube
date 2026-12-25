@@ -387,14 +387,8 @@ let iCube = Target.target(
     scripts: preScripts + [uploadDsymScript, macOutliveWindowScript],
     dependencies: [
         .xcframework(path: "../../../build/xcframework/PVlibDolphin.xcframework"),
-        // MoltenVK (Vulkan-on-Metal ICD) is iOS-only: the prebuilt xcframework has only
-        // ios device/simulator slices (no tvOS slice), and the core never builds/links it
-        // (CMake gates MoltenVK to APPLE AND NOT IOS, and tvOS is IOS=TRUE in the toolchain).
-        // The Vulkan backend dlopen's MoltenVK.framework at runtime — no direct link — so
-        // excluding it from tvOS just makes the (unused) Vulkan backend unavailable there;
-        // tvOS renders via native Metal. Linking it on tvOS makes Xcode look for a nonexistent
-        // tvOS slice and fail. Condition keeps iOS linking byte-for-byte unchanged.
-        .xcframework(path: "../../../Externals/MoltenVK-iOS/MoltenVK.xcframework", condition: .when([.ios])),
+        // Dolphin loads the Vulkan ICD dynamically on iOS. tvOS uses native Metal.
+        .package(product: "MoltenVK", type: .runtime, condition: .when([.ios])),
         .package(product: "PVWebServer"),
         // PVContinuity now supplies only the library model types the Emulation Server and RomM
         // paths share (entries, pull progress, the trust store file format). Nearby sharing,
@@ -967,7 +961,8 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVCloudSync.git", requirement: .exact("1.2.0")),
         // Streaming patch engine shared with iFly and Provenance. Change it in that repo, tag a
         // release, then bump the version here; there is no local copy to edit.
-        .remote(url: "https://github.com/Provenance-Emu/PVPresentation.git", requirement: .revision("e29a2ffac59c45d8fac03aed57ca2a20efd0887d")),
+        .remote(url: "https://github.com/Provenance-Emu/PVMoltenVK.git", requirement: .exact("1.4.2")),
+        .remote(url: "https://github.com/Provenance-Emu/PVPresentation.git", requirement: .exact("1.0.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVArchivingFormats.git", requirement: .exact("1.0.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVPatchEngine.git", requirement: .exact("1.0.5")),
         .remote(url: "https://github.com/marmelroy/Zip.git", requirement: .upToNextMajor(from: "2.1.2")),

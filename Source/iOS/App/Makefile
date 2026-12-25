@@ -97,8 +97,8 @@ format:
 # passed on the xcodebuild command line — no file to edit, no commit, no manual
 # bump (iCube's version lives in Project.swift, not an xcconfig).
 
-# Unit tests on the iOS simulator. CODE_SIGNING_ALLOWED=NO does NOT work here: the vendored
-# Externals/MoltenVK-iOS xcframework is unsigned and current simulator runtimes refuse to dyld-load
+# Unit tests on the iOS simulator. CODE_SIGNING_ALLOWED=NO does NOT work here: the published
+# MoltenVK xcframework is unsigned and current simulator runtimes refuse to dyld-load
 # an unsigned image ("Trying to load an unsigned library"), so let the embed phase ad-hoc sign it.
 # iCubeTests is iOS-only (no tvOS platform on the test target). 213 tests green on 2026-09-26.
 #
