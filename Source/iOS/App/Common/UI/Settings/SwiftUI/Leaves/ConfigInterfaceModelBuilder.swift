@@ -43,9 +43,9 @@ enum ConfigInterfaceModelBuilder {
     let libraryUI = MenuSection(id: "library-ui", header: L("Library UI"), items: libraryItems)
 
     let general = MenuSection(id: "general", header: L("General"), items: [
-      SettingsRow.cycle("pause-style", L("Pause Style"), PauseTileStyle.allCases.map { ($0.title, $0) }, state.pauseStyle,
-                        L("Changes pause tiles only. Classic keeps the original iCube controls."),
-                        icon: "pause.circle", set: { apply(.pauseStyle($0)) }),
+      SettingsRow.cycle("pause-style", L("Interface Style"), PauseTileStyle.allCases.map { ($0.title, $0) }, state.pauseStyle,
+                        L("Styles the library, settings and pause menu. Classic restores the original iCube controls."),
+                        icon: "paintpalette", set: { apply(.pauseStyle($0)) }),
       SettingsRow.toggle("confirm-on-stop", L("Confirm on Stop"), state.confirmOnStop,
                          L("Asks before quitting a running game so you don't lose unsaved progress."),
                          set: { apply(.confirmOnStop($0)) }),

@@ -8,6 +8,17 @@ import XCTest
 @testable import iCube
 
 final class ICubeDesignTests: XCTestCase {
+  func test_consoleRolesFollowBothAppearances() {
+    for style in PauseTileStyle.allCases where style != .classic {
+      for mode in [UIUserInterfaceStyle.light, .dark] {
+        let traits = UITraitCollection(userInterfaceStyle: mode)
+        let text = ICubeDesign.uiColor(.textPrimary, style: style).resolvedColor(with: traits)
+        let surface = ICubeDesign.uiColor(.rowSurface, style: style).resolvedColor(with: traits)
+        XCTAssertNotEqual(text, surface, style.title)
+      }
+    }
+  }
+
   func test_sixTypeRoles() {
     XCTAssertEqual(ICubeDesign.TypeRole.allCases, [.title, .section, .nav, .body, .detail, .tag])
   }
