@@ -62,7 +62,7 @@ struct TVRootView: View {
 
   private var library: some View {
     TVLibraryView()
-      .tint(Color("DolphinTint"))
+      .icubeInterfaceStyle()
       .background(Color.black)
       // WS-3: the upload/WebDAV server's lifecycle is now owned by
       // WebServerLifecycleService (started at scene become-active, see

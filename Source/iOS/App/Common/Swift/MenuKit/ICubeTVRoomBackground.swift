@@ -12,13 +12,14 @@ import UIKit
 struct ICubeTVRoomBackground: View {
   var art: UIImage?
   /// iPhone and iPad: the game's art fills the room, saturated and darkened, in place of the gradient and blobs, so
-  /// the screen takes each game's colours. Without art it is the ordinary room.
+  /// the screen takes each game's colours. Console themes and games without art use the ordinary room.
   var artForward = false
   @Environment(\.icubePlatformAccent) private var platformAccent
+  @AppStorage(PauseTileStyle.key) private var interfaceStyle = PauseTileStyle.classic
 
   var body: some View {
     GeometryReader { proxy in
-      if artForward, let art {
+      if artForward, interfaceStyle == .classic, let art {
         artRoom(art)
       } else {
         room(scale: RoomScale(size: proxy.size))

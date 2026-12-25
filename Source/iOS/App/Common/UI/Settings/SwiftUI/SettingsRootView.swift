@@ -88,6 +88,7 @@ struct SettingsRootView: View {
     #if os(tvOS)
     .background { ICubeRoom(style: .gradient) }
     #endif
+    .icubeInterfaceStyle()
     .environment(\.settingsRowTarget, rowTarget)
     .onAppear { if jumpToLeafID == nil { jumpToLeafID = initialLeafID } }
     .onReceive(NotificationCenter.default.publisher(for: .dolSettingsSelectControllers)) { _ in

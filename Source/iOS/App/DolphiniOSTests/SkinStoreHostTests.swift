@@ -5,6 +5,8 @@
 import SkinCatalogKit
 import SkinKitManager
 import SkinKitUI
+import SwiftUI
+import UIKit
 import XCTest
 @testable import iCube
 
@@ -31,6 +33,27 @@ final class SkinStoreHostTests: XCTestCase {
 
   private func host() -> SkinCatalogStoreHost {
     SkinCatalogStoreHost.iCube(installer: installer())
+  }
+
+  func testReopeningTheCatalogRefreshesItsAccent() {
+    let defaults = UserDefaults.standard
+    let previousStyle = defaults.object(forKey: PauseTileStyle.key)
+    let previousTheme = SkinKitTheme.current
+    defer {
+      defaults.set(previousStyle, forKey: PauseTileStyle.key)
+      SkinKitTheme.current = previousTheme
+    }
+
+    let dark = UITraitCollection(userInterfaceStyle: .dark)
+    let classic = ICubeDesign.uiColor(.accent, style: .classic).resolvedColor(with: dark)
+    let themed = ICubeDesign.uiColor(.accent, style: .afterglow).resolvedColor(with: dark)
+    XCTAssertNotEqual(classic, themed)
+    for style in [PauseTileStyle.classic, .afterglow, .classic] {
+      defaults.set(style.rawValue, forKey: PauseTileStyle.key)
+      _ = host()
+      let expected = Color(uiColor: ICubeDesign.uiColor(.accent, style: style).resolvedColor(with: dark))
+      XCTAssertEqual(SkinKitTheme.current.pink, expected, style.title)
+    }
   }
 
   func testTheHostCarriesICubesPolicyAndFiltersByThisDevice() {

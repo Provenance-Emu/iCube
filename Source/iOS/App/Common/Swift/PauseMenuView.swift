@@ -456,6 +456,7 @@ internal struct PauseMenuView: View {
           .icubePanel()
       }
     }
+    .icubeInterfaceStyle()
     .onAppear {
       fileLog.debug("[PAUSE] PauseMenuView appeared")
       #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
@@ -1481,7 +1482,7 @@ enum PauseMenuModelBuilder {
       if let choice = value.base as? PauseTileStyle { style.wrappedValue = choice }
     })
     let options = PauseTileStyle.allCases.map { ($0.title, AnyHashable($0)) }
-    let picker = MenuItem(id: "pause-style", title: L("Pause Style"), icon: "paintpalette",
+    let picker = MenuItem(id: "pause-style", title: L("Interface Style"), icon: "paintpalette",
                           role: .cycle(options: options, selection: selection))
     var menu = model
     menu.sections.append(MenuSection(id: "appearance", items: [picker]))

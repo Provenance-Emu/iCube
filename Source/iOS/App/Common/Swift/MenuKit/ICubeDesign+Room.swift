@@ -2,6 +2,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 import UIKit
 
@@ -9,7 +10,17 @@ import UIKit
 struct ICubeRoom: View {
   let style: LibraryBackgroundStyle
 
+  @AppStorage(PauseTileStyle.key) private var interfaceStyle = PauseTileStyle.classic
+
   var body: some View {
+    if let deck = ConsoleStyle(interfaceStyle.theme) {
+      ConsoleHousing(deck).ignoresSafeArea().allowsHitTesting(false)
+    } else {
+      classicRoom
+    }
+  }
+
+  @ViewBuilder private var classicRoom: some View {
     switch style {
     case .clean:
       Self.clean

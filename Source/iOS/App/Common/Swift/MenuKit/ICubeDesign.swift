@@ -16,6 +16,7 @@ struct ICubeDesign {
   // MARK: Menu kit (carried over from MenuTheme; step 2 moves these onto the roles below)
 
   /// The app's AccentColor asset (#8EC5F9 in both appearances), not the adaptive `accent` role.
+  var interfaceFont: Font.Design?
   var tileAccent: Color = .accentColor
   var tileFill: Material = .ultraThinMaterial
   var cornerRadius: CGFloat = Radius.large.rawValue
@@ -84,6 +85,14 @@ struct ICubeDesign {
     #else
     let size = spec.padSize
     #endif
+    if let interfaceFont, spec.face != .mono {
+      let weight: Font.Weight = spec.face == .displayBold ? .bold : (spec.face == .displayMedium ? .medium : .regular)
+      #if os(tvOS)
+      return .system(size: size, weight: weight, design: interfaceFont)
+      #else
+      return .system(spec.relativeTo, design: interfaceFont, weight: weight)
+      #endif
+    }
     switch spec.face {
     case .displayBold, .displayMedium:
       let bold = spec.face == .displayBold

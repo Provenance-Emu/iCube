@@ -221,6 +221,7 @@ struct MenuScreen: View {
 
   var body: some View {
     content
+      .icubeInterfaceStyle()
       .navigationDestination(item: $pushedChild) { child in
         MenuScreen(model: child.model, style: style, onBack: { pushedChild = nil })
       }

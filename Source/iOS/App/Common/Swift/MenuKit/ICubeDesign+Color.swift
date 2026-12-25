@@ -2,6 +2,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 import UIKit
 
@@ -24,7 +25,36 @@ extension ICubeDesign {
   }
 
   static func uiColor(_ role: ICubeColorRole) -> UIColor {
-    switch role {
+    let style = PauseTileStyle.from(stored: UserDefaults.standard.string(forKey: PauseTileStyle.key))
+    return roleColors[style]?[role] ?? uiColor(role, style: style)
+  }
+
+  // Build a role once for each style, including the two resolved palettes.
+  // The system can ask a dynamic UIColor for its components on any thread.
+  private static let roleColors = Dictionary(uniqueKeysWithValues: PauseTileStyle.allCases.map { style in
+    (style, Dictionary(uniqueKeysWithValues: ICubeColorRole.allCases.map { role in
+      (role, uiColor(role, style: style))
+    }))
+  })
+
+  static func uiColor(_ role: ICubeColorRole, style: PauseTileStyle) -> UIColor {
+    if let theme = style.theme {
+      func resolved(_ scheme: ColorScheme) -> UIColor {
+        let palette = theme.resolved(for: scheme)
+        switch role {
+        case .accent: return UIColor(palette.color(.accent))
+        case .rowSurface: return UIColor(palette.color(.surface))
+        case .selectedFill: return UIColor(palette.color(.accent)).withAlphaComponent(0.2)
+        case .hairline: return UIColor(palette.color(.text)).withAlphaComponent(0.16)
+        case .textPrimary: return UIColor(palette.color(.text))
+        case .textSecondary: return UIColor(palette.color(.text)).withAlphaComponent(0.75)
+        case .textTertiary: return UIColor(palette.color(.text)).withAlphaComponent(0.6)
+        case .destructive: return UIColor(palette.color(.destructive))
+        }
+      }
+      return adaptive(light: resolved(.light), dark: resolved(.dark))
+    }
+    return switch role {
     // The DolphinTint asset: #3F56A4 light, #8EC5F9 dark.
     case .accent: UIColor(resource: .dolphinTint)
     case .rowSurface: adaptive(light: ink.withAlphaComponent(0.05), dark: .white.withAlphaComponent(0.07))
