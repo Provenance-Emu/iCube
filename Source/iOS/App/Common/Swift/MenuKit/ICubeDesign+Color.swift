@@ -26,13 +26,21 @@ extension ICubeDesign {
 
   static func uiColor(_ role: ICubeColorRole) -> UIColor {
     let style = PauseTileStyle.from(stored: UserDefaults.standard.string(forKey: PauseTileStyle.key))
-    return uiColor(role, style: style)
+    return roleColors[style]?[role] ?? uiColor(role, style: style)
   }
+
+  // Build a role once for each style, including the two resolved palettes.
+  // The system can ask a dynamic UIColor for its components on any thread.
+  private static let roleColors = Dictionary(uniqueKeysWithValues: PauseTileStyle.allCases.map { style in
+    (style, Dictionary(uniqueKeysWithValues: ICubeColorRole.allCases.map { role in
+      (role, uiColor(role, style: style))
+    }))
+  })
 
   static func uiColor(_ role: ICubeColorRole, style: PauseTileStyle) -> UIColor {
     if let theme = style.theme {
-      return UIColor { traits in
-        let palette = theme.resolved(for: traits.userInterfaceStyle == .dark ? .dark : .light)
+      func resolved(_ scheme: ColorScheme) -> UIColor {
+        let palette = theme.resolved(for: scheme)
         switch role {
         case .accent: return UIColor(palette.color(.accent))
         case .rowSurface: return UIColor(palette.color(.surface))
@@ -44,6 +52,7 @@ extension ICubeDesign {
         case .destructive: return UIColor(palette.color(.destructive))
         }
       }
+      return adaptive(light: resolved(.light), dark: resolved(.dark))
     }
     return switch role {
     // The DolphinTint asset: #3F56A4 light, #8EC5F9 dark.

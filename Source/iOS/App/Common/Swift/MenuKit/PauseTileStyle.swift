@@ -57,6 +57,8 @@ enum PauseTileStyle: String, CaseIterable {
 
 /// Preserve the view tree and controller focus when the user switches styles.
 private struct InterfaceStyleModifier: ViewModifier {
+  @Environment(\.skinKitWidgetTheme) private var inherited
+  @Environment(\.colorScheme) private var scheme
   @AppStorage(PauseTileStyle.key) private var style = PauseTileStyle.classic
 
   func body(content: Content) -> some View {
@@ -66,6 +68,7 @@ private struct InterfaceStyleModifier: ViewModifier {
     design.tileAccent = deck?.accent ?? .accentColor
     return content
       .environment(\.icube, design)
+      .environment(\.skinKitWidgetTheme, style.theme?.resolved(for: scheme) ?? inherited)
       .fontDesign(deck?.type)
       .tint(deck?.accent ?? Color("DolphinTint"))
   }
