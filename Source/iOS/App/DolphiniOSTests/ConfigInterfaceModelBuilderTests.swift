@@ -93,6 +93,19 @@ final class ConfigInterfaceModelBuilderTests: XCTestCase {
     #endif
   }
 
+  func test_backgroundStyleIsDisabledWhileThemedAndRetainsSelection() {
+    var state = ConfigInterfaceState()
+    state.backgroundStyle = .animated
+    for style in PauseTileStyle.allCases {
+      state.pauseStyle = style
+      let item = ConfigInterfaceModelBuilder.make(state: state, showsBackgroundStyle: true) { _ in }
+        .item(id: "background-style")
+      XCTAssertEqual(item?.isEnabled, style == .classic)
+      XCTAssertEqual(item?.currentValueTitle, LibraryBackgroundStyle.animated.label)
+      XCTAssertEqual(item?.disabledReason == nil, style == .classic)
+    }
+  }
+
   func test_backgroundStyleCycle_offersEveryStyle_andEmits() {
     let model = { (s: ConfigInterfaceState) in
       ConfigInterfaceModelBuilder.make(state: s, showsBackgroundStyle: true) { self.changes.append($0) }

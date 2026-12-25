@@ -30,7 +30,9 @@ enum ConfigInterfaceModelBuilder {
       libraryItems.append(
         SettingsRow.cycle("background-style", L("Background Style"), LibraryBackgroundStyle.allCases.map { ($0.label, $0) }, state.backgroundStyle,
                           L("Backdrop behind the game library. Animated adds full effects; Clean is the lightest."),
-                          icon: "paintbrush.fill", set: { apply(.backgroundStyle($0)) }))
+                          enabled: state.pauseStyle == .classic, icon: "paintbrush.fill",
+                          disabledReason: L("The selected interface style supplies its own backdrop. Switch to Classic to change the background."),
+                          set: { apply(.backgroundStyle($0)) }))
     }
     libraryItems += [
       SettingsRow.toggle("show-subtitles", L("Show Game ID Subtitles"), state.showSubtitles,

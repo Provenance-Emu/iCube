@@ -68,12 +68,14 @@ enum ICubeSkinStoreAppearance {
   private static var isApplied = false
 
   static func apply() {
-    guard !isApplied else { return }
-    isApplied = true
+    if !isApplied {
+      // iCube's strings live in the "Core" table (see `L()`), not `Localizable`.
+      SkinKitLocalization.tableName = "Core"
+      SkinKitLocalization.bundle = .main
+      isApplied = true
+    }
 
-    // iCube's strings live in the "Core" table (see `L()`), not `Localizable`.
-    SkinKitLocalization.tableName = "Core"
-    SkinKitLocalization.bundle = .main
+    // Refresh the palette each time a new store host is created.
 
     // The browser draws white text on its own backdrop in either appearance, so it takes iCube's dark palette: the
     // dark DolphinTint, the GameCube and Wii platform colours, and the dark room gradient.

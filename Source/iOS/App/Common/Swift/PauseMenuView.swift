@@ -709,6 +709,7 @@ internal struct PauseMenuView: View {
       }
       EmulationToastOverlay(barHeight: 0, barVisible: false)
     }
+    .icubeInterfaceStyle()
     .environment(\.colorScheme, gridScheme)
     // The system dialog, as iFly's Quit and Hard Restart: the focus engine owns it, and Menu cancels it. Each action
     // clears its flag first: a flag still up when the action closes the menu holds the pause (`isPauseMenuChildPresented`).

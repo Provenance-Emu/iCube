@@ -6227,3 +6227,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "StikDebug is unavailable." = "StikDebug is unavailable.";
 "Use Retry JIT Authorization in Debug settings before starting a game." = "Use Retry JIT Authorization in Debug settings before starting a game.";
 "iCube is running inside LiveContainer." = "iCube is running inside LiveContainer.";
+
+"The selected interface style supplies its own backdrop. Switch to Classic to change the background." = "選択中のインターフェーススタイルには専用の背景があります。背景を変更するにはクラシックに切り替えてください。";
