@@ -18,8 +18,10 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
     guard let bezel, !droppedForSession else { return .init(renderer: .none, supported: [], active: []) }
     var supported: Set<BezelEffect> = [.screenEffects]
     if renderer.isReady { supported.insert(.reflections) }
-    return .init(renderer: renderer.isReady ? .metal : .none, supported: supported,
-                 active: renderer.activeEffects, preset: bezel.name)
+    var active = renderer.activeEffects
+    if DOLShaderPostProcessor.shared.hasPictureFilter(for: renderer) { active.insert(.screenEffects) }
+    return .init(renderer: renderer.isReady || !active.isEmpty ? .metal : .none,
+                 supported: supported, active: active, preset: bezel.name)
   }
 
   /// The TV to draw, when the screen's state also allows one (`ICubeBezels.showsTV`). `nil` is the picture alone.

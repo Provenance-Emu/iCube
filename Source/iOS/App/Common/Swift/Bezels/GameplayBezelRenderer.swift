@@ -291,7 +291,8 @@ final class GameplayBezelRenderer: @unchecked Sendable {
 
       lastEffects.removeAll(keepingCapacity: true)
       if loadedRequest?.reflections == true { lastEffects.insert(.reflections) }
-      if pictureFilter != nil || (scene.borderPNG == nil && request.screenEffect != .none) {
+      let presetEffect = scene.borderPNG == nil && !request.screenEffect.usesStandaloneArtworkFallback
+      if pictureFilter != nil || presetEffect || (scene.values[TVBezelShader.glassCurvatureName] ?? 0) > 0 {
         lastEffects.insert(.screenEffects)
       }
       picture = Self.projectPicture(gameRect, tubeSize: tubeSize, aperture: tubeInDrawable, drawableSize: size)
