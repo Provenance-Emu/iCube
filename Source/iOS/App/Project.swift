@@ -417,6 +417,9 @@ let iCube = Target.target(
         .package(product: "PVLogging"),
         .package(product: "MacDesktopRules"),
         // Streaming IPS/BPS/UPS/PPF/xdelta3 patcher behind the disc patching flow.
+        .package(product: "PVInterfaceStyles"),
+        .package(product: "PVControllerFocus"),
+        .package(product: "PVLoadingViews"),
         .package(product: "PVArchivingFormats"),
         .package(product: "PVPatchEngine"),
         // WS-5 CloudKit sync. PVCloudSync depends on PVSyncRules (the shared
@@ -964,6 +967,7 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/PVCloudSync.git", requirement: .exact("1.2.0")),
         // Streaming patch engine shared with iFly and Provenance. Change it in that repo, tag a
         // release, then bump the version here; there is no local copy to edit.
+        .remote(url: "https://github.com/Provenance-Emu/PVPresentation.git", requirement: .revision("e29a2ffac59c45d8fac03aed57ca2a20efd0887d")),
         .remote(url: "https://github.com/Provenance-Emu/PVArchivingFormats.git", requirement: .exact("1.0.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVPatchEngine.git", requirement: .exact("1.0.5")),
         .remote(url: "https://github.com/marmelroy/Zip.git", requirement: .upToNextMajor(from: "2.1.2")),
