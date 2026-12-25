@@ -65,20 +65,18 @@ extension SkinCatalogStoreHost {
 /// overlay draws skins, not SkinKit's screens), so setting them when the store is built is enough.
 @MainActor
 enum ICubeSkinStoreAppearance {
-  private static var isApplied = false
+  private static var localizationConfigured = false
 
   static func apply() {
-    if !isApplied {
+    if !localizationConfigured {
       // iCube's strings live in the "Core" table (see `L()`), not `Localizable`.
       SkinKitLocalization.tableName = "Core"
       SkinKitLocalization.bundle = .main
-      isApplied = true
+      localizationConfigured = true
     }
 
-    // Refresh the palette each time a new store host is created.
-
-    // The browser draws white text on its own backdrop in either appearance, so it takes iCube's dark palette: the
-    // dark DolphinTint, the GameCube and Wii platform colours, and the dark room gradient.
+    // Refresh the palette every time the catalog opens. The browser draws white text on its own backdrop,
+    // so it uses the selected interface's dark accent, GameCube and Wii platform colours, and the dark room gradient.
     let dark = UITraitCollection(userInterfaceStyle: .dark)
     func resolved(_ color: UIColor) -> Color { Color(uiColor: color.resolvedColor(with: dark)) }
     var theme = SkinKitTheme.current
