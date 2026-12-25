@@ -12,6 +12,11 @@ import SkinKitBezelsUI
 /// and resolves again when the game, the preview or a stored choice changes.
 @MainActor
 final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelProcessingProvider {
+  var disabledBezelEffects: Set<BezelEffect> {
+    get { ICubeBezels.settings.disabledBezelEffects }
+    set { ICubeBezels.settings.disabledBezelEffects = newValue }
+  }
+
   var effectOverrides: Set<BezelEffect> { bezelPreview?.disabledEffects ?? disabledBezelEffects }
 
   var bezelProcessingStatus: BezelProcessingStatus {

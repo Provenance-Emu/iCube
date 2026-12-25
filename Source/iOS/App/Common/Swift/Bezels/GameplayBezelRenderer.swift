@@ -27,7 +27,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
 
     func sharesResources(with other: Request) -> Bool {
       bezel == other.bezel && canvas == other.canvas && pixelWidth == other.pixelWidth &&
-        shape == other.shape && variant == other.variant && reflections == other.reflections
+        shape == other.shape && variant == other.variant
     }
 
     struct Variant: Hashable, Sendable {
@@ -36,10 +36,11 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       let screenEffect: ICubeBezels.ScreenEffect
       let lightsRoom: Bool
       let flatGlass: Bool
+      var reflections = true
     }
 
     var variant: Variant {
-      .init(fullSizeLight: fullSizeLight, bezelID: bezel.id, screenEffect: screenEffect, lightsRoom: lightsRoom, flatGlass: flatGlass)
+      .init(fullSizeLight: fullSizeLight, bezelID: bezel.id, screenEffect: screenEffect, lightsRoom: lightsRoom, flatGlass: flatGlass, reflections: reflections)
     }
 
     /// Whether the scene loaded for `self` can stay on screen while `next`'s loads: the same TV in the same
