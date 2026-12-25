@@ -36,27 +36,25 @@ struct GameplayBezelStrip: View {
   var body: some View {
     VStack(spacing: 0) {
       Spacer(minLength: 0)
-      if !session.supportsRoomLight(for: screenEffect) {
-        Text(L("Preview Room Light on a built-in TV in landscape."))
-          .icubeText(.detail)
-          .padding(.horizontal, 8)
-          .background(.regularMaterial, in: Capsule())
-      }
+      let effect: ICubeBezels.ScreenEffect = session.effectOverrides.contains(.screenEffects) ? .none : screenEffect
+      let roomLight = session.supportsRoomLight(for: effect)
       Menu {
         BezelArtworkPreference(gameID: session.bezelGameID, onMatch: onClose)
       } label: {
         Label(L("The Bezel Project"), systemImage: "photo")
+          .lineLimit(1)
+          .frame(minHeight: 44)
       }
       .padding(.horizontal)
       .background(.regularMaterial, in: Capsule())
       #if os(tvOS)
-      BezelSwitcherHost(session: session, commands: nil, showsControllerHints: false,
+      BezelSwitcherHost(session: session, commands: nil, showsControllerHints: false, supportsRoomLight: roomLight,
                         seat: seat, onClose: onClose,
                         onMore: onMore)
       #else
       BezelSwitcherHost(session: session,
                         commands: pad.commands.eraseToAnyPublisher(),
-                        showsControllerHints: !ControllerManager.shared.controllers.isEmpty,
+                        showsControllerHints: !ControllerManager.shared.controllers.isEmpty, supportsRoomLight: roomLight,
                         seat: seat,
                         onClose: onClose,
                         onMore: onMore)

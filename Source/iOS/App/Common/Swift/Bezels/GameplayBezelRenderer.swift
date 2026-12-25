@@ -23,10 +23,11 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     /// The picture covers the whole tube ("Stretch to Window"); otherwise it is fitted to its own shape.
     var stretchesPicture = false
     var fullSizeLight = false
+    var reflections = true
 
     func sharesResources(with other: Request) -> Bool {
       bezel == other.bezel && canvas == other.canvas && pixelWidth == other.pixelWidth &&
-        shape == other.shape && variant == other.variant
+        shape == other.shape && variant == other.variant && reflections == other.reflections
     }
 
     struct Variant: Hashable, Sendable {
@@ -102,6 +103,8 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   var renderSummary: String { lock.withLock { encodedSummary } }
 
   var isRequested: Bool { lock.withLock { request != nil && !dropped && !requestFailed } }
+  private var lastEffects: Set<BezelEffect> = []
+  var activeEffects: Set<BezelEffect> { lock.withLock { loaded == nil ? [] : lastEffects } }
   var isReady: Bool { lock.withLock { loaded != nil } }
   var pictureInViewport: CGRect? { lock.withLock { picture } }
 
@@ -208,7 +211,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
         try chain.setCompiledShader(container, textures: textures)
       }
       chain.setDefaultFilteringLinear(true)
-      for (name, value) in scene.values {
+      for (name, value) in scene.applying(disabledEffects: request.reflections ? [] : [.reflections]).values {
         chain.setValue(CGFloat(value), forParameterName: name)
       }
       return (scene, chain, try MetalPictureCompositor(device: device, pixelFormat: .bgra8Unorm))
@@ -286,6 +289,11 @@ final class GameplayBezelRenderer: @unchecked Sendable {
       guard chain.render(sourceTexture: tube, commandBuffer: commandBuffer, renderPassDescriptor: Self.pass(target),
                          requireCompleteFrame: true) else { return false }
 
+      lastEffects.removeAll(keepingCapacity: true)
+      if loadedRequest?.reflections == true { lastEffects.insert(.reflections) }
+      if pictureFilter != nil || (scene.borderPNG == nil && request.screenEffect != .none) {
+        lastEffects.insert(.screenEffects)
+      }
       picture = Self.projectPicture(gameRect, tubeSize: tubeSize, aperture: tubeInDrawable, drawableSize: size)
       if sample {
         let lit = scene.presetID == TVBezelShader.ambientID || scene.presetID == Self.plainRoomLightID

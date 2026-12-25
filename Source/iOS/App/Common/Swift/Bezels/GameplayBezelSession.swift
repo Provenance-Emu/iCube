@@ -11,7 +11,17 @@ import SkinKitBezelsUI
 /// then the saved choice) so the screen's body reads a stored value instead of running the rules on every pass,
 /// and resolves again when the game, the preview or a stored choice changes.
 @MainActor
-final class GameplayBezelSession: ObservableObject, BezelSwitcherSession {
+final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelProcessingProvider {
+  var effectOverrides: Set<BezelEffect> { bezelPreview?.disabledEffects ?? disabledBezelEffects }
+
+  var bezelProcessingStatus: BezelProcessingStatus {
+    guard let bezel, !droppedForSession else { return .init(renderer: .none, supported: [], active: []) }
+    var supported: Set<BezelEffect> = [.screenEffects]
+    if renderer.isReady { supported.insert(.reflections) }
+    return .init(renderer: renderer.isReady ? .metal : .none, supported: supported,
+                 active: renderer.activeEffects, preset: bezel.name)
+  }
+
   /// The TV to draw, when the screen's state also allows one (`ICubeBezels.showsTV`). `nil` is the picture alone.
   @Published private(set) var bezel: TVBezel?
   /// `Resolution.isAutomatic` of `bezel`: nobody chose this TV.

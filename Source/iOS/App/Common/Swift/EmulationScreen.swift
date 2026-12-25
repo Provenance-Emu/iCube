@@ -672,6 +672,8 @@ struct EmulationScreen: View {
     if let bezel = bezels.bezel, !bezels.droppedForSession,
        ICubeBezels.showsTV(state, choiceIsAutomatic: bezels.choiceIsAutomatic) {
       let seat = TVBezelSeat(rawValue: bezelSeat) ?? .back
+      let disabled = bezels.effectOverrides
+      let bezelScreenEffect: ICubeBezels.ScreenEffect = disabled.contains(.screenEffects) ? .none : self.bezelScreenEffect
       let pictureShader = bezelScreenEffect.pictureShader(for: bezel)
       let flatGlass = bezelScreenEffect.usesFlatGlass ?? bezelHasPictureFilter
       let lightsRoom = bezels.rendersRoomLight(for: bezelScreenEffect)
@@ -687,7 +689,7 @@ struct EmulationScreen: View {
           bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
           pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
           lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture,
-          fullSizeLight: lightsRoom && fullSizeRoomLight)
+          fullSizeLight: lightsRoom && fullSizeRoomLight, reflections: !disabled.contains(.reflections))
         if !bezels.sceneUnavailable.contains(scene.variant) {
           return BezelStage(scene: scene, pictureShader: pictureShader, artwork: nil, picture: bounds, surface: bounds)
         }
