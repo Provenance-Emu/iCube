@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import SwiftUI
+#if targetEnvironment(macCatalyst)
+import GamepadKit
+#endif
 
 /// The Controllers hub: the same screen from the pause menu, Settings and the top bar. The host
 /// supplies the `NavigationStack`: every row below pushes into it.
@@ -75,6 +78,19 @@ struct ControllerHubView: View {
 
   private var menuModel: MenuModel {
     var model = ControllerHubModelBuilder.make(state: viewModel.state, actions: viewModel.actions, platform: .current, page: page)
+    #if targetEnvironment(macCatalyst)
+    if page == .root {
+      let system = viewModel.state.system
+      let systems = system == .gamecube ? [false] : system == .wii ? [true] : [system.wiiFirst, !system.wiiFirst]
+      let rows = systems.map { wii in
+        let layout = DesktopKeyboardLayout(wii: wii)
+        let editor = KeyboardMappingEditor(base: layout.base, actions: layout.actions, label: layout.label)
+        return MenuItem(id: wii ? "keyboard-wii" : "keyboard-gamecube", title: wii ? L("Wii") : L("GameCube"),
+                        icon: "keyboard", role: .destination(AnyView(editor)))
+      }
+      model.sections.append(MenuSection(id: "keyboard", header: L("Keyboard"), items: rows))
+    }
+    #endif
     #if os(tvOS)
     guard page == .root else { return model }
     let remote = MenuSection(id: "siri-remote", header: L("Siri Remote Menu Button"), items: [
