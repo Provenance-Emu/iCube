@@ -15,7 +15,7 @@ enum EnhancedMotionModelBuilder {
     var fullMotion = [
       // Read by TCDeviceMotion's IMU policy in every pointer mode, so it is not nested under 6DOF.
       SettingsRow.toggle("wiimote-imu", L("Wiimote Motion Controls"), state.wiimoteIMU,
-                         L("The Wii Remote tilts and turns with the device while the Pointer is set to Gyro and while the remote is held sideways. With a touch Pointer the upright remote stays level, so tilting the device never hides the pointer; swings and shakes still reach the game. Off: the remote always rests level."),
+                         L("The Wii Remote tilts and turns with the device while the Pointer is set to Gyro, while the remote is held sideways, and in games played by tilting the upright remote, such as New Super Mario Bros. Wii. In other games with a touch Pointer the upright remote stays level, so tilting the device never hides the pointer; swings and shakes still reach the game. Off: the remote always rests level."),
                          set: { apply(.wiimoteIMU($0)) }),
       SettingsRow.toggle("six-dof", L("Enable 6DOF Motion Controls"), state.full6DOF,
                          L("Lets device motion reach the Nunchuck too, with Nunchuck Motion Controls below."),
