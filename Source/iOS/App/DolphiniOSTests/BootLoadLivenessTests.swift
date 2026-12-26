@@ -15,7 +15,7 @@ final class BootLoadLivenessTests: XCTestCase {
 
   func testNoProgressForTheWholeWindowMeansStuck() {
     var liveness = BootLoadLiveness(baseline: start)
-    for _ in 1..<BootLoadLiveness.stuckSamples {
+    for _ in 1 ..< BootLoadLiveness.stuckSamples {
       XCTAssertEqual(liveness.sample(ticks: start, paused: false), .waiting)
     }
     XCTAssertEqual(liveness.sample(ticks: start, paused: false), .stuck)
@@ -24,7 +24,7 @@ final class BootLoadLivenessTests: XCTestCase {
   /// A pause menu or the app in the background stops emulated time without anything being wrong.
   func testPausedSamplesNeverCountTowardsStuck() {
     var liveness = BootLoadLiveness(baseline: start)
-    for _ in 0..<(BootLoadLiveness.stuckSamples * 3) {
+    for _ in 0 ..< (BootLoadLiveness.stuckSamples * 3) {
       XCTAssertEqual(liveness.sample(ticks: start, paused: true), .waiting)
     }
     XCTAssertEqual(liveness.sample(ticks: start + BootLoadLiveness.requiredTicks, paused: true), .alive)
