@@ -77,7 +77,8 @@ actor EmulationServerSaveSyncWorker {
     let files = try await scan(scanner)
     try Task.checkCancellation()
 
-    let origin = target.server.origin
+    let origin = transport is BackupTransport ? await ContentServerHTTPS.preferred(target.server.origin) : target.server.origin
+    try Task.checkCancellation()
     let client = ContentSync(baseURL: origin, token: token, transport: transport)
     var request = URLRequest(url: origin.appendingPathComponent("api/v1/items").appendingPathComponent(target.itemID))
     request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")

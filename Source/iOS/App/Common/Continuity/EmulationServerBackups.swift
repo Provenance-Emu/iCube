@@ -228,7 +228,8 @@ actor EmulationServerBackupWorker {
     let session = URLSession(configuration: Self.sessionConfiguration(), delegate: BackupDirectRequests(), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
 
-    let origin = target.server.origin
+    let origin = await ContentServerHTTPS.preferred(target.server.origin)
+    try Task.checkCancellation()
     let transport = BackupTransport(session: session)
     let client = ContentSync(baseURL: origin, token: token, transport: transport)
     let itemURL = origin.appendingPathComponent("api/v1/items").appendingPathComponent(target.itemID)
@@ -337,7 +338,9 @@ enum EmulationServerBackupSetup {
 
   private static func send<T: Decodable>(server: EmulationServer, token: String, path: String,
                                          query: [URLQueryItem] = [], body: Data? = nil, key: String? = nil) async throws -> T {
-    var parts = URLComponents(url: server.origin.appendingPathComponent("api/v1/" + path), resolvingAgainstBaseURL: false)
+    let endpoint = await ContentServerHTTPS.preferred(server.origin)
+    try Task.checkCancellation()
+    var parts = URLComponents(url: endpoint.appendingPathComponent("api/v1/" + path), resolvingAgainstBaseURL: false)
     parts?.queryItems = query.isEmpty ? nil : query
     guard let url = parts?.url else { throw URLError(.badURL) }
     var request = URLRequest(url: url)

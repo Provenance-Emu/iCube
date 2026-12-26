@@ -297,7 +297,9 @@ final class NearbyLibrariesModel: ObservableObject {
       return lhs.server.id < rhs.server.id
     }
     for advertisement in advertisements where seenServerIDs.insert(advertisement.id).inserted {
-      let server = advertisement.server
+      // Existing accounts retain their original cache and Keychain identifier.
+      let server = connectedOrigins.contains(advertisement.advertisedServer.id)
+        ? advertisement.advertisedServer : advertisement.server
       guard seen.insert(server.id).inserted else { continue }
       next.append(Peer(id: server.id, name: advertisement.name, deviceType: "server", device: nil,
                        server: server, isPaired: false, serverConnected: connectedOrigins.contains(server.id)))

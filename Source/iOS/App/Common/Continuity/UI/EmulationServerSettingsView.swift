@@ -324,9 +324,13 @@ struct EmulationServerConnectionFields: View {
     let target = Result { try discoveredServer ?? EmulationServer(address: attemptedAddress) }
     connection = Task {
       defer { connection = nil }
+      var selected: EmulationServer?
       do {
-        let server = try target.get()
-        let credential = entered.isEmpty ? KeychainService.getPassword(for: server.id) : entered
+        let original = try target.get()
+        let server = try await original.preferred()
+        guard address == attemptedAddress else { return }
+        selected = server
+        let credential = entered.isEmpty ? (KeychainService.getPassword(for: server.id) ?? KeychainService.getPassword(for: original.id)) : entered
         if let credential, !EmulationServerLibrary.isValidToken(credential) {
           throw EmulationServerLibrary.ServerError.accessDenied
         }
@@ -335,7 +339,7 @@ struct EmulationServerConnectionFields: View {
         guard !Task.isCancelled, address == attemptedAddress else { return }
         requiresCredential = true
         if entered.isEmpty,
-           let server = try? target.get(),
+           let server = selected,
            server.origin.scheme == "https" || allowPairingHTTP {
           pairing = server
         } else {
@@ -361,15 +365,20 @@ struct EmulationServerConnectionFields: View {
   private func pair() {
     guard connection == nil else { return }
     errorMessage = nil
-    do {
-      let server = try discoveredServer ?? EmulationServer(address: address)
-      guard server.origin.scheme == "https" || allowPairingHTTP else {
-        errorMessage = L("Enable pairing over HTTP only on a trusted network.")
-        return
+    connection = Task {
+      defer { connection = nil }
+      do {
+        let original = try discoveredServer ?? EmulationServer(address: address)
+        let server = try await original.preferred()
+        guard discoveredServer == original || (discoveredServer == nil && (try? EmulationServer(address: address)) == original) else { return }
+        guard server.origin.scheme == "https" || allowPairingHTTP else {
+          errorMessage = L("Enable pairing over HTTP only on a trusted network.")
+          return
+        }
+        pairing = server
+      } catch {
+        if !Task.isCancelled { errorMessage = error.localizedDescription }
       }
-      pairing = server
-    } catch {
-      errorMessage = error.localizedDescription
     }
   }
 }

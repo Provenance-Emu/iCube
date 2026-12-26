@@ -6,7 +6,19 @@ import Foundation
 struct EmulationServerAdvertisement: Equatable {
   let id: UUID
   let name: String
-  let server: EmulationServer
+  let advertisedServer: EmulationServer
+  private(set) var server: EmulationServer
+  private let https: String?
+  private let httpsHost: String?
+
+  func preferred() async -> Self {
+    let endpoint = await ContentServerHTTPS.preferred(server.origin, id: id, https: https, httpsHost: httpsHost)
+    var result = self
+    if endpoint != server.origin, let secure = try? EmulationServer(address: endpoint.absoluteString) {
+      result.server = secure
+    }
+    return result
+  }
 
   init?(host: String, port: Int, txt: [String: Data]) {
     func value(_ key: String) -> String? { txt[key].flatMap { String(data: $0, encoding: .utf8) } }
@@ -24,8 +36,11 @@ struct EmulationServerAdvertisement: Equatable {
     components.port = port
     guard let address = components.url?.absoluteString,
           let server = try? EmulationServer(address: address) else { return nil }
+    https = value("https")
+    httpsHost = value("httpsHost")
     self.id = id
     self.name = name
+    advertisedServer = server
     self.server = server
   }
 }
@@ -37,6 +52,7 @@ final class EmulationServerDiscovery: NSObject, NetServiceBrowserDelegate, NetSe
 
   private var browser: NetServiceBrowser?
   private var services: [NetService] = []
+  private var probes: [ObjectIdentifier: Task<Void, Never>] = [:]
   private var resolved: [ObjectIdentifier: EmulationServerAdvertisement] = [:]
 
   func setBrowsing(_ enabled: Bool) {
@@ -58,6 +74,7 @@ final class EmulationServerDiscovery: NSObject, NetServiceBrowserDelegate, NetSe
   }
 
   private func stop(_ service: NetService) {
+    probes.removeValue(forKey: ObjectIdentifier(service))?.cancel()
     service.delegate = nil
     service.stopMonitoring()
     service.stop()
@@ -105,8 +122,14 @@ final class EmulationServerDiscovery: NSObject, NetServiceBrowserDelegate, NetSe
     let advertisement = txt.flatMap { data in
       service.hostName.flatMap { EmulationServerAdvertisement(host: $0, port: service.port, txt: BonjourTXTRecord.dictionary(from: data)) }
     }
-    guard resolved[key] != advertisement else { return }
-    resolved[key] = advertisement
-    onChange(Array(resolved.values))
+    probes.removeValue(forKey: key)?.cancel()
+    probes[key] = Task { [weak self] in
+      let selected = await advertisement?.preferred()
+      guard !Task.isCancelled, let self else { return }
+      probes[key] = nil
+      guard resolved[key] != selected else { return }
+      resolved[key] = selected
+      onChange(Array(resolved.values))
+    }
   }
 }

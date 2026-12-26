@@ -35,6 +35,12 @@ struct EmulationServer: Codable, Equatable, Identifiable, Sendable {
     self.origin = origin
   }
 
+  func preferred() async throws -> EmulationServer {
+    let endpoint = await ContentServerHTTPS.preferred(origin)
+    try Task.checkCancellation()
+    return endpoint == origin ? self : try EmulationServer(address: endpoint.absoluteString)
+  }
+
   func folder(for entry: ContinuityLibraryEntry) throws -> URL {
     let digest = SHA256.hash(data: Data((id + "\n" + entry.key).utf8))
     let name = digest.map { String(format: "%02x", $0) }.joined()
@@ -157,6 +163,7 @@ actor EmulationServerLibrary {
 
   private let server: EmulationServer
   private let token: String?
+  private let https = ContentServerHTTPS()
   private let transport: any ContinuityTransport
   private let ownedSession: URLSession?
   /// Game files: the shared background downloader, or the transport when one is given.
@@ -314,7 +321,7 @@ actor EmulationServerLibrary {
 
   /// The library's rows, from the cache when the server says they have not changed; nil when the snapshot fails.
   private func snapshotRows(of library: String) async throws -> SnapshotRows? {
-    var request = try request(Self.snapshotRoute, query: [
+    var request = try await request(Self.snapshotRoute, query: [
       URLQueryItem(name: "libraryId", value: library),
       URLQueryItem(name: "category", value: "games"),
     ])
@@ -404,7 +411,7 @@ actor EmulationServerLibrary {
   /// is not asked about again.
   func artwork(for entry: ContinuityLibraryEntry, etag: String?) async throws -> ArtworkResult {
     guard let path = coverPaths[entry.key] else { return .none }
-    var request = try request(path: path)
+    var request = try await request(path: path)
     if etag != nil, checkedCovers.contains(path) { return .notModified }
     if let etag { request.headers["If-None-Match"] = etag }
     let response = try await transport.request(request)
@@ -508,9 +515,10 @@ actor EmulationServerLibrary {
     }
     let needed = RemoteDownloadSpace.neededBytes(files: files, storedBytes: await transferFetcher.storedBytes(for: job))
     try Self.checkDownloadSpace(bytes: needed, available: availableBytes())
-    let requests = try downloads.map { file in
-      let route = try request(file.route)
-      return GameFileRequest(url: route.url, headers: route.headers, expectedSize: file.size)
+    var requests: [GameFileRequest] = []
+    for file in downloads {
+      let route = try await request(file.route)
+      requests.append(GameFileRequest(url: route.url, headers: route.headers, expectedSize: file.size))
     }
     let plan = temporaryFolder == nil ? (try? JSONEncoder().encode(DownloadPlan(server: server, entry: entry, downloads: downloads))) : nil
     let fetched: [URL]
@@ -673,7 +681,7 @@ actor EmulationServerLibrary {
 
   /// Sends an edit against the revision it was read at and returns the new revision.
   private func write(_ route: String, method: String = "PUT", revision: Int, type: String, body: Data) async throws -> Int {
-    var request = try request(route)
+    var request = try await request(route)
     request.method = method
     request.headers["If-Match"] = "\"rev-\(revision)\""
     request.headers["Content-Type"] = type
@@ -730,12 +738,14 @@ actor EmulationServerLibrary {
     return try response.decoded(T.self)
   }
 
-  private func request(_ route: String, query: [URLQueryItem] = [], authorized: Bool = true) throws -> ContinuityRequest {
-    try request(path: "/api/v1/" + route, query: query, authorized: authorized)
+  private func request(_ route: String, query: [URLQueryItem] = [], authorized: Bool = true) async throws -> ContinuityRequest {
+    try await request(path: "/api/v1/" + route, query: query, authorized: authorized)
   }
 
-  private func request(path: String, query: [URLQueryItem] = [], authorized: Bool = true) throws -> ContinuityRequest {
-    var parts = URLComponents(url: server.origin, resolvingAgainstBaseURL: false)
+  private func request(path: String, query: [URLQueryItem] = [], authorized: Bool = true) async throws -> ContinuityRequest {
+    let endpoint = ownedSession == nil ? server.origin : await https.endpoint(for: server.origin)
+    try Task.checkCancellation()
+    var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
     parts?.path = path
     parts?.queryItems = query.isEmpty ? nil : query
     // The server's query parser treats a literal '+' as a space.
