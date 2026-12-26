@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #if targetEnvironment(macCatalyst)
+import GameController
+import GamepadKit
 import SwiftUI
 import UIKit
 
@@ -75,24 +77,28 @@ struct MacPlayInput: UIViewRepresentable {
 
     private func control(_ key: UIKeyboardHIDUsage) -> Control? {
       let stick: TCButtonType = wii ? .nunchukStick : .gcStickMain
-      switch key {
-      case .keyboardZ, .keyboardSpacebar: return .button(wii ? .wiiButtonA : .gcButtonA)
-      case .keyboardX: return .button(wii ? .wiiButtonB : .gcButtonB)
-      case .keyboardReturnOrEnter: return .button(wii ? .wiiButtonPlus : .gcButtonStart)
-      case .keyboardC: return .button(wii ? .nunchukButtonC : .gcButtonX)
-      case .keyboardV: return .button(wii ? .nunchukButtonZ : .gcButtonY)
-      case .keyboardQ: return wii ? .button(.wiiButtonMinus) : .axis(.gcTriggerL, 0, 1)
-      case .keyboardE: return wii ? .button(.wiiButtonPlus) : .axis(.gcTriggerR, 0, 1)
-      case .keyboard1: return .button(wii ? .wiiButtonOne : .gcButtonZ)
-      case .keyboard2 where wii: return .button(.wiiButtonTwo)
-      case .keyboardUpArrow: return .button(wii ? .wiiPadUp : .gcButtonUp)
-      case .keyboardDownArrow: return .button(wii ? .wiiPadDown : .gcButtonDown)
-      case .keyboardLeftArrow: return .button(wii ? .wiiPadLeft : .gcButtonLeft)
-      case .keyboardRightArrow: return .button(wii ? .wiiPadRight : .gcButtonRight)
-      case .keyboardW: return .axis(stick, 1, -1)
-      case .keyboardS: return .axis(stick, 2, 1)
-      case .keyboardA: return .axis(stick, 3, -1)
-      case .keyboardD: return .axis(stick, 4, 1)
+      guard let action = DesktopKeyboardLayout(wii: wii).action(for: GCKeyCode(rawValue: key.rawValue)) else { return nil }
+      switch action {
+      case .buttonA: return .button(wii ? .wiiButtonA : .gcButtonA)
+      case .buttonB: return .button(wii ? .wiiButtonB : .gcButtonB)
+      case .start: return .button(wii ? .wiiButtonPlus : .gcButtonStart)
+      case .buttonX: return .button(wii ? .wiiButtonOne : .gcButtonX)
+      case .buttonY: return .button(wii ? .wiiButtonTwo : .gcButtonY)
+      case .l2: return wii ? .button(.nunchukButtonC) : .axis(.gcTriggerL, 0, 1)
+      case .r2: return wii ? .button(.nunchukButtonZ) : .axis(.gcTriggerR, 0, 1)
+      case .r1: return .button(wii ? .wiiButtonMinus : .gcButtonZ)
+      case .dpadUp: return .button(wii ? .wiiPadUp : .gcButtonUp)
+      case .dpadDown: return .button(wii ? .wiiPadDown : .gcButtonDown)
+      case .dpadLeft: return .button(wii ? .wiiPadLeft : .gcButtonLeft)
+      case .dpadRight: return .button(wii ? .wiiPadRight : .gcButtonRight)
+      case .leftStickUp: return .axis(stick, 1, -1)
+      case .leftStickDown: return .axis(stick, 2, 1)
+      case .leftStickLeft: return .axis(stick, 3, -1)
+      case .leftStickRight: return .axis(stick, 4, 1)
+      case .rightStickUp: return .axis(.gcStickC, 1, -1)
+      case .rightStickDown: return .axis(.gcStickC, 2, 1)
+      case .rightStickLeft: return .axis(.gcStickC, 3, -1)
+      case .rightStickRight: return .axis(.gcStickC, 4, 1)
       default: return nil
       }
     }
