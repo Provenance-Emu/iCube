@@ -5596,6 +5596,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Wii Pointer" = "Wii Pointer";
 "Couldn't create save state" = "Couldn't create save state";
 "Couldn't resume" = "Couldn't resume";
+"The game stopped responding after resuming. Quit it; the next start skips the resume." = "The game stopped responding after resuming. Quit it; the next start skips the resume.";
 "This save state was made with a different disc revision or mod, so it wasn't loaded." = "This save state was made with a different disc revision or mod, so it wasn't loaded.";
 "This save state was made with a different disc revision of the game." = "This save state was made with a different disc revision of the game.";
 "This save state was made with different game mods." = "This save state was made with different game mods.";
