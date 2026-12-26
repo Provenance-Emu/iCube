@@ -1,8 +1,10 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import GamepadKit
 import SwiftUI
+#if targetEnvironment(macCatalyst)
+import GamepadKit
+#endif
 
 /// The Controllers hub: the same screen from the pause menu, Settings and the top bar. The host
 /// supplies the `NavigationStack`: every row below pushes into it.
