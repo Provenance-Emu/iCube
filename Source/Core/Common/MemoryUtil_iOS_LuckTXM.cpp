@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string>
 #include <sys/mman.h>
+#include <sys/sysctl.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -105,6 +106,22 @@ static bool TxmLegacyRejected(u64 legacy_result, const void* addr)
   return legacy_result != reinterpret_cast<u64>(addr);
 }
 
+// True while a debugger is attached to this process right now (kinfo_proc P_TRACED), the same
+// test as -[JitManager checkIfDebuggerAttachedNow]. A handshake brk is only ever issued while this
+// holds: with nobody attached there is no broker to answer it, and the EXC_BREAKPOINT goes to the
+// task's exception port instead. Sentry's crash handler owns that port, so it files the brk as a
+// crash before the SIGTRAP net below gets a say (ICUBE-1BF, mechanism `mach`). A lookup that fails
+// counts as "not attached": the boot then takes the interpreter.
+static bool TxmTracerAttached()
+{
+  int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+  struct kinfo_proc info{};
+  size_t info_size = sizeof(info);
+  if (sysctl(mib, 4, &info, &info_size, nullptr, 0) != 0)
+    return false;
+  return (info.kp_proc.p_flag & P_TRACED) != 0;
+}
+
 static u64 TxmLegacyPrepare(void* addr, size_t len)
 {
   register u64 x0 asm("x0") = reinterpret_cast<u64>(addr);
@@ -138,17 +155,22 @@ static void TxmUniversalPrepare(void* addr, size_t len)
 // it blesses every page it is handed in one pass.
 static constexpr size_t TXM_PREPARE_GRANULE = 16 * 1024 * 1024;
 
-static void TxmUniversalPrepareAll(void* addr, size_t len)
+// Returns false, without issuing another brk, as soon as no debugger is attached to answer one.
+// The caller must then treat the whole region as unauthorized.
+static bool TxmUniversalPrepareAll(void* addr, size_t len)
 {
   u8* cursor = static_cast<u8*>(addr);
   size_t remaining = len;
   while (remaining != 0)
   {
+    if (!TxmTracerAttached())
+      return false;
     const size_t chunk = std::min(remaining, TXM_PREPARE_GRANULE);
     TxmUniversalPrepare(cursor, chunk);
     cursor += chunk;
     remaining -= chunk;
   }
+  return true;
 }
 
 static void TxmUniversalDetach()
@@ -389,6 +411,12 @@ void AllocateExecutableMemoryRegion_LuckTXM()
   new_action.sa_flags = 0;
   sigaction(SIGTRAP, &new_action, &old_action);
 
+  // Set only once every brk the handshake needs has been answered. Anything short of that (no
+  // debugger, a broker that left part-way, a trapped brk) leaves it false and the region is
+  // discarded below, so a partial handshake can never be taken for an authorized region.
+  // volatile: written between sigsetjmp and a possible siglongjmp.
+  volatile bool prepared = false;
+
   g_txm_trapped = 0;
   if (sigsetjmp(g_txm_jmp, 1) == 0)
   {
@@ -400,53 +428,58 @@ void AllocateExecutableMemoryRegion_LuckTXM()
     // directly (for setups known to use universal.js, avoiding the benign
     // "legacy 0x69 rejected" log line that script prints).
     const char* force_universal = getenv("DOL_JIT_TXM_UNIVERSAL");
-    if (force_universal && force_universal[0] == '1')
+    if (!TxmTracerAttached())
     {
-      TxmUniversalPrepareAll(rx_ptr, size);
-      TxmUniversalDetach();
-      os_log(OS_LOG_DEFAULT, "[LuckTXM] prepared %zu MiB via universal (forced)", size >> 20);
+      os_log(OS_LOG_DEFAULT, "[LuckTXM] no debugger attached; skipping the handshake");
+    }
+    else if (force_universal && force_universal[0] == '1')
+    {
+      if (TxmUniversalPrepareAll(rx_ptr, size))
+      {
+        TxmUniversalDetach();
+        prepared = true;
+        os_log(OS_LOG_DEFAULT, "[LuckTXM] prepared %zu MiB via universal (forced)", size >> 20);
+      }
     }
     else
     {
-      // Probe with ONE granule, not the whole region.
+      // Ask a legacy broker for the WHOLE region in ONE brk.
       //
-      // This used to ask for `size` in a single legacy brk and, if the broker did not reject it,
-      // assume the entire region was blessed. It is not: a broker may bless less than asked and
-      // report nothing. StikDebug blesses 64 MiB here, so execution died with EXC_BAD_ACCESS /
-      // SIGBUS the moment the JIT emitted past that -- twice, at byte 67,125,248 of the region
-      // both times, which is 64 MiB plus exactly one page. An identical fault offset across two
-      // runs is what gives it away; a memory-pressure kill would not land on the same byte.
+      // A legacy broker answers exactly one brk #0x69 and then detaches. icube.js, the script this
+      // app hands to StikDebug, ends in attach(1): it calls prepare_memory_region(x0, x1) for the
+      // one breakpoint and sends `D`. dolphin_jit_lldb.py blesses the full x1 range in one stop.
       //
-      // Read that diagnosis with care. Until 2026-10-02 a probe rejected by universal.js was
-      // mistaken for a legacy success (see TxmLegacyRejected), so under that script nothing was
-      // blessed at all. Which broker script those two runs used was not recorded.
+      // Sideload build 1656 asked for one 16 MiB granule and then looped over the rest with
+      // further legacy brks. Under icube.js the first one was answered and the broker
+      // left, so the second had no debugger behind it: ICUBE-1BF, EXC_BREAKPOINT at the
+      // continuation brk. Only the universal protocol keeps its
+      // broker attached for repeated brks (until CMD_DETACH), so only that path may loop.
       //
-      // So probe with the first granule to find out which protocol the broker speaks, then keep
-      // asking, a granule at a time, until the whole region is covered.
-      const size_t probe = std::min(size, TXM_PREPARE_GRANULE);
-      const u64 legacy_result = TxmLegacyPrepare(rx_ptr, probe);
+      // The loop was added because a run under StikDebug died 64 MiB plus one page into the
+      // region, read as "the broker blesses less than it is asked for". Which script that run
+      // used was never recorded, and until 2026-10-02 a probe rejected by universal.js was taken
+      // for a legacy success (see TxmLegacyRejected), so that run may have blessed nothing. If a
+      // legacy broker really does bless a prefix only, a second brk cannot fix it: the broker is
+      // gone. That needs a broker-side fix or the universal protocol.
+      //
+      // The full-size probe costs nothing under universal.js: it rejects brk #0x69 by overwriting
+      // x0 and prepares nothing, and we then ask again with brk #0xf00d in granules.
+      const u64 legacy_result = TxmLegacyPrepare(rx_ptr, size);
       if (TxmLegacyRejected(legacy_result, rx_ptr))
       {
-        // universal.js rejected the legacy sentinel without preparing anything; migrate to the
-        // universal command it understands, for the WHOLE region including the probed granule.
-        TxmUniversalPrepareAll(rx_ptr, size);
-        TxmUniversalDetach();
-        os_log(OS_LOG_DEFAULT,
-               "[LuckTXM] prepared %zu MiB via universal after legacy reject (x0=%{public}llx)",
-               size >> 20, static_cast<unsigned long long>(legacy_result));
+        if (TxmUniversalPrepareAll(rx_ptr, size))
+        {
+          TxmUniversalDetach();
+          prepared = true;
+          os_log(OS_LOG_DEFAULT,
+                 "[LuckTXM] prepared %zu MiB via universal after legacy reject (x0=%{public}llx)",
+                 size >> 20, static_cast<unsigned long long>(legacy_result));
+        }
       }
       else
       {
-        // Legacy broker answered. Continue with it for the remainder.
-        size_t done = probe;
-        while (done < size)
-        {
-          const size_t chunk = std::min(size - done, TXM_PREPARE_GRANULE);
-          TxmLegacyPrepare(static_cast<u8*>(rx_ptr) + done, chunk);
-          done += chunk;
-        }
-        os_log(OS_LOG_DEFAULT, "[LuckTXM] prepared %zu MiB via legacy in %zu granules", size >> 20,
-               (size + TXM_PREPARE_GRANULE - 1) / TXM_PREPARE_GRANULE);
+        prepared = true;
+        os_log(OS_LOG_DEFAULT, "[LuckTXM] prepared %zu MiB via legacy in one brk", size >> 20);
       }
     }
   }
@@ -459,8 +492,12 @@ void AllocateExecutableMemoryRegion_LuckTXM()
   // (CS_DEBUGGED) but execution from the rx region would be blocked by TXM with
   // KERN_CODESIGN_ERROR.  Bail out early so IsTXMAvailable() returns false and
   // EmulationCoordinator falls back to interpreter.
-  if (g_txm_trapped || !dolphin_txm_auth_status)
+  if (g_txm_trapped || !dolphin_txm_auth_status || !prepared)
   {
+    os_log(OS_LOG_DEFAULT,
+           "[LuckTXM] handshake incomplete (trapped=%d auth=%d prepared=%d); using the interpreter",
+           static_cast<int>(g_txm_trapped), static_cast<int>(dolphin_txm_auth_status),
+           static_cast<int>(prepared));
     munmap(rx_ptr, size);
     return;
   }
