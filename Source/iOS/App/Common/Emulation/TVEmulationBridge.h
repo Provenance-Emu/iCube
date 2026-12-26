@@ -67,6 +67,9 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
     NS_SWIFT_NAME(stopWithoutSavingForUser(expectedSessionIdentifier:));
 /// Frames presented since the app launched (unique and repeated). Monotonic: callers diff reads.
 + (uint64_t)presentedFrameCount;
+/// Emulated CPU ticks of the running game. It stands still only while the core itself is frozen or
+/// paused: a loading screen that presents nothing still advances it.
++ (uint64_t)emulatedTicks;
 /// Called when the current boot reaches Running (DOLEmulationDidStartNotification).
 + (void)markCurrentSessionStarted;
 /// Whether `session`'s boot reached Running. False for a boot still starting or stuck before it.

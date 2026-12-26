@@ -512,7 +512,6 @@ public enum SaveStateService {
     case .loadPending(let path):
       BootWatchdog.armBeforeBoot()
       loadBootState(path: path)
-      BootWatchdog.clearAfterLivenessWindow()
       return true
 
     case .skipOnce:
@@ -521,7 +520,6 @@ public enum SaveStateService {
     case .loadAuto(let path):
       BootWatchdog.armBeforeBoot()
       loadBootState(path: path)
-      BootWatchdog.clearAfterLivenessWindow()
       return true
 
     case .none:
@@ -540,6 +538,9 @@ public enum SaveStateService {
     var report: (String) -> Void
     /// Why the state at a path does not fit the running game, or nil.
     var mismatch: (String) -> String? = { _ in nil }
+    /// Reports whether the game runs after a load that returned success.
+    var watch: (QuickSaveSurfaceSession, @escaping (Bool) -> Void) -> Void = { _, done in done(true) }
+    var watchdog: (BootWatchdog.BootLoadEvent) -> Void = { _ in }
 
     static var live: Self {
       var environment = Self(session: { .init(gameID: TVEmulationBridge.currentGameID(), identifier: TVEmulationBridge.currentSessionIdentifier()) },
@@ -553,26 +554,73 @@ public enum SaveStateService {
                                NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": text])
                              })
       environment.mismatch = { SaveStateBootIdentity.warning(forStateAt: URL(fileURLWithPath: $0), current: .running) }
+      environment.watch = { BootLoadWatch(session: $0, done: $1).schedule() }
+      environment.watchdog = { BootWatchdog.note($0) }
       return environment
     }
   }
 
-  /// The checked load, with the resume state held from before the request until it has succeeded: a
-  /// quit or a background save in between, or after a failure, must not replace `.auto` with the freshly
-  /// booted game. "Start Fresh (Skip Resume)" loads nothing and so holds nothing.
+  /// The checked load, with the resume state held from before the request until the game is seen
+  /// running on the loaded state: a quit or a background save in between, after a failure, or from a
+  /// game the load froze, must not replace `.auto`. "Start Fresh (Skip Resume)" loads nothing and so
+  /// holds nothing. The boot watchdog stays armed over the same span, so a load that never returns
+  /// or freezes the game is declined on the next boot instead of repeated.
   static func loadBootState(path: String, environment: BootLoadEnvironment = .live) {
     let session = environment.session()
     environment.holdResumeState()
     // No one is there to ask at boot: leave it, and the resume state, for the pause menu.
     if environment.mismatch(path) != nil {
+      environment.watchdog(.notLoaded)
       environment.report(L("This save state was made with a different disc revision or mod, so it wasn't loaded."))
       return
     }
     environment.load(path, session) { loaded in
-      if loaded {
-        environment.releaseResumeState(session.identifier)
-      } else if environment.session() == session {
-        environment.report(L("Couldn't resume"))
+      guard loaded else {
+        environment.watchdog(.notLoaded)
+        if environment.session() == session {
+          environment.report(L("Couldn't resume"))
+        }
+        return
+      }
+      environment.watchdog(.finished)
+      environment.watch(session) { alive in
+        if alive {
+          environment.watchdog(.alive)
+          environment.releaseResumeState(session.identifier)
+        } else {
+          environment.watchdog(.stuck)
+          environment.report(L("The game stopped responding after resuming. Quit it; the next start skips the resume."))
+        }
+      }
+    }
+  }
+
+  /// Samples emulated time once a second after a boot-time load, until the game is seen running or
+  /// frozen. It stops without a verdict when the game ends first.
+  private final class BootLoadWatch {
+    private var liveness = BootLoadLiveness(baseline: TVEmulationBridge.emulatedTicks())
+    private let session: QuickSaveSurfaceSession
+    private let done: (Bool) -> Void
+
+    init(session: QuickSaveSurfaceSession, done: @escaping (Bool) -> Void) {
+      self.session = session
+      self.done = done
+    }
+
+    func schedule() {
+      DispatchQueue.main.asyncAfter(deadline: .now() + BootLoadLiveness.sampleInterval) { [self] in
+        guard TVEmulationBridge.currentSessionIdentifier() == session.identifier else { return }
+        let paused = MainActor.assumeIsolated { PauseArbiter.shared.isHeld }
+        switch liveness.sample(ticks: TVEmulationBridge.emulatedTicks(), paused: paused) {
+        case .waiting:
+          schedule()
+        case .alive:
+          done(true)
+        case .stuck:
+          NSLog("[StateLoad] the game is frozen after a boot-time load (session %llu)", session.identifier)
+          DOLSentryTelemetryBridge.recordCoreBreadcrumb(category: "savestate", message: "frozen after boot-time load")
+          done(false)
+        }
       }
     }
   }
