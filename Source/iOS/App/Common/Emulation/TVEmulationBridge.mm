@@ -32,6 +32,7 @@
 #import "Core/Config/WiimoteSettings.h"
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
+#include "Core/CoreTiming.h"
 #include "Core/HW/DVD/DVDInterface.h"
 #include "Core/HW/DVD/DVDThread.h"
 #import "Core/HW/GCPad.h"
@@ -243,7 +244,8 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     NSLog(@"[UserStop] refused: core not running");
     return NO;
   }
-  [BootWatchdog clear];
+  // A quit while a boot-time load is still running, or after it froze the game, proves nothing.
+  [BootWatchdog clearOnStop];
   // The released core can stop during Starting. Its generic WMUserStop handler only
   // admits raw Running (which includes paused). Dispatch the session-checked job directly.
   // Another launch may already have requested admission while the outgoing core is live.
@@ -270,6 +272,13 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 + (uint64_t)presentedFrameCount
 {
   return PerformanceMetrics::GetTotalPresentCount();
+}
+
++ (uint64_t)emulatedTicks
+{
+  // Read off the CPU thread, so the value can be a slice old. Callers only compare reads.
+  const s64 ticks = Core::System::GetInstance().GetCoreTiming().GetGlobals().global_timer;
+  return ticks > 0 ? static_cast<uint64_t>(ticks) : 0;
 }
 
 + (void)markCurrentSessionStarted
@@ -914,13 +923,26 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
   }
   std::string filename(checkedPath.fileSystemRepresentation);
   std::string expected(expectedGameID.UTF8String);
+  // One line per stage, so a load that freezes the game shows in the device log where it stopped:
+  // waiting for the host queue, waiting for the CPU thread, inside the core's load, or after it.
+  const CFAbsoluteTime queued = CFAbsoluteTimeGetCurrent();
+  const auto elapsed = [queued] {
+    return static_cast<long>((CFAbsoluteTimeGetCurrent() - queued) * 1000);
+  };
+  NSLog(@"[StateLoad] queued %@ (session %llu, core state %d, dual core %d)",
+        checkedPath.lastPathComponent, session,
+        static_cast<int>(Core::GetState(Core::System::GetInstance())),
+        Core::System::GetInstance().IsDualCoreMode() ? 1 : 0);
   Core::QueueHostJob(
-      [filename, expected, session, finish, resolve](Core::System& system) {
+      [filename, expected, session, finish, resolve, elapsed](Core::System& system) {
         bool loaded = false;
+        NSLog(@"[StateLoad] job started after %ld ms (core state %d)", elapsed(),
+              static_cast<int>(Core::GetState(system)));
         if (StateOperationAllowed(system, "completed path load"))
         {
           {
             const Core::CPUThreadGuard guard(system);
+            NSLog(@"[StateLoad] CPU thread held after %ld ms", elapsed());
             if (StateOperationAllowed(system, "completed path load") &&
                 session == CurrentStateSessionIdentifier() &&
                 SConfig::GetInstance().GetGameID() == expected)
@@ -929,10 +951,19 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
               if ([resolve(pathNow) isEqualToString:pathNow] &&
                   [TVEmulationBridge stateFileIsCompatibleAtPath:pathNow])
                 loaded = State::LoadAsAndWait(system, filename);
+              else
+                NSLog(@"[StateLoad] refused: the file moved or was made by another core version");
             }
+            else
+            {
+              NSLog(@"[StateLoad] refused: the game or session changed");
+            }
+            NSLog(@"[StateLoad] core load returned %d after %ld ms", loaded ? 1 : 0, elapsed());
           }
         }
         // Queue completion only after CPUThreadGuard restored the pre-load pause state.
+        NSLog(@"[StateLoad] CPU thread released after %ld ms (core state %d)", elapsed(),
+              static_cast<int>(Core::GetState(system)));
         finish(loaded);
       },
       true);
