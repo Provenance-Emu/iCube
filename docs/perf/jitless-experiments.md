@@ -22,7 +22,7 @@ These switches refine existing optimizations. Leave the parent options for direc
 ## Compare two configurations
 
 1. Use Performance A/B & Snapshots to save the current settings. Disable adaptive clocking and keep CPU and VI clocks at 100%. Hold the engine, renderer, resolution and speed limit fixed.
-2. Make a new snapshot with the switches on. Duplicate the conditions with one switch off and save a second snapshot. Older snapshots leave keys they do not contain unchanged.
+2. Make a new snapshot with the switches on. Duplicate the conditions with one switch off and save a second snapshot. Restoring a six- or eight-switch snapshot disables experiments introduced after it was saved. Snapshots that predate the experiment controls leave the whole group unchanged. Other missing keys are left alone.
 3. Alternate the two configurations in both orders. Restart the title for each change. Load the same slot, wait for the scene to settle, then sample the same interval without input. Give the device time to cool. Record emulation speed, frame times, audio glitches and visual differences. A game capped at full speed can hide throughput changes.
 4. Restore the original snapshot. Reset Optimizations returns all interpreter optimizations to their compiled defaults.
 

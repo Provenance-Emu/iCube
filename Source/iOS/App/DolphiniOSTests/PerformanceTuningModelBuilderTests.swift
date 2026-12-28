@@ -363,6 +363,29 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     XCTAssertFalse(model(jit).sections.contains { $0.id == "interpreter-experiments" })
   }
 
+  func test_restoringOlderExperimentSnapshots_disablesOnlyMissingExperiments() {
+    let original = ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "registerBursts"]
+    let eight = original + ["unsignedLoadFusion", "indexedReturnFusion"]
+    for keys in [original, eight] {
+      var saved = Dictionary(uniqueKeysWithValues: keys.map { ($0, false) })
+      saved["otherSetting"] = true
+      let baseline = PerfAB.flagsForRestore(saved)
+      for flag in PerfAB.experiments { XCTAssertEqual(baseline[flag.key], false, flag.key) }
+      XCTAssertEqual(baseline["otherSetting"], true)
+      XCTAssertEqual(baseline.count, PerfAB.experiments.count + 1)
+
+      saved["quantizedLoads"] = true
+      let mixed = PerfAB.flagsForRestore(saved)
+      XCTAssertEqual(mixed["quantizedLoads"], true)
+      XCTAssertEqual(mixed["orderedLoadFusion"], false)
+      XCTAssertEqual(mixed["signedRegisterFusion"], false)
+    }
+    let current = Dictionary(uniqueKeysWithValues: PerfAB.experiments.map { ($0.key, true) })
+    XCTAssertEqual(PerfAB.flagsForRestore(current), current)
+    let unrelated = ["otherSetting": false]
+    XCTAssertEqual(PerfAB.flagsForRestore(unrelated), unrelated)
+  }
+
   func test_everyFlag_hasExactlyOneRow() {
     XCTAssertEqual(Set(toggleRows.map(\.1)), Set(PerformanceTuningFlag.allCases))
     XCTAssertEqual(toggleRows.count, PerformanceTuningFlag.allCases.count)
