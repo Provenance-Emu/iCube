@@ -12,6 +12,9 @@ enum PerformanceTuningModelBuilder {
     var sections = [cpuOptions(state, apply)]
     if state.showEngineOpts {
       sections.append(engineOptimizations(state, apply))
+      if state.showCIROpts {
+        sections.append(interpreterExperiments(state, apply))
+      }
       sections.append(validation(state, showValidation, apply))
     } else {
       sections.append(MenuSection(id: "engine-optimizations-hint", header: L("Engine Optimizations"), items: [
@@ -117,6 +120,27 @@ enum PerformanceTuningModelBuilder {
         flagRow("sync-on-skip-idle", L("Sync on Skip Idle"), .syncOnSkipIdle, state, apply,
                 L("When the CPU fast-forwards through an idle loop, flush the GPU so it stays in sync. ON by default for correctness; turning it off skips the flush for a small CPU win but can cause graphical glitches in some games. A/B knob.")),
       ])
+  }
+
+  private static func interpreterExperiments(_ state: PerformanceTuningState, _ apply: @escaping Apply) -> MenuSection {
+    let items = [
+      flagRow("cir-quantized-stores", L("PSQ Integer Stores"), .cirQuantizedStores, state, apply,
+              L("Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path.")),
+      flagRow("cir-quantized-loads", L("PSQ Integer Loads"), .cirQuantizedLoads, state, apply,
+              L("Read signed and unsigned 8-bit and 16-bit pairs directly from eligible RAM using the current quantization scale.")),
+      flagRow("cir-load-compare-fusion", L("Word Load and Branch Fusion"), .cirLoadCompareFusion, state, apply,
+              L("Combine a word load, an immediate comparison and an equality branch when Micro-Op Fusion is active.")),
+      flagRow("cir-narrow-load-fusion", L("Byte and Halfword Branch Fusion"), .cirNarrowLoadFusion, state, apply,
+              L("Combine a byte or halfword load with an immediate comparison and an equality branch when Micro-Op Fusion is active.")),
+      flagRow("cir-compare-return-fusion", L("Compare and Return Fusion"), .cirCompareReturnFusion, state, apply,
+              L("Combine a comparison and a conditional return when Micro-Op Fusion is active.")),
+      flagRow("cir-register-bursts", L("Vector Register Transfers"), .cirRegisterBursts, state, apply,
+              L("Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64.")),
+    ]
+    return MenuSection(
+      id: "interpreter-experiments", header: L("Interpreter Experiments"),
+      footer: L("To compare performance, change one option, restart the game and load the same save state."),
+      items: items)
   }
 
   private static func engineOptimizations(_ state: PerformanceTuningState, _ apply: @escaping Apply) -> MenuSection {

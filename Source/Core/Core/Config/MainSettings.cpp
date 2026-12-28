@@ -1093,6 +1093,13 @@ const Info<bool> MAIN_CIR_LONG_BLOCKS{{System::Main, "Core", "CIRLongBlocks"}, t
 // iCube: fused micro-op pairs: two adjacent micro-ops in one tape record, one dispatch instead of
 // two. Flip OFF to A/B.
 const Info<bool> MAIN_CIR_MICRO_PAIRS{{System::Main, "Core", "CIRMicroPairs"}, true};
+// Sampled once per cached interpreter startup. Disable one at a time for same-build comparisons.
+const Info<bool> MAIN_CIR_QUANTIZED_STORES{{System::Main, "Core", "CIRQuantizedStores"}, true};
+const Info<bool> MAIN_CIR_QUANTIZED_LOADS{{System::Main, "Core", "CIRQuantizedLoads"}, true};
+const Info<bool> MAIN_CIR_LOAD_COMPARE_FUSION{{System::Main, "Core", "CIRLoadCompareFusion"}, true};
+const Info<bool> MAIN_CIR_NARROW_LOAD_FUSION{{System::Main, "Core", "CIRNarrowLoadFusion"}, true};
+const Info<bool> MAIN_CIR_COMPARE_RETURN_FUSION{{System::Main, "Core", "CIRCompareReturnFusion"}, true};
+const Info<bool> MAIN_CIR_REGISTER_BURSTS{{System::Main, "Core", "CIRRegisterBursts"}, true};
 // iCube: gather-pipe copy fusion. GX command streams are emitted by the games as long runs of
 // `lbz rD,k(rA) ; stb rD,d(rB)` pairs with a CONSTANT store displacement — every store hits the one
 // write-gather-pipe address (WPAR, 0x0C008000 physical). Need for Speed: Underground's rank-2 block

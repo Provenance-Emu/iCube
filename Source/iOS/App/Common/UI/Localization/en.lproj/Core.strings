@@ -6467,3 +6467,22 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "iCube is running inside LiveContainer." = "iCube is running inside LiveContainer.";
 
 "The selected interface style supplies its own backdrop. Switch to Classic to change the background." = "The selected interface style supplies its own backdrop. Switch to Classic to change the background.";
+
+"Byte and Halfword Branch Fusion" = "Byte and Halfword Branch Fusion";
+"Combine a byte or halfword load with an immediate comparison and an equality branch when Micro-Op Fusion is active." = "Combine a byte or halfword load with an immediate comparison and an equality branch when Micro-Op Fusion is active.";
+"Combine a comparison and a conditional return when Micro-Op Fusion is active." = "Combine a comparison and a conditional return when Micro-Op Fusion is active.";
+"Combine a word load, an immediate comparison and an equality branch when Micro-Op Fusion is active." = "Combine a word load, an immediate comparison and an equality branch when Micro-Op Fusion is active.";
+"Compare and Return Fusion" = "Compare and Return Fusion";
+"Experiments disabled. Other optimizations and clocks are unchanged." = "Experiments disabled. Other optimizations and clocks are unchanged.";
+"Experiments enabled. Restart the game to compare." = "Experiments enabled. Restart the game to compare.";
+"Interpreter Experiments" = "Interpreter Experiments";
+"Interpreter Experiments OFF" = "Interpreter Experiments OFF";
+"Interpreter Experiments ON" = "Interpreter Experiments ON";
+"PSQ Integer Loads" = "PSQ Integer Loads";
+"PSQ Integer Stores" = "PSQ Integer Stores";
+"Read signed and unsigned 8-bit and 16-bit pairs directly from eligible RAM using the current quantization scale." = "Read signed and unsigned 8-bit and 16-bit pairs directly from eligible RAM using the current quantization scale.";
+"Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64." = "Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64.";
+"To compare performance, change one option, restart the game and load the same save state." = "To compare performance, change one option, restart the game and load the same save state.";
+"Vector Register Transfers" = "Vector Register Transfers";
+"Word Load and Branch Fusion" = "Word Load and Branch Fusion";
+"Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path." = "Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path.";

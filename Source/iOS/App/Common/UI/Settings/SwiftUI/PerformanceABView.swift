@@ -48,6 +48,16 @@ enum PerfAB {
     let set: (Bool) -> Void
   }
 
+  // Keep the experiment preset independent of the other flags and clock settings.
+  static let experiments: [Flag] = [
+    Flag(key: "quantizedStores", get: { DOLConfigBridge.cirQuantizedStores() }, set: { DOLConfigBridge.setCirQuantizedStores($0) }),
+    Flag(key: "quantizedLoads", get: { DOLConfigBridge.cirQuantizedLoads() }, set: { DOLConfigBridge.setCirQuantizedLoads($0) }),
+    Flag(key: "loadCompareFusion", get: { DOLConfigBridge.cirLoadCompareFusion() }, set: { DOLConfigBridge.setCirLoadCompareFusion($0) }),
+    Flag(key: "narrowLoadFusion", get: { DOLConfigBridge.cirNarrowLoadFusion() }, set: { DOLConfigBridge.setCirNarrowLoadFusion($0) }),
+    Flag(key: "compareReturnFusion", get: { DOLConfigBridge.cirCompareReturnFusion() }, set: { DOLConfigBridge.setCirCompareReturnFusion($0) }),
+    Flag(key: "registerBursts", get: { DOLConfigBridge.cirRegisterBursts() }, set: { DOLConfigBridge.setCirRegisterBursts($0) }),
+  ]
+
   static let flags: [Flag] = [
     Flag(key: "blockLinking", get: { DOLConfigBridge.cirBlockLinking() }, set: { DOLConfigBridge.setCirBlockLinking($0) }),
     Flag(key: "dynLinking", get: { DOLConfigBridge.cirDynLinking() }, set: { DOLConfigBridge.setCirDynLinking($0) }),
@@ -81,7 +91,7 @@ enum PerfAB {
     Flag(key: "irPicLoadStoreValidate", get: { DOLConfigBridge.cirIrPicLoadStoreValidate() }, set: { DOLConfigBridge.setCirIrPicLoadStoreValidate($0) }),
     Flag(key: "irSpecializedOpsValidate", get: { DOLConfigBridge.cirIrSpecializedOpsValidate() }, set: { DOLConfigBridge.setCirIrSpecializedOpsValidate($0) }),
     Flag(key: "blockLinkingValidate", get: { DOLConfigBridge.cirBlockLinkingValidate() }, set: { DOLConfigBridge.setCirBlockLinkingValidate($0) }),
-  ]
+  ] + experiments
   static let storeKey = "icube.perfSnapshots"
 
   static func capture(name: String) -> PerfSnapshot {
@@ -123,6 +133,11 @@ enum PerfAB {
     DOLConfigBridge.resetCirOptimizationsToDefaults()
   }
 
+  static func setExperiments(_ enabled: Bool) {
+    for experiment in experiments { experiment.set(enabled) }
+    DOLConfigBridge.flushSettingsToDisk()
+  }
+
   static func applyAllOptimizationsOff() {
     for f in flags { f.set(false) }
     DOLConfigBridge.flushSettingsToDisk()
@@ -151,6 +166,14 @@ struct PerformanceABView: View {
         Button(L("Apply Benchmark Base (adaptive OFF, 100% clocks)")) {
           PerfAB.applyBenchmarkBase()
           lastAction = L("Benchmark base applied — relaunch the game.")
+        }
+        Button(L("Interpreter Experiments ON")) {
+          PerfAB.setExperiments(true)
+          lastAction = L("Experiments enabled. Restart the game to compare.")
+        }
+        Button(L("Interpreter Experiments OFF")) {
+          PerfAB.setExperiments(false)
+          lastAction = L("Experiments disabled. Other optimizations and clocks are unchanged.")
         }
         Button(L("All Optimizations ON (recommended)")) {
           PerfAB.applyAllOptimizationsOn()

@@ -68,6 +68,12 @@ struct PerformanceTuningState: Equatable {
   var cirPsqFastPathValidate = false
   var cirStoreLoopFF = false
   var cirStoreLoopFFValidate = false
+  var cirQuantizedStores = true
+  var cirQuantizedLoads = true
+  var cirLoadCompareFusion = true
+  var cirNarrowLoadFusion = true
+  var cirCompareReturnFusion = true
+  var cirRegisterBursts = true
   var cirCacheLoopFF = false
   var cirCacheLoopFFValidate = false
   var cirIrConstFusion = false
@@ -122,6 +128,12 @@ enum PerformanceTuningFlag: CaseIterable {
   case cirDeadFprfElim, cirDeadFprfElimValidate
   case cirPsqFastPath, cirPsqFastPathValidate
   case cirStoreLoopFF, cirStoreLoopFFValidate
+  case cirQuantizedStores
+  case cirQuantizedLoads
+  case cirLoadCompareFusion
+  case cirNarrowLoadFusion
+  case cirCompareReturnFusion
+  case cirRegisterBursts
   case cirCacheLoopFF, cirCacheLoopFFValidate
   case cirIrConstFusion, cirIrConstFusionValidate
   case cirPsNeon, cirPsNeonValidate
@@ -162,6 +174,12 @@ enum PerformanceTuningFlag: CaseIterable {
     case .cirPsqFastPathValidate: return \.cirPsqFastPathValidate
     case .cirStoreLoopFF: return \.cirStoreLoopFF
     case .cirStoreLoopFFValidate: return \.cirStoreLoopFFValidate
+    case .cirQuantizedStores: return \.cirQuantizedStores
+    case .cirQuantizedLoads: return \.cirQuantizedLoads
+    case .cirLoadCompareFusion: return \.cirLoadCompareFusion
+    case .cirNarrowLoadFusion: return \.cirNarrowLoadFusion
+    case .cirCompareReturnFusion: return \.cirCompareReturnFusion
+    case .cirRegisterBursts: return \.cirRegisterBursts
     case .cirCacheLoopFF: return \.cirCacheLoopFF
     case .cirCacheLoopFFValidate: return \.cirCacheLoopFFValidate
     case .cirIrConstFusion: return \.cirIrConstFusion

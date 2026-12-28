@@ -245,6 +245,18 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setCirRecordChaining:(BOOL)enabled;
 + (BOOL)cirLongBlocks;  // blocks continue past not-taken branches and through b/bl (default ON)
 + (void)setCirLongBlocks:(BOOL)enabled;
++ (BOOL)cirQuantizedStores;
++ (void)setCirQuantizedStores:(BOOL)enabled;
++ (BOOL)cirQuantizedLoads;
++ (void)setCirQuantizedLoads:(BOOL)enabled;
++ (BOOL)cirLoadCompareFusion;
++ (void)setCirLoadCompareFusion:(BOOL)enabled;
++ (BOOL)cirNarrowLoadFusion;
++ (void)setCirNarrowLoadFusion:(BOOL)enabled;
++ (BOOL)cirCompareReturnFusion;
++ (void)setCirCompareReturnFusion:(BOOL)enabled;
++ (BOOL)cirRegisterBursts;
++ (void)setCirRegisterBursts:(BOOL)enabled;
 + (BOOL)cirMicroPairs;  // two adjacent micro-ops fused into one record (default ON)
 + (void)setCirMicroPairs:(BOOL)enabled;
 + (BOOL)cirDynTargetCache;
