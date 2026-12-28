@@ -9,6 +9,9 @@ cir = root / "CachedInterpreter"
 cpp = (cir / "CachedInterpreter.cpp").read_text()
 header = (cir / "CachedInterpreter.h").read_text()
 cache = (root / "JitCommon/JitCache.cpp").read_text()
+paired = (root / "Interpreter/Interpreter_LoadStorePaired.cpp").read_text()
+generic = paired[paired.index("template <typename T>\nstatic void WriteUnpaired"):
+                 paired.index("static void Helper_Quantize")]
 
 
 def function(src, start):
@@ -207,6 +210,27 @@ void test_cache() {
     *dest++=u8(bits);
   }
 }
+// Include the original interpreter packing and a non-inlined big-endian
+// memory accessor. This fixture models RAM only and excludes BAT/MMIO cost.
+namespace PowerPC {
+struct MMU {
+  u8 bytes[4096]{};
+  template<class T> [[gnu::noinline]] void Write(T v,u32 addr) {
+    for (unsigned i=0;i<sizeof(T);++i)
+      bytes[addr+i]=u8(v>>(8*(sizeof(T)-1-i)));
+  }
+};
+}
+""" + generic + r"""
+[[gnu::noinline]] void generic_store(PowerPC::MMU& mem, UGQR gqr, u32 addr, double x, double y) {
+  switch (gqr.st_type) {
+  case QUANTIZE_U8: QuantizeAndStore<u8>(mem,x,y,addr,0,gqr.st_scale); break;
+  case QUANTIZE_U16: QuantizeAndStore<u16>(mem,x,y,addr,0,gqr.st_scale); break;
+  case QUANTIZE_S8: QuantizeAndStore<s8>(mem,x,y,addr,0,gqr.st_scale); break;
+  case QUANTIZE_S16: QuantizeAndStore<s16>(mem,x,y,addr,0,gqr.st_scale); break;
+  default: assert(false);
+  }
+}
 void test_psq() {
   std::mt19937 rng(12);
   std::array<u8,8> a{},b{};
@@ -223,11 +247,26 @@ void test_psq() {
       assert(!PowerPC::TryStoreQuantized(b.data()+1,t,scale,w,INFINITY,2) && a==b);
       assert(PowerPC::TryStoreQuantized(b.data()+1,t,scale,true,3,NAN));
     }
+  PowerPC::MMU before{}, after{};
   for (auto t:{QUANTIZE_U8,QUANTIZE_S8,QUANTIZE_U16,QUANTIZE_S16}) {
     const char* names[]={"PSQ U8","PSQ U16","PSQ S8","PSQ S16"};
     compare(names[t-4],1000000,
       [&](int i){scalar(a.data(),t,i&63,false,i%255,i%113); return a[0]+a[1];},
       [&](int i){PowerPC::TryStoreQuantized(b.data(),t,i&63,false,i%255,i%113); return b[0]+b[1];});
+    const char* stores[]={"U8 RAM model","U16 RAM model","S8 RAM model","S16 RAM model"};
+    compare(stores[t-4],1000000,
+      [&](int i){
+        u32 ea=i&4092;
+        generic_store(before,UGQR(u32(t)|((i&63)<<8)),ea,i%255,i%113);
+        return before.bytes[ea];
+      },
+      [&](int i){
+        u32 ea=i&4092;
+        UGQR gqr(u32(t)|((i&63)<<8));
+        PowerPC::TryStoreQuantized(after.bytes+ea,gqr.st_type,gqr.st_scale,false,i%255,i%113);
+        return after.bytes[ea];
+      });
+    assert(!memcmp(before.bytes,after.bytes,sizeof(before.bytes)));
   }
 }
 int main() { test_branches(); test_cache(); test_psq(); }

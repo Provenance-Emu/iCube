@@ -879,7 +879,7 @@ static bool s_cache_loop_ff = false;
 // reference loop against the fast-forward on a snapshot and asserts equivalence. Default OFF;
 // correctness passes only.
 static bool s_cache_loop_ff_validate = false;
-// iCube: JitInterface handle for the CacheLoopFlush static callback (a free function has no `this`).
+// Direct block cache handle for the static CacheLoopFlush callback.
 // Set in Init ONLY when the cache-loop fast-path is on; left null otherwise so the flag-off path can
 // never touch it. Unlike StoreLoopFill, this path touches NO guest memory (it only invalidates ICache
 // lines), so it needs no MMU/Memory handle — InvalidateICacheLine is the entire fast-forwarded effect.
@@ -3248,6 +3248,9 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
 s32 CachedInterpreter::CmpBranch(std::ostream& stream, const void* payload)
 {
   const auto& operands = *static_cast<const CmpBranchOperands*>(payload);
+  if (operands.load_inst)
+    fmt::print(stream, "lwz r{}, {}(r{}) [{:#010x}] + ", operands.ra,
+               static_cast<s16>(operands.load_inst), operands.load_ra, operands.load_inst);
   fmt::println(stream, "CmpBranch(pc={:#010x}, inst={:#010x}, ra={}, rb={}, crfd={}, imm={:#x})",
                operands.current_pc, operands.inst.hex, operands.ra, operands.rb, operands.crfd,
                operands.imm);
@@ -7185,8 +7188,8 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
               last_micro_record = nullptr;
               const CmpBranchOperands fused_operands = {js.compilerPC, op.inst, 0,
                                                         last_micro.ra,  last_micro.rb,
-                                                        last_micro.rd,  compare_load.ra,
-                                                        last_micro.imm, compare_load.imm};
+                                                        last_micro.rd,  with_load ? compare_load.ra : u8{0},
+                                                        last_micro.imm, with_load ? compare_load.imm : 0};
               cond_branch_record = merged_continue ? GetWritableCodePtr() : nullptr;
               cond_branch_size = sizeof(fused_operands);
               WriteChainable(GetCmpBranchCallback(fused_cmp, cr_bit, merged_continue, false),
