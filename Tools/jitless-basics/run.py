@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Run from iCube root on macOS. Compile isolated production decoder/statistics and idle matchers."""
+from pathlib import Path
+import re
+import subprocess as sp
+import tempfile
+
+root = Path("Source/Core/Core/PowerPC")
+src = (root/"PPCAnalyst.cpp").read_text()
+table = (root/"PPCTables.cpp").read_text()
+def region(a,b):
+    return src[src.index(a):src.index(b,src.index(a))]
+texture = Path("Source/Core/VideoCommon/TextureCacheBase.cpp").read_text()
+body = texture[texture.index("void TextureCacheBase::UninitializeXFBMemory("):]
+body = body[:body.index("\n}")+2].replace("TextureCacheBase::","")
+definitions = ""
+for name in ["bcx","cmpi","lwz","ori","addi","addzex"]:
+    fields = re.search(r'\{\d+,\s*("' + name + r'",\s*OpType::[^}]+)\}',table)[1]
+    definitions += "const GekkoOPInfo op_" + name + "{" + fields + ", nullptr};\n"
+helpers = src[src.index("static bool IsMfspr("):src.index("\n}",src.index("static bool InstructionCanEndBlock("))+2]
+code = r"""
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+template<class F> double timed(F f, int rounds)
+{
+  auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < rounds; ++i)
+  {
+    auto result = f(i);
+    asm volatile("" : : "r"(result) : "memory");
+  }
+  return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now()-start).count()/rounds;
+}
+
+template<class A, class B>
+void compare(const char* name, int rounds, A a, B b)
+{
+  for (int i = 0; i < 128; ++i)
+    assert(a(i) == b(i));
+#ifndef CHECK_ONLY
+  std::array<double, 8> before, after;
+  for (size_t i=0; i<before.size(); ++i)
+  {
+    if (i%2) after[i]=timed(b, rounds);
+    before[i]=timed(a, rounds);
+    if (!(i%2)) after[i]=timed(b, rounds);
+  }
+  auto median=[](auto v){ std::sort(v.begin(),v.end()); return (v[3]+v[4])/2; };
+  std::printf("%s   %.2f -> %.2f ns/op (median, 8 legs each)\n",name,median(before),median(after));
+#else
+  std::printf("%s   passed\n",name);
+#endif
+}
+#include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
+#include <bitset>
+#include <cstdio>
+#include <cassert>
+#include <initializer_list>
+#include "Core/PowerPC/PPCAnalyst.h"
+#ifndef DEBUG_ASSERT
+#define DEBUG_ASSERT(x) assert(x)
+#endif
+namespace PPCAnalyst {
+""" + helpers + "\n" + region("void PPCAnalyzer::SetInstructionStats(", "static bool CanCauseGatherPipeInterruptCheck(") + definitions + r"""
+struct Input {const GekkoOPInfo& op; u32 word;};
+void probe(bool delay, bool idle, std::initializer_list<Input> insns) {
+  PPCAnalyzer a;
+  CodeBlock b{};
+  b.m_address=0x80001000;
+  BlockRegStats g{},f{};
+  b.m_gpa=&g; b.m_fpa=&f;
+  CodeBuffer code(insns.size());
+  unsigned i=0;
+  for (const auto& x:insns) {
+    auto& c=code[i];
+    c.address=b.m_address+4*i++;
+    c.opinfo=&x.op;
+    c.inst.hex=x.word;
+    a.SetInstructionStats(&b,&c,c.opinfo);
+  }
+  assert(code.back().branchTo==b.m_address);
+  auto ctr=code.back().branchUsesCtr && IsCtrOnlyTightLoop(&b,code.data(),i-1);
+  assert(ctr==delay);
+  assert(a.IsBusyWaitLoop(&b,code.data(),i-1) == idle);
+}
+}
+
+#define _M_ARM_64 1
+""" + body + r"""
+// An indirect call model isolates dispatch cost. It does not include the rest of the CIR tape.
+static void empty(unsigned&) {}
+static void work(unsigned& v) { v = 3*v+1; }
+using Step = void(*)(unsigned&);
+unsigned run(const std::vector<Step>& steps, unsigned v) {
+  for (auto f : steps) f(v);
+  return v;
+}
+int main() {
+  using namespace PPCAnalyst;
+  probe(false,true,{{op_lwz,0x80640000},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
+  probe(false,false,{{op_lwz,0x80630000},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
+  probe(false,false,{{op_addi,0x38630001},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
+  probe(false,false,{{op_addzex,0x7c640195},{op_bcx,0x4082fffc}});
+  probe(false,false,{{op_bcx,0x41820008},{op_bcx,0x4082fffc}});
+  probe(false,true,{{op_lwz,0x80640000},{op_addi,0x38a30001},{op_addi,0x38c50001},
+                 {op_cmpi,0x2c060000},{op_bcx,0x4082fff0}});
+  // A clean dependency chain must remain eligible even with three transforms.
+  probe(false,true,{{op_lwz,0x80640000},{op_addi,0x38a30001},{op_addi,0x38c50001},
+                    {op_addi,0x38e60001},{op_cmpi,0x2c070000},{op_bcx,0x4082ffec}});
+  probe(true,false,{{op_bcx,0x42000000}});
+  probe(true,false,{{op_ori,0x60000000},{op_bcx,0x4200fffc}});
+  for (auto op : {0x42400000u,0x42000001u,0x40000000u})
+    probe(false,false,{{op_bcx,op}});
+  // After the first taken branch, including an initially-zero CTR that wrapped.
+  auto reference=[](u32 ctr, int remaining, u32 ticks) {
+    u32 npc=0;
+    while (ctr && remaining >= 2*int(ticks)) {
+      --ctr;
+      remaining-=ticks;
+      asm volatile("" : "+r"(ctr));
+      if (!ctr) npc=8;
+    }
+    return std::array<u32,3>{ctr,u32(remaining),npc};
+  };
+  auto fast=[](u32 ctr,int remaining,u32 ticks) {
+    u32 npc=0;
+    CIR::AdvanceDelay(ctr,remaining,npc,8,ticks);
+    return std::array<u32,3>{ctr,u32(remaining),npc};
+  };
+  for (u32 ctr:{1u,2u,3u,22u,255u,UINT32_MAX}) for (u32 ticks:{1u,2u})
+    for(int remaining=-2;remaining<1024;remaining++)
+      assert(reference(ctr,remaining,ticks)==fast(ctr,remaining,ticks));
+  compare("256 counted iterations",30000,[&](int i){return reference(256+i%7,512,1)[0];},
+          [&](int i){return fast(256+i%7,512,1)[0];});
+  std::vector<Step> old,filtered;
+  for (u32 word:{0x4c00012cu,0x7c0004acu,0x7c0006acu,0x4c00012du,0x60000000u}) {
+    const bool barrier=word==0x4c00012cu || word==0x7c0004acu;
+    assert(CIR::IsEmptyBarrier(word)==barrier);
+    old.push_back(barrier ? empty : work);
+    if(!CIR::IsEmptyBarrier(word)) filtered.push_back(work);
+  }
+  compare("five records incl. two barriers (model)",500000,[&](int i){return run(old,i);},
+          [&](int i){return run(filtered,i);});
+  auto scalar=[](u8* dst,u32 stride,u32 w,u32 rows){
+    for(u32 y=0;y<rows;++y) for(u32 x=0;x<w;++x) dst[y*stride+x]=(x&1)?254:1;
+  };
+  for (u32 w=0;w<258;++w) for(u32 pad:{0,1,16,31}) for(u32 off=0;off<16;++off)
+    for(u32 h:{0,1,3,6}) {
+      std::vector<u8> a((w+pad)*h+32,0xa5),b=a;
+      scalar(a.data()+off,w+pad,w,h);
+      UninitializeXFBMemory(b.data()+off,w+pad,w,h);
+      assert(a==b);
+    }
+  std::vector<u8> plane(1280*480);
+  compare("XFB 1280 x 480 bytes",60,
+          [&](int i){scalar(plane.data(),1280,1280,480);return plane[i];},
+          [&](int i){UninitializeXFBMemory(plane.data(),1280,1280,480);return plane[i];});
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    cpp = Path(tmp) / "test.cpp"
+    exe = Path(tmp) / "test"
+    cpp.write_text(code)
+    for args in [["-O1","-DCHECK_ONLY","-fsanitize=address,undefined","-fno-sanitize-recover=all"], ["-O3"]]:
+        sp.run(["xcrun","clang++","-std=c++23","-fno-access-control","-ISource/Core","-IExternals/fmt/fmt/include",*args,str(cpp),"-o",str(exe)],check=True)
+        sp.run([str(exe)],check=True)

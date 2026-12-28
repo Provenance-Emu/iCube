@@ -910,7 +910,7 @@ struct CachedInterpreter::CheckIdleOperands
 
 struct CachedInterpreter::CheckCtrIdleOperands
 {
-  CoreTiming::CoreTimingManager& core_timing;
-  u32 idle_pc;         // PC of the CTR-branch at loop end
-  u32 fallthrough_pc;  // PC after the branch (loop exit)
+  alignas(8) u32 ticks;  // cycles per complete iteration, including the branch
+  u32 idle_pc;
+  u32 fallthrough_pc;
 };
