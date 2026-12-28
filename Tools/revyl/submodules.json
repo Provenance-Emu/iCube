@@ -108,7 +108,7 @@
     {
       "path": "Externals/lz4/lz4",
       "url": "https://github.com/lz4/lz4.git",
-      "commit": "aa4647fad575d01a874aaaadcdbe8e6a40e072f5"
+      "commit": "36f36d0f3e59668936da3d2b3a48e85cd1613062"
     },
     {
       "path": "Externals/mGBA/mgba",
