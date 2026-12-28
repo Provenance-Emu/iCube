@@ -6232,3 +6232,22 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "iCube is running inside LiveContainer." = "iCube is running inside LiveContainer.";
 
 "The selected interface style supplies its own backdrop. Switch to Classic to change the background." = "選択中のインターフェーススタイルには専用の背景があります。背景を変更するにはクラシックに切り替えてください。";
+
+"Byte and Halfword Branch Fusion" = "バイト・ハーフワードロードと分岐の融合";
+"Combine a byte or halfword load with an immediate comparison and an equality branch when Micro-Op Fusion is active." = "マイクロ命令の融合が有効なとき、バイトまたはハーフワードのロード、即値比較、等値判定による分岐をまとめて処理します。";
+"Combine a comparison and a conditional return when Micro-Op Fusion is active." = "マイクロ命令の融合が有効なとき、比較と条件付きリターンをまとめて処理します。";
+"Combine a word load, an immediate comparison and an equality branch when Micro-Op Fusion is active." = "マイクロ命令の融合が有効なとき、ワードロード、即値比較、等値判定による分岐をまとめて処理します。";
+"Compare and Return Fusion" = "比較とリターンの融合";
+"Experiments disabled. Other optimizations and clocks are unchanged." = "実験機能を無効にしました。他の最適化やクロック設定は変更されていません。";
+"Experiments enabled. Restart the game to compare." = "実験機能を有効にしました。ゲームを再起動して比較してください。";
+"Interpreter Experiments" = "インタプリタの実験機能";
+"Interpreter Experiments OFF" = "インタプリタの実験機能をオフ";
+"Interpreter Experiments ON" = "インタプリタの実験機能をオン";
+"PSQ Integer Loads" = "PSQ 整数ロード";
+"PSQ Integer Stores" = "PSQ 整数ストア";
+"Read signed and unsigned 8-bit and 16-bit pairs directly from eligible RAM using the current quantization scale." = "現在の量子化スケールを使い、符号付きまたは符号なしの 8 ビットと 16 ビットの整数ペアを対応する RAM から直接読み込みます。";
+"Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64." = "ARM64 で複数のレジスタをアラインされた RAM に読み書きするとき、4 レジスタずつバイト順を入れ替えます。";
+"To compare performance, change one option, restart the game and load the same save state." = "性能を比較するには、設定を 1 つ変更してゲームを再起動し、同じステートセーブを読み込んでください。";
+"Vector Register Transfers" = "ベクトルレジスタ転送";
+"Word Load and Branch Fusion" = "ワードロードと分岐の融合";
+"Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path." = "量子化したペア単精度データを対応する RAM に直接書き込みます。オフにするとインタプリタのストア処理と比較できます。";
