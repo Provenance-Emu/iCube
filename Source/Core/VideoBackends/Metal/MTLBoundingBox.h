@@ -21,6 +21,7 @@ protected:
   void Write(u32 index, std::span<const BBoxType> values) override;
 
 private:
+  bool m_written_since_read = false;
   BBoxType* m_cpu_buffer_ptr;
   MRCOwned<id<MTLFence>> m_download_fence;
   MRCOwned<id<MTLFence>> m_upload_fence;

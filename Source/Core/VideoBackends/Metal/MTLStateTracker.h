@@ -75,6 +75,7 @@ public:
   // (NUM_BBOX_VALUES BBoxType). Returns false if no retired snapshot exists yet (cold start ->
   // caller must do a real WaitForFlushedEncoders and read the live buffer).
   bool ReadLatestBBoxSnapshot(BBoxType* out);
+  bool HasPendingBBoxDraws() const { return m_bbox_touched_this_cmdbuf; }
   bool HasUnflushedData() { return static_cast<bool>(m_current_render_cmdbuf); }
   bool GPUBusy()
   {
