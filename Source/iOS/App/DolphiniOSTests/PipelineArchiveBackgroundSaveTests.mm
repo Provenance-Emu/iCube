@@ -37,7 +37,8 @@ using Clock = std::chrono::steady_clock;
 {
   const auto now = Clock::now();
   const auto justShort = now + kDOLPipelineArchiveSaveFloor - std::chrono::milliseconds(1);
-  XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, now, justShort));
+  XCTAssertFalse(
+      DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, now, justShort));
   XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, now,
                                                           now - std::chrono::seconds(1)));
 }
@@ -102,7 +103,7 @@ using Clock = std::chrono::steady_clock;
 - (void)testAStateOtherThanRunningIsNotWaitedOn
 {
   for (const auto settled : {Core::State::Paused, Core::State::Stopping, Core::State::Uninitialized,
-                           Core::State::Starting})
+                             Core::State::Starting})
   {
     __block int waits = 0;
     const Core::State state = DOLCoreStateAfterPauseSettles(
