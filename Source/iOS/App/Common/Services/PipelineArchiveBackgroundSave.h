@@ -18,7 +18,8 @@
 // background save runs only with this much of the background allowance left.
 constexpr std::chrono::seconds kDOLPipelineArchiveSaveFloor{10};
 
-// UIApplication reports DBL_MAX while the app is in the foreground; no allowance is longer than this.
+// UIApplication reports DBL_MAX while the app is in the foreground; no allowance is longer than
+// this.
 constexpr std::chrono::seconds kDOLBackgroundAllowanceCap{60};
 
 /// When the background allowance reported at `now` runs out.

@@ -46,12 +46,10 @@ using Clock = std::chrono::steady_clock;
 {
   const auto entered = Clock::now();
   const auto deadline = DOLBackgroundDeadline(entered, 30.0);
-  XCTAssertTrue(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused,
-                                                         entered + std::chrono::seconds(5),
-                                                         deadline));
-  XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused,
-                                                          entered + std::chrono::seconds(25),
-                                                          deadline));
+  XCTAssertTrue(DOLShouldSavePipelineArchiveInBackground(
+      Core::State::Paused, entered + std::chrono::seconds(5), deadline));
+  XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(
+      Core::State::Paused, entered + std::chrono::seconds(25), deadline));
 }
 
 - (void)testDeadlineClampsWhatUIKitReports
