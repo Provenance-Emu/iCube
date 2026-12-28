@@ -1750,7 +1750,7 @@ struct TVLibraryView: View {
       let columns = Array(repeating: GridItem(.flexible(), spacing: spacingH), count: count)
       let coverWidth = count == 1
         ? LibraryLayout.singleCoverWidth(
-          availableWidth: available, visibleHeight: max(0, proxy.size.height - libraryBottomInsetPadding),
+          availableWidth: available, visibleHeight: proxy.size.height,
           accessibility: libraryTextSize.isAccessibilityCategory)
         : available
       let cardSize = LibraryLayout.cardSize(availableWidth: coverWidth, columns: count, spacing: spacingH)
