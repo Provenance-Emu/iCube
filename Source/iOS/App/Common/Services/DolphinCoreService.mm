@@ -12,6 +12,7 @@
 #import "Core/HW/GCPad.h"
 #import "Core/HW/Wiimote.h"
 #import "Core/System.h"
+#import "VideoBackends/Metal/VideoBackend.h"
 #import "VideoCommon/VideoConfig.h"  // Defines TriState enum (GraphicsSettings.h only forward-declares it)
 #ifdef USE_RETRO_ACHIEVEMENTS
 #import "Core/AchievementManager.h"
@@ -37,12 +38,15 @@
 #import "TerminationDrain.h"
 
 #import "PGOFlush.h"
+#import "PipelineArchiveBackgroundSave.h"
 #import "TVEmulationBridge.h"
 
 #import <os/log.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <thread>
 #include <unistd.h>
 #import "ICubeLog.h"
 
@@ -51,6 +55,8 @@ namespace
 /// One shared deadline for normal shutdown and the SIGTERM fallback. Leave room
 /// in the five-second watchdog window for UIKit and other services.
 constexpr auto kTerminateBudget = std::chrono::milliseconds(1500);
+/// True from entering the background until the app is active again.
+std::atomic<bool> s_appBackgrounded{false};
 std::chrono::steady_clock::time_point TerminationDeadline()
 {
   static const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
@@ -354,8 +360,15 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   });
 }
 
+- (void)applicationDidBecomeActive:(UIApplication*)application
+{
+  s_appBackgrounded.store(false);
+}
+
 - (void)applicationDidEnterBackground:(UIApplication*)application
 {
+  s_appBackgrounded.store(true);
+
   // Kill-safe PGO flush point. A long-running emulator force-killed by iOS while backgrounded
   // never runs willTerminate/atexit, so background is the reliable place to persist counters.
   // ICubePGOAvailable() reads the symbol lookup cached at launch, so a non-instrumented (shipping)
@@ -363,15 +376,17 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   if (ICubePGOAvailable())
     ICubePGOFlush();
 
-  // The Metal renderer persists its pipeline archive during teardown. Serializing it here
-  // while the game is live has crashed inside the Metal driver (ICUBE-XF).
-
   // "Resume Where I Left Off" used to save only at a clean Quit, so a game the system ended in the
   // background (memory pressure, swipe-away, low battery) resumed from the last Quit or not at all.
   // Save here, where the process is still guaranteed time. Off the main thread: the save takes the
   // CPU lock, and main must stay free to answer a core alert. The background task keeps the
   // process alive until the file is committed; if it expires first, the write is cut short and the
   // previous state file stays in place (states are written to a temporary file and renamed).
+  //
+  // The Metal pipeline archive follows in the same task, after the state is committed, so the
+  // serialize fault that some devices hit (ICUBE-XF from here, ICUBE-XK at teardown) cannot cost
+  // the session. It is skipped unless the game is paused, enough of the allowance is left, and an
+  // opted-in player's resume state was committed.
   if (!Core::IsRunning(Core::System::GetInstance()))
     return;
   __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
@@ -385,8 +400,37 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   };
   task = [application beginBackgroundTaskWithName:@"Persist game session"
                                 expirationHandler:endTask];
+  // Read on main, with the task held: the allowance the saves below share.
+  const auto backgroundDeadline =
+      DOLBackgroundDeadline(std::chrono::steady_clock::now(), application.backgroundTimeRemaining);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    [TVEmulationBridge saveResumeStateKeepingGameRunning];
+    // Read first: the save below reports NO for an opted-out player too.
+    const bool resumes = [TVEmulationBridge isResumeWhereLeftOffEnabled];
+    const bool committed = [TVEmulationBridge saveResumeStateKeepingGameRunning];
+    const bool sessionIsSafe = committed || !resumes;
+    const Core::State state = DOLCoreStateAfterPauseSettles(
+        ^{
+          return Core::GetState(Core::System::GetInstance());
+        },
+        ^{
+          std::this_thread::sleep_for(kDOLPauseSettleInterval);
+        });
+    const auto now = std::chrono::steady_clock::now();
+    const bool backgrounded = s_appBackgrounded.load();
+    if (DOLShouldSavePipelineArchiveInBackground(state, sessionIsSafe, backgrounded, now,
+                                                 backgroundDeadline))
+    {
+      Metal::FlushPipelineArchive();
+    }
+    else
+    {
+      os_log_info(OS_LOG_DEFAULT,
+                  "iCube skipped the background pipeline archive save: core state %d, session "
+                  "safe %d, backgrounded %d, %.1f s left",
+                  static_cast<int>(state), static_cast<int>(sessionIsSafe),
+                  static_cast<int>(backgrounded),
+                  std::chrono::duration<double>(backgroundDeadline - now).count());
+    }
     endTask();
   });
 }

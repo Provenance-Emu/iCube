@@ -788,6 +788,11 @@ static std::atomic<uint64_t> s_resumeSettledSession{0};
   });
 }
 
++ (BOOL)isResumeWhereLeftOffEnabled
+{
+  return [[NSUserDefaults standardUserDefaults] boolForKey:kResumeWhereLeftOffDefaultsKey];
+}
+
 + (BOOL)saveResumeStateKeepingGameRunning
 {
   auto& system = Core::System::GetInstance();
