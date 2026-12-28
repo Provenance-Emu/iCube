@@ -6250,3 +6250,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Vector Register Transfers" = "ベクトルレジスタ転送";
 "Word Load and Branch Fusion" = "ワードロードと分岐の融合";
 "Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path." = "量子化したペア単精度データを対応する RAM に直接書き込みます。オフにするとインタプリタのストア処理と比較できます。";
+
+"Combine a word load, an unsigned comparison and an equality branch when Micro-Op Fusion is active." = "マイクロ命令の融合が有効なとき、ワードロード、符号なし比較、等値判定による分岐をまとめて処理します。";
+"Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion." = "インデックス指定ワードロード、符号なし比較、条件付きリターンをまとめて処理します。「比較とリターンの融合」を有効にしてください。";
+"Indexed Load and Return Fusion" = "インデックス指定ロードとリターンの融合";
+"Unsigned Word Branch Fusion" = "符号なしワード比較と分岐の融合";

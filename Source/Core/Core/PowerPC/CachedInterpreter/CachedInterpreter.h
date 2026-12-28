@@ -166,6 +166,9 @@ enum CICompareForm : int
   CI_CMP_LBZ,
   CI_CMP_LHZ,
   CI_CMP_LHA,
+  CI_CMPL_LWZ_IMM,
+  CI_CMPL_LWZ_RR,
+  CI_CMPL_LWZX_RETURN,
   CI_CMP_FORM_COUNT,
 };
 
@@ -463,7 +466,7 @@ private:
   struct CmpBranchOperands;
   template <int cmp, u32 cr_bit, bool mid_block, bool chain>
   static s32 CmpBranch(PowerPC::PowerPCState& ppc_state, const void* payload);
-  template <CIMemKind kind, bool mid_block, bool chain>
+  template <int cmp, bool mid_block, bool chain>
   static s32 CmpBranchSlow(PowerPC::PowerPCState& ppc_state, const void* payload);
   static s32 CmpBranch(std::ostream& stream, const void* payload);
   static AnyCallback GetCmpBranchCallback(int cmp, u32 cr_bit, bool mid_block, bool chain);

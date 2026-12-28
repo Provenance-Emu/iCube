@@ -6486,3 +6486,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Vector Register Transfers" = "Vector Register Transfers";
 "Word Load and Branch Fusion" = "Word Load and Branch Fusion";
 "Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path." = "Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path.";
+
+"Combine a word load, an unsigned comparison and an equality branch when Micro-Op Fusion is active." = "Combine a word load, an unsigned comparison and an equality branch when Micro-Op Fusion is active.";
+"Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion." = "Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion.";
+"Indexed Load and Return Fusion" = "Indexed Load and Return Fusion";
+"Unsigned Word Branch Fusion" = "Unsigned Word Branch Fusion";

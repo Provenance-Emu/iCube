@@ -55,6 +55,8 @@ enum PerfAB {
     Flag(key: "loadCompareFusion", get: { DOLConfigBridge.cirLoadCompareFusion() }, set: { DOLConfigBridge.setCirLoadCompareFusion($0) }),
     Flag(key: "narrowLoadFusion", get: { DOLConfigBridge.cirNarrowLoadFusion() }, set: { DOLConfigBridge.setCirNarrowLoadFusion($0) }),
     Flag(key: "compareReturnFusion", get: { DOLConfigBridge.cirCompareReturnFusion() }, set: { DOLConfigBridge.setCirCompareReturnFusion($0) }),
+    Flag(key: "unsignedLoadFusion", get: { DOLConfigBridge.cirUnsignedLoadFusion() }, set: { DOLConfigBridge.setCirUnsignedLoadFusion($0) }),
+    Flag(key: "indexedReturnFusion", get: { DOLConfigBridge.cirIndexedReturnFusion() }, set: { DOLConfigBridge.setCirIndexedReturnFusion($0) }),
     Flag(key: "registerBursts", get: { DOLConfigBridge.cirRegisterBursts() }, set: { DOLConfigBridge.setCirRegisterBursts($0) }),
   ]
 
