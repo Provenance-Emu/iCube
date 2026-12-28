@@ -151,10 +151,23 @@ enum class CIMemKind : u8
   LMW,    // D-form only
   STMW,   // D-form only
   DCBZ,   // X-form only
-  PSQL,   // psq_l family, float quantization type only (checked against the GQR at run time)
+  PSQL,   // psq_l family, quantization type checked against the live GQR
   PSQST,  // psq_st family, likewise
 };
 constexpr u32 CI_MEM_KIND_COUNT = static_cast<u32>(CIMemKind::PSQST) + 1;
+
+// CmpBranch forms 0..3 are the plain compares. The remaining forms only
+// specialize EQ/NE to keep the callback table small.
+enum CICompareForm : int
+{
+  CI_CMPL_RETURN = 4,
+  CI_CMP_IMM_RETURN,
+  CI_CMP_LWZ,
+  CI_CMP_LBZ,
+  CI_CMP_LHZ,
+  CI_CMP_LHA,
+  CI_CMP_FORM_COUNT,
+};
 
 // iCube WIN#2: one decoded fusable op in an ExecuteMicroOps run. Trivially copyable POD.
 struct MicroOp
@@ -450,6 +463,8 @@ private:
   struct CmpBranchOperands;
   template <int cmp, u32 cr_bit, bool mid_block, bool chain>
   static s32 CmpBranch(PowerPC::PowerPCState& ppc_state, const void* payload);
+  template <CIMemKind kind, bool mid_block, bool chain>
+  static s32 CmpBranchSlow(PowerPC::PowerPCState& ppc_state, const void* payload);
   static s32 CmpBranch(std::ostream& stream, const void* payload);
   static AnyCallback GetCmpBranchCallback(int cmp, u32 cr_bit, bool mid_block, bool chain);
   // iCube: long blocks (MAIN_CIR_LONG_BLOCKS). With the analyzer's conditional-continue and

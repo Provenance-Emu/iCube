@@ -54,7 +54,7 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
 
   func test_sections_inOrder_forACachedInterpreter() {
     XCTAssertEqual(model(cir).sections.map(\.id),
-                   ["cpu-options", "engine-optimizations", "validation", "diagnostics", "clock-override", "vbi-override"])
+                   ["cpu-options", "engine-optimizations", "interpreter-experiments", "validation", "diagnostics", "clock-override", "vbi-override"])
   }
 
   func test_engineOptimizations_absent_andFallbackShown_forTheJITEngine() {
@@ -323,6 +323,12 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     ("cir-fp-paired-single-arithmetic-specialization", .cirSpecializedFpArith), ("cir-micro-op-fusion", .cirMicroOpFusion),
     ("cir-dead-flag-elimination", .cirDeadFlagElim), ("cir-dead-fprf-elimination", .cirDeadFprfElim),
     ("cir-paired-single-float-fast-path", .cirPsqFastPath), ("cir-store-loop-memset-fast-path", .cirStoreLoopFF),
+    ("cir-quantized-stores", .cirQuantizedStores),
+    ("cir-quantized-loads", .cirQuantizedLoads),
+    ("cir-load-compare-fusion", .cirLoadCompareFusion),
+    ("cir-narrow-load-fusion", .cirNarrowLoadFusion),
+    ("cir-compare-return-fusion", .cirCompareReturnFusion),
+    ("cir-register-bursts", .cirRegisterBursts),
     ("cir-cache-management-loop-fast-forward", .cirCacheLoopFF),
     ("ir-constant-address-fusion", .cirIrConstFusion), ("ir-micro-op-fusion", .cirIrMicroOpFusion), ("ir-dead-cr-flag-elimination", .cirIrDeadFlagElim),
     ("validate-neon-paired-single-math", .cirPsNeonValidate),
@@ -334,6 +340,21 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     ("ir-validate-constant-address-fusion", .cirIrConstFusionValidate), ("ir-validate-micro-op-fusion", .cirIrMicroOpFusionValidate),
     ("ir-validate-dead-cr-flag-elimination", .cirIrDeadFlagElimValidate),
   ]
+
+  func test_interpreterExperiments_areOnByDefaultAndIncludedInSnapshots() {
+    let defaults = model(state { $0.jitAvailable = false
+      $0.engine = .cachedInterpreter
+    })
+    let rows = defaults.sections.first { $0.id == "interpreter-experiments" }?.items ?? []
+    XCTAssertEqual(rows.count, 6)
+    for row in rows { XCTAssertEqual(isOn(row), true, row.id) }
+    let keys = PerfAB.flags.map(\.key)
+    for key in ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "registerBursts"] {
+      XCTAssertEqual(keys.filter { $0 == key }.count, 1, key)
+    }
+    XCTAssertFalse(model(ir).sections.contains { $0.id == "interpreter-experiments" })
+    XCTAssertFalse(model(jit).sections.contains { $0.id == "interpreter-experiments" })
+  }
 
   func test_everyFlag_hasExactlyOneRow() {
     XCTAssertEqual(Set(toggleRows.map(\.1)), Set(PerformanceTuningFlag.allCases))

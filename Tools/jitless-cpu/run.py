@@ -10,6 +10,9 @@ cpp = (cir / "CachedInterpreter.cpp").read_text()
 header = (cir / "CachedInterpreter.h").read_text()
 cache = (root / "JitCommon/JitCache.cpp").read_text()
 paired = (root / "Interpreter/Interpreter_LoadStorePaired.cpp").read_text()
+readers = paired[paired.index("template <typename T>\nstatic T ReadUnpaired"):
+                 paired.index("template <typename T>\nstatic void WriteUnpaired")]
+
 generic = paired[paired.index("template <typename T>\nstatic void WriteUnpaired"):
                  paired.index("static void Helper_Quantize")]
 
@@ -27,6 +30,7 @@ code = r"""
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -65,6 +69,7 @@ void compare(const char* name, int rounds, A a, B b)
 }
 #include <random>
 #include "Core/PowerPC/Interpreter/Quantization.h"
+#include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
 #include "Core/PowerPC/ConditionRegister.h"
 namespace PowerPC {
 struct PowerPCState {
@@ -81,7 +86,8 @@ using State = PowerPC::PowerPCState;
 using AnyCallback = void*;
 #define CTR(s) ((s).ctr)
 #define LR(s) ((s).lr)
-#define CI_BRANCH_SUCCESSOR(T) return taken
+#define CI_BRANCH_SUCCESSOR(T) return ppc_state.npc
+#define CI_MUSTTAIL [[clang::musttail]]
 #define ASSERT_MSG(channel, test, ...) assert(test)
 """ + record("CmpBranchOperands") + record("CacheLoopFlushOperands") + \
     function(header, "struct MicroOpPayload\n") + ";\n" + \
@@ -89,14 +95,21 @@ using AnyCallback = void*;
     function(cache, "static bool CacheLinesEmpty(") + r"""
 u32 ram[1024];
 u32 slow_calls;
-enum class CIMemKind {LWZ};
-template<CIMemKind, bool, bool>
-bool CI_MicroMemAccess(State& s, const MicroOpPayload& m) {
-  u32 ea=s.gpr[m.ra]+s16(m.imm);
-  if (ea%4 || ea>=sizeof(ram)) return false;
-  s.gpr[m.rd]=ram[ea/4];
-  return true;
+constexpr u32 CI_PAGE_OFFSET_MASK=sizeof(ram)-1;
+u8* CI_PagePtr(State&, u32 ea) {
+  return ea < sizeof(ram) ? reinterpret_cast<u8*>(ram) : nullptr;
 }
+bool CI_IsWriteInhibitedPage(State&, u32) { return false; }
+""" + function(header,"enum class CIMemKind : u8") + ";\n" + \
+    function(header,"enum CICompareForm : int") + ";\n" + \
+    function(header,"enum class MicroOpCode : u8") + ";\n" + \
+    function(cpp,"constexpr int CI_LoadBranchForm(") + \
+    function(cpp,"constexpr u32 CI_AlignMask(") + \
+    function(cpp,"constexpr bool CI_IsSubWordStore(") + \
+    function(cpp,"template <typename T>\ninline T CI_ReadHost(") + \
+    function(cpp,"template <typename T>\ninline void CI_WriteHost(") + \
+    function(cpp,"template <bool indexed>\ninline u32 CI_MicroMemEA(") + \
+    function(cpp,"template <CIMemKind kind, bool indexed, bool update>\ninline bool CI_MicroMemAccess(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& m)\n{") + r"""
 template<CIMemKind, bool, bool>
 void CI_SlowMem(State& s, const MicroOpPayload& m) {
   ++slow_calls;
@@ -112,26 +125,72 @@ struct Cache {
 } fixture;
 Cache* s_cache_loop_jit=&fixture;
 bool s_cache_loop_ff_validate=true;
-""" + function(cpp, "inline void CI_LoadCompareWord(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& load)\n{") + \
-    function(cpp, "template <int cmp, u32 cr_bit, bool mid_block, bool chain>\ns32 CachedInterpreter::CmpBranch") + \
+template <CIMemKind kind, bool mid_block, bool chain>
+s32 CmpBranchSlow(PowerPC::PowerPCState& ppc_state, const void* payload);
+""" + function(cpp, "template <int cmp, u32 cr_bit, bool mid_block, bool chain>\ns32 CachedInterpreter::CmpBranch") + \
+    function(cpp, "template <CIMemKind kind, bool mid_block, bool chain>\n[[gnu::noinline]] s32 CachedInterpreter::CmpBranchSlow") + \
     function(cpp, "s32 CachedInterpreter::CacheLoopFlush(PowerPC::PowerPCState&") + r"""
 // Independent reference. Use separate callbacks for the two original records.
 [[gnu::noinline]] void compare_rr(State& s, const CmpBranchOperands& p) {
   u32 a=s.gpr[p.ra], b=s.gpr[p.rb];
   s.cr.fields[p.crfd]=PowerPC::ConditionRegister::PPCToInternal((a<b?8:a>b?4:2)|s.so);
 }
+[[gnu::noinline]] void compare_imm(State& s, const CmpBranchOperands& p) {
+  const s32 a=s32(s.gpr[p.ra]), b=s16(p.imm);
+  s.cr.fields[p.crfd]=PowerPC::ConditionRegister::PPCToInternal((a<b?8:a>b?4:2)|s.so);
+}
 [[gnu::noinline]] void return_eq(State& s, const CmpBranchOperands& p) {
   s.pc=p.current_pc;
   s.npc=(!u32(s.cr.fields[p.crfd]) == bool(p.inst.BO&8)) ? (s.lr&~3u) : s.pc+4;
 }
-[[gnu::noinline]] void load(State& s, const CmpBranchOperands& p) {
-  CI_LoadCompareWord(s, {p.ra,p.load_ra,0,0,p.load_inst});
+template<CIMemKind kind> [[gnu::noinline]] void load(State& s, const CmpBranchOperands& p) {
+  MicroOpPayload m{p.ra,p.load_ra,0,0,p.load_inst};
+  if (!CI_MicroMemAccess<kind,false,false>(s,m)) CI_SlowMem<kind,false,false>(s,m);
 }
 template<int form> [[gnu::noinline]] u32 fused(State& s, const CmpBranchOperands& p) {
-  CmpBranch<form,2,false,false>(s,&p);
-  return s.npc;
+  return CmpBranch<form,2,false,false>(s,&p);
 }
+template<int form, CIMemKind kind>
+void narrow(const char* name, u32 opcode) {
+  State s{};
+  CmpBranchOperands p{0x80001000,0x41820010,0,5,0,0,7,0,(opcode<<26)|0xa7fffc};
+  auto* bytes=reinterpret_cast<u8*>(ram);
+  for (u32 i=0;i<65536;++i) {
+    bytes[0]=i>>8; bytes[1]=u8(i);
+    p.imm=(i&1) ? 0xffff : i;
+    p.crfd=i%8; s.so=(i>>1)&1; p.inst.BO=(i&4)?12:4;
+    p.load_ra=(i&8)?5:7;
+    p.load_inst=(opcode<<26)|(5<<21)|(u32(p.load_ra)<<16)|0xfffc;
+    s.gpr[p.load_ra]=4;
+    const s32 a=kind==CIMemKind::LBZ ? s32(i>>8) : kind==CIMemKind::LHZ ? s32(i) : s16(i);
+    const s32 b=s16(p.imm);
+    slow_calls=0;
+    fused<form>(s,p);
+    assert(!slow_calls && s.gpr[5]==u32(a));
+    assert(s.cr.GetField(p.crfd)==((a<b?8:a>b?4:2)|s.so));
+    assert(s.npc==p.current_pc+((a==b)==bool(p.inst.BO&8)?16:4));
+    s.gpr[p.load_ra]=sizeof(ram)+4;
+    fused<form>(s,p);
+    assert(slow_calls==1 && s.gpr[5]==0x80000000);
+  }
+  p.load_ra=7; p.load_inst=(opcode<<26)|0xa70000;
+  compare(name,1000000,
+    [&](int i){s.gpr[7]=i&4094; load<kind>(s,p); return fused<2>(s,p);},
+    [&](int i){s.gpr[7]=i&4094; return fused<form>(s,p);});
+}
+
 void test_branches() {
+  for (bool w:{false,true}) for (bool n:{false,true}) {
+    assert(CI_LoadBranchForm(MicroOpCode::MEM_LWZ,w,n)==(w?CI_CMP_LWZ:-1));
+    assert(CI_LoadBranchForm(MicroOpCode::MEM_LHZ,w,n)==(n?CI_CMP_LHZ:-1));
+    assert(CI_LoadBranchForm(MicroOpCode::MEM_LHA,w,n)==(n?CI_CMP_LHA:-1));
+    assert(CI_LoadBranchForm(MicroOpCode::MEM_LBZ,w,n)==(n?CI_CMP_LBZ:-1));
+    assert(CI_LoadBranchForm(MicroOpCode::MEM_LWZU,w,n)==-1);
+    assert(CI_LoadBranchForm(MicroOpCode::MEM_LBZX,w,n)==-1);
+  }
+  narrow<CI_CMP_LBZ,CIMemKind::LBZ>("lbz + cmpwi + bc",34);
+  narrow<CI_CMP_LHZ,CIMemKind::LHZ>("lhz + cmpwi + bc",40);
+  narrow<CI_CMP_LHA,CIMemKind::LHA>("lha + cmpwi + bc",42);
   std::mt19937 rng(725);
   State s{};
   for (u32& x:ram) x=rng();
@@ -143,18 +202,23 @@ void test_branches() {
     s.gpr[5]=rng(); s.gpr[6]=(i&32)?rng():s.gpr[5];
     State ref=s;
     compare_rr(ref,p); return_eq(ref,p);
-    fused<4>(s,p);
+    fused<CI_CMPL_RETURN>(s,p);
     assert(ref.npc==s.npc && s.pc==ref.pc && ref.lr==s.lr);
     assert(!memcmp(ref.cr.fields,s.cr.fields,sizeof(s.cr.fields)));
     p.imm=rng()&65535; p.load_ra=(i&64)?5:7;
     p.load_inst=0x80a0fffcu|(u32(p.load_ra)<<16);
+    if (i&128) s.gpr[p.ra]=u32(s16(p.imm));
+    const s32 lhs=s32(s.gpr[p.ra]),rhs=s16(p.imm);
+    fused<CI_CMP_IMM_RETURN>(s,p);
+    assert(s.cr.GetField(p.crfd)==((lhs<rhs?8:lhs>rhs?4:2)|s.so));
+    assert(s.npc==((lhs==rhs)==bool(p.inst.BO&8)?s.lr&~3u:p.current_pc+4));
     p.inst.AA=(i>>7)&1; p.inst.BD=rng()&16383;
     u32 ea=(i%3)?(rng()%1024)*4:1;
     s.gpr[p.load_ra]=ea+4;
-    if (!(ea&3) && (i&256)) ram[ea/4]=s16(p.imm);
+    if (!(ea&3) && (i&256)) ram[ea/4]=Common::swap32(u32(s16(p.imm)));
     slow_calls=0;
-    fused<5>(s,p);
-    const s32 a=ea&3 ? INT32_MIN : s32(ram[ea/4]), b=s16(p.imm);
+    fused<CI_CMP_LWZ>(s,p);
+    const s32 a=ea&3 ? INT32_MIN : s32(Common::swap32(ram[ea/4])), b=s16(p.imm);
     u32 target=(p.inst.AA?0:p.current_pc)+s16(p.inst.BD*4);
     assert(slow_calls==(ea&3) && s.gpr[5]==u32(a));
     assert(s.cr.GetField(p.crfd)==((a<b?8:a>b?4:2)|s.so));
@@ -163,11 +227,14 @@ void test_branches() {
   CmpBranchOperands p{0x80001000,0x4d820020,0,5,6,0,7,0,0x80a70000};
   compare("cmplw + bclr callbacks",1000000,
     [&](int i){s.gpr[5]=i; compare_rr(s,p); return_eq(s,p); return s.npc;},
-    [&](int i){s.gpr[5]=i; return fused<4>(s,p);});
+    [&](int i){s.gpr[5]=i; return fused<CI_CMPL_RETURN>(s,p);});
+  compare("cmpwi + bclr callbacks",1000000,
+    [&](int i){s.gpr[5]=i; compare_imm(s,p); return_eq(s,p); return s.npc;},
+    [&](int i){s.gpr[5]=i; return fused<CI_CMP_IMM_RETURN>(s,p);});
   p.inst.hex=0x41820010;
   compare("lwz + cmpwi + bc callbacks",1000000,
-    [&](int i){s.gpr[7]=i&4092; load(s,p); return fused<2>(s,p);},
-    [&](int i){s.gpr[7]=i&4092; return fused<5>(s,p);});
+    [&](int i){s.gpr[7]=i&4092; load<CIMemKind::LWZ>(s,p); return fused<2>(s,p);},
+    [&](int i){s.gpr[7]=i&4092; return fused<CI_CMP_LWZ>(s,p);});
 }
 
 void test_cache() {
@@ -215,13 +282,32 @@ void test_cache() {
 namespace PowerPC {
 struct MMU {
   u8 bytes[4096]{};
+  template<class T> [[gnu::noinline]] T Read(u32 addr) {
+    T value=0;
+    for (unsigned i=0;i<sizeof(T);++i) value=T((value<<8)|bytes[addr+i]);
+    return value;
+  }
   template<class T> [[gnu::noinline]] void Write(T v,u32 addr) {
     for (unsigned i=0;i<sizeof(T);++i)
       bytes[addr+i]=u8(v>>(8*(sizeof(T)-1-i)));
   }
 };
 }
-""" + generic + r"""
+""" + generic + readers + function(paired,"template <typename T>\nstd::pair<double, double> LoadAndDequantize(") + r"""
+[[gnu::noinline]] double generic_load(PowerPC::MMU& mem, UGQR gqr,u32 addr) {
+  const auto pair=[&]<typename T>(){
+    const auto [x,y]=LoadAndDequantize<T>(mem,addr,0,gqr.ld_scale);
+    return x+y;
+  };
+  switch(gqr.ld_type) {
+  case QUANTIZE_U8: return pair.operator()<u8>();
+  case QUANTIZE_S8: return pair.operator()<s8>();
+  case QUANTIZE_U16: return pair.operator()<u16>();
+  case QUANTIZE_S16: return pair.operator()<s16>();
+  default: assert(false); return 0;
+  }
+}
+
 [[gnu::noinline]] void generic_store(PowerPC::MMU& mem, UGQR gqr, u32 addr, double x, double y) {
   switch (gqr.st_type) {
   case QUANTIZE_U8: QuantizeAndStore<u8>(mem,x,y,addr,0,gqr.st_scale); break;
@@ -231,11 +317,56 @@ struct MMU {
   default: assert(false);
   }
 }
+void test_transfers() {
+  std::mt19937 rng(19);
+  std::array<u32,32> gpr{};
+  std::array<u8,160> mem{};
+  for (auto& v:gpr) v=rng();
+  for (auto& v:mem) v=rng();
+  for (u32 first=0;first<32;++first) for (u32 offset=0;offset<16;offset+=4) {
+    auto bytes=mem;
+    auto regs=gpr;
+    PowerPC::TransferRegisters<false>(&regs[first],bytes.data()+offset,32-first,true);
+    for (u32 j=0;j<bytes.size();++j) {
+      const u32 k=j-offset;
+      assert(bytes[j]==(k<4*(32-first)?u8(gpr[first+k/4]>>(24-8*(k%4))):mem[j]));
+    }
+    assert(regs==gpr);
+    regs.fill(42);
+    PowerPC::TransferRegisters<true>(&regs[first],bytes.data()+offset,32-first,true);
+    for (u32 j=0;j<32;++j) assert(regs[j]==(j<first?42:gpr[j]));
+  }
+  compare("lmw 19 registers",1000000,
+    [&](int i){PowerPC::TransferRegisters<true>(&gpr[13],mem.data()+4,19,false);return gpr[i%19+13];},
+    [&](int i){PowerPC::TransferRegisters<true>(&gpr[13],mem.data()+4,19,true);return gpr[i%19+13];});
+  compare("stmw 19 registers",1000000,
+    [&](int i){PowerPC::TransferRegisters<false>(&gpr[13],mem.data()+4,19,false);return mem[i%76+4];},
+    [&](int i){PowerPC::TransferRegisters<false>(&gpr[13],mem.data()+4,19,true);return mem[i%76+4];});
+}
+
 void test_psq() {
   std::mt19937 rng(12);
   std::array<u8,8> a{},b{};
   for (auto t:{QUANTIZE_U8,QUANTIZE_S8,QUANTIZE_U16,QUANTIZE_S16})
     for (u32 scale=0;scale<64;++scale) for (bool w:{false,true}) {
+      const int shift=scale<32?-int(scale):64-int(scale);
+      for (int i=0;i<256;++i) {
+        const bool wide=t==QUANTIZE_U16 || t==QUANTIZE_S16;
+        const int size=wide?2:1;
+        std::vector<u8> v(size*(w?1:2));
+        for (u8& c:v) c=rng();
+        auto ref=[&](int off){
+          int q=wide?256*v[off]+v[off+1]:v[off];
+          if (t==QUANTIZE_S8 && q>=128) q-=256;
+          if (t==QUANTIZE_S16 && q>=32768) q-=65536;
+          return std::ldexp(double(q),shift);
+        };
+        double x=0,y=0;
+        assert(PowerPC::TryLoadQuantized(v.data(),t,scale,w,x,y));
+        assert(x==ref(0) && y==(w?1.0:ref(size)));
+        assert(!PowerPC::TryLoadQuantized(nullptr,QUANTIZE_INVALID1,scale,w,x,y));
+        assert(x==ref(0) && y==(w?1.0:ref(size)));
+      }
       assert(PowerPC::m_quantizeTable[scale]==std::ldexp(1.f,scale<32?int(scale):int(scale)-64));
       for (int i=0;i<256;++i) {
         a.fill(0xcc); b=a;
@@ -243,12 +374,32 @@ void test_psq() {
         scalar(a.data()+1,t,scale,w,x,y);
         assert(PowerPC::TryStoreQuantized(b.data()+1,t,scale,w,x,y) && a==b);
       }
+      for (double boundary : {0.,-0.,-0.999,0.999,1.001,127.,128.,32768.,65535.,1.e30}) {
+        a.fill(0x5a); b=a;
+        scalar(a.data()+1,t,scale,w,boundary,-boundary);
+        assert(PowerPC::TryStoreQuantized(b.data()+1,t,scale,w,boundary,-boundary) && a==b);
+      }
       assert(!PowerPC::TryStoreQuantized(b.data()+1,t,scale,false,1,NAN) && a==b);
       assert(!PowerPC::TryStoreQuantized(b.data()+1,t,scale,w,INFINITY,2) && a==b);
       assert(PowerPC::TryStoreQuantized(b.data()+1,t,scale,true,3,NAN));
     }
   PowerPC::MMU before{}, after{};
   for (auto t:{QUANTIZE_U8,QUANTIZE_S8,QUANTIZE_U16,QUANTIZE_S16}) {
+    for (auto& v:before.bytes) v=rng();
+    after=before;
+    const char* loads[]={"U8 PSQ load","U16 PSQ load","S8 PSQ load","S16 PSQ load"};
+    compare(loads[t-4],1000000,
+      [&](int i){
+        UGQR gqr((u32(t)<<16)|((i&63)<<24));
+        return std::bit_cast<u64>(generic_load(before,gqr,i&4092));
+      },
+      [&](int i){
+        UGQR gqr((u32(t)<<16)|((i&63)<<24));
+        double x,y;
+        if (!PowerPC::TryLoadQuantized(after.bytes+(i&4092),gqr.ld_type,gqr.ld_scale,false,x,y))
+          return u64{0};
+        return std::bit_cast<u64>(x+y);
+      });
     const char* names[]={"PSQ U8","PSQ U16","PSQ S8","PSQ S16"};
     compare(names[t-4],1000000,
       [&](int i){scalar(a.data(),t,i&63,false,i%255,i%113); return a[0]+a[1];},
@@ -269,7 +420,7 @@ void test_psq() {
     assert(!memcmp(before.bytes,after.bytes,sizeof(before.bytes)));
   }
 }
-int main() { test_branches(); test_cache(); test_psq(); }
+int main() { test_branches(); test_cache(); test_transfers(); test_psq(); }
 """
 with tempfile.TemporaryDirectory() as tmp:
     cpp = Path(tmp) / "test.cpp"

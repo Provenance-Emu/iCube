@@ -1078,6 +1078,54 @@ static bool IsGameOverride(const Config::Location& location)
 {
   Config::SetBaseOrCurrent(Config::MAIN_CIR_LONG_BLOCKS, (bool)enabled);
 }
++ (BOOL)cirQuantizedStores
+{
+  return Config::Get(Config::MAIN_CIR_QUANTIZED_STORES);
+}
++ (void)setCirQuantizedStores:(BOOL)enabled
+{
+  Config::SetBase(Config::MAIN_CIR_QUANTIZED_STORES, (bool)enabled);
+}
++ (BOOL)cirQuantizedLoads
+{
+  return Config::Get(Config::MAIN_CIR_QUANTIZED_LOADS);
+}
++ (void)setCirQuantizedLoads:(BOOL)enabled
+{
+  Config::SetBase(Config::MAIN_CIR_QUANTIZED_LOADS, (bool)enabled);
+}
++ (BOOL)cirLoadCompareFusion
+{
+  return Config::Get(Config::MAIN_CIR_LOAD_COMPARE_FUSION);
+}
++ (void)setCirLoadCompareFusion:(BOOL)enabled
+{
+  Config::SetBase(Config::MAIN_CIR_LOAD_COMPARE_FUSION, (bool)enabled);
+}
++ (BOOL)cirNarrowLoadFusion
+{
+  return Config::Get(Config::MAIN_CIR_NARROW_LOAD_FUSION);
+}
++ (void)setCirNarrowLoadFusion:(BOOL)enabled
+{
+  Config::SetBase(Config::MAIN_CIR_NARROW_LOAD_FUSION, (bool)enabled);
+}
++ (BOOL)cirCompareReturnFusion
+{
+  return Config::Get(Config::MAIN_CIR_COMPARE_RETURN_FUSION);
+}
++ (void)setCirCompareReturnFusion:(BOOL)enabled
+{
+  Config::SetBase(Config::MAIN_CIR_COMPARE_RETURN_FUSION, (bool)enabled);
+}
++ (BOOL)cirRegisterBursts
+{
+  return Config::Get(Config::MAIN_CIR_REGISTER_BURSTS);
+}
++ (void)setCirRegisterBursts:(BOOL)enabled
+{
+  Config::SetBase(Config::MAIN_CIR_REGISTER_BURSTS, (bool)enabled);
+}
 + (BOOL)cirMicroPairs
 {
   return Config::Get(Config::MAIN_CIR_MICRO_PAIRS);

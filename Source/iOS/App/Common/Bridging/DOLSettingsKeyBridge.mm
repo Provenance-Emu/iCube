@@ -900,6 +900,72 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::MAIN_CIR_STORE_LOOP_FF),
         MakeResetBlock(Config::MAIN_CIR_STORE_LOOP_FF.GetLocation()));
 
+    t[@"cirQuantizedStores"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirQuantizedStores]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirQuantizedStores:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_QUANTIZED_STORES),
+        MakeResetBlock(Config::MAIN_CIR_QUANTIZED_STORES.GetLocation()));
+
+    t[@"cirQuantizedLoads"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirQuantizedLoads]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirQuantizedLoads:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_QUANTIZED_LOADS),
+        MakeResetBlock(Config::MAIN_CIR_QUANTIZED_LOADS.GetLocation()));
+
+    t[@"cirLoadCompareFusion"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirLoadCompareFusion]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirLoadCompareFusion:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_LOAD_COMPARE_FUSION),
+        MakeResetBlock(Config::MAIN_CIR_LOAD_COMPARE_FUSION.GetLocation()));
+
+    t[@"cirNarrowLoadFusion"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirNarrowLoadFusion]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirNarrowLoadFusion:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_NARROW_LOAD_FUSION),
+        MakeResetBlock(Config::MAIN_CIR_NARROW_LOAD_FUSION.GetLocation()));
+
+    t[@"cirCompareReturnFusion"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirCompareReturnFusion]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirCompareReturnFusion:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_COMPARE_RETURN_FUSION),
+        MakeResetBlock(Config::MAIN_CIR_COMPARE_RETURN_FUSION.GetLocation()));
+
+    t[@"cirRegisterBursts"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirRegisterBursts]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirRegisterBursts:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_REGISTER_BURSTS),
+        MakeResetBlock(Config::MAIN_CIR_REGISTER_BURSTS.GetLocation()));
+
     t[@"cirCacheLoopFF"] = mk(
         DOLSettingTypeBool, NO,
         ^id {

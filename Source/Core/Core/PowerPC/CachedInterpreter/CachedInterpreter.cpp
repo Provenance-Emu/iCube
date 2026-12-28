@@ -3,6 +3,7 @@
 
 #include "Core/PowerPC/CachedInterpreter/CachedInterpreter.h"
 
+#include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
 #include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
 
 #include <algorithm>
@@ -71,6 +72,13 @@ static bool s_low_dcbz_hack = false;
 static bool s_mem_microops = true;
 // MAIN_CIR_LONG_BLOCKS: analyzer conditional-continue + branch-follow (see ContinueIfNpc).
 static bool s_long_blocks = true;
+// Each experiment can be isolated without disabling the rest of the memory/branch dispatcher.
+static bool s_quantized_stores = true;
+static bool s_quantized_loads = true;
+static bool s_load_compare_fusion = true;
+static bool s_narrow_load_fusion = true;
+static bool s_compare_return_fusion = true;
+static bool s_register_bursts = true;
 // MAIN_CIR_MICRO_PAIRS: fused micro-op pairs (see MicroOpHandlers::GetPair).
 static bool s_micro_pairs = true;
 // MAIN_CIR_GP_COPY_FUSION: fuse a run of lbz/stb-to-the-write-gather-pipe pairs (see
@@ -1789,6 +1797,12 @@ void CachedInterpreter::Init()
   }
   s_mem_microops = Config::Get(Config::MAIN_CIR_MEM_MICROOPS);
   s_long_blocks = Config::Get(Config::MAIN_CIR_LONG_BLOCKS);
+  s_quantized_stores = Config::Get(Config::MAIN_CIR_QUANTIZED_STORES);
+  s_quantized_loads = Config::Get(Config::MAIN_CIR_QUANTIZED_LOADS);
+  s_load_compare_fusion = Config::Get(Config::MAIN_CIR_LOAD_COMPARE_FUSION);
+  s_narrow_load_fusion = Config::Get(Config::MAIN_CIR_NARROW_LOAD_FUSION);
+  s_compare_return_fusion = Config::Get(Config::MAIN_CIR_COMPARE_RETURN_FUSION);
+  s_register_bursts = Config::Get(Config::MAIN_CIR_REGISTER_BURSTS);
   s_micro_pairs = Config::Get(Config::MAIN_CIR_MICRO_PAIRS);
   s_gp_copy_fusion = Config::Get(Config::MAIN_CIR_GP_COPY_FUSION);
   s_chain_links = Config::Get(Config::MAIN_CIR_RECORD_CHAINING);
@@ -3020,14 +3034,8 @@ s32 CachedInterpreter::LoadStoreFast(PowerPC::PowerPCState& ppc_state, const voi
     const u32 bytes = (32 - first) * sizeof(u32);
     if (offset + bytes > PowerPC::BAT_PAGE_SIZE || ppc_state.msr.LE) [[unlikely]]
       CI_MUSTTAIL return LoadStoreFastCold<kind, chain, checked>(ppc_state, payload);
-    u8* p = host;
-    for (u32 r = first; r < 32; ++r, p += sizeof(u32))
-    {
-      if constexpr (kind == CIMemKind::LMW)
-        ppc_state.gpr[r] = Common::swap32(CI_ReadHost<u32>(p));
-      else
-        CI_WriteHost<u32>(p, Common::swap32(ppc_state.gpr[r]));
-    }
+    PowerPC::TransferRegisters<kind == CIMemKind::LMW>(&ppc_state.gpr[first], host, 32 - first,
+                                                       s_register_bursts);
     break;
   }
   case CIMemKind::PSQL:
@@ -3041,9 +3049,22 @@ s32 CachedInterpreter::LoadStoreFast(PowerPC::PowerPCState& ppc_state, const voi
       type = gqr.ld_type;
     else
       type = gqr.st_type;
+    if constexpr (kind == CIMemKind::PSQL && !indexed && !update && !checked)
+    {
+      if (type != QUANTIZE_FLOAT && s_quantized_loads && HID2(ppc_state).LSQE &&
+          !ppc_state.msr.LE && !(ppc_state.Exceptions & EXCEPTION_DSI))
+      {
+        double ps0, ps1;
+        if (PowerPC::TryLoadQuantized(host, type, gqr.ld_scale, single, ps0, ps1))
+        {
+          ppc_state.ps[inst.RD].SetBoth(std::bit_cast<u64>(ps0), std::bit_cast<u64>(ps1));
+          break;
+        }
+      }
+    }
     if constexpr (kind == CIMemKind::PSQST && !indexed && !update && !checked)
     {
-      if (type != QUANTIZE_FLOAT && HID2(ppc_state).LSQE && !ppc_state.msr.LE &&
+      if (type != QUANTIZE_FLOAT && s_quantized_stores && HID2(ppc_state).LSQE && !ppc_state.msr.LE &&
           !CI_IsWriteInhibitedPage(ppc_state, ea))
       {
         const auto& ps = ppc_state.ps[inst.RS];
@@ -3187,11 +3208,28 @@ s32 CachedInterpreter::BranchCond(PowerPC::PowerPCState& ppc_state, const void* 
 
 namespace
 {
-inline void CI_LoadCompareWord(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& load);
+template <CIMemKind kind, bool indexed, bool update>
+inline bool CI_MicroMemAccess(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& m);
+
+// Only non-updating displacement loads have the address shape stored in CmpBranchOperands.
+constexpr int CI_LoadBranchForm(MicroOpCode op, bool words, bool narrow)
+{
+  switch (op)
+  {
+  case MicroOpCode::MEM_LWZ:
+    return words ? CI_CMP_LWZ : -1;
+  case MicroOpCode::MEM_LBZ:
+    return narrow ? CI_CMP_LBZ : -1;
+  case MicroOpCode::MEM_LHZ:
+    return narrow ? CI_CMP_LHZ : -1;
+  case MicroOpCode::MEM_LHA:
+    return narrow ? CI_CMP_LHA : -1;
+  default:
+    return -1;
+  }
+}
 }
 
-// Forms 0..3 are plain compares, 4 is cmplw + bclr, 5 is lwz + cmpwi + bc.
-// Only EQ/NE branches get the two additional forms to limit code growth.
 template <int cmp, u32 cr_bit, bool mid_block, bool chain>
 s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* payload)
 {
@@ -3199,13 +3237,21 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   const UGeckoInstruction inst = operands.inst;
   const u32 pc = operands.current_pc;
 
-  if constexpr (cmp == 5)
-    CI_LoadCompareWord(ppc_state, {operands.ra, operands.load_ra, 0, 0, operands.load_inst});
+  constexpr bool with_load = cmp >= CI_CMP_LWZ && cmp < CI_CMP_FORM_COUNT;
+  if constexpr (with_load)
+  {
+    constexpr auto kind = cmp == CI_CMP_LWZ ? CIMemKind::LWZ :
+                          cmp == CI_CMP_LBZ ? CIMemKind::LBZ :
+                          cmp == CI_CMP_LHZ ? CIMemKind::LHZ : CIMemKind::LHA;
+    const MicroOpPayload load{operands.ra, operands.load_ra, 0, 0, operands.load_inst};
+    if (!CI_MicroMemAccess<kind, false, false>(ppc_state, load)) [[unlikely]]
+      CI_MUSTTAIL return CmpBranchSlow<kind, mid_block, chain>(ppc_state, payload);
+  }
 
   // The compare, exactly as the CMP_* micro-ops do it.
   bool less;
   bool greater;
-  if constexpr (cmp == 0 || cmp == 2 || cmp == 5)
+  if constexpr (cmp == 0 || cmp == 2 || cmp == CI_CMP_IMM_RETURN || with_load)
   {
     const s32 a = static_cast<s32>(ppc_state.gpr[operands.ra]);
     const s32 b = cmp == 0 ? static_cast<s32>(ppc_state.gpr[operands.rb]) :
@@ -3216,7 +3262,7 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   else
   {
     const u32 a = ppc_state.gpr[operands.ra];
-    const u32 b = (cmp == 1 || cmp == 4) ? ppc_state.gpr[operands.rb] : (operands.imm & 0xFFFFu);
+    const u32 b = (cmp == 1 || cmp == CI_CMPL_RETURN) ? ppc_state.gpr[operands.rb] : (operands.imm & 0xFFFFu);
     less = a < b;
     greater = a > b;
   }
@@ -3235,7 +3281,7 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
     bit = ppc_state.GetXER_SO() != 0;
   const bool taken = bit == (((inst.BO >> 3) & 1) != 0);
   u32 destination;
-  if constexpr (cmp == 4)  // cmplw + beqlr/bnelr
+  if constexpr (cmp == CI_CMPL_RETURN || cmp == CI_CMP_IMM_RETURN)
     destination = LR(ppc_state) & ~u32{3};
   else
   {
@@ -3251,8 +3297,12 @@ s32 CachedInterpreter::CmpBranch(std::ostream& stream, const void* payload)
 {
   const auto& operands = *static_cast<const CmpBranchOperands*>(payload);
   if (operands.load_inst)
-    fmt::print(stream, "lwz r{}, {}(r{}) [{:#010x}] + ", operands.ra,
+  {
+    const u32 opcode = operands.load_inst >> 26;
+    const char* name = opcode == 32 ? "lwz" : opcode == 34 ? "lbz" : opcode == 40 ? "lhz" : "lha";
+    fmt::print(stream, "{} r{}, {}(r{}) [{:#010x}] + ", name, operands.ra,
                static_cast<s16>(operands.load_inst), operands.load_ra, operands.load_inst);
+  }
   fmt::println(stream, "CmpBranch(pc={:#010x}, inst={:#010x}, ra={}, rb={}, crfd={}, imm={:#x})",
                operands.current_pc, operands.inst.hex, operands.ra, operands.rb, operands.crfd,
                operands.imm);
@@ -3286,10 +3336,18 @@ CachedInterpreter::AnyCallback CachedInterpreter::GetCmpBranchCallback(int cmp, 
     CI_CB_BITS(1)
   case 2:
     CI_CB_BITS(2)
-  case 4:
-    return CI_CB_FORM(4, 2);
-  case 5:
-    return CI_CB_FORM(5, 2);
+  case CI_CMPL_RETURN:
+    return CI_CB_FORM(CI_CMPL_RETURN, 2);
+  case CI_CMP_IMM_RETURN:
+    return CI_CB_FORM(CI_CMP_IMM_RETURN, 2);
+  case CI_CMP_LWZ:
+    return CI_CB_FORM(CI_CMP_LWZ, 2);
+  case CI_CMP_LBZ:
+    return CI_CB_FORM(CI_CMP_LBZ, 2);
+  case CI_CMP_LHZ:
+    return CI_CB_FORM(CI_CMP_LHZ, 2);
+  case CI_CMP_LHA:
+    return CI_CB_FORM(CI_CMP_LHA, 2);
   default:
     CI_CB_BITS(3)
   }
@@ -3569,13 +3627,19 @@ template <CIMemKind kind, bool indexed, bool update>
   Interpreter::GetInterpreterOp(inst)(*s_interpreter, inst);
 }
 
-inline void CI_LoadCompareWord(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& load)
-{
-  if (!CI_MicroMemAccess<CIMemKind::LWZ, false, false>(ppc_state, load)) [[unlikely]]
-    CI_SlowMem<CIMemKind::LWZ, false, false>(ppc_state, load);
-}
-
 }  // namespace
+
+// Keep the interpreter call and its addressable load payload off the direct RAM path.
+// The ordinary cmpwi + bc callback consumes the same record and does not load twice.
+template <CIMemKind kind, bool mid_block, bool chain>
+[[gnu::noinline]] s32 CachedInterpreter::CmpBranchSlow(PowerPC::PowerPCState& ppc_state,
+                                                       const void* payload)
+{
+  const auto& operands = *static_cast<const CmpBranchOperands*>(payload);
+  CI_SlowMem<kind, false, false>(ppc_state,
+                                 {operands.ra, operands.load_ra, 0, 0, operands.load_inst});
+  CI_MUSTTAIL return CmpBranch<2, 2, mid_block, chain>(ppc_state, payload);
+}
 
 // iCube WIN#2: micro-op fusion engine (MAIN_CIR_MICROOP_FUSION). CI_SetPCForMicroOps mirrors the
 // Interpret<write_pc> pc/npc contract; ExecuteMicroOps enters the tail-call threaded handlers below.
@@ -5781,6 +5845,7 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
   u8* last_micro_record = nullptr;
   MicroOp last_micro{};
   u8* compare_load_record = nullptr;
+  int compare_load_form = -1;
   MicroOp compare_load{};
   u32 last_micro_index = 0;
 
@@ -6242,16 +6307,20 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
                 }
                 const MicroOpPayload record = {packed.rd, packed.ra, packed.rb, packed.rc, packed.imm};
                 const auto code = static_cast<size_t>(packed.op);
-                // Only take back a standalone LWZ from this same unchecked run.
+                // Only take back a standalone load from this same unchecked run.
                 // A paired record or any intervening instrumentation breaks adjacency.
                 compare_load_record = nullptr;
                 if (s_micro_pairs && k > 0 && packed.op == MicroOpCode::CMP_S_IMM &&
-                    last_micro_record && last_micro.op == MicroOpCode::MEM_LWZ &&
-                    last_micro.rd == packed.ra &&
+                    last_micro_record && last_micro.rd == packed.ra &&
                     last_micro_record + sizeof(AnyCallback) + sizeof(MicroOpPayload) == GetCodePtr())
                 {
-                  compare_load_record = last_micro_record;
-                  compare_load = last_micro;
+                  compare_load_form = CI_LoadBranchForm(last_micro.op, s_load_compare_fusion,
+                                                        s_narrow_load_fusion);
+                  if (compare_load_form >= 0)
+                  {
+                    compare_load_record = last_micro_record;
+                    compare_load = last_micro;
+                  }
                 }
                 last_micro_record = GetWritableCodePtr();
                 last_micro = packed;
@@ -7171,7 +7240,9 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
             // field this branch tests, and its micro-op is the last thing on the tape.
             int fused_cmp = -1;
             if (bo_checks_cond && i > 0 && last_micro_record != nullptr &&
-                (is_bc || (is_bclr && cr_bit == 2 && last_micro.op == MicroOpCode::CMPL_U_RR)) &&
+                (is_bc || (s_compare_return_fusion && is_bclr && cr_bit == 2 &&
+                           (last_micro.op == MicroOpCode::CMPL_U_RR ||
+                            last_micro.op == MicroOpCode::CMP_S_IMM))) &&
                 last_micro_index == i - 1 && !m_code_buffer[i - 1].skip &&
                 last_micro_record + sizeof(AnyCallback) + sizeof(MicroOpPayload) == GetCodePtr() &&
                 last_micro.rd == (op.inst.BI >> 2))
@@ -7179,8 +7250,8 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
               switch (last_micro.op)
               {
               case MicroOpCode::CMP_S_RR: fused_cmp = 0; break;
-              case MicroOpCode::CMPL_U_RR: fused_cmp = is_bclr ? 4 : 1; break;
-              case MicroOpCode::CMP_S_IMM: fused_cmp = 2; break;
+              case MicroOpCode::CMPL_U_RR: fused_cmp = is_bclr ? CI_CMPL_RETURN : 1; break;
+              case MicroOpCode::CMP_S_IMM: fused_cmp = is_bclr ? CI_CMP_IMM_RETURN : 2; break;
               case MicroOpCode::CMPL_U_IMM: fused_cmp = 3; break;
               default: break;
               }
@@ -7189,7 +7260,7 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
             {
               const bool with_load = fused_cmp == 2 && cr_bit == 2 && compare_load_record;
               if (with_load)
-                fused_cmp = 5;
+                fused_cmp = compare_load_form;
               RewindTo(with_load ? compare_load_record : last_micro_record);
               last_micro_record = nullptr;
               const CmpBranchOperands fused_operands = {js.compilerPC, op.inst, 0,
