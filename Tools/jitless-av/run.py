@@ -63,6 +63,7 @@ void compare(const char* name, int rounds, A a, B b)
 }
 #include <random>
 #include <arm_neon.h>
+#include "Common/Inline.h"
 #include "Common/Swap.h"
 #ifndef _M_ARM_64
 #define _M_ARM_64
