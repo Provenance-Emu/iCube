@@ -36,6 +36,7 @@
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/Interpreter/Interpreter.h"
 #include "Core/PowerPC/Interpreter/Interpreter_FPUtils.h"
+#include "Core/PowerPC/Interpreter/Quantization.h"
 #include "Core/PowerPC/Jit64Common/Jit64Constants.h"
 #include "Core/PowerPC/JitInterface.h"
 #include "Core/PowerPC/MMU.h"
@@ -882,7 +883,7 @@ static bool s_cache_loop_ff_validate = false;
 // Set in Init ONLY when the cache-loop fast-path is on; left null otherwise so the flag-off path can
 // never touch it. Unlike StoreLoopFill, this path touches NO guest memory (it only invalidates ICache
 // lines), so it needs no MMU/Memory handle — InvalidateICacheLine is the entire fast-forwarded effect.
-static JitInterface* s_cache_loop_jit = nullptr;
+static JitBaseBlockCache* s_cache_loop_jit = nullptr;
 
 namespace
 {
@@ -1870,7 +1871,7 @@ void CachedInterpreter::Init()
   // it needs no MMU/Memory handle. One-per-System, set at boot.
   s_cache_loop_ff = Config::Get(Config::MAIN_CIR_CACHE_LOOP_FF);
   s_cache_loop_ff_validate = Config::Get(Config::MAIN_CIR_CACHE_LOOP_FF_VALIDATE);
-  s_cache_loop_jit = s_cache_loop_ff ? &m_system.GetJitInterface() : nullptr;
+  s_cache_loop_jit = s_cache_loop_ff ? &m_block_cache : nullptr;
   s_block_profile.Clear();
   if (s_cir_profile)
     s_block_profile.EnsureAllocated();
@@ -3030,8 +3031,7 @@ s32 CachedInterpreter::LoadStoreFast(PowerPC::PowerPCState& ppc_state, const voi
   case CIMemKind::PSQL:
   case CIMemKind::PSQST:
   {
-    // Interpreter_LoadStorePaired.cpp, QUANTIZE_FLOAT branch only (no scale is applied to floats).
-    // Every other quantization type, and LSQE off (program exception), goes to the generic handler.
+    // Use the live GQR. Integer pairs occupy at most one aligned word.
     const bool single = (indexed ? inst.Wx : inst.W) != 0;
     const UGQR gqr(ppc_state.spr[SPR_GQR0 + (indexed ? inst.Ix : inst.I)]);
     EQuantizeType type;
@@ -3039,6 +3039,18 @@ s32 CachedInterpreter::LoadStoreFast(PowerPC::PowerPCState& ppc_state, const voi
       type = gqr.ld_type;
     else
       type = gqr.st_type;
+    if constexpr (kind == CIMemKind::PSQST && !indexed && !update && !checked)
+    {
+      if (type != QUANTIZE_FLOAT && HID2(ppc_state).LSQE && !ppc_state.msr.LE &&
+          !CI_IsWriteInhibitedPage(ppc_state, ea))
+      {
+        const auto& ps = ppc_state.ps[inst.RS];
+        if (PowerPC::TryStoreQuantized(host, type, gqr.st_scale, single,
+                                       std::bit_cast<double>(ps.PS0AsU64()),
+                                       std::bit_cast<double>(ps.PS1AsU64())))
+          break;
+      }
+    }
     if (HID2(ppc_state).LSQE == 0 || type != QUANTIZE_FLOAT ||
         (!single && offset > PowerPC::BAT_PAGE_SIZE - 2 * sizeof(u32))) [[unlikely]]
     {
@@ -5401,77 +5413,33 @@ s32 CachedInterpreter::CacheLoopFlush(PowerPC::PowerPCState& ppc_state,
   if (count <= 1)
     return normal_distance;
 
-  JitInterface* const jit = s_cache_loop_jit;
-  if (!jit)  // handle only set when the feature is on; defensive
+  if (!s_cache_loop_jit || stride != 32 || !per_iter_cycles || ppc_state.downcount <= 0 ||
+      PowerPC::PerformanceMonitorActive(ppc_state))
     return normal_distance;
 
-  const u32 bulk_count = count - 1;  // iterations we fast-forward; the records run the last one.
-  // Overflow guard on the byte span we step across (32-bit guest space). stride is a positive forward
-  // step; the addresses wrap mod 2^32 exactly as the guest addi would, so we only guard the multiply.
-  if (stride != 0 && bulk_count > (0xFFFFFFFFu / stride))
+  // Keep one real iteration for NPC/exit bookkeeping and never cross an event.
+  const u32 budget = static_cast<u32>(ppc_state.downcount) / per_iter_cycles;
+  if (budget < 2)
     return normal_distance;
-
-  // rA==0 form guaranteed by the recognizer => EA == gpr[reg_b], and line i is gpr[reg_b] + i*stride.
+  const u32 bulk_count = std::min(count - 1, budget - 1);
   const u32 base = ppc_state.gpr[reg_b];
+  if (bulk_count > (0xffffffffu - base) / stride ||
+      !s_cache_loop_jit->IsICacheRangeEmpty(base, bulk_count))
+    return normal_distance;
 
-  // --- Validate twin (MAIN_CIR_CACHE_LOOP_FF_VALIDATE): run a REAL per-line reference loop (invalidate
-  // each line + advance the base) as the authoritative reference, capture (base, CTR, Exceptions),
-  // restore base+CTR, run the fast-forward path, and ASSERT they match. ICache invalidation is
-  // idempotent, so double-running the lines is safe (no memory is written) — no snapshot needed beyond
-  // the three architectural values the loop touches. ---
   if (s_cache_loop_ff_validate) [[unlikely]]
   {
-    const u32 saved_ctr = CTR(ppc_state);
-    const u32 saved_base = ppc_state.gpr[reg_b];
-    const u32 saved_exceptions = ppc_state.Exceptions;
-
-    // Reference: emulate bulk_count iterations of "dcbX(EA) ; rB += stride" via the real per-line call.
-    u32 ref_b = base;
-    for (u32 it = 0; it < bulk_count; ++it)
-    {
-      jit->InvalidateICacheLine(ref_b);  // EA == gpr[rB] (rA==0); same call dcbf/dcbi/dcbst make
-      ref_b += stride;
-    }
-    const u32 ref_exceptions = ppc_state.Exceptions;  // InvalidateICacheLine raises none, but capture it
-
-    // Restore the architectural values the fast path will commit, then run the fast path below.
-    CTR(ppc_state) = saved_ctr;
-    ppc_state.gpr[reg_b] = saved_base;
-    (void)saved_exceptions;
-
-    // Fast path (the SHIPPING path, committed last).
-    for (u32 i = 0; i < bulk_count; ++i)
-      jit->InvalidateICacheLine(base + i * stride);
-
-    ASSERT_MSG(DYNA_REC, ref_b == (base + bulk_count * stride),
-               "CIR cache-loop validate: base mismatch at pc {:#010x} (ref {:#010x} vs fast {:#010x})",
-               current_pc, ref_b, base + bulk_count * stride);
-    ASSERT_MSG(DYNA_REC, ppc_state.Exceptions == ref_exceptions,
-               "CIR cache-loop validate: Exceptions mismatch at pc {:#010x} ({:#x} vs {:#x})",
-               current_pc, ppc_state.Exceptions, ref_exceptions);
-    // CTR is set to 1 below by both paths deterministically; assert the pre-commit value still reads as
-    // the loop-entry count (the fast path has not yet written CTR=1 here), matching the enumerated
-    // (base, CTR, Exceptions) check. The reference loop does not decrement CTR (it only invalidates +
-    // advances rB), so CTR is still saved_ctr at this point.
-    ASSERT_MSG(DYNA_REC, CTR(ppc_state) == saved_ctr,
-               "CIR cache-loop validate: CTR mismatch at pc {:#010x} ({} vs {})", current_pc,
-               CTR(ppc_state), saved_ctr);
-  }
-  else
-  {
-    // Fast-forward: invalidate the icache line for each of the first count-1 iterations in a tight C++
-    // loop (no per-op interpreter dispatch). EA_i == base + i*stride (rA==0 form).
-    for (u32 i = 0; i < bulk_count; ++i)
-      jit->InvalidateICacheLine(base + i * stride);
+    u32 reference = base;
+    const u32 exceptions = ppc_state.Exceptions;
+    for (u32 i = 0; i < bulk_count; ++i, reference += stride)
+      s_cache_loop_jit->InvalidateICacheLine(reference);
+    ASSERT_MSG(DYNA_REC, reference == base + bulk_count * stride &&
+                            ppc_state.Exceptions == exceptions && CTR(ppc_state) == count,
+               "Cache loop reference mismatch at {:#010x}", current_pc);
   }
 
-  // --- Exact post-state: rB advanced by the fast-forwarded strides; leave CTR=1 so the real bdnz
-  // decrements 1->0 and exits after the records run the FINAL iteration; reconcile downcount for the
-  // skipped iterations (the records' EndBlock charges the final one). pc/npc are NOT written here (this
-  // is not a terminal; write_pc is always false for this callback) — the records' dcbX/addi/bdnz set
-  // npc. ---
-  ppc_state.gpr[reg_b] = base + bulk_count * stride;  // base + (count-1)*stride
-  CTR(ppc_state) = 1;
+  ppc_state.gpr[reg_b] = base + bulk_count * stride;
+  CTR(ppc_state) = count - bulk_count;
   ppc_state.downcount -= static_cast<s32>(bulk_count * per_iter_cycles);
 
   return normal_distance;
@@ -5778,9 +5746,18 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
   // store-loop and cache-loop shapes are mutually exclusive (stb vs dcbX), so at most one matches.
   CacheLoopMatch cache_loop;
   u32 cache_loop_per_iter = 0;
-  if (s_cache_loop_ff && !IsDebuggingEnabled())
+  if (s_cache_loop_ff && !IsDebuggingEnabled() && !IsProfilingEnabled() && !s_cir_profile)
   {
     cache_loop = RecognizeCacheLoop(m_code_buffer.data(), loop_prefix_len, js.blockStart);
+    if (cache_loop.matched)
+    {
+      for (u32 k = 0; k < loop_prefix_len; ++k)
+      {
+        const auto& op = m_code_buffer[k];
+        if (op.skip || HLE::GetHookByAddress(op.address))
+          cache_loop.matched = false;
+      }
+    }
     if (cache_loop.matched)
     {
       // per-iteration emulated cycles = sum of every op's num_cycles (== js.downcountAmount at the bdnz,
@@ -5848,9 +5825,7 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
                               js.compilerPC, store_loop_per_iter});
       }
       // iCube: emit the cache-management loop fast-forward callback ALONGSIDE the records, immediately
-      // before the first dcbX (i == 0). The unchanged dcbX/addi/bdnz records that follow run the FINAL
-      // iteration; the handler fast-forwards the first count-1 line-invalidations and reconciles
-      // CTR/rB/downcount (see CacheLoopFlush).
+      // before the first dcbX. Always execute at least one iteration with the original records.
       if (cache_loop.matched && i == 0)
       {
         Write(CacheLoopFlush, {static_cast<CacheLoopFlushOperands::CacheOp>(cache_loop.sub),
