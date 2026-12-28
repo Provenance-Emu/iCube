@@ -3,6 +3,7 @@
 
 #include "Core/HW/DSPHLE/UCodes/AX.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <iterator>
@@ -472,11 +473,18 @@ void AXUCode::ProcessPBList(u32 pb_addr)
 
     ReadPB(memory, pb_addr, pb);
 
-    PBUpdateData updates = LoadPBUpdates(memory, pb);
+    // A later subframe can start an inactive voice. Check all five counts before
+    // skipping the update DMA and keep the original per-ms voice processing.
+    const bool has_updates =
+        std::ranges::any_of(pb.updates.num_updates, [](u16 count) { return count != 0; });
+    PBUpdateData updates;
+    if (has_updates)
+      updates = LoadPBUpdates(memory, pb);
 
     for (int curr_ms = 0; curr_ms < 5; ++curr_ms)
     {
-      ApplyUpdatesForMs(curr_ms, pb, pb.updates.num_updates, updates);
+      if (has_updates)
+        ApplyUpdatesForMs(curr_ms, pb, pb.updates.num_updates, updates);
 
       ProcessVoice(static_cast<HLEAccelerator*>(m_accelerator.get()), pb, buffers, spms,
                    ConvertMixerControl(pb.mixer_control),
