@@ -9,11 +9,13 @@ In Settings → Performance Tuning, select Cached Interpreter. Open Interpreter 
 | Word Load and Branch Fusion | `cirLoadCompareFusion` | One callback for lwz, cmpwi and an equality branch |
 | Byte and Halfword Branch Fusion | `cirNarrowLoadFusion` | The same sequence with lbz, lhz or lha |
 | Compare and Return Fusion | `cirCompareReturnFusion` | cmplw or cmpwi followed by a conditional return |
+| Unsigned Word Branch Fusion | `cirUnsignedLoadFusion` | One callback for lwz, cmplwi or cmplw and an equality branch |
+| Indexed Load and Return Fusion | `cirIndexedReturnFusion` | One callback for lwzx, cmplw and a conditional return when Compare and Return Fusion is enabled |
 | Vector Register Transfers | `cirRegisterBursts` | Four words per NEON iteration in lmw and stmw on ARM64 |
 
-In Performance A/B & Snapshots, **Interpreter Experiments OFF** and **Interpreter Experiments ON** change just these six settings. The broader All Optimizations presets also affect the parent options. After restarting, use Copy State in the performance HUD to record the configuration with the result.
+In Performance A/B & Snapshots, **Interpreter Experiments OFF** and **Interpreter Experiments ON** change just these eight settings. The broader All Optimizations presets also affect the parent options. After restarting, use Copy State in the performance HUD to record the configuration with the result.
 
-These switches refine existing optimizations. Leave the parent options for direct RAM access and micro-op fusion enabled. The load and branch combinations also require memory micro-ops and micro-op pairing. The separate PSQ float switch does not control integer formats. Turning all six switches off leaves other interpreter, graphics and audio optimizations intact.
+These switches refine existing optimizations. Leave the parent options for direct RAM access and micro-op fusion enabled. The load and branch combinations also require memory micro-ops and micro-op pairing. The separate PSQ float switch does not control integer formats. Turning all eight switches off leaves other interpreter, graphics and audio optimizations intact.
 
 ## Compare two configurations
 

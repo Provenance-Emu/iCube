@@ -485,6 +485,8 @@ extern const Info<bool> MAIN_CIR_QUANTIZED_LOADS;
 extern const Info<bool> MAIN_CIR_LOAD_COMPARE_FUSION;
 extern const Info<bool> MAIN_CIR_NARROW_LOAD_FUSION;
 extern const Info<bool> MAIN_CIR_COMPARE_RETURN_FUSION;
+extern const Info<bool> MAIN_CIR_UNSIGNED_LOAD_FUSION;
+extern const Info<bool> MAIN_CIR_INDEXED_RETURN_FUSION;
 extern const Info<bool> MAIN_CIR_REGISTER_BURSTS;
 extern const Info<bool> MAIN_CIR_MICRO_PAIRS;
 extern const Info<bool> MAIN_CIR_DYN_TARGET_CACHE;

@@ -255,6 +255,10 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setCirNarrowLoadFusion:(BOOL)enabled;
 + (BOOL)cirCompareReturnFusion;
 + (void)setCirCompareReturnFusion:(BOOL)enabled;
++ (BOOL)cirUnsignedLoadFusion;
++ (void)setCirUnsignedLoadFusion:(BOOL)enabled;
++ (BOOL)cirIndexedReturnFusion;
++ (void)setCirIndexedReturnFusion:(BOOL)enabled;
 + (BOOL)cirRegisterBursts;
 + (void)setCirRegisterBursts:(BOOL)enabled;
 + (BOOL)cirMicroPairs;  // two adjacent micro-ops fused into one record (default ON)
