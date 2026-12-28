@@ -1,13 +1,13 @@
 {
   "repo": "Provenance-Emu/iCube",
-  "tag": "dolphin-core-f38a2e428a",
-  "source_commit": "f38a2e428a780e1448dc17ac6de856bb9b6d98e8",
+  "tag": "dolphin-core-9417f50bf9",
+  "source_commit": "9417f50bf98d84623cc56b8511ab26868d9bec64",
   "xcframework": {
     "asset": "PVlibDolphin.xcframework.zip",
-    "sha256": "e5fd8bb94268cd8a97ccdba9ffc615e09610197102ee1546fc14fab04902a6fe"
+    "sha256": "b01c3e1006d9bc3fefca0e6c024a6a2cf34e9e8e7bd5d296745d7bf0affefeb7"
   },
   "dsyms": {
     "asset": "PVlibDolphin.dSYMs.zip",
-    "sha256": "28e708c0649675c363677231f41079777eeb873e86a286824b752949651b9706"
+    "sha256": "0ac5e890a0550d7bde24bcc0728c4586d882dacc1ddcf8da9b4fd91ac31d6d70"
   }
 }
