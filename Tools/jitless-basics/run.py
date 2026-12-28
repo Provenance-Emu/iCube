@@ -64,19 +64,13 @@ void compare(const char* name, int rounds, A a, B b)
 #include <cassert>
 #include <initializer_list>
 #include "Core/PowerPC/PPCAnalyst.h"
-namespace Config {
-constexpr int MAIN_RELAXED_IDLE_DETECTION=0;
-bool relaxed=false;
-int reads=0;
-bool Get(int){ ++reads; return relaxed; }
-}
 #ifndef DEBUG_ASSERT
 #define DEBUG_ASSERT(x) assert(x)
 #endif
 namespace PPCAnalyst {
 """ + helpers + "\n" + region("void PPCAnalyzer::SetInstructionStats(", "static bool CanCauseGatherPipeInterruptCheck(") + definitions + r"""
 struct Input {const GekkoOPInfo& op; u32 word;};
-void probe(bool delay, int mask, std::initializer_list<Input> insns) {
+void probe(bool delay, bool idle, std::initializer_list<Input> insns) {
   PPCAnalyzer a;
   CodeBlock b{};
   b.m_address=0x80001000;
@@ -94,13 +88,7 @@ void probe(bool delay, int mask, std::initializer_list<Input> insns) {
   assert(code.back().branchTo==b.m_address);
   auto ctr=code.back().branchUsesCtr && IsCtrOnlyTightLoop(&b,code.data(),i-1);
   assert(ctr==delay);
-  for (auto v:{false,true}) {
-    Config::reads=0;
-    Config::relaxed=v;
-    bool spin=a.IsBusyWaitLoop(&b,code.data(),i-1);
-    assert(spin == bool(mask & (v ? 2 : 1)));
-  }
-
+  assert(a.IsBusyWaitLoop(&b,code.data(),i-1) == idle);
 }
 }
 
@@ -116,17 +104,20 @@ unsigned run(const std::vector<Step>& steps, unsigned v) {
 }
 int main() {
   using namespace PPCAnalyst;
-  probe(false,3,{{op_lwz,0x80640000},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
-  probe(false,0,{{op_lwz,0x80630000},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
-  probe(false,0,{{op_addi,0x38630001},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
-  probe(false,0,{{op_addzex,0x7c640195},{op_bcx,0x4082fffc}});
-  probe(false,0,{{op_bcx,0x41820008},{op_bcx,0x4082fffc}});
-  probe(false,2,{{op_lwz,0x80640000},{op_addi,0x38a30001},{op_addi,0x38c50001},
+  probe(false,true,{{op_lwz,0x80640000},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
+  probe(false,false,{{op_lwz,0x80630000},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
+  probe(false,false,{{op_addi,0x38630001},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
+  probe(false,false,{{op_addzex,0x7c640195},{op_bcx,0x4082fffc}});
+  probe(false,false,{{op_bcx,0x41820008},{op_bcx,0x4082fffc}});
+  probe(false,true,{{op_lwz,0x80640000},{op_addi,0x38a30001},{op_addi,0x38c50001},
                  {op_cmpi,0x2c060000},{op_bcx,0x4082fff0}});
-  probe(true,0,{{op_bcx,0x42000000}});
-  probe(true,0,{{op_ori,0x60000000},{op_bcx,0x4200fffc}});
+  // A clean dependency chain must remain eligible even with three transforms.
+  probe(false,true,{{op_lwz,0x80640000},{op_addi,0x38a30001},{op_addi,0x38c50001},
+                    {op_addi,0x38e60001},{op_cmpi,0x2c070000},{op_bcx,0x4082ffec}});
+  probe(true,false,{{op_bcx,0x42000000}});
+  probe(true,false,{{op_ori,0x60000000},{op_bcx,0x4200fffc}});
   for (auto op : {0x42400000u,0x42000001u,0x40000000u})
-    probe(false,0,{{op_bcx,op}});
+    probe(false,false,{{op_bcx,op}});
   // After the first taken branch, including an initially-zero CTR that wrapped.
   auto reference=[](u32 ctr, int remaining, u32 ticks) {
     u32 npc=0;

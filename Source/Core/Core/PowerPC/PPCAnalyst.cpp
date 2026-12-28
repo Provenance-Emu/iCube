@@ -742,11 +742,10 @@ bool PPCAnalyzer::IsBusyWaitLoop(CodeBlock* block, CodeOp* code, size_t instruct
       last.branchTo != block->m_address)
     return false;
 
-  // Reject loop-carried state before considering the relaxed policy. In particular
+  // Reject loop-carried state regardless of how many transforms a poll uses.
   // addze. can consume CA, change it and fall through on the very next iteration.
   BitSet32 inputs;
   BitSet32 written;
-  unsigned transforms = 0;
   for (size_t i = 0; i < instructions; ++i)
   {
     const CodeOp& op = code[i];
@@ -760,10 +759,8 @@ bool PPCAnalyzer::IsBusyWaitLoop(CodeBlock* block, CodeOp* code, size_t instruct
     if ((inputs & op.regsOut).Count() != 0)
       return false;
     written |= op.regsOut;
-    if (op.opinfo->type == OpType::Integer && op.regsOut.Count() != 0)
-      ++transforms;
   }
-  return transforms <= 1 || (transforms == 2 && Config::Get(Config::MAIN_RELAXED_IDLE_DETECTION));
+  return true;
 }
 
 // Recognize only bdnz . or a single canonical nop followed by bdnz back to it.
