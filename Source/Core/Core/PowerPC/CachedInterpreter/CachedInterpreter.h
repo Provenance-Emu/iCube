@@ -738,9 +738,9 @@ struct CachedInterpreter::CmpBranchOperands
   u8 ra;
   u8 rb;
   u8 crfd;
-  u8 unused;
+  u8 load_ra;
   u32 imm;  // compare immediate, as the compare micro-op stores it
-  u32 unused2;
+  u32 load_inst;
 };
 
 struct CachedInterpreter::ContinueIfNpcOperands

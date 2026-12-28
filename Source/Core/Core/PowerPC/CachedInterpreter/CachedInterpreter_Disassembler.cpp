@@ -246,6 +246,8 @@ std::size_t CachedInterpreter::Disassemble(const JitBlock& block, std::ostream& 
     }
     for (u32 form = 0; form < 4; ++form)
     {
+      add(GetCmpBranchCallback(5, 2, (form & 1) != 0, (form & 2) != 0),
+          static_cast<ErasedDisassemble>(CmpBranch));
       add(GetCmpBranchCallback(4, 2, (form & 1) != 0, (form & 2) != 0),
           static_cast<ErasedDisassemble>(CmpBranch));
     }

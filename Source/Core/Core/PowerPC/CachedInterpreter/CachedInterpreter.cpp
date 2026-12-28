@@ -3171,6 +3171,13 @@ s32 CachedInterpreter::BranchCond(PowerPC::PowerPCState& ppc_state, const void* 
   CI_BRANCH_SUCCESSOR(CondBranchOperands);
 }
 
+namespace
+{
+inline void CI_LoadCompareWord(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& load);
+}
+
+// Forms 0..3 are plain compares, 4 is cmplw + bclr, 5 is lwz + cmpwi + bc.
+// Only EQ/NE branches get the two additional forms to limit code growth.
 template <int cmp, u32 cr_bit, bool mid_block, bool chain>
 s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* payload)
 {
@@ -3178,10 +3185,13 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   const UGeckoInstruction inst = operands.inst;
   const u32 pc = operands.current_pc;
 
+  if constexpr (cmp == 5)
+    CI_LoadCompareWord(ppc_state, {operands.ra, operands.load_ra, 0, 0, operands.load_inst});
+
   // The compare, exactly as the CMP_* micro-ops do it.
   bool less;
   bool greater;
-  if constexpr (cmp == 0 || cmp == 2)
+  if constexpr (cmp == 0 || cmp == 2 || cmp == 5)
   {
     const s32 a = static_cast<s32>(ppc_state.gpr[operands.ra]);
     const s32 b = cmp == 0 ? static_cast<s32>(ppc_state.gpr[operands.rb]) :
@@ -3261,6 +3271,8 @@ CachedInterpreter::AnyCallback CachedInterpreter::GetCmpBranchCallback(int cmp, 
     CI_CB_BITS(2)
   case 4:
     return CI_CB_FORM(4, 2);
+  case 5:
+    return CI_CB_FORM(5, 2);
   default:
     CI_CB_BITS(3)
   }
@@ -3538,6 +3550,12 @@ template <CIMemKind kind, bool indexed, bool update>
   }
   const UGeckoInstruction inst{m.imm};
   Interpreter::GetInterpreterOp(inst)(*s_interpreter, inst);
+}
+
+inline void CI_LoadCompareWord(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& load)
+{
+  if (!CI_MicroMemAccess<CIMemKind::LWZ, false, false>(ppc_state, load)) [[unlikely]]
+    CI_SlowMem<CIMemKind::LWZ, false, false>(ppc_state, load);
 }
 
 }  // namespace
@@ -5786,6 +5804,8 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
   // take that record back and write one fused CmpBranch instead (see emit_fused / BranchCond below).
   u8* last_micro_record = nullptr;
   MicroOp last_micro{};
+  u8* compare_load_record = nullptr;
+  MicroOp compare_load{};
   u32 last_micro_index = 0;
 
   // iCube: the direct-pointer load/store handlers bypass the MMU, so they are off whenever an access
@@ -6238,6 +6258,17 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
                 }
                 const MicroOpPayload record = {packed.rd, packed.ra, packed.rb, packed.rc, packed.imm};
                 const auto code = static_cast<size_t>(packed.op);
+                // Only take back a standalone LWZ from this same unchecked run.
+                // A paired record or any intervening instrumentation breaks adjacency.
+                compare_load_record = nullptr;
+                if (s_micro_pairs && k > 0 && packed.op == MicroOpCode::CMP_S_IMM &&
+                    last_micro_record && last_micro.op == MicroOpCode::MEM_LWZ &&
+                    last_micro.rd == packed.ra &&
+                    last_micro_record + sizeof(AnyCallback) + sizeof(MicroOpPayload) == GetCodePtr())
+                {
+                  compare_load_record = last_micro_record;
+                  compare_load = last_micro;
+                }
                 last_micro_record = GetWritableCodePtr();
                 last_micro = packed;
                 WriteChainable(MicroOpHandlers::table[0][code], MicroOpHandlers::table[1][code],
@@ -7172,12 +7203,15 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
             }
             if (fused_cmp >= 0)
             {
-              RewindTo(last_micro_record);
+              const bool with_load = fused_cmp == 2 && cr_bit == 2 && compare_load_record;
+              if (with_load)
+                fused_cmp = 5;
+              RewindTo(with_load ? compare_load_record : last_micro_record);
               last_micro_record = nullptr;
               const CmpBranchOperands fused_operands = {js.compilerPC, op.inst, 0,
                                                         last_micro.ra,  last_micro.rb,
-                                                        last_micro.rd,  0,
-                                                        last_micro.imm, 0};
+                                                        last_micro.rd,  compare_load.ra,
+                                                        last_micro.imm, compare_load.imm};
               cond_branch_record = merged_continue ? GetWritableCodePtr() : nullptr;
               cond_branch_size = sizeof(fused_operands);
               WriteChainable(GetCmpBranchCallback(fused_cmp, cr_bit, merged_continue, false),
