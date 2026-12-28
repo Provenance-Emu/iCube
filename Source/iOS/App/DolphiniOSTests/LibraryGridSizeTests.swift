@@ -60,6 +60,96 @@ final class LibraryGridSizeTests: XCTestCase {
   }
 }
 
+final class LibraryGridZoomTests: XCTestCase {
+  /// Grid widths: the screen less the 20 point margins.
+  private let phoneSE: CGFloat = 335
+  private let phone: CGFloat = 353
+  private let phoneMax: CGFloat = 400
+  private let phoneMaxLandscape: CGFloat = 790
+  private let pad11Portrait: CGFloat = 794
+  private let pad11Landscape: CGFloat = 1154
+  private let pad13Landscape: CGFloat = 1326
+
+  private var widths: [CGFloat] { [phoneSE, phone, phoneMax, phoneMaxLandscape, pad11Portrait, pad11Landscape, pad13Landscape] }
+
+  func test_defaultIsFourPerRowOnEveryPortraitPhone() {
+    for width in [phoneSE, phone, phoneMax] {
+      XCTAssertEqual(LibraryGridZoom.columns(zoom: LibraryGridZoom.defaultValue, availableWidth: width), 4)
+    }
+  }
+
+  func test_portraitPhoneRunsFromOneToSixPerRow() {
+    for width in [phoneSE, phone, phoneMax] {
+      XCTAssertEqual(LibraryGridZoom.columnRange(availableWidth: width), 1 ... 6)
+    }
+  }
+
+  func test_widerGridsShowMoreCoversAndLargerOnes() {
+    let zoom = LibraryGridZoom.defaultValue
+    XCTAssertEqual(LibraryGridZoom.columns(zoom: zoom, availableWidth: phoneMaxLandscape), 6)
+    XCTAssertEqual(LibraryGridZoom.columns(zoom: zoom, availableWidth: pad11Portrait), 6)
+    XCTAssertEqual(LibraryGridZoom.columns(zoom: zoom, availableWidth: pad11Landscape), 7)
+    XCTAssertEqual(LibraryGridZoom.columns(zoom: zoom, availableWidth: pad13Landscape), 7)
+    var lastWidth: CGFloat = 0
+    for width in [phoneMax, pad11Portrait, pad11Landscape, pad13Landscape] {
+      let columns = LibraryGridZoom.columns(zoom: zoom, availableWidth: width)
+      let cover = LibraryLayout.cardSize(availableWidth: width, columns: columns, spacing: 16).width
+      XCTAssertGreaterThan(cover, lastWidth, "Covers grow with the grid at width \(width)")
+      lastWidth = cover
+    }
+  }
+
+  func test_columnsNeverLeaveTheirLimits() {
+    for width in [0, 100] + widths + [5000] {
+      for zoom in [-3, 0, 1, 2.4, 4, 6, 40] as [Double] {
+        let columns = LibraryGridZoom.columns(zoom: zoom, availableWidth: width)
+        XCTAssertGreaterThanOrEqual(columns, 1)
+        XCTAssertLessThanOrEqual(columns, LibraryGridZoom.maxColumns)
+      }
+    }
+  }
+
+  func test_moreZoomNeverShowsFewerColumns() {
+    for width in widths {
+      var last = 0
+      for step in 0 ... 50 {
+        let columns = LibraryGridZoom.columns(zoom: 1 + Double(step) * 0.1, availableWidth: width)
+        XCTAssertGreaterThanOrEqual(columns, last)
+        last = columns
+      }
+    }
+  }
+
+  /// The slider stores a column count as a zoom; reading it back at the same width must give that count.
+  func test_everySliderStopRoundTripsAtEveryWidth() {
+    for width in widths {
+      for columns in LibraryGridZoom.columnRange(availableWidth: width) {
+        let zoom = LibraryGridZoom.zoom(forColumns: columns, availableWidth: width)
+        XCTAssertTrue(LibraryGridZoom.range.contains(zoom))
+        XCTAssertEqual(LibraryGridZoom.columns(zoom: zoom, availableWidth: width), columns, "\(columns) at \(width)")
+      }
+    }
+  }
+
+  func test_aChoiceMadeOnATabletKeepsItsPlaceOnAPhone() {
+    let zoom = LibraryGridZoom.zoom(forColumns: 6, availableWidth: pad11Portrait)
+    XCTAssertEqual(LibraryGridZoom.columns(zoom: zoom, availableWidth: phoneMax), 4)
+  }
+
+  func test_spreadingFingersShowsFewerPerRowAndPinchingShowsMore() {
+    XCTAssertEqual(LibraryGridZoom.zoom(from: 4, magnification: 2), 2, accuracy: 0.001)
+    XCTAssertEqual(LibraryGridZoom.zoom(from: 4, magnification: 0.8), 5, accuracy: 0.001)
+    XCTAssertEqual(LibraryGridZoom.zoom(from: 4, magnification: 1), 4, accuracy: 0.001)
+  }
+
+  func test_pinchStopsAtTheEndsOfTheRange() {
+    XCTAssertEqual(LibraryGridZoom.zoom(from: 2, magnification: 50), LibraryGridZoom.range.lowerBound)
+    XCTAssertEqual(LibraryGridZoom.zoom(from: 2, magnification: 0.01), LibraryGridZoom.range.upperBound)
+    XCTAssertEqual(LibraryGridZoom.zoom(from: 2, magnification: 0), LibraryGridZoom.range.upperBound)
+    XCTAssertEqual(LibraryGridZoom.zoom(from: 2, magnification: -1), LibraryGridZoom.range.upperBound)
+  }
+}
+
 final class LibrarySelectionBarStateTests: XCTestCase {
   private func state(selected: Int, visible: Int, selectedVisible: Int? = nil) -> LibrarySelectionBarState {
     LibrarySelectionBarState(selectedCount: selected, visibleCount: visible, selectedVisibleCount: selectedVisible ?? selected)

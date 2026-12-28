@@ -3683,9 +3683,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Copied to clipboard" = "Copied to clipboard";
 "Skylander loaded in portal slot" = "Skylander loaded in portal slot";
 "Device IP" = "Device IP";
-"Fewer Per Row" = "Fewer Per Row";
-"More Per Row" = "More Per Row";
 "Reset Grid Size" = "Reset Grid Size";
+"%d Per Row" = "%d Per Row";
 "Grid size, offset" = "Grid size, offset";
 "Quick Sort" = "Quick Sort";
 "Newest First" = "Newest First";

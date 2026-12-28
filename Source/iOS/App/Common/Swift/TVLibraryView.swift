@@ -76,20 +76,23 @@ enum LibraryLayout {
     return CGSize(width: 140, height: 210)
 #endif
   }
-  /// Give accessibility text a wider column, even on a phone with a dense grid preference.
-  static func mobileColumns(availableWidth: CGFloat, spacing: CGFloat, accessibility: Bool) -> Int {
-    let target: CGFloat = accessibility ? 240 : cardSize.width
-    let fitting = Int((max(0, availableWidth) + spacing) / (target + spacing))
-    return min(8, max(accessibility ? 1 : 2, fitting))
+  /// Accessibility text sizes get a wide column whatever the grid zoom is.
+  static func accessibilityColumns(availableWidth: CGFloat, spacing: CGFloat) -> Int {
+    let fitting = Int((max(0, availableWidth) + spacing) / (accessibilityColumnWidth + spacing))
+    return min(accessibilityMaxColumns, max(1, fitting))
   }
 
-  /// Clamp before stepping so an action at a limit cannot accumulate invisible zoom steps.
-  static func adjustedColumnOffset(autoFit: Int, offset: Int, delta: Int) -> Int {
-    let base = min(8, max(2, autoFit))
-    let minimum = max(-3, 2 - base)
-    let maximum = min(4, 8 - base)
-    let visibleOffset = min(maximum, max(minimum, offset))
-    return min(maximum, max(minimum, visibleOffset + delta))
+  private static let accessibilityColumnWidth: CGFloat = 240
+  private static let accessibilityMaxColumns = 8
+  /// Widest lone cover under accessibility text, which leaves room for the enlarged title and toolbar.
+  private static let accessibilitySingleCoverWidth: CGFloat = 254
+
+  /// Width of the cover when the grid shows one per row: no wider than a portrait phone's grid, and no
+  /// taller than the part of the grid on screen, down to the standard cover size.
+  static func singleCoverWidth(availableWidth: CGFloat, visibleHeight: CGFloat, accessibility: Bool) -> CGFloat {
+    guard !accessibility else { return min(availableWidth, accessibilitySingleCoverWidth) }
+    let fitting = min(LibraryGridZoom.referenceWidth, visibleHeight * cardSize.width / cardSize.height)
+    return min(availableWidth, max(cardSize.width, fitting))
   }
 
   /// Fit cover artwork to its grid slot while preserving the standard case aspect ratio.
@@ -398,12 +401,23 @@ struct TVLibraryView: View {
   // MARK: - Platform filter & grid density (persisted)
 
   @AppStorage("library_platform_filter") private var platformFilter: LibraryPlatformCategory = .all
-  @AppStorage("library_grid_column_offset") private var gridColumnOffset: Int = 0
+#if !os(tvOS)
+  /// Cover zoom of the touch and Mac grid; the slider and the pinch both write it (`LibraryGridZoom`).
+  @AppStorage(LibraryGridZoom.storageKey) private var gridZoom: Double = LibraryGridZoom.defaultValue
+  /// Covers per row of a pinch in progress, stored as a zoom once the fingers lift. A column count, so
+  /// the library redraws only when the pinch reaches another one.
+  @State private var pinchColumns: Int?
+  /// True while fingers are down in a pinch. SwiftUI resets it when a pinch is cancelled, which ends no
+  /// gesture, so the grid never stays on a pinch's columns.
+  @GestureState private var isPinching = false
+  /// Width the grid lays its columns out in, for the slider's range.
+  @State private var gridAvailableWidth: CGFloat = LibraryGridZoom.referenceWidth
+  @State private var showsGridZoomBar = false
+#endif
 #if os(tvOS)
   /// Cover size on a TV, chosen in the View menu. The columns follow from it (`LibraryGridSize.tvMetrics`).
   @AppStorage(LibraryGridSize.storageKey) private var libraryGridSize: LibraryGridSize = .comfortable
 #endif
-  @State private var gridAutoColumnCount = 2
 #if os(tvOS)
   /// Home, all games, or one platform. The left rail writes this; the grid reads it.
   @State private var tvLibraryDestination: TVLibraryRailDestination = .home
@@ -426,7 +440,6 @@ struct TVLibraryView: View {
   @State private var platformOverridesVersion: Int = 0
   @State private var showBatchDeleteConfirm = false
   @State private var pendingBatchDeletePaths: Set<String> = []
-  @State private var lastPinchScale: CGFloat = 1.0
 
   enum SortField: String, CaseIterable {
     case name = "name"
@@ -495,9 +508,13 @@ struct TVLibraryView: View {
   }
 
 #if !os(tvOS)
-  /// Clamps the auto-fit column count plus the user's offset. A TV takes its columns from `libraryGridSize`.
-  private func effectiveColumnCount(autoFit: Int) -> Int {
-    libraryTextSize.isAccessibilityCategory ? autoFit : min(8, max(2, autoFit + gridColumnOffset))
+  /// Covers per row from the grid zoom, or the wide accessibility columns. A TV takes its columns from
+  /// `libraryGridSize`.
+  private func effectiveColumnCount(availableWidth: CGFloat, spacing: CGFloat) -> Int {
+    if libraryTextSize.isAccessibilityCategory {
+      return LibraryLayout.accessibilityColumns(availableWidth: availableWidth, spacing: spacing)
+    }
+    return pinchColumns ?? LibraryGridZoom.columns(zoom: gridZoom, availableWidth: availableWidth)
   }
 #endif
 
@@ -1729,12 +1746,13 @@ struct TVLibraryView: View {
       let paddingH = Constants.gridHorizontalPadding
       let spacingH = Constants.gridHorizontalSpacing
       let available = max(0, proxy.size.width - (paddingH * 2))
-      let autoCount = LibraryLayout.mobileColumns(availableWidth: available, spacing: spacingH,
-                                                  accessibility: libraryTextSize.isAccessibilityCategory)
-      let count = effectiveColumnCount(autoFit: autoCount)
+      let count = effectiveColumnCount(availableWidth: available, spacing: spacingH)
       let columns = Array(repeating: GridItem(.flexible(), spacing: spacingH), count: count)
-      // Leave room for the enlarged title and toolbar on a single-column phone.
-      let coverWidth = count == 1 ? min(available, 254) : available
+      let coverWidth = count == 1
+        ? LibraryLayout.singleCoverWidth(
+          availableWidth: available, visibleHeight: proxy.size.height,
+          accessibility: libraryTextSize.isAccessibilityCategory)
+        : available
       let cardSize = LibraryLayout.cardSize(availableWidth: coverWidth, columns: count, spacing: spacingH)
       // Page Up / Page Down move the highlight by about a screen of rows.
       let pageStep = count * LibraryLayout.pageRows(
@@ -1842,19 +1860,28 @@ struct TVLibraryView: View {
           .padding(.bottom, libraryBottomInsetPadding)
         }
         .simultaneousGesture(
-          MagnificationGesture()
-            .onChanged { scale in
-              let delta = scale - lastPinchScale
-              if delta > 0.12 {
-                adjustGridZoom(delta: 1)
-                lastPinchScale = scale
-              } else if delta < -0.12 {
-                adjustGridZoom(delta: -1)
-                lastPinchScale = scale
-              }
+          MagnifyGesture()
+            .updating($isPinching) { _, pinching, _ in pinching = true }
+            .onChanged { value in
+              guard !libraryTextSize.isAccessibilityCategory else { return }
+              let columns = pinchedColumns(value.magnification, availableWidth: available)
+              guard columns != pinchColumns else { return }
+              withAnimation(ICubeDesign.Motion.selection) { pinchColumns = columns }
             }
-            .onEnded { _ in lastPinchScale = 1.0 }
+            .onEnded { value in
+              guard !libraryTextSize.isAccessibilityCategory else { return }
+              // Store the zoom of the columns on screen, so the next pinch starts from what is shown. A
+              // pinch that changed nothing keeps the stored zoom, which may sit between two stops.
+              let columns = pinchedColumns(value.magnification, availableWidth: available)
+              if columns != LibraryGridZoom.columns(zoom: gridZoom, availableWidth: available) {
+                setGridColumns(columns)
+              }
+              pinchColumns = nil
+            }
         )
+        .onChangeCompat(of: isPinching) { _, pinching in
+          if !pinching { pinchColumns = nil }
+        }
         .background((!emulationRunning) ? AnyView(KeyCommandHostView(
           onLeft: {
             let idx = displayGames.firstIndex(where: { $0.filePath == focusedFilePath }) ?? 0
@@ -1923,8 +1950,8 @@ struct TVLibraryView: View {
           }
           emuEndObs = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { _ in emulationRunning = false }
         }
-        .onChangeCompat(of: autoCount, initial: true) { _, newVal in
-          gridAutoColumnCount = newVal
+        .onChangeCompat(of: available, initial: true) { _, newVal in
+          gridAvailableWidth = newVal
         }
         .task {
           gridColumnCount = count
@@ -2399,11 +2426,10 @@ struct TVLibraryView: View {
       } label: {
         Label(L("Sort"), systemImage: "arrow.up.arrow.down")
       }
-      Menu {
-        gridZoomMenuItems
-      } label: {
+      Button(action: { withAnimation(ICubeDesign.Motion.selection) { showsGridZoomBar.toggle() } }) {
         Label(L("Grid Size"), systemImage: "square.grid.3x3")
       }
+      .disabled(libraryTextSize.isAccessibilityCategory || librarySourceID != nil)
 #endif
       Button(action: { libraryMenuAction { model.rescan() } }) {
         Label(L("Rescan"), systemImage: "arrow.clockwise")
@@ -2581,21 +2607,6 @@ struct TVLibraryView: View {
       .accessibilityIdentifier("library.view.size.\(size.rawValue)")
     }
   }
-#else
-  @ViewBuilder
-  private var gridZoomMenuItems: some View {
-    Button(action: { adjustGridZoom(delta: -1) }) {
-      Label(L("Fewer Per Row"), systemImage: "minus.magnifyingglass")
-    }
-    .disabled(!canAdjustGridZoom(delta: -1))
-    Button(action: { adjustGridZoom(delta: 1) }) {
-      Label(L("More Per Row"), systemImage: "plus.magnifyingglass")
-    }
-    .disabled(!canAdjustGridZoom(delta: 1))
-    Button(action: { gridColumnOffset = 0 }) {
-      Label(L("Reset Grid Size"), systemImage: "arrow.counterclockwise")
-    }
-  }
 #endif
 
   /// A TV keeps the bar up for all of selection mode: it holds Select All and Done, and the remote has no
@@ -2642,6 +2653,15 @@ struct TVLibraryView: View {
 #if os(iOS) || targetEnvironment(macCatalyst)
       if storeForBanner.isScanning {
         RemoteScanProgressView()
+      }
+      if showsGridZoomSlider {
+        LibraryGridZoomBar(
+          columns: pinchColumns ?? LibraryGridZoom.columns(zoom: gridZoom, availableWidth: gridAvailableWidth),
+          columnRange: LibraryGridZoom.columnRange(availableWidth: gridAvailableWidth),
+          onChange: { columns in withAnimation(ICubeDesign.Motion.selection) { setGridColumns(columns) } },
+          onReset: { withAnimation(ICubeDesign.Motion.selection) { gridZoom = LibraryGridZoom.defaultValue } },
+          onClose: { withAnimation(ICubeDesign.Motion.selection) { showsGridZoomBar = false } }
+        )
       }
       // Combined search + platform-filter bar. Shown whenever the library has
       // games — not gated on `showPlatformFilterBar` — because search moved
@@ -2701,6 +2721,7 @@ struct TVLibraryView: View {
     // The combined search+filter bar is shown whenever there are games or another library (see
     // `libraryBottomChrome`), not just when the platform pills apply.
     if showsLibraryFilterBar { pad += 56 }
+    if showsGridZoomSlider { pad += LibraryGridZoomBar.height + 6 }
 #else
     // Platform pills and the selection bar sit under the scroller.
 #endif
@@ -2711,17 +2732,20 @@ struct TVLibraryView: View {
   }
 
 #if !os(tvOS)
-  private func canAdjustGridZoom(delta: Int) -> Bool {
-    guard !libraryTextSize.isAccessibilityCategory else { return false }
-    let nextOffset = LibraryLayout.adjustedColumnOffset(
-      autoFit: gridAutoColumnCount, offset: gridColumnOffset, delta: delta)
-    return effectiveColumnCount(autoFit: gridAutoColumnCount) != min(8, max(2, gridAutoColumnCount + nextOffset))
+  /// The slider shows over the local grid only, and never under accessibility text, which sets its own columns.
+  private var showsGridZoomSlider: Bool {
+    showsGridZoomBar && !libraryTextSize.isAccessibilityCategory && librarySourceID == nil
   }
 
-  private func adjustGridZoom(delta: Int) {
-    guard !libraryTextSize.isAccessibilityCategory else { return }
-    gridColumnOffset = LibraryLayout.adjustedColumnOffset(
-      autoFit: gridAutoColumnCount, offset: gridColumnOffset, delta: delta)
+  /// Covers per row a pinch of `magnification` shows, starting from the stored zoom.
+  private func pinchedColumns(_ magnification: CGFloat, availableWidth: CGFloat) -> Int {
+    LibraryGridZoom.columns(
+      zoom: LibraryGridZoom.zoom(from: gridZoom, magnification: magnification), availableWidth: availableWidth)
+  }
+
+  /// Stores the zoom that shows `columns` per row at the grid's present width.
+  private func setGridColumns(_ columns: Int) {
+    gridZoom = LibraryGridZoom.zoom(forColumns: columns, availableWidth: gridAvailableWidth)
   }
 #endif
 

@@ -9,24 +9,20 @@ final class LibraryGridSizingTests: XCTestCase {
     XCTAssertEqual(LibraryLayout.pageRows(height: 400, cover: 360, spacing: 16, headline: 44, caption: 30), 1)
   }
 
-  func testMobileLibraryFitsReadableCovers() {
-    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 358, spacing: 16, accessibility: false), 2)
-    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 358, spacing: 16, accessibility: true), 1)
-    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 992, spacing: 16, accessibility: false), 6)
-    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 992, spacing: 16, accessibility: true), 3)
-    XCTAssertEqual(LibraryLayout.mobileColumns(availableWidth: 0, spacing: 16, accessibility: true), 1)
+  func test_accessibilityTextGetsWideColumns() {
+    XCTAssertEqual(LibraryLayout.accessibilityColumns(availableWidth: 358, spacing: 16), 1)
+    XCTAssertEqual(LibraryLayout.accessibilityColumns(availableWidth: 992, spacing: 16), 3)
+    XCTAssertEqual(LibraryLayout.accessibilityColumns(availableWidth: 0, spacing: 16), 1)
   }
 
-  func test_moreImmediatelyReversesFewerAtPhoneMinimum() {
-    let fewer = LibraryLayout.adjustedColumnOffset(autoFit: 2, offset: 0, delta: -1)
-    let more = LibraryLayout.adjustedColumnOffset(autoFit: 2, offset: fewer, delta: 1)
-    XCTAssertEqual(more, 1, "A clamped Fewer action must not swallow the next More action")
-  }
-
-  func test_fewerImmediatelyReversesMoreAtTabletMaximum() {
-    let more = LibraryLayout.adjustedColumnOffset(autoFit: 6, offset: 2, delta: 1)
-    let fewer = LibraryLayout.adjustedColumnOffset(autoFit: 6, offset: more, delta: -1)
-    XCTAssertEqual(fewer, 1)
+  func test_aLoneCoverFillsAPortraitPhoneButFitsALandscapeOne() {
+    XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 400, visibleHeight: 740, accessibility: false), 400)
+    XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 335, visibleHeight: 600, accessibility: false), 335)
+    let landscape = LibraryLayout.singleCoverWidth(availableWidth: 790, visibleHeight: 290, accessibility: false)
+    XCTAssertEqual(landscape * 1.5, 290, accuracy: 0.001, "The cover is as tall as the grid on screen")
+    XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 790, visibleHeight: 60, accessibility: false), 140)
+    XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 400, visibleHeight: 740, accessibility: true), 254)
+    XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 200, visibleHeight: 740, accessibility: true), 200)
   }
 
   func test_morePerRowShrinksArtworkAndFewerEnlargesIt() {
@@ -40,7 +36,7 @@ final class LibraryGridSizingTests: XCTestCase {
 
   func test_coverAspectRatioSurvivesPhoneAndTabletColumnCounts() {
     for available: CGFloat in [358, 736, 992] {
-      for columns in 2 ... 8 {
+      for columns in 1 ... 12 {
         let size = LibraryLayout.cardSize(availableWidth: available, columns: columns, spacing: 16)
         XCTAssertEqual(size.height / size.width, 1.5, accuracy: 0.001)
         XCTAssertEqual(size.width * CGFloat(columns) + CGFloat(columns - 1) * 16, available, accuracy: 0.001)
