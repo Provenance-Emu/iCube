@@ -3192,7 +3192,7 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   else
   {
     const u32 a = ppc_state.gpr[operands.ra];
-    const u32 b = cmp == 1 ? ppc_state.gpr[operands.rb] : (operands.imm & 0xFFFFu);
+    const u32 b = (cmp == 1 || cmp == 4) ? ppc_state.gpr[operands.rb] : (operands.imm & 0xFFFFu);
     less = a < b;
     greater = a > b;
   }
@@ -3210,9 +3210,15 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   else
     bit = ppc_state.GetXER_SO() != 0;
   const bool taken = bit == (((inst.BO >> 3) & 1) != 0);
-  u32 destination = static_cast<u32>(s32{static_cast<s16>(inst.BD << 2)});
-  if (!inst.AA)
-    destination += pc;
+  u32 destination;
+  if constexpr (cmp == 4)  // cmplw + beqlr/bnelr
+    destination = LR(ppc_state) & ~u32{3};
+  else
+  {
+    destination = static_cast<u32>(s32{static_cast<s16>(inst.BD << 2)});
+    if (!inst.AA)
+      destination += pc;
+  }
   ppc_state.npc = taken ? destination : pc + 4;
   CI_BRANCH_SUCCESSOR(CmpBranchOperands);
 }
@@ -3253,6 +3259,8 @@ CachedInterpreter::AnyCallback CachedInterpreter::GetCmpBranchCallback(int cmp, 
     CI_CB_BITS(1)
   case 2:
     CI_CB_BITS(2)
+  case 4:
+    return CI_CB_FORM(4, 2);
   default:
     CI_CB_BITS(3)
   }
@@ -7147,7 +7155,8 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
             // Fuse with the compare in front of it: the previous INSTRUCTION is a compare on the CR
             // field this branch tests, and its micro-op is the last thing on the tape.
             int fused_cmp = -1;
-            if (is_bc && bo_checks_cond && i > 0 && last_micro_record != nullptr &&
+            if (bo_checks_cond && i > 0 && last_micro_record != nullptr &&
+                (is_bc || (is_bclr && cr_bit == 2 && last_micro.op == MicroOpCode::CMPL_U_RR)) &&
                 last_micro_index == i - 1 && !m_code_buffer[i - 1].skip &&
                 last_micro_record + sizeof(AnyCallback) + sizeof(MicroOpPayload) == GetCodePtr() &&
                 last_micro.rd == (op.inst.BI >> 2))
@@ -7155,7 +7164,7 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
               switch (last_micro.op)
               {
               case MicroOpCode::CMP_S_RR: fused_cmp = 0; break;
-              case MicroOpCode::CMPL_U_RR: fused_cmp = 1; break;
+              case MicroOpCode::CMPL_U_RR: fused_cmp = is_bclr ? 4 : 1; break;
               case MicroOpCode::CMP_S_IMM: fused_cmp = 2; break;
               case MicroOpCode::CMPL_U_IMM: fused_cmp = 3; break;
               default: break;
