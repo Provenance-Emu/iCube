@@ -75,6 +75,8 @@ struct PerformanceTuningState: Equatable {
   var cirCompareReturnFusion = true
   var cirUnsignedLoadFusion = true
   var cirIndexedReturnFusion = true
+  var cirOrderedLoadFusion = true
+  var cirSignedRegisterFusion = true
   var cirRegisterBursts = true
   var cirCacheLoopFF = false
   var cirCacheLoopFFValidate = false
@@ -137,6 +139,8 @@ enum PerformanceTuningFlag: CaseIterable {
   case cirCompareReturnFusion
   case cirUnsignedLoadFusion
   case cirIndexedReturnFusion
+  case cirOrderedLoadFusion
+  case cirSignedRegisterFusion
   case cirRegisterBursts
   case cirCacheLoopFF, cirCacheLoopFFValidate
   case cirIrConstFusion, cirIrConstFusionValidate
@@ -185,6 +189,8 @@ enum PerformanceTuningFlag: CaseIterable {
     case .cirCompareReturnFusion: return \.cirCompareReturnFusion
     case .cirUnsignedLoadFusion: return \.cirUnsignedLoadFusion
     case .cirIndexedReturnFusion: return \.cirIndexedReturnFusion
+    case .cirOrderedLoadFusion: return \.cirOrderedLoadFusion
+    case .cirSignedRegisterFusion: return \.cirSignedRegisterFusion
     case .cirRegisterBursts: return \.cirRegisterBursts
     case .cirCacheLoopFF: return \.cirCacheLoopFF
     case .cirCacheLoopFFValidate: return \.cirCacheLoopFFValidate

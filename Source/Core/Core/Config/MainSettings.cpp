@@ -1101,6 +1101,9 @@ const Info<bool> MAIN_CIR_NARROW_LOAD_FUSION{{System::Main, "Core", "CIRNarrowLo
 const Info<bool> MAIN_CIR_COMPARE_RETURN_FUSION{{System::Main, "Core", "CIRCompareReturnFusion"}, true};
 const Info<bool> MAIN_CIR_UNSIGNED_LOAD_FUSION{{System::Main, "Core", "CIRUnsignedLoadFusion"}, true};
 const Info<bool> MAIN_CIR_INDEXED_RETURN_FUSION{{System::Main, "Core", "CIRIndexedReturnFusion"}, true};
+const Info<bool> MAIN_CIR_ORDERED_LOAD_FUSION{{System::Main, "Core", "CIROrderedLoadFusion"}, true};
+const Info<bool> MAIN_CIR_SIGNED_REGISTER_FUSION{{System::Main, "Core", "CIRSignedRegisterFusion"},
+                                                 true};
 const Info<bool> MAIN_CIR_REGISTER_BURSTS{{System::Main, "Core", "CIRRegisterBursts"}, true};
 // iCube: gather-pipe copy fusion. GX command streams are emitted by the games as long runs of
 // `lbz rD,k(rA) ; stb rD,d(rB)` pairs with a CONSTANT store displacement — every store hits the one

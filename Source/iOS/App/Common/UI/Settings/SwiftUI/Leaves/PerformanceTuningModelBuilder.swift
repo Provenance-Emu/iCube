@@ -138,6 +138,10 @@ enum PerformanceTuningModelBuilder {
               L("Combine a word load, an unsigned comparison and an equality branch when Micro-Op Fusion is active.")),
       flagRow("cir-indexed-return-fusion", L("Indexed Load and Return Fusion"), .cirIndexedReturnFusion, state, apply,
               L("Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion.")),
+      flagRow("cir-ordered-load-fusion", L("Unsigned Ordering Branch Fusion"), .cirOrderedLoadFusion, state, apply,
+              L("Combine a word load, an unsigned register comparison and a branch that tests less than or greater than. Requires Micro-Op Fusion.")),
+      flagRow("cir-signed-register-fusion", L("Signed Register Branch Fusion"), .cirSignedRegisterFusion, state, apply,
+              L("Combine a word load, a signed register comparison and a branch that tests the result. Requires Micro-Op Fusion.")),
       flagRow("cir-register-bursts", L("Vector Register Transfers"), .cirRegisterBursts, state, apply,
               L("Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64.")),
     ]

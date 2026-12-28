@@ -6491,3 +6491,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion." = "Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion.";
 "Indexed Load and Return Fusion" = "Indexed Load and Return Fusion";
 "Unsigned Word Branch Fusion" = "Unsigned Word Branch Fusion";
+
+"Combine a word load, a signed register comparison and a branch that tests the result. Requires Micro-Op Fusion." = "Combine a word load, a signed register comparison and a branch that tests the result. Requires Micro-Op Fusion.";
+"Combine a word load, an unsigned register comparison and a branch that tests less than or greater than. Requires Micro-Op Fusion." = "Combine a word load, an unsigned register comparison and a branch that tests less than or greater than. Requires Micro-Op Fusion.";
+"Signed Register Branch Fusion" = "Signed Register Branch Fusion";
+"Unsigned Ordering Branch Fusion" = "Unsigned Ordering Branch Fusion";

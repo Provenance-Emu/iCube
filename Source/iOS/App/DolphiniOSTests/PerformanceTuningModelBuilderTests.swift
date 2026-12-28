@@ -330,6 +330,8 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     ("cir-compare-return-fusion", .cirCompareReturnFusion),
     ("cir-unsigned-load-fusion", .cirUnsignedLoadFusion),
     ("cir-indexed-return-fusion", .cirIndexedReturnFusion),
+    ("cir-ordered-load-fusion", .cirOrderedLoadFusion),
+    ("cir-signed-register-fusion", .cirSignedRegisterFusion),
     ("cir-register-bursts", .cirRegisterBursts),
     ("cir-cache-management-loop-fast-forward", .cirCacheLoopFF),
     ("ir-constant-address-fusion", .cirIrConstFusion), ("ir-micro-op-fusion", .cirIrMicroOpFusion), ("ir-dead-cr-flag-elimination", .cirIrDeadFlagElim),
@@ -348,12 +350,12 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
       $0.engine = .cachedInterpreter
     })
     let rows = defaults.sections.first { $0.id == "interpreter-experiments" }?.items ?? []
-    XCTAssertEqual(rows.count, 8)
+    XCTAssertEqual(rows.count, 10)
     for row in rows { XCTAssertEqual(isOn(row), true, row.id) }
     let experimentKeys = PerfAB.experiments.map(\.key)
     XCTAssertEqual(experimentKeys.count, rows.count)
     let keys = PerfAB.flags.map(\.key)
-    for key in ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "unsignedLoadFusion", "indexedReturnFusion", "registerBursts"] {
+    for key in ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "unsignedLoadFusion", "indexedReturnFusion", "orderedLoadFusion", "signedRegisterFusion", "registerBursts"] {
       XCTAssertTrue(experimentKeys.contains(key), key)
       XCTAssertEqual(keys.filter { $0 == key }.count, 1, key)
     }
