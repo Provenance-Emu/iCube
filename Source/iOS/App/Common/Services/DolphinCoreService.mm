@@ -43,6 +43,7 @@
 
 #import <os/log.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <thread>
@@ -54,6 +55,8 @@ namespace
 /// One shared deadline for normal shutdown and the SIGTERM fallback. Leave room
 /// in the five-second watchdog window for UIKit and other services.
 constexpr auto kTerminateBudget = std::chrono::milliseconds(1500);
+/// True from entering the background until the app is active again.
+std::atomic<bool> s_appBackgrounded{false};
 std::chrono::steady_clock::time_point TerminationDeadline()
 {
   static const auto deadline = std::chrono::steady_clock::now() + kTerminateBudget;
@@ -357,8 +360,15 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   });
 }
 
+- (void)applicationDidBecomeActive:(UIApplication*)application
+{
+  s_appBackgrounded.store(false);
+}
+
 - (void)applicationDidEnterBackground:(UIApplication*)application
 {
+  s_appBackgrounded.store(true);
+
   // Kill-safe PGO flush point. A long-running emulator force-killed by iOS while backgrounded
   // never runs willTerminate/atexit, so background is the reliable place to persist counters.
   // ICubePGOAvailable() reads the symbol lookup cached at launch, so a non-instrumented (shipping)
@@ -406,7 +416,9 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
           std::this_thread::sleep_for(kDOLPauseSettleInterval);
         });
     const auto now = std::chrono::steady_clock::now();
-    if (DOLShouldSavePipelineArchiveInBackground(state, sessionIsSafe, now, backgroundDeadline))
+    const bool backgrounded = s_appBackgrounded.load();
+    if (DOLShouldSavePipelineArchiveInBackground(state, sessionIsSafe, backgrounded, now,
+                                                 backgroundDeadline))
     {
       Metal::FlushPipelineArchive();
     }
@@ -414,8 +426,9 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
     {
       os_log_info(OS_LOG_DEFAULT,
                   "iCube skipped the background pipeline archive save: core state %d, session "
-                  "safe %d, %.1f s left",
+                  "safe %d, backgrounded %d, %.1f s left",
                   static_cast<int>(state), static_cast<int>(sessionIsSafe),
+                  static_cast<int>(backgrounded),
                   std::chrono::duration<double>(backgroundDeadline - now).count());
     }
     endTask();

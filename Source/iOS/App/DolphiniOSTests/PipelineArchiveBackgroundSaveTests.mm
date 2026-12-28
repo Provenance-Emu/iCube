@@ -18,7 +18,7 @@ using Clock = std::chrono::steady_clock;
 - (void)testPausedGameWithAllowanceSaves
 {
   const auto now = Clock::now();
-  XCTAssertTrue(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, now,
+  XCTAssertTrue(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, true, now,
                                                          now + kDOLPipelineArchiveSaveFloor));
 }
 
@@ -29,7 +29,7 @@ using Clock = std::chrono::steady_clock;
   for (const auto state : {Core::State::Uninitialized, Core::State::Running, Core::State::Stopping,
                            Core::State::Starting})
   {
-    XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(state, true, now, deadline));
+    XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(state, true, true, now, deadline));
   }
 }
 
@@ -38,8 +38,8 @@ using Clock = std::chrono::steady_clock;
   const auto now = Clock::now();
   const auto justShort = now + kDOLPipelineArchiveSaveFloor - std::chrono::milliseconds(1);
   XCTAssertFalse(
-      DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, now, justShort));
-  XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, now,
+      DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, true, now, justShort));
+  XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, true, now,
                                                           now - std::chrono::seconds(1)));
 }
 
@@ -48,9 +48,9 @@ using Clock = std::chrono::steady_clock;
   const auto entered = Clock::now();
   const auto deadline = DOLBackgroundDeadline(entered, 30.0);
   XCTAssertTrue(DOLShouldSavePipelineArchiveInBackground(
-      Core::State::Paused, true, entered + std::chrono::seconds(5), deadline));
+      Core::State::Paused, true, true, entered + std::chrono::seconds(5), deadline));
   XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(
-      Core::State::Paused, true, entered + std::chrono::seconds(25), deadline));
+      Core::State::Paused, true, true, entered + std::chrono::seconds(25), deadline));
 }
 
 - (void)testDeadlineClampsWhatUIKitReports
@@ -66,7 +66,14 @@ using Clock = std::chrono::steady_clock;
 - (void)testUncommittedResumeStateSkipsTheSave
 {
   const auto now = Clock::now();
-  XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, false, now,
+  XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, false, true, now,
+                                                          now + std::chrono::seconds(30)));
+}
+
+- (void)testAnAppThatIsActiveAgainSkipsTheSave
+{
+  const auto now = Clock::now();
+  XCTAssertFalse(DOLShouldSavePipelineArchiveInBackground(Core::State::Paused, true, false, now,
                                                           now + std::chrono::seconds(30)));
 }
 

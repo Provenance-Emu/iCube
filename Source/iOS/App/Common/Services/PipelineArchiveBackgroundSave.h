@@ -58,10 +58,13 @@ inline Core::State DOLCoreStateAfterPauseSettles(Core::State (^state)(), void (^
 ///
 /// `sessionIsSafe` is false when the player resumes where they left off and this background
 /// transition committed no resume state: a fault in the save would then cost the session.
+/// `appIsBackgrounded` is false once the app is active again: a save started then would hold the
+/// archive lock against the pipelines the resuming game asks for.
 inline bool DOLShouldSavePipelineArchiveInBackground(Core::State state, bool sessionIsSafe,
+                                                     bool appIsBackgrounded,
                                                      std::chrono::steady_clock::time_point now,
                                                      std::chrono::steady_clock::time_point deadline)
 {
-  return sessionIsSafe && state == Core::State::Paused &&
+  return sessionIsSafe && appIsBackgrounded && state == Core::State::Paused &&
          deadline - now >= kDOLPipelineArchiveSaveFloor;
 }
