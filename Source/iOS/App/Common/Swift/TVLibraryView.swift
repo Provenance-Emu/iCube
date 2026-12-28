@@ -407,6 +407,9 @@ struct TVLibraryView: View {
   /// Covers per row of a pinch in progress, stored as a zoom once the fingers lift. A column count, so
   /// the library redraws only when the pinch reaches another one.
   @State private var pinchColumns: Int?
+  /// True while fingers are down in a pinch. SwiftUI resets it when a pinch is cancelled, which ends no
+  /// gesture, so the grid never stays on a pinch's columns.
+  @GestureState private var isPinching = false
   /// Width the grid lays its columns out in, for the slider's range.
   @State private var gridAvailableWidth: CGFloat = LibraryGridZoom.referenceWidth
   @State private var showsGridZoomBar = false
@@ -1858,19 +1861,27 @@ struct TVLibraryView: View {
         }
         .simultaneousGesture(
           MagnifyGesture()
+            .updating($isPinching) { _, pinching, _ in pinching = true }
             .onChanged { value in
               guard !libraryTextSize.isAccessibilityCategory else { return }
-              let zoom = LibraryGridZoom.zoom(from: gridZoom, magnification: value.magnification)
-              let columns = LibraryGridZoom.columns(zoom: zoom, availableWidth: available)
+              let columns = pinchedColumns(value.magnification, availableWidth: available)
               guard columns != pinchColumns else { return }
               withAnimation(ICubeDesign.Motion.selection) { pinchColumns = columns }
             }
-            .onEnded { _ in
-              // Store the zoom of the columns on screen, so the next pinch starts from what is shown.
-              if let columns = pinchColumns { setGridColumns(columns) }
+            .onEnded { value in
+              guard !libraryTextSize.isAccessibilityCategory else { return }
+              // Store the zoom of the columns on screen, so the next pinch starts from what is shown. A
+              // pinch that changed nothing keeps the stored zoom, which may sit between two stops.
+              let columns = pinchedColumns(value.magnification, availableWidth: available)
+              if columns != LibraryGridZoom.columns(zoom: gridZoom, availableWidth: available) {
+                setGridColumns(columns)
+              }
               pinchColumns = nil
             }
         )
+        .onChangeCompat(of: isPinching) { _, pinching in
+          if !pinching { pinchColumns = nil }
+        }
         .background((!emulationRunning) ? AnyView(KeyCommandHostView(
           onLeft: {
             let idx = displayGames.firstIndex(where: { $0.filePath == focusedFilePath }) ?? 0
@@ -2724,6 +2735,12 @@ struct TVLibraryView: View {
   /// The slider shows over the local grid only, and never under accessibility text, which sets its own columns.
   private var showsGridZoomSlider: Bool {
     showsGridZoomBar && !libraryTextSize.isAccessibilityCategory && librarySourceID == nil
+  }
+
+  /// Covers per row a pinch of `magnification` shows, starting from the stored zoom.
+  private func pinchedColumns(_ magnification: CGFloat, availableWidth: CGFloat) -> Int {
+    LibraryGridZoom.columns(
+      zoom: LibraryGridZoom.zoom(from: gridZoom, magnification: magnification), availableWidth: availableWidth)
   }
 
   /// Stores the zoom that shows `columns` per row at the grid's present width.
