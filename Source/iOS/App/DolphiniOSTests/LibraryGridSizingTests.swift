@@ -18,7 +18,9 @@ final class LibraryGridSizingTests: XCTestCase {
   func test_aLoneCoverFillsAPortraitPhoneButFitsALandscapeOne() {
     XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 400, visibleHeight: 740, accessibility: false), 400)
     XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 335, visibleHeight: 600, accessibility: false), 335)
-    XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 790, visibleHeight: 290, accessibility: false), 254)
+    let landscape = LibraryLayout.singleCoverWidth(availableWidth: 790, visibleHeight: 290, accessibility: false)
+    XCTAssertEqual(landscape * 1.5, 290, accuracy: 0.001, "The cover is as tall as the grid on screen")
+    XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 790, visibleHeight: 60, accessibility: false), 140)
     XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 400, visibleHeight: 740, accessibility: true), 254)
     XCTAssertEqual(LibraryLayout.singleCoverWidth(availableWidth: 200, visibleHeight: 740, accessibility: true), 200)
   }

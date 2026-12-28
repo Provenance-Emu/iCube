@@ -88,11 +88,11 @@ enum LibraryLayout {
   private static let accessibilitySingleCoverWidth: CGFloat = 254
 
   /// Width of the cover when the grid shows one per row: no wider than a portrait phone's grid, and no
-  /// taller than the part of the grid on screen, but never under the accessibility size.
+  /// taller than the part of the grid on screen, down to the standard cover size.
   static func singleCoverWidth(availableWidth: CGFloat, visibleHeight: CGFloat, accessibility: Bool) -> CGFloat {
     guard !accessibility else { return min(availableWidth, accessibilitySingleCoverWidth) }
     let fitting = min(LibraryGridZoom.referenceWidth, visibleHeight * cardSize.width / cardSize.height)
-    return min(availableWidth, max(accessibilitySingleCoverWidth, fitting))
+    return min(availableWidth, max(cardSize.width, fitting))
   }
 
   /// Fit cover artwork to its grid slot while preserving the standard case aspect ratio.
