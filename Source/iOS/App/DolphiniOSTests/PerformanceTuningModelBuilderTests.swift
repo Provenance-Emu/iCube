@@ -348,8 +348,11 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     let rows = defaults.sections.first { $0.id == "interpreter-experiments" }?.items ?? []
     XCTAssertEqual(rows.count, 6)
     for row in rows { XCTAssertEqual(isOn(row), true, row.id) }
+    let experimentKeys = PerfAB.experiments.map(\.key)
+    XCTAssertEqual(experimentKeys.count, rows.count)
     let keys = PerfAB.flags.map(\.key)
     for key in ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "registerBursts"] {
+      XCTAssertTrue(experimentKeys.contains(key), key)
       XCTAssertEqual(keys.filter { $0 == key }.count, 1, key)
     }
     XCTAssertFalse(model(ir).sections.contains { $0.id == "interpreter-experiments" })
