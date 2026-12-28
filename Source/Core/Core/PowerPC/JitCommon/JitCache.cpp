@@ -265,6 +265,36 @@ const u8* JitBaseBlockCache::Dispatch()
   return block->normalEntry;
 }
 
+// Test exactly the same bits as InvalidateICacheInternal for individual lines.
+static bool CacheLinesEmpty(const u32* words, u32 first, u32 count)
+{
+  while (count)
+  {
+    const u32 offset = first % 32;
+    const u32 width = std::min(count, 32 - offset);
+    const u32 mask = (0xffffffffu >> (32 - width)) << offset;
+    if (words[first / 32] & mask)
+      return false;
+    first += width;
+    count -= width;
+  }
+  return true;
+}
+
+bool JitBaseBlockCache::IsICacheRangeEmpty(u32 address, u32 lines) const
+{
+  // Translate once only for a contiguous real/BAT range. Page table
+  // translations can have side effects and stay on the individual path.
+  const u32 start = address & ~31u;
+  constexpr u32 page = PowerPC::BAT_PAGE_SIZE;
+  if (!lines || lines > (page - start % page) / 32)
+    return false;
+  const auto translated = m_jit.m_mmu.JitCache_TranslateAddress(start);
+  if (!translated.valid || (translated.translated && !translated.from_bat))
+    return false;
+  return CacheLinesEmpty(valid_block.m_valid_block.get(), translated.address / 32, lines);
+}
+
 void JitBaseBlockCache::InvalidateICacheLine(u32 address)
 {
   const u32 cache_line_address = address & ~0x1f;

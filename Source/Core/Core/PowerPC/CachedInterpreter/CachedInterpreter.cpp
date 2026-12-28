@@ -38,6 +38,7 @@
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/Interpreter/Interpreter.h"
 #include "Core/PowerPC/Interpreter/Interpreter_FPUtils.h"
+#include "Core/PowerPC/Interpreter/Quantization.h"
 #include "Core/PowerPC/Jit64Common/Jit64Constants.h"
 #include "Core/PowerPC/JitInterface.h"
 #include "Core/PowerPC/MMU.h"
@@ -880,11 +881,11 @@ static bool s_cache_loop_ff = false;
 // reference loop against the fast-forward on a snapshot and asserts equivalence. Default OFF;
 // correctness passes only.
 static bool s_cache_loop_ff_validate = false;
-// iCube: JitInterface handle for the CacheLoopFlush static callback (a free function has no `this`).
+// Direct block cache handle for the static CacheLoopFlush callback.
 // Set in Init ONLY when the cache-loop fast-path is on; left null otherwise so the flag-off path can
 // never touch it. Unlike StoreLoopFill, this path touches NO guest memory (it only invalidates ICache
 // lines), so it needs no MMU/Memory handle — InvalidateICacheLine is the entire fast-forwarded effect.
-static JitInterface* s_cache_loop_jit = nullptr;
+static JitBaseBlockCache* s_cache_loop_jit = nullptr;
 
 namespace
 {
@@ -1872,7 +1873,7 @@ void CachedInterpreter::Init()
   // it needs no MMU/Memory handle. One-per-System, set at boot.
   s_cache_loop_ff = Config::Get(Config::MAIN_CIR_CACHE_LOOP_FF);
   s_cache_loop_ff_validate = Config::Get(Config::MAIN_CIR_CACHE_LOOP_FF_VALIDATE);
-  s_cache_loop_jit = s_cache_loop_ff ? &m_system.GetJitInterface() : nullptr;
+  s_cache_loop_jit = s_cache_loop_ff ? &m_block_cache : nullptr;
   s_block_profile.Clear();
   if (s_cir_profile)
     s_block_profile.EnsureAllocated();
@@ -3032,8 +3033,7 @@ s32 CachedInterpreter::LoadStoreFast(PowerPC::PowerPCState& ppc_state, const voi
   case CIMemKind::PSQL:
   case CIMemKind::PSQST:
   {
-    // Interpreter_LoadStorePaired.cpp, QUANTIZE_FLOAT branch only (no scale is applied to floats).
-    // Every other quantization type, and LSQE off (program exception), goes to the generic handler.
+    // Use the live GQR. Integer pairs occupy at most one aligned word.
     const bool single = (indexed ? inst.Wx : inst.W) != 0;
     const UGQR gqr(ppc_state.spr[SPR_GQR0 + (indexed ? inst.Ix : inst.I)]);
     EQuantizeType type;
@@ -3041,6 +3041,18 @@ s32 CachedInterpreter::LoadStoreFast(PowerPC::PowerPCState& ppc_state, const voi
       type = gqr.ld_type;
     else
       type = gqr.st_type;
+    if constexpr (kind == CIMemKind::PSQST && !indexed && !update && !checked)
+    {
+      if (type != QUANTIZE_FLOAT && HID2(ppc_state).LSQE && !ppc_state.msr.LE &&
+          !CI_IsWriteInhibitedPage(ppc_state, ea))
+      {
+        const auto& ps = ppc_state.ps[inst.RS];
+        if (PowerPC::TryStoreQuantized(host, type, gqr.st_scale, single,
+                                       std::bit_cast<double>(ps.PS0AsU64()),
+                                       std::bit_cast<double>(ps.PS1AsU64())))
+          break;
+      }
+    }
     if (HID2(ppc_state).LSQE == 0 || type != QUANTIZE_FLOAT ||
         (!single && offset > PowerPC::BAT_PAGE_SIZE - 2 * sizeof(u32))) [[unlikely]]
     {
@@ -3173,6 +3185,13 @@ s32 CachedInterpreter::BranchCond(PowerPC::PowerPCState& ppc_state, const void* 
   CI_BRANCH_SUCCESSOR(CondBranchOperands);
 }
 
+namespace
+{
+inline void CI_LoadCompareWord(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& load);
+}
+
+// Forms 0..3 are plain compares, 4 is cmplw + bclr, 5 is lwz + cmpwi + bc.
+// Only EQ/NE branches get the two additional forms to limit code growth.
 template <int cmp, u32 cr_bit, bool mid_block, bool chain>
 s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* payload)
 {
@@ -3180,10 +3199,13 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   const UGeckoInstruction inst = operands.inst;
   const u32 pc = operands.current_pc;
 
+  if constexpr (cmp == 5)
+    CI_LoadCompareWord(ppc_state, {operands.ra, operands.load_ra, 0, 0, operands.load_inst});
+
   // The compare, exactly as the CMP_* micro-ops do it.
   bool less;
   bool greater;
-  if constexpr (cmp == 0 || cmp == 2)
+  if constexpr (cmp == 0 || cmp == 2 || cmp == 5)
   {
     const s32 a = static_cast<s32>(ppc_state.gpr[operands.ra]);
     const s32 b = cmp == 0 ? static_cast<s32>(ppc_state.gpr[operands.rb]) :
@@ -3194,7 +3216,7 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   else
   {
     const u32 a = ppc_state.gpr[operands.ra];
-    const u32 b = cmp == 1 ? ppc_state.gpr[operands.rb] : (operands.imm & 0xFFFFu);
+    const u32 b = (cmp == 1 || cmp == 4) ? ppc_state.gpr[operands.rb] : (operands.imm & 0xFFFFu);
     less = a < b;
     greater = a > b;
   }
@@ -3212,9 +3234,15 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   else
     bit = ppc_state.GetXER_SO() != 0;
   const bool taken = bit == (((inst.BO >> 3) & 1) != 0);
-  u32 destination = static_cast<u32>(s32{static_cast<s16>(inst.BD << 2)});
-  if (!inst.AA)
-    destination += pc;
+  u32 destination;
+  if constexpr (cmp == 4)  // cmplw + beqlr/bnelr
+    destination = LR(ppc_state) & ~u32{3};
+  else
+  {
+    destination = static_cast<u32>(s32{static_cast<s16>(inst.BD << 2)});
+    if (!inst.AA)
+      destination += pc;
+  }
   ppc_state.npc = taken ? destination : pc + 4;
   CI_BRANCH_SUCCESSOR(CmpBranchOperands);
 }
@@ -3222,6 +3250,9 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
 s32 CachedInterpreter::CmpBranch(std::ostream& stream, const void* payload)
 {
   const auto& operands = *static_cast<const CmpBranchOperands*>(payload);
+  if (operands.load_inst)
+    fmt::print(stream, "lwz r{}, {}(r{}) [{:#010x}] + ", operands.ra,
+               static_cast<s16>(operands.load_inst), operands.load_ra, operands.load_inst);
   fmt::println(stream, "CmpBranch(pc={:#010x}, inst={:#010x}, ra={}, rb={}, crfd={}, imm={:#x})",
                operands.current_pc, operands.inst.hex, operands.ra, operands.rb, operands.crfd,
                operands.imm);
@@ -3255,6 +3286,10 @@ CachedInterpreter::AnyCallback CachedInterpreter::GetCmpBranchCallback(int cmp, 
     CI_CB_BITS(1)
   case 2:
     CI_CB_BITS(2)
+  case 4:
+    return CI_CB_FORM(4, 2);
+  case 5:
+    return CI_CB_FORM(5, 2);
   default:
     CI_CB_BITS(3)
   }
@@ -3532,6 +3567,12 @@ template <CIMemKind kind, bool indexed, bool update>
   }
   const UGeckoInstruction inst{m.imm};
   Interpreter::GetInterpreterOp(inst)(*s_interpreter, inst);
+}
+
+inline void CI_LoadCompareWord(PowerPC::PowerPCState& ppc_state, const MicroOpPayload& load)
+{
+  if (!CI_MicroMemAccess<CIMemKind::LWZ, false, false>(ppc_state, load)) [[unlikely]]
+    CI_SlowMem<CIMemKind::LWZ, false, false>(ppc_state, load);
 }
 
 }  // namespace
@@ -5371,77 +5412,33 @@ s32 CachedInterpreter::CacheLoopFlush(PowerPC::PowerPCState& ppc_state,
   if (count <= 1)
     return normal_distance;
 
-  JitInterface* const jit = s_cache_loop_jit;
-  if (!jit)  // handle only set when the feature is on; defensive
+  if (!s_cache_loop_jit || stride != 32 || !per_iter_cycles || ppc_state.downcount <= 0 ||
+      PowerPC::PerformanceMonitorActive(ppc_state))
     return normal_distance;
 
-  const u32 bulk_count = count - 1;  // iterations we fast-forward; the records run the last one.
-  // Overflow guard on the byte span we step across (32-bit guest space). stride is a positive forward
-  // step; the addresses wrap mod 2^32 exactly as the guest addi would, so we only guard the multiply.
-  if (stride != 0 && bulk_count > (0xFFFFFFFFu / stride))
+  // Keep one real iteration for NPC/exit bookkeeping and never cross an event.
+  const u32 budget = static_cast<u32>(ppc_state.downcount) / per_iter_cycles;
+  if (budget < 2)
     return normal_distance;
-
-  // rA==0 form guaranteed by the recognizer => EA == gpr[reg_b], and line i is gpr[reg_b] + i*stride.
+  const u32 bulk_count = std::min(count - 1, budget - 1);
   const u32 base = ppc_state.gpr[reg_b];
+  if (bulk_count > (0xffffffffu - base) / stride ||
+      !s_cache_loop_jit->IsICacheRangeEmpty(base, bulk_count))
+    return normal_distance;
 
-  // --- Validate twin (MAIN_CIR_CACHE_LOOP_FF_VALIDATE): run a REAL per-line reference loop (invalidate
-  // each line + advance the base) as the authoritative reference, capture (base, CTR, Exceptions),
-  // restore base+CTR, run the fast-forward path, and ASSERT they match. ICache invalidation is
-  // idempotent, so double-running the lines is safe (no memory is written) — no snapshot needed beyond
-  // the three architectural values the loop touches. ---
   if (s_cache_loop_ff_validate) [[unlikely]]
   {
-    const u32 saved_ctr = CTR(ppc_state);
-    const u32 saved_base = ppc_state.gpr[reg_b];
-    const u32 saved_exceptions = ppc_state.Exceptions;
-
-    // Reference: emulate bulk_count iterations of "dcbX(EA) ; rB += stride" via the real per-line call.
-    u32 ref_b = base;
-    for (u32 it = 0; it < bulk_count; ++it)
-    {
-      jit->InvalidateICacheLine(ref_b);  // EA == gpr[rB] (rA==0); same call dcbf/dcbi/dcbst make
-      ref_b += stride;
-    }
-    const u32 ref_exceptions = ppc_state.Exceptions;  // InvalidateICacheLine raises none, but capture it
-
-    // Restore the architectural values the fast path will commit, then run the fast path below.
-    CTR(ppc_state) = saved_ctr;
-    ppc_state.gpr[reg_b] = saved_base;
-    (void)saved_exceptions;
-
-    // Fast path (the SHIPPING path, committed last).
-    for (u32 i = 0; i < bulk_count; ++i)
-      jit->InvalidateICacheLine(base + i * stride);
-
-    ASSERT_MSG(DYNA_REC, ref_b == (base + bulk_count * stride),
-               "CIR cache-loop validate: base mismatch at pc {:#010x} (ref {:#010x} vs fast {:#010x})",
-               current_pc, ref_b, base + bulk_count * stride);
-    ASSERT_MSG(DYNA_REC, ppc_state.Exceptions == ref_exceptions,
-               "CIR cache-loop validate: Exceptions mismatch at pc {:#010x} ({:#x} vs {:#x})",
-               current_pc, ppc_state.Exceptions, ref_exceptions);
-    // CTR is set to 1 below by both paths deterministically; assert the pre-commit value still reads as
-    // the loop-entry count (the fast path has not yet written CTR=1 here), matching the enumerated
-    // (base, CTR, Exceptions) check. The reference loop does not decrement CTR (it only invalidates +
-    // advances rB), so CTR is still saved_ctr at this point.
-    ASSERT_MSG(DYNA_REC, CTR(ppc_state) == saved_ctr,
-               "CIR cache-loop validate: CTR mismatch at pc {:#010x} ({} vs {})", current_pc,
-               CTR(ppc_state), saved_ctr);
-  }
-  else
-  {
-    // Fast-forward: invalidate the icache line for each of the first count-1 iterations in a tight C++
-    // loop (no per-op interpreter dispatch). EA_i == base + i*stride (rA==0 form).
-    for (u32 i = 0; i < bulk_count; ++i)
-      jit->InvalidateICacheLine(base + i * stride);
+    u32 reference = base;
+    const u32 exceptions = ppc_state.Exceptions;
+    for (u32 i = 0; i < bulk_count; ++i, reference += stride)
+      s_cache_loop_jit->InvalidateICacheLine(reference);
+    ASSERT_MSG(DYNA_REC, reference == base + bulk_count * stride &&
+                            ppc_state.Exceptions == exceptions && CTR(ppc_state) == count,
+               "Cache loop reference mismatch at {:#010x}", current_pc);
   }
 
-  // --- Exact post-state: rB advanced by the fast-forwarded strides; leave CTR=1 so the real bdnz
-  // decrements 1->0 and exits after the records run the FINAL iteration; reconcile downcount for the
-  // skipped iterations (the records' EndBlock charges the final one). pc/npc are NOT written here (this
-  // is not a terminal; write_pc is always false for this callback) — the records' dcbX/addi/bdnz set
-  // npc. ---
-  ppc_state.gpr[reg_b] = base + bulk_count * stride;  // base + (count-1)*stride
-  CTR(ppc_state) = 1;
+  ppc_state.gpr[reg_b] = base + bulk_count * stride;
+  CTR(ppc_state) = count - bulk_count;
   ppc_state.downcount -= static_cast<s32>(bulk_count * per_iter_cycles);
 
   return normal_distance;
@@ -5748,9 +5745,18 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
   // store-loop and cache-loop shapes are mutually exclusive (stb vs dcbX), so at most one matches.
   CacheLoopMatch cache_loop;
   u32 cache_loop_per_iter = 0;
-  if (s_cache_loop_ff && !IsDebuggingEnabled())
+  if (s_cache_loop_ff && !IsDebuggingEnabled() && !IsProfilingEnabled() && !s_cir_profile)
   {
     cache_loop = RecognizeCacheLoop(m_code_buffer.data(), loop_prefix_len, js.blockStart);
+    if (cache_loop.matched)
+    {
+      for (u32 k = 0; k < loop_prefix_len; ++k)
+      {
+        const auto& op = m_code_buffer[k];
+        if (op.skip || HLE::GetHookByAddress(op.address))
+          cache_loop.matched = false;
+      }
+    }
     if (cache_loop.matched)
     {
       // per-iteration emulated cycles = sum of every op's num_cycles (== js.downcountAmount at the bdnz,
@@ -5774,6 +5780,8 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
   // take that record back and write one fused CmpBranch instead (see emit_fused / BranchCond below).
   u8* last_micro_record = nullptr;
   MicroOp last_micro{};
+  u8* compare_load_record = nullptr;
+  MicroOp compare_load{};
   u32 last_micro_index = 0;
 
   // iCube: the direct-pointer load/store handlers bypass the MMU, so they are off whenever an access
@@ -5826,9 +5834,7 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
                               js.compilerPC, store_loop_per_iter});
       }
       // iCube: emit the cache-management loop fast-forward callback ALONGSIDE the records, immediately
-      // before the first dcbX (i == 0). The unchanged dcbX/addi/bdnz records that follow run the FINAL
-      // iteration; the handler fast-forwards the first count-1 line-invalidations and reconciles
-      // CTR/rB/downcount (see CacheLoopFlush).
+      // before the first dcbX. Always execute at least one iteration with the original records.
       if (cache_loop.matched && i == 0)
       {
         Write(CacheLoopFlush, {static_cast<CacheLoopFlushOperands::CacheOp>(cache_loop.sub),
@@ -6236,6 +6242,17 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
                 }
                 const MicroOpPayload record = {packed.rd, packed.ra, packed.rb, packed.rc, packed.imm};
                 const auto code = static_cast<size_t>(packed.op);
+                // Only take back a standalone LWZ from this same unchecked run.
+                // A paired record or any intervening instrumentation breaks adjacency.
+                compare_load_record = nullptr;
+                if (s_micro_pairs && k > 0 && packed.op == MicroOpCode::CMP_S_IMM &&
+                    last_micro_record && last_micro.op == MicroOpCode::MEM_LWZ &&
+                    last_micro.rd == packed.ra &&
+                    last_micro_record + sizeof(AnyCallback) + sizeof(MicroOpPayload) == GetCodePtr())
+                {
+                  compare_load_record = last_micro_record;
+                  compare_load = last_micro;
+                }
                 last_micro_record = GetWritableCodePtr();
                 last_micro = packed;
                 WriteChainable(MicroOpHandlers::table[0][code], MicroOpHandlers::table[1][code],
@@ -7153,7 +7170,8 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
             // Fuse with the compare in front of it: the previous INSTRUCTION is a compare on the CR
             // field this branch tests, and its micro-op is the last thing on the tape.
             int fused_cmp = -1;
-            if (is_bc && bo_checks_cond && i > 0 && last_micro_record != nullptr &&
+            if (bo_checks_cond && i > 0 && last_micro_record != nullptr &&
+                (is_bc || (is_bclr && cr_bit == 2 && last_micro.op == MicroOpCode::CMPL_U_RR)) &&
                 last_micro_index == i - 1 && !m_code_buffer[i - 1].skip &&
                 last_micro_record + sizeof(AnyCallback) + sizeof(MicroOpPayload) == GetCodePtr() &&
                 last_micro.rd == (op.inst.BI >> 2))
@@ -7161,7 +7179,7 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
               switch (last_micro.op)
               {
               case MicroOpCode::CMP_S_RR: fused_cmp = 0; break;
-              case MicroOpCode::CMPL_U_RR: fused_cmp = 1; break;
+              case MicroOpCode::CMPL_U_RR: fused_cmp = is_bclr ? 4 : 1; break;
               case MicroOpCode::CMP_S_IMM: fused_cmp = 2; break;
               case MicroOpCode::CMPL_U_IMM: fused_cmp = 3; break;
               default: break;
@@ -7169,12 +7187,15 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
             }
             if (fused_cmp >= 0)
             {
-              RewindTo(last_micro_record);
+              const bool with_load = fused_cmp == 2 && cr_bit == 2 && compare_load_record;
+              if (with_load)
+                fused_cmp = 5;
+              RewindTo(with_load ? compare_load_record : last_micro_record);
               last_micro_record = nullptr;
               const CmpBranchOperands fused_operands = {js.compilerPC, op.inst, 0,
                                                         last_micro.ra,  last_micro.rb,
-                                                        last_micro.rd,  0,
-                                                        last_micro.imm, 0};
+                                                        last_micro.rd,  with_load ? compare_load.ra : u8{0},
+                                                        last_micro.imm, with_load ? compare_load.imm : 0};
               cond_branch_record = merged_continue ? GetWritableCodePtr() : nullptr;
               cond_branch_size = sizeof(fused_operands);
               WriteChainable(GetCmpBranchCallback(fused_cmp, cr_bit, merged_continue, false),
