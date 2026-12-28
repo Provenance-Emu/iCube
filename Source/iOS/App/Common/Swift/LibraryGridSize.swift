@@ -69,6 +69,63 @@ enum LibraryGridSize: String, CaseIterable, Identifiable {
   }
 }
 
+/// The cover zoom of the touch and Mac library: one stored number that the slider and the pinch both write.
+/// The number is the covers per row on an iPhone in portrait. A wider grid shows more of them, growing with
+/// the square root of its width, so a tablet or a landscape phone gets both more covers and larger ones.
+/// Platform-neutral so the iOS test target covers it.
+enum LibraryGridZoom {
+  /// `UserDefaults` key of the stored zoom.
+  static let storageKey = "library_grid_zoom"
+
+  /// Covers per row on an iPhone in portrait when nothing was chosen.
+  static let defaultValue: Double = 4
+
+  /// The stored zoom: from one cover per row on a portrait phone to six.
+  static let range: ClosedRange<Double> = 1 ... 6
+
+  /// Width of the grid on the widest iPhone in portrait. Up to here the zoom is the column count itself.
+  static let referenceWidth: CGFloat = 400
+
+  /// The most covers per row at any width.
+  static let maxColumns = 12
+
+  static func clamped(_ zoom: Double) -> Double {
+    min(range.upperBound, max(range.lowerBound, zoom))
+  }
+
+  /// How many times the phone's column count a grid of `availableWidth` shows.
+  static func widthScale(availableWidth: CGFloat) -> Double {
+    max(1, Double(max(0, availableWidth) / referenceWidth).squareRoot())
+  }
+
+  /// Covers per row for `zoom` in a grid of `availableWidth`.
+  static func columns(zoom: Double, availableWidth: CGFloat) -> Int {
+    let scaled = clamped(zoom) * widthScale(availableWidth: availableWidth)
+    return min(maxColumns, max(1, Int(scaled.rounded())))
+  }
+
+  /// The column counts the whole zoom range reaches at `availableWidth`.
+  static func columnRange(availableWidth: CGFloat) -> ClosedRange<Int> {
+    columns(zoom: range.lowerBound, availableWidth: availableWidth)
+      ... columns(zoom: range.upperBound, availableWidth: availableWidth)
+  }
+
+  /// The zoom that shows `columns` per row at `availableWidth`; `columns(zoom:availableWidth:)` returns the
+  /// same count for it, for every count in `columnRange(availableWidth:)`.
+  static func zoom(forColumns columns: Int, availableWidth: CGFloat) -> Double {
+    clamped(Double(columns) / widthScale(availableWidth: availableWidth))
+  }
+
+  /// The zoom a pinch has reached. Spreading the fingers (`magnification` over 1) enlarges the covers, so
+  /// fewer fit per row.
+  static func zoom(from start: Double, magnification: CGFloat) -> Double {
+    clamped(clamped(start) / Double(max(minMagnification, magnification)))
+  }
+
+  /// Keeps a degenerate pinch from dividing by zero.
+  private static let minMagnification: CGFloat = 0.01
+}
+
 /// What the library's batch bar offers for a selection, after iFly's: the bar shows for as long as selection
 /// mode is on, and an action is offered only once it has something to act on.
 struct LibrarySelectionBarState: Equatable {

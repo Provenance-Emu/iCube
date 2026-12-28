@@ -3705,9 +3705,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Copied to clipboard" = "クリップボードにコピーしました";
 "Skylander loaded in portal slot" = "Skylanderをポータルスロットに読み込みました";
 "Device IP" = "デバイスIP";
-"Fewer Per Row" = "行あたりを減らす";
-"More Per Row" = "行あたりを増やす";
 "Reset Grid Size" = "グリッドサイズをリセット";
+"%d Per Row" = "1行に%d個";
 "Grid size, offset" = "グリッドサイズ、オフセット";
 "Quick Sort" = "クイック並べ替え";
 "Newest First" = "新しい順";
