@@ -11,6 +11,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
   func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     // Before anything logs: a JIT debugger's undrained stdio pipe must not block main (ICUBE-AC).
     DebuggerStdio.makeStdioNonBlocking()
+    #if DEBUG && os(iOS)
+    if let mode = ProcessInfo.processInfo.environment["ICUBE_QA_TXM"], mode == "observe" || mode == "seed" {
+      let manager = JitManager.shared()
+      NSLog("[QA397] launch cookie=%d", manager.txmHandshakeBlocked ? 1 : 0)
+      if mode == "seed" {
+        manager.beginTXMHandshake()
+        NSLog("[QA397] persisted interrupted-handshake fixture=%d", manager.txmHandshakeBlocked ? 1 : 0)
+      }
+    }
+    #endif
     #if os(iOS)
     // SkinKit's log hooks, before the first skin or catalog line.
     SkinKitSetup.configure()

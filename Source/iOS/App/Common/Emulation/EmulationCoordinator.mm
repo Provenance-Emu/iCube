@@ -2378,6 +2378,13 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     // and detaches once the handshake below has been answered.
     JitManager* jitManager = [JitManager shared];
     [jitManager recheckIfJitIsAcquired];
+#if DEBUG && TARGET_OS_IOS
+    const bool observeTXM =
+        [NSProcessInfo.processInfo.environment[@"ICUBE_QA_TXM"] isEqualToString:@"observe"];
+    if (observeTXM)
+      NSLog(@"[QA397] txm=%d acquired=%d attached=%d cookieBefore=%d", jitManager.deviceHasTxm,
+            jitManager.acquiredJit, jitManager.debuggerAttached, jitManager.txmHandshakeBlocked);
+#endif
 
     if (jitManager.acquiredJit)
     {
@@ -2498,6 +2505,13 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
       }
     }
 
+#if DEBUG && TARGET_OS_IOS
+    if (observeTXM)
+      NSLog(@"[QA397] mode=%@ cpu=%d software=%d authorized=%d cookieAfter=%d", jitMode,
+            static_cast<int>(Config::Get(Config::MAIN_CPU_CORE)),
+            Config::Get(Config::GFX_VERTEX_LOADER_TYPE) == VertexLoaderType::Software,
+            jitManager.txmAuthorized, jitManager.txmHandshakeBlocked);
+#endif
     [DOLSentryTelemetryBridge
         recordEmulationBootWithJitMode:jitMode
                                cpuCore:(NSInteger)Config::Get(Config::MAIN_CPU_CORE)
