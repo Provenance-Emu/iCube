@@ -3,6 +3,8 @@
 
 #include "Core/PowerPC/CachedInterpreter/CachedInterpreter.h"
 
+#include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -5163,19 +5165,13 @@ s32 CachedInterpreter::CheckIdle(PowerPC::PowerPCState& ppc_state,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
-// Fast-forward CTR-only tight idle loops: when at the loop branch PC, force loop exit and yield.
+// Fast-forward CTR-only tight idle loops: when at the loop branch PC, charge only complete iterations within the current slice.
 s32 CachedInterpreter::FastForwardCtrIdle(PowerPC::PowerPCState& ppc_state,
                                           const CheckCtrIdleOperands& operands)
 {
-  const auto& [core_timing, idle_pc, fallthrough_pc] = operands;
-  if (ppc_state.npc == idle_pc)
-  {
-    // Force CTR exhaustion and take the fallthrough.
-    CTR(ppc_state) = 0;
-    ppc_state.pc = idle_pc;
-    ppc_state.npc = fallthrough_pc;
-    core_timing.Idle();
-  }
+  if (ppc_state.npc == operands.idle_pc && !PowerPC::PerformanceMonitorActive(ppc_state))
+    CIR::AdvanceDelay(CTR(ppc_state), ppc_state.downcount, ppc_state.npc,
+                      operands.fallthrough_pc, operands.ticks);
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
@@ -5808,6 +5804,16 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
 
     if (HandleFunctionHooking(js.compilerPC))
       break;
+
+    // Keep cycle, hook and block accounting above. Both exact handlers are empty.
+    // Invalidate the previous compare candidate so no fusion crosses a barrier.
+    if (!op.skip && !op.canEndBlock && CIR::IsEmptyBarrier(op.inst.hex) &&
+        !IsDebuggingEnabled() && !IsProfilingEnabled() && !s_microop_fusion_validate &&
+        !s_specialized_ops_validate && !s_cir_profile)
+    {
+      last_micro_record = nullptr;
+      continue;
+    }
 
     if (!op.skip)
     {
@@ -7253,16 +7259,18 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
       }
       if (op.branchIsIdleLoop)
         Write(CheckIdle, {m_system.GetCoreTiming(), js.blockStart});
-      // For simple CTR-controlled tight loops, fast-forward by exiting the loop and yielding.
-      if (op.branchIsCtrIdleLoop)
+      // A counted delay may consume only the remaining budget for this slice.
+      if (op.branchIsCtrIdleLoop && !IsProfilingEnabled() && !IsDebuggingEnabled() &&
+          !HLE::TryReplaceFunction(m_ppc_symbol_db, js.blockStart, PowerPC::CoreMode::JIT) &&
+          !HLE::TryReplaceFunction(m_ppc_symbol_db, op.address, PowerPC::CoreMode::JIT))
       {
         const u32 fallthrough_pc = op.address + 4;
-        Write(FastForwardCtrIdle, {m_system.GetCoreTiming(), js.blockStart, fallthrough_pc});
+        Write(FastForwardCtrIdle, {js.downcountAmount, js.blockStart, fallthrough_pc});
       }
       if (op.canEndBlock)
       {
         // iCube: pass the STATIC branch target for linking. Exclude idle-loop terminals: their
-        // preceding CheckIdle/FastForwardCtrIdle forces downcount<=0 via CoreTiming::Idle(), so a
+        // preceding idle or counted-delay handler can consume the remaining slice, so a
         // link would bail anyway — keep them on the plain EndBlock path for clarity. Non-static
         // terminals carry branchTo==UINT32_MAX and so are not linkable inside WriteEndBlock.
         const bool idle_terminal = op.branchIsIdleLoop || op.branchIsCtrIdleLoop;

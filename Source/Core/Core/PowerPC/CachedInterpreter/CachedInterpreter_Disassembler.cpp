@@ -92,7 +92,7 @@ s32 CachedInterpreter::CheckIdle(std::ostream& stream, const CheckIdleOperands& 
 
 s32 CachedInterpreter::FastForwardCtrIdle(std::ostream& stream, const CheckCtrIdleOperands& operands)
 {
-  const auto& [core_timing, idle_pc, fallthrough_pc] = operands;
+  const auto& [ticks, idle_pc, fallthrough_pc] = operands;
   fmt::println(stream, "FastForwardCtrIdle(idle_pc=0x{:08x}, fallthrough_pc=0x{:08x})", idle_pc,
                fallthrough_pc);
   return sizeof(AnyCallback) + sizeof(operands);

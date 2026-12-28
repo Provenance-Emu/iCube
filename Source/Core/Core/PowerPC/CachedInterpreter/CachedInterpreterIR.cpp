@@ -3,6 +3,8 @@
 
 #include "Core/PowerPC/CachedInterpreter/CachedInterpreterIR.h"
 
+#include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
+
 // iCube 2026-09-16: threaded (computed-goto) dispatch for ExecuteOneBlock. With the switch loop, the
 // on-device Time Profiler put the executor's self time on the switch's single indirect branch (samples
 // pile up on the case entry points and the jump-table load). Direct threading gives every handler its
@@ -616,14 +618,9 @@ s32 CachedInterpreterIR::CheckIdle(PowerPC::PowerPCState& ppc_state,
 s32 CachedInterpreterIR::FastForwardCtrIdle(PowerPC::PowerPCState& ppc_state,
                                             const CheckCtrIdleOperands& operands)
 {
-  const auto& [core_timing, idle_pc, fallthrough_pc] = operands;
-  if (ppc_state.npc == idle_pc)
-  {
-    CTR(ppc_state) = 0;
-    ppc_state.pc = idle_pc;
-    ppc_state.npc = fallthrough_pc;
-    core_timing.Idle();
-  }
+  if (ppc_state.npc == operands.idle_pc && !PowerPC::PerformanceMonitorActive(ppc_state))
+    CIR::AdvanceDelay(CTR(ppc_state), ppc_state.downcount, ppc_state.npc,
+                      operands.fallthrough_pc, operands.ticks);
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
@@ -2492,7 +2489,7 @@ void CachedInterpreterIR::ValidateBlockIR(const std::vector<IRInst>& ir) const
       const auto& o = *reinterpret_cast<const CheckCtrIdleOperands*>(m0);
       const auto& a = inst.u.ctr_idle;
       check(IROp::FastForwardCtrIdle,
-            &a.core_timing == &o.core_timing && a.idle_pc == o.idle_pc &&
+            a.ticks == o.ticks && a.idle_pc == o.idle_pc &&
                 a.fallthrough_pc == o.fallthrough_pc,
             sizeof(o));
     }
@@ -2881,16 +2878,18 @@ bool CachedInterpreterIR::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
 
       if (op.branchIsIdleLoop)
         EmitCheckIdle({m_system.GetCoreTiming(), js.blockStart});
-      // For simple CTR-controlled tight loops, fast-forward by exiting the loop and yielding.
-      if (op.branchIsCtrIdleLoop)
+      // A counted delay may consume only the remaining budget for this slice.
+      if (op.branchIsCtrIdleLoop && !IsProfilingEnabled() && !IsDebuggingEnabled() &&
+          !HLE::TryReplaceFunction(m_ppc_symbol_db, js.blockStart, PowerPC::CoreMode::JIT) &&
+          !HLE::TryReplaceFunction(m_ppc_symbol_db, op.address, PowerPC::CoreMode::JIT))
       {
         const u32 fallthrough_pc = op.address + 4;
-        EmitFastForwardCtrIdle({m_system.GetCoreTiming(), js.blockStart, fallthrough_pc});
+        EmitFastForwardCtrIdle({js.downcountAmount, js.blockStart, fallthrough_pc});
       }
       if (op.canEndBlock)
       {
         // iCube IR M3: pass the STATIC branch target for linking. Exclude idle-loop terminals: their
-        // preceding CheckIdle/FastForwardCtrIdle forces downcount<=0 via CoreTiming::Idle(), so a link
+        // preceding idle or counted-delay handler can consume the remaining slice, so a link
         // would bail anyway — keep them on the plain EndBlock path. Non-static terminals carry
         // branchTo==UINT32_MAX and so are not linkable inside WriteEndBlock. Mirrors the CIR exactly.
         const bool idle_terminal = op.branchIsIdleLoop || op.branchIsCtrIdleLoop;
@@ -3124,7 +3123,7 @@ s32 CachedInterpreterIR::CheckIdle(std::ostream& stream, const CheckIdleOperands
 s32 CachedInterpreterIR::FastForwardCtrIdle(std::ostream& stream,
                                             const CheckCtrIdleOperands& operands)
 {
-  const auto& [core_timing, idle_pc, fallthrough_pc] = operands;
+  const auto& [ticks, idle_pc, fallthrough_pc] = operands;
   fmt::println(stream, "FastForwardCtrIdle(idle_pc=0x{:08x}, fallthrough_pc=0x{:08x})", idle_pc,
                fallthrough_pc);
   return sizeof(AnyCallback) + sizeof(operands);

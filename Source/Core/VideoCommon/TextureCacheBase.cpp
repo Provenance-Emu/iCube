@@ -2646,6 +2646,18 @@ void TextureCacheBase::UninitializeXFBMemory(u8* dst, u32 stride, u32 bytes_per_
   // (Y=1,U=254,V=254) instead of dark green (Y=0,U=0,V=0) in YUV
   // like is done in the EFB path.
 
+#if defined(__APPLE__) && defined(_M_ARM_64)
+  // Reset the pattern at each row on strided or odd-width copies. Never touch padding.
+  alignas(16) static constexpr u8 pattern[] = {1, 254, 1, 254, 1, 254, 1, 254,
+                                               1, 254, 1, 254, 1, 254, 1, 254};
+  if (bytes_per_row == stride && (bytes_per_row & 1) == 0)
+  {
+    memset_pattern16(dst, pattern, static_cast<size_t>(bytes_per_row) * num_blocks_y);
+    return;
+  }
+  for (u32 i = 0; i < num_blocks_y; ++i, dst += stride)
+    memset_pattern16(dst, pattern, bytes_per_row);
+#else
 #if defined(_M_X86_64)
   __m128i sixteenBytes = _mm_set1_epi16((s16)(u16)0xFE01);
 #endif
@@ -2675,6 +2687,7 @@ void TextureCacheBase::UninitializeXFBMemory(u8* dst, u32 stride, u32 bytes_per_
     }
     dst += stride;
   }
+#endif
 }
 
 RcTcacheEntry TextureCacheBase::AllocateCacheEntry(const TextureConfig& config)
