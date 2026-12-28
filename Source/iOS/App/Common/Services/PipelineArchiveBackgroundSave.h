@@ -33,12 +33,35 @@ DOLBackgroundDeadline(std::chrono::steady_clock::time_point now, NSTimeInterval 
                    std::chrono::duration<double>(seconds));
 }
 
+// The pause that sceneWillResignActive requests is asynchronous, so the core can still report
+// Running when the background work starts. Checks this far apart, at most this many.
+constexpr std::chrono::milliseconds kDOLPauseSettleInterval{20};
+constexpr int kDOLPauseSettleChecks = 100;
+
+/// The core state once the queued pause has been applied, or after `maxChecks` waits without it.
+/// Any state other than Running is final here. Blocks, so never call it on the main thread.
+inline Core::State DOLCoreStateAfterPauseSettles(Core::State (^state)(), void (^wait)(),
+                                                 int maxChecks = kDOLPauseSettleChecks)
+{
+  Core::State current = state();
+  for (int checks = 0; current == Core::State::Running && checks < maxChecks; ++checks)
+  {
+    wait();
+    current = state();
+  }
+  return current;
+}
+
 /// Whether to save the archive now, in the background. Only a paused game qualifies: its CPU
 /// thread submits no draws, so the renderer asks for no new pipelines while the archive is written.
 /// A running, starting or stopping game is left to the save at renderer teardown.
-inline bool DOLShouldSavePipelineArchiveInBackground(Core::State state,
+///
+/// `sessionIsSafe` is false when the player resumes where they left off and this background
+/// transition committed no resume state: a fault in the save would then cost the session.
+inline bool DOLShouldSavePipelineArchiveInBackground(Core::State state, bool sessionIsSafe,
                                                      std::chrono::steady_clock::time_point now,
                                                      std::chrono::steady_clock::time_point deadline)
 {
-  return state == Core::State::Paused && deadline - now >= kDOLPipelineArchiveSaveFloor;
+  return sessionIsSafe && state == Core::State::Paused &&
+         deadline - now >= kDOLPipelineArchiveSaveFloor;
 }

@@ -165,6 +165,8 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 /// the write failed (the previous state is kept).
 /// Takes the CPU lock and waits for the disk, so never call it on the main thread.
 + (BOOL)saveResumeStateKeepingGameRunning;
+/// Whether the player has "Resume Where I Left Off" on.
++ (BOOL)isResumeWhereLeftOffEnabled;
 /// Call once per boot, after the boot's resume decision was made and any state load it needs was
 /// requested. Until the core has worked through those requests, saveResumeStateKeepingGameRunning
 /// refuses: a save taken between boot and the resume load would replace the state about to be

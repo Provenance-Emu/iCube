@@ -45,6 +45,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <thread>
 #include <unistd.h>
 #import "ICubeLog.h"
 
@@ -374,7 +375,8 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   //
   // The Metal pipeline archive follows in the same task, after the state is committed, so the
   // serialize fault that some devices hit (ICUBE-XF from here, ICUBE-XK at teardown) cannot cost
-  // the session. It is skipped unless the game is paused and enough of the allowance is left.
+  // the session. It is skipped unless the game is paused, enough of the allowance is left, and an
+  // opted-in player's resume state was committed.
   if (!Core::IsRunning(Core::System::GetInstance()))
     return;
   __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
@@ -392,18 +394,28 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   const auto backgroundDeadline =
       DOLBackgroundDeadline(std::chrono::steady_clock::now(), application.backgroundTimeRemaining);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    [TVEmulationBridge saveResumeStateKeepingGameRunning];
-    const Core::State state = Core::GetState(Core::System::GetInstance());
+    // Read first: the save below reports NO for an opted-out player too.
+    const bool resumes = [TVEmulationBridge isResumeWhereLeftOffEnabled];
+    const bool committed = [TVEmulationBridge saveResumeStateKeepingGameRunning];
+    const bool sessionIsSafe = committed || !resumes;
+    const Core::State state = DOLCoreStateAfterPauseSettles(
+        ^{
+          return Core::GetState(Core::System::GetInstance());
+        },
+        ^{
+          std::this_thread::sleep_for(kDOLPauseSettleInterval);
+        });
     const auto now = std::chrono::steady_clock::now();
-    if (DOLShouldSavePipelineArchiveInBackground(state, now, backgroundDeadline))
+    if (DOLShouldSavePipelineArchiveInBackground(state, sessionIsSafe, now, backgroundDeadline))
     {
       Metal::FlushPipelineArchive();
     }
     else
     {
       os_log_info(OS_LOG_DEFAULT,
-                  "iCube skipped the background pipeline archive save: core state %d, %.1f s left",
-                  static_cast<int>(state),
+                  "iCube skipped the background pipeline archive save: core state %d, session "
+                  "safe %d, %.1f s left",
+                  static_cast<int>(state), static_cast<int>(sessionIsSafe),
                   std::chrono::duration<double>(backgroundDeadline - now).count());
     }
     endTask();
