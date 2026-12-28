@@ -16,6 +16,10 @@
 #include <functional>
 #include <memory>
 
+#if defined(_M_ARM_64)
+#include <arm_neon.h>
+#endif
+
 #include "Common/CommonTypes.h"
 #include "Core/DSP/DSPAccelerator.h"
 #include "Core/DolphinAnalytics.h"
@@ -371,7 +375,28 @@ void MixAdd(int* out, const s16* input, u32 count, VolumeData* vd, s16* dpop, bo
   if (!ramp)
     volume_delta = 0;
 
-  for (u32 i = 0; i < count; ++i)
+  u32 i = 0;
+#if defined(_M_ARM_64)
+  if (volume_delta == 0 && count >= 8)
+  {
+    // A signed sample times an unsigned 16-bit gain fits in s32. Widen
+    // before multiplying so gains above unity retain their unsigned value.
+    const int32x4_t gain = vdupq_n_s32(volume);
+    int16x4_t last;
+    for (; i <= count - 8; i += 8)
+    {
+      const int16x8_t samples = vld1q_s16(input + i);
+      const int32x4_t lo = vmulq_s32(vmovl_s16(vget_low_s16(samples)), gain);
+      const int32x4_t hi = vmulq_s32(vmovl_high_s16(samples), gain);
+      const int16x4_t first = vqshrn_n_s32(lo, 15);
+      last = vqshrn_n_s32(hi, 15);
+      vst1q_s32(out + i, vaddw_s16(vld1q_s32(out + i), first));
+      vst1q_s32(out + i + 4, vaddw_s16(vld1q_s32(out + i + 4), last));
+    }
+    *dpop = vget_lane_s16(last, 3);
+  }
+#endif
+  for (; i < count; ++i)
   {
     s64 sample = input[i];
     sample *= volume;

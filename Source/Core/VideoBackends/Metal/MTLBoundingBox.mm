@@ -39,10 +39,6 @@ std::vector<BBoxType> Metal::BoundingBox::Read(u32 index, u32 length, bool force
 {
   @autoreleasepool
   {
-    g_state_tracker->EndRenderPass();
-    g_state_tracker->FlushEncoders();
-    g_state_tracker->NotifyOfCPUGPUSync();
-
     // iCube bbox latch: GFX_BBOX_SYNC_MODE supersedes the old bAsyncPresent branch here.
     //   Latched (0, default): serve a complete, GPU-quiesced 1-frame-stale snapshot from the ring,
     //                         no CPU stall, no torn read.
@@ -52,9 +48,23 @@ std::vector<BBoxType> Metal::BoundingBox::Read(u32 index, u32 length, bool force
     const bool latched = (g_ActiveConfig.iBBoxSyncMode == 0) && !force_sync &&
                          !Core::WantsDeterminism();
 
+    // A render pass unrelated to bbox can stay open if flushing could
+    // produce no new bbox snapshot. Never defer a reset/upload or a draw
+    // that might update bbox, and always submit on a cold ring.
+    BBoxType snap[NUM_BBOX_VALUES];
+    if (latched && !m_written_since_read && !g_state_tracker->HasPendingBBoxDraws() &&
+        !g_state_tracker->GPUBusy() && g_state_tracker->ReadLatestBBoxSnapshot(snap))
+    {
+      return std::vector<BBoxType>(snap + index, snap + index + length);
+    }
+
+    g_state_tracker->EndRenderPass();
+    g_state_tracker->FlushEncoders();
+    g_state_tracker->NotifyOfCPUGPUSync();
+
+    m_written_since_read = false;
     if (latched)
     {
-      BBoxType snap[NUM_BBOX_VALUES];
       if (g_state_tracker->ReadLatestBBoxSnapshot(snap))
         return std::vector<BBoxType>(snap + index, snap + index + length);
       // Cold start / ring miss (nothing retired yet): fall through to a real sync this once.
@@ -71,6 +81,7 @@ std::vector<BBoxType> Metal::BoundingBox::Read(u32 index, u32 length, bool force
 
 void Metal::BoundingBox::Write(u32 index, std::span<const BBoxType> values)
 {
+  m_written_since_read = true;
   const u32 size = values.size() * sizeof(BBoxType);
   if (!g_state_tracker->HasUnflushedData() && !g_state_tracker->GPUBusy())
   {

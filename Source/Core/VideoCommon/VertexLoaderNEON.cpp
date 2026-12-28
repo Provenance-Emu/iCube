@@ -604,14 +604,51 @@ int VertexLoaderNEON::RunVertices(const u8* src, u8* dst, int count)
   m_numLoadedVertices += count;
   m_ctx.m_skippedVertices = 0;
 
-  for (m_ctx.m_remaining = count - 1; m_ctx.m_remaining >= 0; m_ctx.m_remaining--)
-  {
-    m_ctx.m_tcIndex = 0;
-    m_ctx.m_colIndex = 0;
-    m_ctx.m_texmtxwrite = m_ctx.m_texmtxread = 0;
-    for (TPipelineFunction& func : m_pipeline)
-      func(&m_ctx);
-  }
+  const auto run = [&](auto decode) {
+    for (m_ctx.m_remaining = count - 1; m_ctx.m_remaining >= 0; m_ctx.m_remaining--)
+    {
+      m_ctx.m_tcIndex = 0;
+      m_ctx.m_colIndex = 0;
+      m_ctx.m_texmtxwrite = m_ctx.m_texmtxread = 0;
+      decode(&m_ctx);
+    }
+    return count - m_ctx.m_skippedVertices;
+  };
 
-  return count - m_ctx.m_skippedVertices;
+#if defined(_M_ARM_64)
+  // Match the entire pipeline once per draw. Keep the exact decoders so
+  // scales, position cache and sentinel write-pointer rewind stay shared.
+  const auto indexed = [&]<typename P, typename T>() -> bool {
+    return m_pipeline.size() == 3 && m_pipeline[0] == Pos_ReadIndex_Local<u16, P, 3> &&
+           m_pipeline[1] == TexCoord_ReadIndex_Local<u16, T, 2> && m_pipeline[2] == SkipVertex;
+  };
+  const auto run_indexed = [&]<typename P, typename T>() {
+    return run([](VertexLoader* loader) {
+      Pos_ReadIndex_Local<u16, P, 3>(loader);
+      TexCoord_ReadIndex_Local<u16, T, 2>(loader);
+      SkipVertex(loader);
+    });
+  };
+  if (indexed.operator()<float, float>())
+    return run_indexed.operator()<float, float>();
+  if (indexed.operator()<s16, s16>())
+    return run_indexed.operator()<s16, s16>();
+  if (indexed.operator()<s16, float>())
+    return run_indexed.operator()<s16, float>();
+  if (m_pipeline.size() == 4 && m_pipeline[0] == Pos_ReadIndex_Local<u16, float, 3> &&
+      m_pipeline[1] == Color_ReadIndex_Local_32b_8888<u16> &&
+      m_pipeline[2] == TexCoord_ReadIndex_Local<u16, float, 2> && m_pipeline[3] == SkipVertex)
+  {
+    return run([](VertexLoader* loader) {
+      Pos_ReadIndex_Local<u16, float, 3>(loader);
+      Color_ReadIndex_Local_32b_8888<u16>(loader);
+      TexCoord_ReadIndex_Local<u16, float, 2>(loader);
+      SkipVertex(loader);
+    });
+  }
+#endif
+  return run([&](VertexLoader* loader) {
+    for (TPipelineFunction func : m_pipeline)
+      func(loader);
+  });
 }
