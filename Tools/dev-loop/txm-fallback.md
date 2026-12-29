@@ -45,14 +45,26 @@ no authorization and the expected game start on all three boots. An ordinary
 
 ## Recorded evidence and limits
 
-On 2026-12-28 iCube 397 QA ran Luigi’s Mansion (`GLME01`) on an iPhone 16 Pro Max
-with iOS 27.2.1. The embedded arm64 UUID matched the locally built #397 core
-(`314511e90a`, UUID `3934EF84-1878-34DB-8D8C-BAF97EA2BAE7`). These captures
-came from the earlier instrumented QA build. It preselected the no-JIT prompt
-response. They cover fallback, seeded cookie recovery and a subsequent clean boot.
-They do not test the new diagnostic switches in this change.
+**Four-launch device regression passed** on 2026-12-28 in iCube 397 QA on an iPhone 16 Pro Max running iOS 27.2.1. The app and locally compiled Dolphin core used `e5c48f59d1`. The embedded arm64 UUID matched the source build (`BB30BBBB-C840-3BC4-99AF-066C8894854F`).
 
-**Pending** — successful JIT gameplay, execution past the old 64 MiB fault
-boundary and independent confirmation of all 160 MiB. The StikDebug attempt
-reached the game in ordinary interpreter mode. Elapsed play time, the requested
-allocation size and a successful boot alone cannot establish memory coverage.
+| Launch | Observed result |
+| --- | --- |
+| Fallback | Luigi’s Mansion (`GLME01`) started with the cookie clear. |
+| Seed | The fixture persisted the cookie and exited at the library without starting a game. |
+| Recovery | The next process read the cookie, cleared it during fallback and started the game. |
+| Repeat | A fresh process started the game with the cookie still clear. |
+
+All three game boots reported `txm-interpreter-fallback`, cached interpreter (`cpu=5`), software vertex loading and `authorized=0`. The unmodified checker passed the four captures and rejected the recovery and repeat logs in reverse order.
+
+The QA build preselected the no-JIT prompt response and disabled crash reporting.
+The test simulated an interrupted handshake with the cookie writer. The pinned
+binary lacked two interpreter settings at link time, so the test used the core
+built from the same commit as the app.
+
+### Pending device checks
+
+- [ ] Successful StikDebug JIT authorization and sustained JIT gameplay.
+- [ ] Verify the 64 MiB crash regression by exercising JIT execution past the previous fault boundary.
+- [ ] Independently verify authorization across the full 160 MiB region.
+
+Elapsed play time and the requested allocation size alone cannot establish coverage.
