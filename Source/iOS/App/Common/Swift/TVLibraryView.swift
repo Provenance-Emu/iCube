@@ -427,8 +427,8 @@ struct TVLibraryView: View {
   /// True while fingers are down in a pinch. SwiftUI resets it when a pinch is cancelled, which ends no
   /// gesture, so the grid never stays on a pinch's columns.
   @GestureState private var isPinching = false
-  /// Width the grid lays its columns out in, for the slider's range.
-  @State private var gridZoomWidth: CGFloat = LibraryGridZoom.referenceWidth
+  /// Share the currently fitted grid scale with the zoom slider.
+  @State private var gridZoomLayout = LibraryGridZoom.Layout(availableWidth: LibraryGridZoom.referenceWidth)
   @State private var showsGridZoomBar = false
 #endif
 #if os(tvOS)
@@ -527,11 +527,11 @@ struct TVLibraryView: View {
 #if !os(tvOS)
   /// Covers per row from the grid zoom, or the wide accessibility columns. A TV takes its columns from
   /// `libraryGridSize`.
-  private func effectiveColumnCount(availableWidth: CGFloat, spacing: CGFloat) -> Int {
+  private func effectiveColumnCount(availableWidth: CGFloat, spacing: CGFloat, layout: LibraryGridZoom.Layout) -> Int {
     if libraryTextSize.isAccessibilityCategory {
       return LibraryLayout.accessibilityColumns(availableWidth: availableWidth, spacing: spacing)
     }
-    return pinchColumns ?? LibraryGridZoom.columns(zoom: gridZoom, availableWidth: availableWidth)
+    return pinchColumns ?? layout.columns(zoom: gridZoom)
   }
 #endif
 
@@ -1111,7 +1111,7 @@ struct TVLibraryView: View {
 #endif
     }()
     static var columns: [GridItem] {
-      return Array(repeating: GridItem(.flexible(), spacing: gridHorizontalSpacing), count: gridNumberOfColumns)
+      return Array(repeating: GridItem(.flexible(), spacing: gridHorizontalSpacing, alignment: .top), count: gridNumberOfColumns)
     }
   }
 
@@ -1797,13 +1797,14 @@ struct TVLibraryView: View {
       // The parent has already placed the dock outside this view or reserved it as a
       // safe-area inset. Extra scroll padding belongs only to the last row.
       let viewport = max(0, proxy.size.height - proxy.safeAreaInsets.top - proxy.safeAreaInsets.bottom)
-      let zoomWidth = compact
-        ? LibraryGridZoom.width(available: available, fitting: LibraryLayout.compactColumns(
+      let fitted = compact
+        ? LibraryLayout.compactColumns(
           availableWidth: available, height: viewport - gridPadding * 2,
-          spacing: spacingH, headline: headlineHeight, caption: showSubtitles ? captionHeight : nil))
-        : available
-      let count = effectiveColumnCount(availableWidth: zoomWidth, spacing: spacingH)
-      let columns = Array(repeating: GridItem(.flexible(), spacing: spacingH), count: count)
+          spacing: spacingH, headline: headlineHeight, caption: showSubtitles ? captionHeight : nil)
+        : nil
+      let zoomLayout = LibraryGridZoom.Layout(availableWidth: available, fitting: fitted)
+      let count = effectiveColumnCount(availableWidth: available, spacing: spacingH, layout: zoomLayout)
+      let columns = Array(repeating: GridItem(.flexible(), spacing: spacingH, alignment: .top), count: count)
       let coverWidth = count == 1
         ? LibraryLayout.singleCoverWidth(
           availableWidth: available, visibleHeight: viewport,
@@ -1925,7 +1926,7 @@ struct TVLibraryView: View {
             .updating($isPinching) { _, pinching, _ in pinching = true }
             .onChanged { value in
               guard !libraryTextSize.isAccessibilityCategory else { return }
-              let columns = pinchedColumns(value.magnification, availableWidth: zoomWidth)
+              let columns = pinchedColumns(value.magnification, layout: zoomLayout)
               guard columns != pinchColumns else { return }
               withAnimation(ICubeDesign.Motion.selection) { pinchColumns = columns }
             }
@@ -1933,9 +1934,9 @@ struct TVLibraryView: View {
               guard !libraryTextSize.isAccessibilityCategory else { return }
               // Store the zoom of the columns on screen, so the next pinch starts from what is shown. A
               // pinch that changed nothing keeps the stored zoom, which may sit between two stops.
-              let columns = pinchedColumns(value.magnification, availableWidth: zoomWidth)
-              if columns != LibraryGridZoom.columns(zoom: gridZoom, availableWidth: zoomWidth) {
-                setGridColumns(columns)
+              let columns = pinchedColumns(value.magnification, layout: zoomLayout)
+              if columns != zoomLayout.columns(zoom: gridZoom) {
+                gridZoom = zoomLayout.zoom(forColumns: columns)
               }
               pinchColumns = nil
             }
@@ -2011,8 +2012,8 @@ struct TVLibraryView: View {
           }
           emuEndObs = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { _ in emulationRunning = false }
         }
-        .onChangeCompat(of: zoomWidth, initial: true) { _, newVal in
-          gridZoomWidth = newVal
+        .onChangeCompat(of: zoomLayout, initial: true) { _, newVal in
+          gridZoomLayout = newVal
         }
         .task {
           gridColumnCount = count
@@ -2718,9 +2719,9 @@ struct TVLibraryView: View {
       }
       if showsGridZoomSlider {
         LibraryGridZoomBar(
-          columns: pinchColumns ?? LibraryGridZoom.columns(zoom: gridZoom, availableWidth: gridZoomWidth),
-          columnRange: LibraryGridZoom.columnRange(availableWidth: gridZoomWidth),
-          onChange: { columns in withAnimation(ICubeDesign.Motion.selection) { setGridColumns(columns) } },
+          columns: pinchColumns ?? gridZoomLayout.columns(zoom: gridZoom),
+          columnRange: gridZoomLayout.columnRange,
+          onChange: { columns in withAnimation(ICubeDesign.Motion.selection) { gridZoom = gridZoomLayout.zoom(forColumns: columns) } },
           onReset: { withAnimation(ICubeDesign.Motion.selection) { gridZoom = LibraryGridZoom.defaultValue } },
           onClose: { withAnimation(ICubeDesign.Motion.selection) { showsGridZoomBar = false } }
         )
@@ -2802,14 +2803,8 @@ struct TVLibraryView: View {
   }
 
   /// Covers per row a pinch of `magnification` shows, starting from the stored zoom.
-  private func pinchedColumns(_ magnification: CGFloat, availableWidth: CGFloat) -> Int {
-    LibraryGridZoom.columns(
-      zoom: LibraryGridZoom.zoom(from: gridZoom, magnification: magnification), availableWidth: availableWidth)
-  }
-
-  /// Stores the zoom that shows `columns` per row at the grid's present width.
-  private func setGridColumns(_ columns: Int) {
-    gridZoom = LibraryGridZoom.zoom(forColumns: columns, availableWidth: gridZoomWidth)
+  private func pinchedColumns(_ magnification: CGFloat, layout: LibraryGridZoom.Layout) -> Int {
+    layout.columns(zoom: LibraryGridZoom.zoom(from: gridZoom, magnification: magnification))
   }
 #endif
 

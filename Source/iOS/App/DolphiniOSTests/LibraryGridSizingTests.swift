@@ -15,15 +15,17 @@ final class LibraryGridSizingTests: XCTestCase {
   }
 
   func testCompactZoomMatchesTheSliderAndPinch() {
-    let width = LibraryGridZoom.width(available: 710, fitting: 6)
-    XCTAssertEqual(LibraryGridZoom.columns(zoom: LibraryGridZoom.defaultValue, availableWidth: width), 6)
-    XCTAssertEqual(LibraryGridZoom.columnRange(availableWidth: width).lowerBound, 1)
-    XCTAssertEqual(LibraryGridZoom.width(available: 710, fitting: 4), 710)
-    for count in LibraryGridZoom.columnRange(availableWidth: width) {
-      let stored = LibraryGridZoom.zoom(forColumns: count, availableWidth: width)
-      let unchanged = LibraryGridZoom.zoom(from: stored, magnification: 1)
-      XCTAssertEqual(LibraryGridZoom.columns(zoom: unchanged, availableWidth: width), count)
+    for (width, fitted) in [(300, 2), (370, 3), (710, 6)] {
+      let layout = LibraryGridZoom.Layout(availableWidth: CGFloat(width), fitting: fitted)
+      XCTAssertEqual(layout.columns(zoom: LibraryGridZoom.defaultValue), fitted)
+      XCTAssertEqual(layout.columnRange.lowerBound, 1)
+      for count in layout.columnRange {
+        let stored = layout.zoom(forColumns: count)
+        let unchanged = LibraryGridZoom.zoom(from: stored, magnification: 1)
+        XCTAssertEqual(layout.columns(zoom: unchanged), count)
+      }
     }
+    XCTAssertEqual(LibraryGridZoom.Layout(availableWidth: 710, fitting: 4), LibraryGridZoom.Layout(availableWidth: 710))
   }
 
   func testPageRowsIncludeBothTitleLinesAndOptionalSubtitle() {
