@@ -27,21 +27,25 @@ class ComputeLifetimeTests(unittest.TestCase):
         run_probe(DESCRIPTOR.replace("// SETUP", setup), "-x", "objective-c++",
                   "-fno-objc-arc", "-fobjc-weak", "-framework", "Metal", "-framework", "Foundation")
 
-    def test_resolve_shaders_retire_with_renderer(self):
-        # Compile the two lazy creation paths with a counted shader in place of the GPU.
+    def test_color_resolve_retires_with_renderer(self):
+        # Compile the lazy creation path with a counted shader in place of the GPU.
         source = (METAL / "MTLGfx.mm").read_text()
         header = (METAL / "MTLGfx.h").read_text()
         fields = re.findall(r"std::unique_ptr<AbstractShader> \w+;", header)
         probe = RENDERER.replace("// FIELDS", "\n".join(fields))
-        for marker, shader in (("// COLOR", "resolve_rgba8_ms"), ("// DEPTH", "resolve_depth_ms")):
-            creation = source.index('"' + shader + '"')
-            begin = source.rindex("if (!", 0, creation)
-            previous_line = source[:begin].rstrip().splitlines()[-1]
-            if "static std::unique_ptr" in previous_line:
-                begin = source.rindex(previous_line, 0, begin)
-            end = source.index("SetComputeImageTexture(", creation)
-            probe = probe.replace(marker, source[begin:end])
+        creation = source.index('"resolve_rgba8_ms"')
+        begin = source.rindex("if (!", 0, creation)
+        previous_line = source[:begin].rstrip().splitlines()[-1]
+        if "static std::unique_ptr" in previous_line:
+            begin = source.rindex(previous_line, 0, begin)
+        end = source.index("SetComputeImageTexture(", creation)
+        probe = probe.replace("// COLOR", source[begin:end])
         run_probe(probe, "-x", "c++")
+
+    def test_depth_uses_raster_resolve(self):
+        # The EFB depth copy is an R32F array. The raster shader selects the minimum
+        # across samples. The old scalar compute kernel neither compiled nor matched it.
+        self.assertNotIn("TryComputeResolveDepth(", (METAL / "MTLGfx.h").read_text())
 
 
 DESCRIPTOR = r"""
@@ -85,19 +89,15 @@ struct Renderer {
     // COLOR
     return true;
   }
-  bool depth() {
-    // DEPTH
-    return true;
-  }
 };
 int main() {
   for (int session = 0; session < 64; ++session) {
     Renderer gfx;
     for (int i = 0; i < 4; ++i)
-      if (!gfx.color() || !gfx.depth())
+      if (!gfx.color())
         return 2;
   }
   std::printf("Resolve shaders created: %d, live: %d\n", AbstractShader::created, AbstractShader::live);
-  return AbstractShader::created != 128 || AbstractShader::live != 0;
+  return AbstractShader::created != 64 || AbstractShader::live != 0;
 }
 """

@@ -93,9 +93,7 @@ public:
                            const AbstractTexture* src,
                            const MathUtil::Rectangle<int>& src_rc) override;
   void GenerateMipmaps(AbstractTexture* texture) override;
-  bool TryComputeResolveDepth(AbstractTexture* dst, const MathUtil::Rectangle<int>& dst_rc,
-                              const AbstractTexture* src,
-                              const MathUtil::Rectangle<int>& src_rc) override;
+  // Leave depth to the layer-aware raster path, which resolves the minimum sample to R32F.
   bool TryComputeScaleRGBA8(AbstractTexture* dst, const MathUtil::Rectangle<int>& dst_rc,
                             const AbstractTexture* src, const MathUtil::Rectangle<int>& src_rc,
                             u32 scale_x, u32 scale_y) override;
@@ -120,7 +118,6 @@ private:
 
   // Cached compute pipelines for the EFB/XFB acceleration path (lazily created on first use).
   std::unique_ptr<AbstractShader> m_resolve_ms_cs;
-  std::unique_ptr<AbstractShader> m_depth_resolve_ms_cs;
   std::unique_ptr<AbstractShader> m_rgba8_blit_cs;
   std::unique_ptr<AbstractShader> m_rgba8_scale_cs;
   std::unique_ptr<AbstractShader> m_rgba8_down2x_cs;
