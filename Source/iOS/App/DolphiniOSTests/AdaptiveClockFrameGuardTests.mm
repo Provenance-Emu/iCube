@@ -52,6 +52,26 @@ Reference ReferenceAt(OperatingPoint point, double fps)
   XCTAssertTrue(SampleWindow(Window(10, 1), false) == WindowAction::Evaluate);
 }
 
+- (void)testQueuedTicksAndCleanupCannotCrossRuns
+{
+  AdaptiveClock::Session session;
+  const auto first = session.Start(false);
+  XCTAssertTrue(session.IsCurrent(first));
+  XCTAssertFalse(session.feedback.value_or(true));  // Live run overrides a changed preference.
+  const auto cleanup = session.Stop();
+  XCTAssertFalse(session.IsCurrent(first));
+  XCTAssertTrue(session.IsCurrent(cleanup));
+  XCTAssertTrue(session.feedback.value_or(true));
+  const auto second = session.Start(true);
+  XCTAssertFalse(session.IsCurrent(first));
+  XCTAssertFalse(session.IsCurrent(cleanup));
+  XCTAssertTrue(session.IsCurrent(second));
+  XCTAssertTrue(session.feedback.value_or(false));
+  session.Stop();
+  session.Start(true);
+  XCTAssertFalse(session.IsCurrent(second));  // Same settings, different game.
+}
+
 - (void)testSeedHistoryIsSeparateForEachGameAndPolicy
 {
   const auto legacy = AdaptiveClock::KeysForGame(@"GNDE69", false);

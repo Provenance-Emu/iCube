@@ -514,6 +514,7 @@ static std::pair<std::string, std::string> ACLastDecisionAndLearned()
   id<MTLDevice> _device;
   UIView* _mainDisplayView;
   dispatch_source_t _adaptiveClockTimer;
+  AdaptiveClock::Session _clockSession;
   dispatch_source_t _inputPumpTimer;
 
   // --- Adaptive clock v3 (descending CLIFF-FIND, highest-clock-at-full-speed objective) ---
@@ -1043,6 +1044,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
 
 - (void)startAdaptiveClockIfEnabled
 {
+  std::lock_guard startLock(_clockSession.mutex);
   if (_adaptiveClockTimer)
     return;
   NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
@@ -1115,6 +1117,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   // Optional NSUserDefaults override tunables (no Config/bridge entries; read here only). Any of
   // these absent -> the compiled defaults above are used.
   const bool frameFeedback = [defaults boolForKey:@"adaptive_clock_frame_feedback"];
+  const auto ticket = _clockSession.Start(frameFeedback);
   const float speedThreshold = [defaults objectForKey:@"adaptive_clock_speed_threshold"] ?
                                    [defaults floatForKey:@"adaptive_clock_speed_threshold"] :
                                    ACSpeedThreshold;
@@ -1196,8 +1199,9 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     const NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
     // Capture by value (self, thermal, tunables): the host job can run after this handler returns.
     Core::QueueHostJob(
-        [self, thermal, speedThreshold, sweepStep, frameFeedback, seeds](Core::System& s) {
-          if (Core::GetState(s) != Core::State::Running)
+        [self, thermal, speedThreshold, sweepStep, frameFeedback, seeds, ticket](Core::System& s) {
+          std::lock_guard tickLock(self->_clockSession.mutex);
+          if (!self->_clockSession.IsCurrent(ticket) || Core::GetState(s) != Core::State::Running)
             return;
 
           // --- Per-knob manual-override detection (step #2). ---
@@ -1885,6 +1889,18 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   dispatch_resume(_adaptiveClockTimer);
 }
 
+- (uint64_t)stopAdaptiveClockTimer
+{
+  std::lock_guard stopLock(_clockSession.mutex);
+  if (_adaptiveClockTimer)
+  {
+    dispatch_source_cancel(_adaptiveClockTimer);
+    _adaptiveClockTimer = nil;
+  }
+  PerformanceMetrics::SetAdaptiveClockActive(false);
+  return _clockSession.Stop();
+}
+
 // Live adaptive-clock toggle. ON: persist the default, then start the controller now (the start
 // method early-returns unless the default is true, so order matters). OFF: cancel + nil the timer
 // (mirror the inputPump stop pattern; start() guards on a non-nil source, so a
@@ -1900,19 +1916,15 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   }
   else
   {
-    if (_adaptiveClockTimer)
-    {
-      dispatch_source_cancel(_adaptiveClockTimer);
-      _adaptiveClockTimer = nil;
-    }
-    // Adaptive clock no longer owns speed regulation: let VISkip honor the user's tri-state mode
-    // again (step #4).
-    PerformanceMetrics::SetAdaptiveClockActive(false);
+    const auto stopped = [self stopAdaptiveClockTimer];
     // Clear the four CurrentRun keys the controller sets (CPU + VI clock + their enables). The
     // controller writes only the CurrentRun layer (never Base/Dolphin.ini), so deleting these keys
     // restores whatever the user set manually (Base) or the 1.0 default — no override left stuck.
     Core::QueueHostJob(
-        [](Core::System&) {
+        [self, stopped](Core::System&) {
+          std::lock_guard cleanupLock(self->_clockSession.mutex);
+          if (!self->_clockSession.IsCurrent(stopped))
+            return;
           if (Config::GetLayer(Config::LayerType::CurrentRun))
           {
             Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_OVERCLOCK);
@@ -2037,8 +2049,15 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     NSUserDefaults* ud = [NSUserDefaults standardUserDefaults];
     const bool acOn = [ud boolForKey:@"adaptive_clock_enable"];
     b += std::string("  adaptive_clock_enable=") + (acOn ? "true" : "false") + "\n";
-    const auto seeds = AdaptiveClock::KeysForGame([NSString stringWithUTF8String:gid.c_str()],
-                                                  [ud boolForKey:@"adaptive_clock_frame_feedback"]);
+    const bool preference = [ud boolForKey:@"adaptive_clock_frame_feedback"];
+    auto& session = [EmulationCoordinator shared]->_clockSession;
+    const bool feedback = [&] {
+      std::lock_guard reportLock(session.mutex);
+      return session.feedback.value_or(preference);
+    }();
+    b += std::string("  adaptive_clock_frame_feedback=") + (feedback ? "true" : "false") + "\n";
+    const auto seeds =
+        AdaptiveClock::KeysForGame([NSString stringWithUTF8String:gid.c_str()], feedback);
     if (seeds.cpu)
     {
       if ([ud objectForKey:seeds.cpu])
@@ -2745,12 +2764,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   // Tear down the adaptive clock timer + flag on game exit so it doesn't leak into the next launch
   // (the timer's state guard would otherwise keep a stale source around, and the VISkip rule must
   // not stay forced Off once emulation stops). Mirrors the OFF branch of setAdaptiveClockEnabled.
-  if (_adaptiveClockTimer)
-  {
-    dispatch_source_cancel(_adaptiveClockTimer);
-    _adaptiveClockTimer = nil;
-  }
-  PerformanceMetrics::SetAdaptiveClockActive(false);
+  [self stopAdaptiveClockTimer];
   [DOLModdedBoot endBoot];
 
   if ([DOLHomebrewSDCard hasCard])
