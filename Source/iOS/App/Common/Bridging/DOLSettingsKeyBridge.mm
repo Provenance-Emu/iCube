@@ -792,8 +792,29 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::GFX_SHADER_COMPILATION_MODE),
         MakeResetBlock(Config::GFX_SHADER_COMPILATION_MODE.GetLocation()));
 
-    // Read once in CachedInterpreter::Init; the core comment records that the hints were
-    // measured SLOWER (+33 % by removal), hence default false.
+    t[@"mainRelaxedIdleDetection"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge mainRelaxedIdleDetection]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setMainRelaxedIdleDetection:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_RELAXED_IDLE_DETECTION),
+        MakeResetBlock(Config::MAIN_RELAXED_IDLE_DETECTION.GetLocation()));
+
+    t[@"mainFastForwardCtrIdle"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge mainFastForwardCtrIdle]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setMainFastForwardCtrIdle:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_FAST_FORWARD_CTR_IDLE),
+        MakeResetBlock(Config::MAIN_FAST_FORWARD_CTR_IDLE.GetLocation()));
+
+    // Host prefetch is sampled at core startup and defaults off.
     t[@"mainCachedInterpreterPrefetch"] = mk(
         DOLSettingTypeBool, NO,
         ^id {
@@ -1015,6 +1036,28 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         },
         MakeLayerGetter(Config::MAIN_CIR_SIGNED_REGISTER_FUSION),
         MakeResetBlock(Config::MAIN_CIR_SIGNED_REGISTER_FUSION.GetLocation()));
+
+    t[@"cirSkipCacheHints"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirSkipCacheHints]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirSkipCacheHints:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_SKIP_CACHE_HINTS),
+        MakeResetBlock(Config::MAIN_CIR_SKIP_CACHE_HINTS.GetLocation()));
+
+    t[@"cirPsqAddressFusion"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirPsqAddressFusion]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirPsqAddressFusion:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_PSQ_ADDRESS_FUSION),
+        MakeResetBlock(Config::MAIN_CIR_PSQ_ADDRESS_FUSION.GetLocation()));
 
     t[@"cirRegisterBursts"] = mk(
         DOLSettingTypeBool, NO,

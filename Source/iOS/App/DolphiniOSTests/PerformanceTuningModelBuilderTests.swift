@@ -342,6 +342,8 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     ("cir-indexed-return-fusion", .cirIndexedReturnFusion),
     ("cir-ordered-load-fusion", .cirOrderedLoadFusion),
     ("cir-signed-register-fusion", .cirSignedRegisterFusion),
+    ("cir-skip-cache-hints", .cirSkipCacheHints),
+    ("cir-psq-address-fusion", .cirPsqAddressFusion),
     ("cir-register-bursts", .cirRegisterBursts),
     ("cir-cache-management-loop-fast-forward", .cirCacheLoopFF),
     ("ir-constant-address-fusion", .cirIrConstFusion), ("ir-micro-op-fusion", .cirIrMicroOpFusion), ("ir-dead-cr-flag-elimination", .cirIrDeadFlagElim),
@@ -360,12 +362,18 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
       $0.engine = .cachedInterpreter
     })
     let rows = defaults.sections.first { $0.id == "interpreter-experiments" }?.items ?? []
-    XCTAssertEqual(rows.count, 10)
+    XCTAssertEqual(rows.count, 12)
     for row in rows { XCTAssertEqual(isOn(row), true, row.id) }
     let experimentKeys = PerfAB.experiments.map(\.key)
     XCTAssertEqual(experimentKeys.count, rows.count)
     let keys = PerfAB.flags.map(\.key)
-    for key in ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "unsignedLoadFusion", "indexedReturnFusion", "orderedLoadFusion", "signedRegisterFusion", "registerBursts"] {
+    for key in ["cachedInterpreterPrefetch", "relaxedIdleDetection", "fastForwardCtrIdle"] {
+      XCTAssertEqual(keys.filter { $0 == key }.count, 1, key)
+    }
+    XCTAssertEqual(isOn(defaults.item(id: "ci-prefetch")), false)
+    XCTAssertEqual(isOn(defaults.item(id: "relaxed-idle")), true)
+    XCTAssertEqual(isOn(defaults.item(id: "ff-ctr-idle")), true)
+    for key in ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "unsignedLoadFusion", "indexedReturnFusion", "orderedLoadFusion", "signedRegisterFusion", "registerBursts", "skipCacheHints", "psqAddressFusion"] {
       XCTAssertTrue(experimentKeys.contains(key), key)
       XCTAssertEqual(keys.filter { $0 == key }.count, 1, key)
     }
@@ -376,24 +384,28 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
   func test_restoringOlderExperimentSnapshots_disablesOnlyMissingExperiments() {
     let original = ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "registerBursts"]
     let eight = original + ["unsignedLoadFusion", "indexedReturnFusion"]
-    for keys in [original, eight] {
+    let ten = eight + ["orderedLoadFusion", "signedRegisterFusion"]
+    for keys in [original, eight, ten] {
       var saved = Dictionary(uniqueKeysWithValues: keys.map { ($0, false) })
       saved["otherSetting"] = true
       let baseline = PerfAB.flagsForRestore(saved)
       for flag in PerfAB.experiments { XCTAssertEqual(baseline[flag.key], false, flag.key) }
       XCTAssertEqual(baseline["otherSetting"], true)
-      XCTAssertEqual(baseline.count, PerfAB.experiments.count + 1)
+      XCTAssertEqual(baseline["relaxedIdleDetection"], false)
+      XCTAssertEqual(baseline.count, PerfAB.experiments.count + 2)
 
       saved["quantizedLoads"] = true
       let mixed = PerfAB.flagsForRestore(saved)
       XCTAssertEqual(mixed["quantizedLoads"], true)
       XCTAssertEqual(mixed["orderedLoadFusion"], false)
       XCTAssertEqual(mixed["signedRegisterFusion"], false)
+      XCTAssertEqual(mixed["skipCacheHints"], false)
+      XCTAssertEqual(mixed["psqAddressFusion"], false)
     }
-    let current = Dictionary(uniqueKeysWithValues: PerfAB.experiments.map { ($0.key, true) })
+    let current = Dictionary(uniqueKeysWithValues: PerfAB.flags.map { ($0.key, true) })
     XCTAssertEqual(PerfAB.flagsForRestore(current), current)
-    let unrelated = ["otherSetting": false]
-    XCTAssertEqual(PerfAB.flagsForRestore(unrelated), unrelated)
+    let legacy = ["cachedInterpreterPrefetch": true]
+    XCTAssertEqual(PerfAB.flagsForRestore(legacy), ["cachedInterpreterPrefetch": true, "relaxedIdleDetection": false])
   }
 
   func test_everyFlag_hasExactlyOneRow() {

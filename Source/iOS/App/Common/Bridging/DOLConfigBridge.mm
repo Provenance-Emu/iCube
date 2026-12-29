@@ -66,15 +66,13 @@ NSNotificationName const DOLConfigChangedNotification = @"DOLConfigChanged";
 static std::atomic_bool s_cfg_notify_pending{false};
 static std::atomic_bool s_cfg_save_pending{false};
 
-// True while the core is actively executing. Config changes then are mostly runtime overrides
-// (adaptive clock, per-run layer) that churn rapidly and that Save() (Base-only) shouldn't thrash
-// I/O for — the save-on-background path persists those. Settings the user edits in menus happen
-// outside this state.
-// Every Cached Interpreter knob lives in Dolphin.ini [Core] under a "CIR" key prefix
-// (MainSettings.cpp): the optimization flags, their Validate twins, the IR engine's, the tape and
-// profiler knobs. Location compares case-insensitively, and so does this.
+// The A/B preset also controls idle skipping and host prefetch, which predate the CIR prefix.
 static bool IsCirKey(const Config::Location& location)
 {
+  if (location == Config::MAIN_RELAXED_IDLE_DETECTION.GetLocation() ||
+      location == Config::MAIN_FAST_FORWARD_CTR_IDLE.GetLocation() ||
+      location == Config::MAIN_CACHED_INTERPRETER_PREFETCH.GetLocation())
+    return true;
   return location.system == Config::System::Main &&
          Common::CaseInsensitiveEquals(location.section, "Core") && location.key.size() > 3 &&
          Common::CaseInsensitiveEquals(std::string_view(location.key).substr(0, 3), "CIR");
@@ -98,6 +96,10 @@ static void DeleteCirKeys(Config::LayerType layer_type)
     Config::OnConfigChanged();
 }
 
+// True while the core is actively executing. Config changes then are mostly runtime overrides
+// (adaptive clock, per-run layer) that churn rapidly and that Save() (Base-only) shouldn't thrash
+// I/O for — the save-on-background path persists those. Settings the user edits in menus happen
+// outside this state.
 static bool ICubeEmulationActive()
 {
   const Core::State st = Core::GetState(Core::System::GetInstance());
@@ -1149,6 +1151,22 @@ static bool IsGameOverride(const Config::Location& location)
 + (void)setCirSignedRegisterFusion:(BOOL)enabled
 {
   Config::SetBaseOrCurrent(Config::MAIN_CIR_SIGNED_REGISTER_FUSION, (bool)enabled);
+}
++ (BOOL)cirSkipCacheHints
+{
+  return Config::Get(Config::MAIN_CIR_SKIP_CACHE_HINTS);
+}
++ (void)setCirSkipCacheHints:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_CIR_SKIP_CACHE_HINTS, (bool)enabled);
+}
++ (BOOL)cirPsqAddressFusion
+{
+  return Config::Get(Config::MAIN_CIR_PSQ_ADDRESS_FUSION);
+}
++ (void)setCirPsqAddressFusion:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_CIR_PSQ_ADDRESS_FUSION, (bool)enabled);
 }
 + (BOOL)cirRegisterBursts
 {
@@ -2508,9 +2526,6 @@ static bool IsGameOverride(const Config::Location& location)
   del(Config::MAIN_FP_FAST);
   del(Config::MAIN_FASTMEM);
   del(Config::MAIN_SYNC_ON_SKIP_IDLE);
-  del(Config::MAIN_RELAXED_IDLE_DETECTION);
-  del(Config::MAIN_FAST_FORWARD_CTR_IDLE);
-  del(Config::MAIN_CACHED_INTERPRETER_PREFETCH);
   del(Config::MAIN_FASTMEM_ARENA);
   del(Config::MAIN_SYNC_GPU);
   del(Config::MAIN_ACCURATE_NANS);

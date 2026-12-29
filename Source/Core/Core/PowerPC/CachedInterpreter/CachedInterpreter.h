@@ -307,6 +307,7 @@ private:
   // iCube: operands for the block-linking trampoline (MAIN_CIR_BLOCK_LINKING). See LinkBlock.
   struct LinkBlockOperands;
   struct InterpretOperands;
+  struct PsqAddressOperands;
   // iCube: specialized-only payload (MAIN_CIR_SPECIALIZED_OPS). Layout-COMPATIBLE prefix with
   // InterpretOperands plus a trailing compact op-id, so the dispatch switch in ExecuteOneBlock can
   // jump-table on the id instead of comparing the callback pointer N times. Deliberately a SEPARATE
@@ -359,6 +360,7 @@ private:
   struct CheckHaltOperands;
   struct CheckIdleOperands;
   struct CheckCtrIdleOperands;
+  struct GprCountdownOperands;
 
   static s32 StartProfiledBlock(PowerPC::PowerPCState& ppc_state,
                                 const StartProfiledBlockOperands& operands);
@@ -436,10 +438,16 @@ private:
   // `checked` is the MMU-mode form: the record is an InterpretAndCheckExceptionsOperands and the cold
   // path ends the block on a DSI / program exception exactly like InterpretAndCheckExceptions. The
   // direct path is the same: a BAT-mapped page cannot fault, and BATs outrank the page table.
-  template <CIMemKind kind, bool indexed, bool update, bool chain, bool checked>
+  template <CIMemKind kind, bool indexed, bool update, bool chain, bool checked, bool psq_address = false>
   static s32 LoadStoreFast(PowerPC::PowerPCState& ppc_state, const void* payload);
   template <CIMemKind kind, bool chain, bool checked>
   static s32 LoadStoreFastCold(PowerPC::PowerPCState& ppc_state, const void* payload);
+  template <bool chain>
+  static constexpr AnyCallback PsqAddressCallback()
+  {
+    return LoadStoreFast<CIMemKind::PSQL, false, false, chain, false, true>;
+  }
+  static s32 PsqAddressLoad(std::ostream& stream, const void* payload);
   static s32 LoadStoreFast(std::ostream& stream, const void* payload);
   static s32 LoadStoreFastChecked(std::ostream& stream, const void* payload);
   // Null when the (kind, indexed, update) combination does not exist.
@@ -639,6 +647,9 @@ private:
   static s32 CheckBreakpoint(std::ostream& stream, const CheckHaltOperands& operands);
   static s32 CheckIdle(PowerPC::PowerPCState& ppc_state, const CheckIdleOperands& operands);
   static s32 CheckIdle(std::ostream& stream, const CheckIdleOperands& operands);
+  static s32 FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
+                                     const GprCountdownOperands& operands);
+  static s32 FastForwardGprCountdown(std::ostream& stream, const GprCountdownOperands& operands);
   static s32 FastForwardCtrIdle(PowerPC::PowerPCState& ppc_state,
                                 const CheckCtrIdleOperands& operands);
   static s32 FastForwardCtrIdle(std::ostream& stream, const CheckCtrIdleOperands& operands);
@@ -724,6 +735,14 @@ struct CachedInterpreter::InterpretOperands
   // specialized tape traffic in one place. Never read; only spreads the record across more cache lines.
   char _cir_pad[CIR_TAPE_PAD_BYTES];
 #endif
+};
+
+// Keep the original load at the end so both direct and slow paths see the normal successor.
+struct CachedInterpreter::PsqAddressOperands
+{
+  u32 base;
+  u32 displacement;
+  InterpretOperands load;
 };
 
 // iCube: specialized-op payload (MAIN_CIR_SPECIALIZED_OPS). Inherits the full InterpretOperands so
@@ -925,6 +944,12 @@ struct CachedInterpreter::CheckIdleOperands
 {
   CoreTiming::CoreTimingManager& core_timing;
   u32 idle_pc;
+};
+
+struct CachedInterpreter::GprCountdownOperands
+{
+  u32 reg;
+  u32 ticks;
 };
 
 struct CachedInterpreter::CheckCtrIdleOperands
