@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import UIKit
 import XCTest
 
 @testable import iCube
@@ -77,14 +78,68 @@ final class LibrarySnapshotProjectionTests: XCTestCase {
     let lastPlayed = Dictionary(uniqueKeysWithValues: library.filter { !$0.gameID.isEmpty && Self.index($0) % 13 == 0 }
       .map { ($0.gameID, Date(timeIntervalSince1970: TimeInterval(Self.index($0)))) })
 
-    let projected = LibrarySnapshotProjection.project(library, lastPlayed: lastPlayed, lookups: Self.lookups)
+    var covers: [(gameID: String, cover: String)] = []
+    let rows = LibrarySnapshotProjection.project(library, lastPlayed: lastPlayed, lookups: Self.lookups) {
+      covers.append(($0, $1))
+    }
     let expected = Self.rowsFromTheOldLoop(library, lastPlayed: lastPlayed)
 
-    XCTAssertEqual(projected.rows.count, 5000 - 52, "entries with no game ID are left out")
-    XCTAssertEqual(projected.rows, expected.rows)
-    XCTAssertEqual(projected.covers.map(\.gameID), expected.rows.filter(\.hasCover).map(\.gameID),
+    XCTAssertEqual(rows.count, 5000 - 52, "entries with no game ID are left out")
+    XCTAssertEqual(rows, expected.rows)
+    XCTAssertEqual(covers.map(\.gameID), expected.rows.filter(\.hasCover).map(\.gameID),
                    "one cover per row that says it has one, in row order")
-    XCTAssertEqual(Dictionary(uniqueKeysWithValues: projected.covers.map { ($0.gameID, $0.cover) }), expected.covers)
+    XCTAssertEqual(Dictionary(uniqueKeysWithValues: covers.map { ($0.gameID, $0.cover) }), expected.covers)
+  }
+
+  func test_projectionReleasesCustomCoverBeforeTheNextLookup() {
+    final class Cover {}
+    let placeholder = Cover()
+    let sources = (0 ..< 128).map { index in
+      LibrarySnapshotSource(
+        gameID: "G\(index)", originalTitle: "", filePath: "", platform: 0, discNumber: 0,
+        revision: 0, gametdbID: "", countryName: "", isFavorite: false,
+        hasOriginalCover: false, originalCover: placeholder)
+    }
+    weak var previous: Cover?
+    var mirrored = 0
+    let lookups = LibrarySnapshotLookups<Cover>(
+      customTitle: { _ in nil },
+      customCover: { _ in
+        XCTAssertNil(previous, "An evicted custom cover must not be retained by the snapshot")
+        let image = Cover()
+        previous = image
+        return image
+      },
+      addedDate: { _ in nil })
+    let rows = LibrarySnapshotProjection.project(sources, lastPlayed: [:], lookups: lookups) { id, cover in
+      XCTAssertTrue(cover === previous)
+      XCTAssertEqual(id, "G\(mirrored)")
+      mirrored += 1
+    }
+    XCTAssertEqual(mirrored, sources.count)
+    XCTAssertTrue(rows.allSatisfy(\.hasCover))
+    XCTAssertNil(previous)
+  }
+
+  func test_mirrorKeepsExistingArtworkForDuplicateGameIDs() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let mirror = CoverMirror(directory: directory)
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 12, height: 16))
+    func image(_ color: UIColor) -> UIImage {
+      renderer.image { context in
+        color.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 12, height: 16))
+      }
+    }
+    mirror.mirror(gameID: "GTEST1", image: image(.red))
+    let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    XCTAssertEqual(files.count, 1)
+    let url = try XCTUnwrap(files.first)
+    let original = try Data(contentsOf: url)
+    XCTAssertNotNil(UIImage(data: original))
+    mirror.mirror(gameID: "GTEST1", image: image(.blue))
+    XCTAssertEqual(try Data(contentsOf: url), original)
   }
 
   /// The property that removes the hang: the writer reads only `LibrarySnapshotSource` values on
@@ -118,11 +173,13 @@ final class LibrarySnapshotProjectionTests: XCTestCase {
         },
         addedDate: { probe.record()
           return Self.addedDate($0)
-        })).rows
+        })) { _, _ in
+          probe.record()
+        }
     }.value
 
     XCTAssertEqual(rows.count, 5000 - 52)
-    XCTAssertEqual(probe.calls, rows.count * 3, "one title, cover and date lookup per game, none repeated")
+    XCTAssertEqual(probe.calls, rows.count * 3 + rows.filter(\.hasCover).count, "three lookups per game and one mirror per cover")
     XCTAssertEqual(probe.onMain, 0)
   }
 }

@@ -6,33 +6,31 @@ import UIKit
 
 private let fileLog = ICubeLog.logger("CoverMirror")
 
-struct CoverJob: @unchecked Sendable {
-  let gameID: String
-  let image: UIImage
-}
-
 /// Writes 1280 px JPEG mirrors of cover art into the App Group so extensions can read
 /// them. tvOS `.poster` @2x is 808×1216; anything smaller renders blank tiles.
-enum CoverMirror {
+struct CoverMirror {
   static let maxEdge: CGFloat = 1280
   static let jpegQuality: CGFloat = 0.85
   private static let unavailableLogged: Void = {
     fileLog.debug("[Snapshot] App Group container unavailable; cover mirroring skipped")
   }()
 
-  /// Skips files that already exist. Safe to call from any queue.
-  static func mirror(_ jobs: [CoverJob]) {
-    guard let dir = ICubeSnapshot.appGroup.mediaDirectory else {
-      _ = unavailableLogged
+  private let directory: URL?
+
+  init(directory: URL? = ICubeSnapshot.appGroup.mediaDirectory) {
+    self.directory = directory
+    guard let directory else {
+      _ = Self.unavailableLogged
       return
     }
-    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    for job in jobs {
-      let url = dir.appendingPathComponent(LibrarySnapshotAppGroup.coverFilename(gameID: job.gameID))
-      if FileManager.default.fileExists(atPath: url.path) { continue }
-      guard let data = jpegData(job.image) else { continue }
-      try? data.write(to: url, options: .atomic)
-    }
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  }
+
+  func mirror(gameID: String, image: UIImage) {
+    guard let directory else { return }
+    let url = directory.appendingPathComponent(LibrarySnapshotAppGroup.coverFilename(gameID: gameID))
+    guard !FileManager.default.fileExists(atPath: url.path), let data = Self.jpegData(image) else { return }
+    try? data.write(to: url, options: .atomic)
   }
 
   static func jpegData(_ image: UIImage) -> Data? {

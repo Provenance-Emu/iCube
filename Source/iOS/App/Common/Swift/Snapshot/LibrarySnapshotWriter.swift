@@ -31,9 +31,9 @@ enum LibrarySnapshotWriter {
     #endif
 
     Task.detached(priority: .utility) {
-      let projected = LibrarySnapshotProjection.project(sources, lastPlayed: lastPlayed, lookups: liveLookups())
-      let games = projected.rows.map(game(for:))
-      CoverMirror.mirror(projected.covers.map { CoverJob(gameID: $0.gameID, image: $0.cover) })
+      let covers = CoverMirror()
+      let rows = LibrarySnapshotProjection.project(sources, lastPlayed: lastPlayed, lookups: liveLookups(), mirror: covers.mirror)
+      let games = rows.map(game(for:))
       let snapshot = LibrarySnapshot.build(from: games)
       if let stateSavesURL {
         // Before the snapshot, so the widget reload that follows the save reads both.
