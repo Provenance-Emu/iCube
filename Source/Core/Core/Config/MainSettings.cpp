@@ -927,11 +927,8 @@ bool IsDebuggingEnabled()
 }
 
 // --- iCube re-baseline: carried custom Config keys ---
-// INVERTED DEFAULT (false) on this Apple-only fork: the iFly fork measured "remove prefetch on Apple
-// Silicon = +33%" — the manual __builtin_prefetch hints fight Apple's hardware prefetcher, so the FAST
-// state is NO hints. The CIR consumer (CachedInterpreter.cpp) emits hints ONLY when this is true, so
-// the default-off path is byte-identical to the current no-hints HEAD. Flip ON to A/B on-device
-// (expected SLOWER on Apple). Bare false (no platform guard) like the other inlined Apple-fork toggles.
+// This hints the host register file, independently of guest cache hints and tape prefetch.
+// The iCube device sweep showed no consistent win. Keep it available for per-device tests.
 const Info<bool> MAIN_CACHED_INTERPRETER_PREFETCH{{System::Main, "Core", "CachedInterpreterPrefetch"}, false};
 
 // iOS/tvOS-only fork: these idle-detection toggles default ON (the value of Joe's
@@ -1104,6 +1101,8 @@ const Info<bool> MAIN_CIR_INDEXED_RETURN_FUSION{{System::Main, "Core", "CIRIndex
 const Info<bool> MAIN_CIR_ORDERED_LOAD_FUSION{{System::Main, "Core", "CIROrderedLoadFusion"}, true};
 const Info<bool> MAIN_CIR_SIGNED_REGISTER_FUSION{{System::Main, "Core", "CIRSignedRegisterFusion"},
                                                  true};
+const Info<bool> MAIN_CIR_SKIP_CACHE_HINTS{{System::Main, "Core", "CIRSkipCacheHints"}, true};
+const Info<bool> MAIN_CIR_PSQ_ADDRESS_FUSION{{System::Main, "Core", "CIRPsqAddressFusion"}, true};
 const Info<bool> MAIN_CIR_REGISTER_BURSTS{{System::Main, "Core", "CIRRegisterBursts"}, true};
 // iCube: gather-pipe copy fusion. GX command streams are emitted by the games as long runs of
 // `lbz rD,k(rA) ; stb rD,d(rB)` pairs with a CONSTANT store displacement — every store hits the one

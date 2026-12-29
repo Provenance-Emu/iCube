@@ -50,7 +50,7 @@ struct PerformanceTuningState: Equatable {
   var writeBackCache = false
   var disableICache = false
   var lowDCBZ = false
-  var cachedInterpreterPrefetch = true
+  var cachedInterpreterPrefetch = false
   var neonTextureDecode = true
   var cirPicLoadStore = true
   var cirSpecializedOps = true
@@ -77,6 +77,8 @@ struct PerformanceTuningState: Equatable {
   var cirIndexedReturnFusion = true
   var cirOrderedLoadFusion = true
   var cirSignedRegisterFusion = true
+  var cirSkipCacheHints = true
+  var cirPsqAddressFusion = true
   var cirRegisterBursts = true
   var cirCacheLoopFF = false
   var cirCacheLoopFFValidate = false
@@ -93,8 +95,8 @@ struct PerformanceTuningState: Equatable {
   var cirBlockLinking = false
   var cirBlockLinkingValidate = false
   var cirDynLinking = false
-  var relaxedIdleDetection = false
-  var fastForwardCtrIdle = false
+  var relaxedIdleDetection = true
+  var fastForwardCtrIdle = true
   var syncOnSkipIdle = true
   var cirProfile = false
   var cpuClockEnabled = false
@@ -141,6 +143,8 @@ enum PerformanceTuningFlag: CaseIterable {
   case cirIndexedReturnFusion
   case cirOrderedLoadFusion
   case cirSignedRegisterFusion
+  case cirSkipCacheHints
+  case cirPsqAddressFusion
   case cirRegisterBursts
   case cirCacheLoopFF, cirCacheLoopFFValidate
   case cirIrConstFusion, cirIrConstFusionValidate
@@ -191,6 +195,8 @@ enum PerformanceTuningFlag: CaseIterable {
     case .cirIndexedReturnFusion: return \.cirIndexedReturnFusion
     case .cirOrderedLoadFusion: return \.cirOrderedLoadFusion
     case .cirSignedRegisterFusion: return \.cirSignedRegisterFusion
+    case .cirSkipCacheHints: return \.cirSkipCacheHints
+    case .cirPsqAddressFusion: return \.cirPsqAddressFusion
     case .cirRegisterBursts: return \.cirRegisterBursts
     case .cirCacheLoopFF: return \.cirCacheLoopFF
     case .cirCacheLoopFFValidate: return \.cirCacheLoopFFValidate

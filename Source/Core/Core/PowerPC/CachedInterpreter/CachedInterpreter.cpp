@@ -86,6 +86,9 @@ struct CI_LoadFusionOptions
 };
 static CI_LoadFusionOptions s_load_fusion;
 static bool s_compare_return_fusion = true;
+static bool s_gpr_countdowns = true;
+static bool s_skip_cache_hints = true;
+static bool s_psq_address_fusion = true;
 static bool s_register_bursts = true;
 // MAIN_CIR_MICRO_PAIRS: fused micro-op pairs (see MicroOpHandlers::GetPair).
 static bool s_micro_pairs = true;
@@ -353,14 +356,7 @@ static bool s_specialized_psq = false;
 // stream is byte-identical to the flag-off baseline. Read once in Init.
 static bool s_specialized_fp_arith = false;
 
-// iCube: software-prefetch hints (MAIN_CACHED_INTERPRETER_PREFETCH). When OFF (the default on this
-// Apple-only fork) NO __builtin_prefetch is ever emitted, so the CIR hot loop is byte-for-byte
-// identical to the current no-hints state. (The load/store handlers no longer test this flag: a
-// per-access branch on a default-off debug knob cost more than the hint could return.) INVERTED DEFAULT vs the upstream
-// fork: the iFly fork measured "remove prefetch on Apple Silicon = +33%" — the manual hints fight the
-// Apple Silicon hardware prefetcher, so the fast state is NO hints. This flag exists only so the hints
-// can be re-added on-device for A/B confirmation (flip ON => hints emitted => expected SLOWER on Apple).
-// Read once in Init.
+// Optional host register hints, sampled at boot. The state is normally already hot.
 static bool s_prefetch_enabled = false;
 
 // iCube Phase-0 gate-0 SECONDARY/confirmatory discriminators (DEBUG; default 0 = inert, byte-identical).
@@ -1814,6 +1810,9 @@ void CachedInterpreter::Init()
   s_load_fusion.indexed_returns = Config::Get(Config::MAIN_CIR_INDEXED_RETURN_FUSION);
   s_load_fusion.ordered = Config::Get(Config::MAIN_CIR_ORDERED_LOAD_FUSION);
   s_load_fusion.signed_registers = Config::Get(Config::MAIN_CIR_SIGNED_REGISTER_FUSION);
+  s_gpr_countdowns = Config::Get(Config::MAIN_RELAXED_IDLE_DETECTION);
+  s_skip_cache_hints = Config::Get(Config::MAIN_CIR_SKIP_CACHE_HINTS);
+  s_psq_address_fusion = Config::Get(Config::MAIN_CIR_PSQ_ADDRESS_FUSION);
   s_register_bursts = Config::Get(Config::MAIN_CIR_REGISTER_BURSTS);
   s_micro_pairs = Config::Get(Config::MAIN_CIR_MICRO_PAIRS);
   s_gp_copy_fusion = Config::Get(Config::MAIN_CIR_GP_COPY_FUSION);
@@ -2000,9 +1999,7 @@ void CachedInterpreter::ExecuteOneBlock(const CPU::State* state_ptr)
   // iCube: block-linking safety guards, reset on each dispatcher entry (this function) and consumed by
   // LinkBlock, which follows links with tail calls the loop below never sees.
   s_linked_hops = 0;
-  // iCube: optional register-file prefetch hints (MAIN_CACHED_INTERPRETER_PREFETCH, default OFF). When
-  // the flag is off NOTHING is emitted here and the loop is byte-identical to the current fast state.
-  // ON re-adds the hints to A/B the "remove-prefetch = +33% on Apple Silicon" finding (expected slower).
+  // One pair of host register hints per dispatcher entry, independent of guest dcbt/dcbtst.
 #if defined(__GNUC__) || defined(__clang__)
   if (s_prefetch_enabled)
   {
@@ -2954,9 +2951,17 @@ template <CIMemKind kind, bool chain, bool checked>
   CI_CHAIN_EXIT(chain, payload, sizeof(Record));
 }
 
-template <CIMemKind kind, bool indexed, bool update, bool chain, bool checked>
+template <CIMemKind kind, bool indexed, bool update, bool chain, bool checked, bool psq_address>
 s32 CachedInterpreter::LoadStoreFast(PowerPC::PowerPCState& ppc_state, const void* payload)
 {
+  if constexpr (psq_address)
+  {
+    static_assert(kind == CIMemKind::PSQL && !indexed && !update && !checked);
+    static_assert(sizeof(PsqAddressOperands) == 8 + sizeof(InterpretOperands));
+    const auto& pair = *static_cast<const PsqAddressOperands*>(payload);
+    ppc_state.gpr[pair.load.inst.RA] = ppc_state.gpr[pair.base] + pair.displacement;
+    payload = &pair.load;
+  }
   using Record = std::conditional_t<checked, InterpretAndCheckExceptionsOperands, InterpretOperands>;
   const UGeckoInstruction inst = static_cast<const InterpretOperands*>(payload)->inst;
 
@@ -3126,6 +3131,23 @@ s32 CachedInterpreter::LoadStoreFast(PowerPC::PowerPCState& ppc_state, const voi
   if constexpr (update)
     ppc_state.gpr[inst.RA] = ea;
   CI_CHAIN_EXIT(chain, payload, sizeof(Record));
+}
+
+// GNDE69 builds successive addresses with addi before psq_l. Fuse the dispatch, leaving
+// the live GQR, alignment, page and cold-path decisions entirely with the existing load.
+static bool CI_IsPsqAddressPair(UGeckoInstruction add, UGeckoInstruction load)
+{
+  return add.OPCD == 14 && add.RA != 0 && add.RD != 0 && load.OPCD == 56 &&
+         load.RA == add.RD;
+}
+
+s32 CachedInterpreter::PsqAddressLoad(std::ostream& stream, const void* payload)
+{
+  const auto& pair = *static_cast<const PsqAddressOperands*>(payload);
+  fmt::println(stream, "PsqAddressLoad(pc={:#010x}, base=r{}, offset={}, inst={:#010x})",
+               pair.load.current_pc - 4, pair.base, static_cast<s32>(pair.displacement),
+               pair.load.inst.hex);
+  return sizeof(AnyCallback) + sizeof(pair);
 }
 
 s32 CachedInterpreter::LoadStoreFast(std::ostream& stream, const void* payload)
@@ -5363,6 +5385,14 @@ s32 CachedInterpreter::CheckIdle(PowerPC::PowerPCState& ppc_state,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+s32 CachedInterpreter::FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
+                                               const GprCountdownOperands& operands)
+{
+  if (!PowerPC::PerformanceMonitorActive(ppc_state))
+    CIR::AdvanceGprCountdown(ppc_state.gpr[operands.reg], ppc_state.downcount, operands.ticks);
+  return sizeof(AnyCallback) + sizeof(operands);
+}
+
 // Fast-forward CTR-only tight idle loops: when at the loop branch PC, charge only complete iterations within the current slice.
 s32 CachedInterpreter::FastForwardCtrIdle(PowerPC::PowerPCState& ppc_state,
                                           const CheckCtrIdleOperands& operands)
@@ -5867,6 +5897,26 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
       break;
     }
   }
+  // GNDE69 has short GPR delay loops as well as genuine polling loops. Only collapse a
+  // straight-line block prefix. The ordinary translation still owns both instructions.
+  const bool observable = IsDebuggingEnabled() || IsProfilingEnabled() || s_cir_profile ||
+                          s_microop_fusion_validate || s_specialized_ops_validate ||
+                          s_dead_flag_elim_validate || s_dead_fprf_elim_validate ||
+                          s_block_linking_validate;
+  if (s_gpr_countdowns && !observable && loop_prefix_len == 2)
+  {
+    const auto& dec = m_code_buffer[0];
+    const auto& branch = m_code_buffer[1];
+    if (!dec.skip && !branch.skip && dec.address == em_address && branch.address == em_address + 4 &&
+        CIR::IsGprCountdown(dec.inst.hex, branch.inst.hex) &&
+        !HLE::TryReplaceFunction(m_ppc_symbol_db, dec.address, PowerPC::CoreMode::JIT) &&
+        !HLE::TryReplaceFunction(m_ppc_symbol_db, branch.address, PowerPC::CoreMode::JIT))
+    {
+      const u32 ticks = dec.opinfo->num_cycles + branch.opinfo->num_cycles;
+      Write(FastForwardGprCountdown, {dec.inst.RD, ticks});
+    }
+  }
+
   StoreLoopMatch store_loop;
   u32 store_loop_per_iter = 0;
   if (s_store_loop_ff && !IsDebuggingEnabled() && !jo.memcheck && !m_ppc_state.m_enable_dcache)
@@ -5970,11 +6020,10 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
     if (HandleFunctionHooking(js.compilerPC))
       break;
 
-    // Keep cycle, hook and block accounting above. Both exact handlers are empty.
-    // Invalidate the previous compare candidate so no fusion crosses a barrier.
-    if (!op.skip && !op.canEndBlock && CIR::IsEmptyBarrier(op.inst.hex) &&
-        !IsDebuggingEnabled() && !IsProfilingEnabled() && !s_microop_fusion_validate &&
-        !s_specialized_ops_validate && !s_cir_profile)
+    // Keep the hook lookup and cycle debit even for empty handlers. Guest cache hints
+    // are independent of host register prefetch. Never fuse across an omitted record.
+    if (!op.skip && !op.canEndBlock && !observable &&
+        (CIR::IsEmptyBarrier(op.inst.hex) || (s_skip_cache_hints && CIR::IsCacheHint(op.inst.hex))))
     {
       last_micro_record = nullptr;
       continue;
@@ -6080,6 +6129,30 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
         // loops' explicit `+=`), so the slice downcount matches the unfused path op-for-op.
         if (s_microop_fusion && !op.canEndBlock)
         {
+          // The first FP operation must retain its normal FPU check. Only fuse subsequent
+          // accesses in the unchecked RAM path, and never consume a hook or a block boundary.
+          if (s_psq_address_fusion && load_store_fast && !observable && js.firstFPInstructionFound &&
+              op.inst.OPCD == 14 && i + 1 < code_block.m_num_instructions)
+          {
+            auto& load = m_code_buffer[i + 1];
+            if (!load.skip && !load.canEndBlock && load.address == op.address + 4 &&
+                CI_IsPsqAddressPair(op.inst, load.inst) && !ShouldHandleFPExceptionForInstruction(&load) &&
+                !HLE::TryReplaceFunction(m_ppc_symbol_db, load.address, PowerPC::CoreMode::JIT))
+            {
+              const PsqAddressOperands pair{
+                  op.inst.RA, static_cast<u32>(s32{op.inst.SIMM_16}),
+                  {interpreter, Interpreter::GetInterpreterOp(load.inst), load.address, load.inst}};
+              WriteChainable(PsqAddressCallback<false>(), PsqAddressCallback<true>(),
+                             &pair, sizeof(pair));
+              js.downcountAmount += load.opinfo->num_cycles;
+              ++js.numLoadStoreInst;
+              ++js.numFloatingPointInst;
+              last_micro_record = nullptr;
+              ++i;
+              continue;
+            }
+          }
+
           // iCube: gather-pipe copy fusion (MAIN_CIR_GP_COPY_FUSION). Need for Speed: Underground's
           // rank-2 block 0x8025e1c8 — 16.5% of all emulated cycles under the CachedInterpreter — is
           // a GX display-list push: runs of `lbz rD,k(rA) ; stb rD,-0x8000(rB)` where the STORE

@@ -139,6 +139,58 @@ int main() {
       assert(reference(ctr,remaining,ticks)==fast(ctr,remaining,ticks));
   compare("256 counted iterations",30000,[&](int i){return reference(256+i%7,512,1)[0];},
           [&](int i){return fast(256+i%7,512,1)[0];});
+  // Both NFS delay loops. The prediction hint changes neither the condition nor the target.
+  for (u32 reg=0; reg<32; ++reg) {
+    u32 dec=0x3400ffff | (reg<<21) | (reg<<16);
+    assert(CIR::IsGprCountdown(dec,0x4082fffc));
+    assert(CIR::IsGprCountdown(dec,0x40a2fffc));
+    for (u32 bit=0;bit<32;++bit) {
+      assert(!CIR::IsGprCountdown(dec^(1u<<bit),0x4082fffc));
+      assert(CIR::IsGprCountdown(dec,0x4082fffc^(1u<<bit))==(bit==21));
+    }
+  }
+  // Compare count, remaining slice, CA, CR0 including SO, and next PC at dispatch.
+  auto countdown=[](bool accelerate,u32 count,s32 budget,u32 ticks,u32 so) {
+    if(accelerate) CIR::AdvanceGprCountdown(count,budget,ticks);
+    u32 ca,cr;
+    do {
+      ca=count!=0;
+      --count;
+      cr=(count==0 ? 2u : (count>>31) ? 8u : 4u) | so;
+      budget-=s32(ticks);
+      asm volatile("" : "+r"(count), "+r"(budget));
+    } while(count && budget>0);
+    return std::array<u32,5>{count,u32(budget),ca,cr,count ? 0u : 8u};
+  };
+  for(u32 start:{0u,1u,2u,3u,32u,254u,0x80000000u,UINT32_MAX})
+    for(u32 ticks:{1u,2u,3u,6u}) for(u32 so:{0u,1u}) for(int n=-2;n<512;++n)
+      assert(countdown(false,start,n,ticks,so)==countdown(true,start,n,ticks,so));
+  u32 untouched=7; s32 available=300;
+  CIR::AdvanceGprCountdown(untouched,available,0);
+  assert(untouched==7 && available==300);
+  compare("GPR delay, 256 iterations",30000,
+          [&](int i){return countdown(false,256+i%7,1024,2,0)[1];},
+          [&](int i){return countdown(true,256+i%7,1024,2,0)[1];});
+
+  for (u32 xo=0;xo<1024;++xo) for(u32 rc:{0u,1u}) {
+    u32 hint=0x7c1af000 | (xo<<1) | rc;
+    assert(CIR::IsCacheHint(hint)==(!rc && (xo==246 || xo==278)));
+    assert(!CIR::IsCacheHint(hint|(1u<<21)));
+  }
+  std::vector<Step> hints{work,empty,work,work}, no_hints{work,work,work};
+  compare("four records incl. one dcbt (model)",500000,
+          [&](int i){return run(hints,i);},[&](int i){return run(no_hints,i);});
+  // Same addresses and locality as ExecuteOneBlock, including already hot register files.
+  struct alignas(128) Registers {u32 gpr[32]{}; u64 ps[64]{};} regs;
+  auto enter=[&](bool prefetch,int i) {
+    if(prefetch) {
+      __builtin_prefetch(&regs.gpr[0],0,3);
+      __builtin_prefetch(&regs.ps[0],0,3);
+    }
+    return regs.gpr[i&31]+regs.ps[i&63];
+  };
+  compare("register prefetch off/on (hot model)",1000000,
+          [&](int i){return enter(false,i);},[&](int i){return enter(true,i);});
   std::vector<Step> old,filtered;
   for (u32 word:{0x4c00012cu,0x7c0004acu,0x7c0006acu,0x4c00012du,0x60000000u}) {
     const bool barrier=word==0x4c00012cu || word==0x7c0004acu;

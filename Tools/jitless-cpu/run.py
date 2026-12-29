@@ -71,6 +71,8 @@ void compare(const char* name, int rounds, A a, B b)
 #include <random>
 #include "Core/PowerPC/Interpreter/Quantization.h"
 #include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
+#include "Core/PowerPC/Gekko.h"
+#include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
 #include "Core/PowerPC/ConditionRegister.h"
 namespace PowerPC {
 struct PowerPCState {
@@ -570,7 +572,104 @@ void test_psq() {
     assert(!memcmp(before.bytes,after.bytes,sizeof(before.bytes)));
   }
 }
-int main() { test_branches(); test_cache(); test_transfers(); test_psq(); }
+struct Interpreter {};
+struct LoadProbe {
+  u32 address, inst, pc;
+} probe;
+""" + record("InterpretOperands") + record("PsqAddressOperands") + record("GprCountdownOperands") + \
+    function(cpp,"static bool CI_IsPsqAddressPair(") + \
+    function(cpp,"s32 CachedInterpreter::FastForwardGprCountdown(PowerPC::PowerPCState&") + r"""
+// Stub only the unchanged load. Check the actual address, load fields and successor supplied by
+// the production pair, even if a slow access sees a wrapped address or an unusual GQR selector.
+""" + cpp[cpp.index("template <CIMemKind kind, bool indexed, bool update, bool chain, bool checked, bool psq_address>"):
+          cpp.index("  using Record =",cpp.index("  if constexpr (psq_address)"))].replace("CachedInterpreter::","") + r"""
+  auto& op=*static_cast<const InterpretOperands*>(payload);
+  probe={ppc_state.gpr[op.inst.RA]+u32(s32{op.inst.SIMM_12}), op.inst.hex, op.current_pc};
+  CI_CHAIN_EXIT(chain,payload,sizeof(InterpretOperands));
+}
+template<bool chain>
+constexpr auto PsqAddressLoad=LoadStoreFast<CIMemKind::PSQL,false,false,chain,false,true>;
+s32 separate_addi(State& ppc_state,const void* payload) {
+  auto& op=*static_cast<const MicroOpPayload*>(payload);
+  ppc_state.gpr[op.rd]=ppc_state.gpr[op.ra]+op.imm;
+  CI_CHAIN_EXIT(true,payload,sizeof(MicroOpPayload));
+}
+void test_address_pair() {
+  Interpreter interpreter;
+  State s{};
+  s.gpr[5]=100; s.downcount=50; s.monitor=true;
+  FastForwardGprCountdown(s,{5,2});
+  assert(s.gpr[5]==100 && s.downcount==50);
+  s.monitor=false;
+  FastForwardGprCountdown(s,{5,2});
+  assert(s.gpr[5]==76 && s.downcount==2);
+  assert(CI_IsPsqAddressPair(0x39690008,0xe0eb0000));
+  for (auto add:{0x39600008u,0x38090008u,0x3d690008u,0x39490008u})
+    assert(!CI_IsPsqAddressPair(add,0xe0eb0000));
+  for (auto load:{0xe0e00000u,0xe4eb0000u,0xf0eb0000u,0x80eb0000u})
+    assert(!CI_IsPsqAddressPair(0x39690008,load));
+  struct Tape {
+    PsqAddressOperands pair;
+    std::uintptr_t next;
+  } tape{{9,8,{interpreter,nullptr,0x1004,0xe0eb0000}},reinterpret_cast<std::uintptr_t>(&taken_exit)+CHAIN_TAG};
+  s_chain_base=reinterpret_cast<const u8*>(&tape);
+  std::mt19937 rng(69);
+  for (int i=0;i<16384;++i) {
+    const u32 base=i%2?9:11, original=rng(), delta=u32(s16(rng()));
+    const u32 inst=0xe0eb0000 | (rng()&0xffff);
+    tape.pair.base=base;
+    tape.pair.displacement=delta;
+    tape.pair.load.inst.hex=inst;
+    for(bool chain:{false,true}) {
+      s.gpr[base]=original;
+      auto reference=s;
+      reference.gpr[11]=original+delta;
+      const s32 advance=(chain ? PsqAddressLoad<true> : PsqAddressLoad<false>)(s,&tape.pair);
+      assert(advance==(chain ? 1 : s32(sizeof(tape.pair))));
+      assert(!memcmp(s.gpr,reference.gpr,sizeof(s.gpr)));
+      assert(probe.inst==inst && probe.pc==0x1004);
+      assert(probe.address==original+delta+u32(s32(s16((inst&4095)<<4))>>4));
+    }
+  }
+  tape.pair.base=9;
+  tape.pair.displacement=8;
+  tape.pair.load.inst.hex=0xe0eb0000;
+  struct Separate {
+    MicroOpPayload add;
+    std::uintptr_t next;
+    InterpretOperands load;
+  } seq{{11,9,0,0,8},reinterpret_cast<std::uintptr_t>(
+          &LoadStoreFast<CIMemKind::PSQL,false,false,false,false,false>)+CHAIN_TAG,tape.pair.load};
+  AnyCallback volatile a=separate_addi, b=PsqAddressLoad<false>;
+  compare("addi + psq_l dispatch (load probe)",1000000,[&](int i){
+    s.gpr[9]=u32(i); s_chain_base=reinterpret_cast<const u8*>(&seq); a(s,&seq); return probe.address;
+  },[&](int i){
+    s.gpr[9]=u32(i); s_chain_base=reinterpret_cast<const u8*>(&tape); b(s,&tape); return probe.address;
+  });
+  // A run of dependent callbacks as in the GNDE69 transform loop. Use the same indirect
+  // successor convention for both legs. Only the address / dispatch work differs.
+  struct UnfusedTape { Separate ops; std::uintptr_t next; };
+  std::vector<UnfusedTape> unpacked;
+  std::vector<Tape> packed;
+  for (u32 i=0;i<6;++i) {
+    const bool last=i==5;
+    u32 reg=11-(i&1), offset=(i+1)*8;
+    auto inst=UGeckoInstruction(0xe0000000 | ((i+7)<<21) | (reg<<16));
+    auto next=[&](AnyCallback f){return reinterpret_cast<std::uintptr_t>(last ? taken_exit : f)+CHAIN_TAG;};
+    const auto load=reinterpret_cast<std::uintptr_t>(
+        &LoadStoreFast<CIMemKind::PSQL,false,false,true,false,false>)+CHAIN_TAG;
+    InterpretOperands op{interpreter,nullptr,0x1004+8*i,inst};
+    unpacked.push_back({{{u8(reg),9,0,0,offset},load,op},next(separate_addi)});
+    packed.push_back({{9,offset,op},next(PsqAddressLoad<true>)});
+  }
+  AnyCallback volatile start=PsqAddressLoad<true>;
+  compare("six chained addi + psq_l (load probes)",500000,[&](int i){
+    s.gpr[9]=u32(i); a(s,unpacked.data()); return probe.address;
+  },[&](int i){
+    s.gpr[9]=u32(i); start(s,packed.data()); return probe.address;
+  });
+}
+int main() { test_address_pair(); test_branches(); test_cache(); test_transfers(); test_psq(); }
 """
 with tempfile.TemporaryDirectory() as tmp:
     cpp = Path(tmp) / "test.cpp"

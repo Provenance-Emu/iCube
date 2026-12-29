@@ -59,10 +59,15 @@ enum PerfAB {
     Flag(key: "indexedReturnFusion", get: { DOLConfigBridge.cirIndexedReturnFusion() }, set: { DOLConfigBridge.setCirIndexedReturnFusion($0) }),
     Flag(key: "orderedLoadFusion", get: { DOLConfigBridge.cirOrderedLoadFusion() }, set: { DOLConfigBridge.setCirOrderedLoadFusion($0) }),
     Flag(key: "signedRegisterFusion", get: { DOLConfigBridge.cirSignedRegisterFusion() }, set: { DOLConfigBridge.setCirSignedRegisterFusion($0) }),
+    Flag(key: "skipCacheHints", get: { DOLConfigBridge.cirSkipCacheHints() }, set: { DOLConfigBridge.setCirSkipCacheHints($0) }),
+    Flag(key: "psqAddressFusion", get: { DOLConfigBridge.cirPsqAddressFusion() }, set: { DOLConfigBridge.setCirPsqAddressFusion($0) }),
     Flag(key: "registerBursts", get: { DOLConfigBridge.cirRegisterBursts() }, set: { DOLConfigBridge.setCirRegisterBursts($0) }),
   ]
 
   static let flags: [Flag] = [
+    Flag(key: "cachedInterpreterPrefetch", get: { DOLConfigBridge.mainCachedInterpreterPrefetch() }, set: { DOLConfigBridge.setMainCachedInterpreterPrefetch($0) }),
+    Flag(key: "relaxedIdleDetection", get: { DOLConfigBridge.mainRelaxedIdleDetection() }, set: { DOLConfigBridge.setMainRelaxedIdleDetection($0) }),
+    Flag(key: "fastForwardCtrIdle", get: { DOLConfigBridge.mainFastForwardCtrIdle() }, set: { DOLConfigBridge.setMainFastForwardCtrIdle($0) }),
     Flag(key: "blockLinking", get: { DOLConfigBridge.cirBlockLinking() }, set: { DOLConfigBridge.setCirBlockLinking($0) }),
     Flag(key: "dynLinking", get: { DOLConfigBridge.cirDynLinking() }, set: { DOLConfigBridge.setCirDynLinking($0) }),
     Flag(key: "picLoadStore", get: { DOLConfigBridge.cirPicLoadStore() }, set: { DOLConfigBridge.setCirPicLoadStore($0) }),
@@ -116,6 +121,9 @@ enum PerfAB {
     for flag in experiments where saved[flag.key] == nil {
       restored[flag.key] = false
     }
+    // The relaxed-idle switch used to have no consumer. An old experiment baseline
+    // must keep the new register countdown off, even if the current default is on.
+    if saved["relaxedIdleDetection"] == nil { restored["relaxedIdleDetection"] = false }
     return restored
   }
 
