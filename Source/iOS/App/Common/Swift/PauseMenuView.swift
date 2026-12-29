@@ -67,7 +67,8 @@ internal struct PauseMenuView: View {
     return hostScheme
   }
 
-  private var deck: ConsoleStyle? { ConsoleStyle(pauseStyle.theme) }
+  @AppStorage(ConsoleWidgetScope.defaultsKey) private var widgetScope = ConsoleWidgetScope.pause
+  private var deck: ConsoleStyle? { widgetScope.usesPauseWidgets ? ConsoleStyle(pauseStyle.theme) : nil }
   private var stylePicker: some View {
     ConsoleStylePicker(selection: Binding(get: { pauseStyle.rawValue },
                                           set: { pauseStyle = PauseTileStyle.from(stored: $0) }))
@@ -781,25 +782,38 @@ internal struct PauseMenuView: View {
       ZStack {
         Group {
           if let deck {
-            VStack(spacing: ICubeDesign.Spacing.xs.rawValue) {
-              if !compactHeight, proxy.size.height >= 650, let windowFrame {
-                ConsoleWindow(deck, image: Image(uiImage: windowFrame))
-                  .frame(height: min(175, proxy.size.height * 0.18))
-                  .padding(.horizontal, 12)
-              }
-              ConsoleBelt(deck, name: "iCube")
-                .task(id: compactHeight || proxy.size.height < 650 ? nil : windowRequest) {
-                  if !compactHeight, proxy.size.height >= 650 { await loadWindowFrame() }
+            let sideBySide = proxy.size.width >= 660 && proxy.size.width > proxy.size.height
+            let showFrame = sideBySide || proxy.size.height >= 650
+            let rail = min(320, max(200, proxy.size.width * 0.32))
+            let flow = sideBySide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 8))
+            flow {
+              VStack(spacing: 8) {
+                if sideBySide {
+                  headerButtons(closeFirst: true)
                 }
-              HStack {
-                PauseHeroView(game: game, layout: compactHeight || (windowFrame != nil && proxy.size.height >= 650) ? .textOnly : .banner,
-                              engineChip: engineChipText, jitAcquired: jitAcquired)
-                Spacer()
-                headerButtons(closeFirst: false)
+                ConsoleBelt(deck, name: "iCube")
+                if showFrame, let windowFrame {
+                  ConsoleWindow(deck, image: Image(uiImage: windowFrame))
+                    .frame(height: sideBySide ? min(rail * 0.72, proxy.size.height * 0.41) : min(200, proxy.size.height * 0.22))
+                    .padding(.horizontal, 8)
+                }
+                HStack {
+                  PauseHeroView(game: game, layout: compactHeight || (windowFrame != nil && showFrame) ? .textOnly : .banner,
+                                engineChip: engineChipText, jitAcquired: jitAcquired)
+                  if !sideBySide {
+                    Spacer()
+                    headerButtons(closeFirst: false)
+                  }
+                }
+                .foregroundStyle(deck.ink)
+                .padding(.horizontal, ICubeDesign.Spacing.s.rawValue)
               }
-              .foregroundStyle(deck.ink)
-              .padding(.horizontal, ICubeDesign.Spacing.s.rawValue)
-              tiles(columns: deck.list ? 1 : min(3, columns), compact: compactHeight)
+              .frame(width: sideBySide ? rail : nil)
+              .task(id: showFrame ? windowRequest : nil) {
+                if showFrame { await loadWindowFrame() }
+              }
+              let gridWidth = proxy.size.width - (sideBySide ? rail + 16 : 0) - 2 * Touch.margin
+              tiles(columns: deck.list ? 1 : min(3, PauseTileLayout.cardColumns(forGridWidth: gridWidth)), compact: compactHeight)
                 .padding(.horizontal, ICubeDesign.Spacing.s.rawValue)
             }
             .consolePanel(deck)
@@ -928,7 +942,7 @@ internal struct PauseMenuView: View {
     #else
     let modal = confirmUp
     #endif
-    let model = PauseMenuModelBuilder.touchMenu(pauseMenuModel, style: $pauseStyle)
+    let model = PauseMenuModelBuilder.touchMenu(pauseMenuModel, style: $pauseStyle, widgets: widgetScope.usesPauseWidgets)
     return MenuScreen(model: model, style: .cards(columns: columns, compact: compact), onBack: {
       guard !quitRequestInFlight else { return }
       guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
@@ -1477,7 +1491,7 @@ enum PauseMenuModelBuilder {
   }
 
   /// Keep the style control in the controller model. Tap to cycle or hold for the full list.
-  static func touchMenu(_ model: MenuModel, style: Binding<PauseTileStyle>) -> MenuModel {
+  static func touchMenu(_ model: MenuModel, style: Binding<PauseTileStyle>, widgets: Bool = true) -> MenuModel {
     let selection = Binding<AnyHashable>(get: { AnyHashable(style.wrappedValue) }, set: { value in
       if let choice = value.base as? PauseTileStyle { style.wrappedValue = choice }
     })
@@ -1486,7 +1500,7 @@ enum PauseMenuModelBuilder {
                           role: .cycle(options: options, selection: selection))
     var menu = model
     menu.sections.append(MenuSection(id: "appearance", items: [picker]))
-    return style.wrappedValue == .classic ? touchLayout(menu) : consoleLayout(menu)
+    return !widgets || style.wrappedValue == .classic ? touchLayout(menu) : consoleLayout(menu)
   }
 
   /// The iPhone and iPad session row: Resume spans half of it, Reset and Exit share the rest.

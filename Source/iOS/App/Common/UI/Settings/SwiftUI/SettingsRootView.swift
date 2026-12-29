@@ -1,11 +1,13 @@
 // Copyright 2025 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// Settings root. tvOS and iPad (regular width) get the sidebar shell; every iPhone gets a grouped list
 /// pushing one leaf at a time. Both are generated from `SettingsRootModelBuilder`.
 struct SettingsRootView: View {
+  @Environment(\.appConsoleStyle) private var console
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Environment(\.dismiss) private var dismiss
   /// A leaf to open first (the DSU deep link, the tvOS `-ICubeSettingsPreview` argument).
@@ -111,18 +113,19 @@ struct SettingsRootView: View {
           SettingsSearchResults(hits: searchIndex?.hits(query: searchText) ?? [], entries: sections.flatMap(\.entries)) { pushed = $0 }
         }
       }
+      .consoleNavigationBars()
       .navigationTitle(L("Settings"))
       // Opened on a leaf, this list is first laid out by the pop back to it, and a large title then
       // never settles: the navigation bar and the list re-adjust each other's insets forever and the
       // app hangs. An inline title has no collapse to settle.
-      .navigationBarTitleDisplayMode(initialLeafID == nil ? .automatic : .inline)
-      .searchable(text: $searchText, prompt: L("Search Settings"))
-      .toolbar {
+      .navigationBarTitleDisplayMode(initialLeafID == nil && console == nil ? .automatic : .inline)
+      .consoleSearchable(text: $searchText, prompt: L("Search Settings"))
+      .consoleToolbar(console) {
         ToolbarItemGroup(placement: .navigationBarTrailing) {
           if let onClose {
-            Button(L("Close"), action: onClose)
+            Button(action: onClose) { Text(L("Close")).consoleToolLabel() }
           }
-          SettingsResetAllButton { Text(L("Reset All")) }
+          SettingsResetAllButton { Text(L("Reset All")).consoleToolLabel() }
         }
       }
       // The row target is handed on explicitly, so a pushed leaf gets it whichever stack ends up hosting the push.

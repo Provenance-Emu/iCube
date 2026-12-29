@@ -1,6 +1,7 @@
 import Combine
 import GameController
 import SkinKitBezelsUI
+import SkinKitWidgets
 import SwiftUI
 import UIKit
 
@@ -157,6 +158,7 @@ private final class EmuContainerViewController: UIViewController {
         guard let self, self.isMounted, let alert, self.presentedViewController === alert else { return }
         alert.dismiss(animated: false) { self.dismissStaleScreen?() }
       }
+      alert.applyConsoleTint(ConsoleStyle(preference: UserDefaults.standard.string(forKey: PauseTileStyle.key) ?? ""))
       present(alert, animated: true, completion: nil)
     } else {
       launchCore()
@@ -677,25 +679,24 @@ struct EmulationScreen: View {
       let pictureShader = bezelScreenEffect.pictureShader(for: bezel)
       let flatGlass = bezelScreenEffect.usesFlatGlass ?? bezelHasPictureFilter
       let lightsRoom = bezels.rendersRoomLight(for: bezelScreenEffect)
-      if canvas.width > canvas.height, ICubeBezels.usesLiveScene(bezel: bezel, effect: bezelScreenEffect) {
-        let bounds = CGRect(x: -insets.leading, y: -insets.top, width: canvas.width, height: canvas.height)
-        let sceneCanvas = bezel.presetID == nil ? TVBezelCanvas.size(display: canvas, seat: seat) : TVBezelArtwork.canvas
-        let frame = ICubeBezels.aspectFit(aspect: sceneCanvas.width / sceneCanvas.height, in: CGRect(origin: .zero, size: canvas))
-        let viewport = CGRect(x: frame.minX / canvas.width, y: frame.minY / canvas.height,
-                              width: frame.width / canvas.width, height: frame.height / canvas.height)
+      let shape = TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1))
+      if ICubeBezels.usesLiveScene(bezel: bezel, effect: bezelScreenEffect),
+         let live = ICubeBezels.livePlacement(bezel: bezel, display: canvas, seat: seat, shape: shape,
+                                              safeTop: insets.top, covered: bezels.bottomObscured) {
+        let bounds = live.surface.offsetBy(dx: -insets.leading, dy: -insets.top)
         let cap = outputCap(scene: true, filter: nil)
         let sceneScale = cap > 0 ? min(cap, displayScale) : displayScale
         let scene = GameplayBezelRenderer.Request(
-          bezel: bezel, canvas: sceneCanvas, viewport: viewport, surfaceAspect: canvas.width / canvas.height,
-          pixelWidth: frame.width * sceneScale, shape: TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1)),
+          bezel: bezel, canvas: live.canvas, viewport: live.viewport, surfaceAspect: bounds.width / bounds.height,
+          pixelWidth: bounds.width * live.viewport.width * sceneScale, shape: shape,
           lightsRoom: lightsRoom, flatGlass: flatGlass, screenEffect: bezelScreenEffect, stretchesPicture: bezelStretchesPicture,
-          fullSizeLight: lightsRoom && fullSizeRoomLight, reflections: !disabled.contains(.reflections))
+          fullSizeLight: lightsRoom && fullSizeRoomLight, reflections: !disabled.contains(.reflections), topInset: live.topInset)
         if !bezels.sceneUnavailable.contains(scene.variant) {
           return BezelStage(scene: scene, pictureShader: pictureShader, artwork: nil, picture: bounds, surface: bounds)
         }
       }
       if let layout = ICubeBezels.layout(bezel: bezel, container: canvas, pictureAspect: CGSize(width: pictureAspect, height: 1),
-                                         seat: seat, safeAreaTop: insets.top, bottomObscured: bezelBottomObscured) {
+                                         seat: seat, safeAreaTop: insets.top, bottomObscured: bezels.bottomObscured) {
         // The surface's coordinates start inside the safe area.
         let picture = layout.pictureFrame.offsetBy(dx: -insets.leading, dy: -insets.top)
         return BezelStage(
@@ -733,16 +734,6 @@ struct EmulationScreen: View {
     .id(artwork.bezel.id)
     #if os(iOS) && !targetEnvironment(macCatalyst)
     .controllerClearanceArtwork(bezel: artwork.bezel, layout: artwork.layout)
-    #endif
-  }
-
-  /// How much of the screen under the window a clamshell controller covers. The window is shortened when it
-  /// changes, so the layout that reads this is made again.
-  private var bezelBottomObscured: CGFloat {
-    #if os(iOS) && !targetEnvironment(macCatalyst)
-    ControllerClearance.shared.coveredHeight
-    #else
-    0
     #endif
   }
 

@@ -84,6 +84,52 @@ enum ICubeBezels {
     }
   }
 
+  struct LivePlacement {
+    let canvas: CGSize
+    let surface: CGRect
+    let viewport: CGRect
+    var topInset: CGFloat = 0
+  }
+
+  /// A covered portrait room uses static artwork extending under the second window.
+  static func supportsLiveRoom(bezel: TVBezel, display: CGSize, covered: CGFloat) -> Bool {
+    guard display.width > 0, display.height > 0 else { return false }
+    return display.width > display.height || (covered <= 0 && bezel.drawsPortrait)
+  }
+
+  static func livePlacement(bezel: TVBezel, display: CGSize, seat: TVBezelSeat, shape: TVBezelPictureShape,
+                            safeTop: CGFloat, covered: CGFloat) -> LivePlacement? {
+    guard display.width > 0, display.height > 0 else { return nil }
+    let bounds = CGRect(origin: .zero, size: display)
+    let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+    let portrait = display.width <= display.height
+    if portrait, bezel.presetID == nil {
+      // A clamshell can require lifted artwork extending under a second window.
+      guard supportsLiveRoom(bezel: bezel, display: display, covered: covered),
+            let canvas = TVBezelPlainArtwork.portraitCanvas(of: bezel, display: display, seat: seat) else { return nil }
+      return LivePlacement(canvas: canvas, surface: bounds, viewport: full, topInset: max(0, safeTop) * canvas.width / display.width)
+    }
+    let canvas = bezel.presetID == nil ? TVBezelCanvas.size(display: display, seat: seat) : TVBezelArtwork.canvas
+    if seat == .front, !portrait, let frame = TVBezelPlainArtwork.frontFrame(of: bezel, canvas: canvas, shape: shape, display: display) {
+      return LivePlacement(canvas: canvas, surface: frame, viewport: full)
+    }
+    var frame = aspectFit(aspect: canvas.width / canvas.height, in: bounds)
+    if portrait {
+      frame.origin.y = min(frame.minY, max(safeTop + 4, display.height * 0.08))
+    }
+    if bezel.presetID != nil, seat != .back {
+      // The standalone uBorder presets share a 4:3 tube at 37.8% of the scene width.
+      let width = min(display.width / (0.378 * 4 / 3 * 1.06), display.height / (0.378 * 1.037))
+      let zoom = seat == .front ? width : (width + frame.width) / 2
+      let height = zoom * canvas.height / canvas.width
+      let y = portrait ? frame.minY : (display.height - height) / 2
+      return LivePlacement(canvas: canvas, surface: CGRect(x: (display.width - zoom) / 2, y: y, width: zoom, height: height), viewport: full)
+    }
+    let viewport = CGRect(x: frame.minX / display.width, y: frame.minY / display.height,
+                          width: frame.width / display.width, height: frame.height / display.height)
+    return LivePlacement(canvas: canvas, surface: bounds, viewport: viewport)
+  }
+
   static func usesLiveScene(bezel: TVBezel, effect: ScreenEffect) -> Bool {
     if let presetID = bezel.presetID {
       return !effect.usesStandaloneArtworkFallback || TVBezelCatalog.shaderPresets.contains { $0.presetID == presetID }
@@ -200,7 +246,6 @@ enum ICubeBezels {
       layoutSupportsTV: !state.onExternalDisplay,
       choiceIsAutomatic: choiceIsAutomatic,
       editingLayout: state.editingLayout,
-      // The TV is a plain image laid out over the whole screen (`layout`), which draws a portrait room.
       supportsPortrait: true)
   }
 

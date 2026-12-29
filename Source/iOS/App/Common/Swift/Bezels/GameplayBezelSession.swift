@@ -22,7 +22,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
   var bezelProcessingStatus: BezelProcessingStatus {
     guard let bezel, !droppedForSession else { return .init(renderer: .none, supported: [], active: []) }
     var supported: Set<BezelEffect> = [.screenEffects]
-    if renderer.isReady { supported.insert(.reflections) }
+    if renderer.isReady || (isBezelLoading && bezel.image == nil) { supported.insert(.reflections) }
     var active = renderer.activeEffects
     if DOLShaderPostProcessor.shared.hasPictureFilter(for: renderer) { active.insert(.screenEffects) }
     return .init(renderer: renderer.isReady || !active.isEmpty ? .metal : .none,
@@ -45,12 +45,22 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
   /// Scene variants that failed. Choosing another screen effect or light state can load a different compositor.
   @Published private(set) var sceneUnavailable: Set<GameplayBezelRenderer.Request.Variant> = []
 
+  /// How much of the screen under the window a clamshell controller covers. The window is shortened when it
+  /// changes, so the layout that reads this is made again.
+  var bottomObscured: CGFloat {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    ControllerClearance.shared.coveredHeight
+    #else
+    0
+    #endif
+  }
+
   var supportsRoomLight: Bool { supportsRoomLight(for: .automatic) }
 
   func supportsRoomLight(for effect: ICubeBezels.ScreenEffect) -> Bool {
     let hasPreset = effect == .automatic ? GameplayBezelRenderer.supportsRoomLight : GameplayBezelRenderer.supportsPlainRoomLight
-    return hasPreset && screenState.canvas.width > screenState.canvas.height
-      && !droppedForSession && bezel?.image == nil && bezel?.lightsRoom == true
+    guard hasPreset, !droppedForSession, let bezel, bezel.image == nil, bezel.lightsRoom else { return false }
+    return ICubeBezels.supportsLiveRoom(bezel: bezel, display: screenState.canvas, covered: bottomObscured)
   }
 
   @Published private(set) var wantsRoomLight = false
@@ -80,9 +90,13 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
     }
     let sceneChanged = renderer.update(request.scene, redrawImmediately: false,
                                        didLoad: { [weak self] in self?.isBezelLoading = false })
-    if sceneChanged, request.scene != nil { isBezelLoading = true }
+    if sceneChanged { isBezelLoading = request.scene != nil }
     let filterChanged = DOLShaderPostProcessor.shared.useBezelRenderer(renderer, pictureShader: request.pictureShader)
-    if sceneChanged || filterChanged { TVEmulationBridge.redrawPausedFrame() }
+    // A new chain redraws when it finishes loading. Drawing an empty chain first
+    // flashes the unframed picture and can leave a paused surface on that frame.
+    if sceneChanged || filterChanged, request.scene == nil || renderer.isReady {
+      TVEmulationBridge.redrawPausedFrame()
+    }
   }
 
   func clearPresentation() {

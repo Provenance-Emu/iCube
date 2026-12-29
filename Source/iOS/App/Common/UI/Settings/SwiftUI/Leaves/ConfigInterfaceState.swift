@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Foundation
+import SkinKitWidgets
 
 /// UserDefaults keys behind the Interface screen. TVLibraryView reads the library ones through `@AppStorage`.
 enum ConfigInterfaceDefaultsKey {
@@ -24,6 +25,7 @@ enum SkinStoreVisibilityDefaultsKey {
 struct ConfigInterfaceState: Equatable {
   var useNamesDB = false
   var useCovers = false
+  var widgetScope = ConsoleWidgetScope.pause
   var pauseStyle = PauseTileStyle.classic
   var backgroundStyle = LibraryBackgroundStyle.gradient
   var showSubtitles = true
@@ -48,6 +50,7 @@ struct ConfigInterfaceState: Equatable {
 enum ConfigInterfaceChange: Equatable {
   case useNamesDB(Bool)
   case useCovers(Bool)
+  case widgetScope(ConsoleWidgetScope)
   case pauseStyle(PauseTileStyle)
   case backgroundStyle(LibraryBackgroundStyle)
   case showSubtitles(Bool)

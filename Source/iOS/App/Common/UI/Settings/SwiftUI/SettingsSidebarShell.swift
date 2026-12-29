@@ -1,6 +1,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// What Menu does with focus in the sidebar. The pane can still show a page pushed from its leaf: focus
@@ -28,6 +29,7 @@ enum SettingsSidebarBack: Equatable {
 /// leaf returns to the sidebar; Menu at the sidebar pops a page still pushed in the pane, and otherwise
 /// leaves Settings (through `BackCoalescer`, so the press that opened Settings cannot close it again).
 struct SettingsSidebarShell: View {
+  @Environment(\.appConsoleStyle) private var appConsole
   let sections: [SettingsRootSection]
   let searchIndex: SettingsSearchIndex?
   @Binding var jumpToLeafID: String?
@@ -98,6 +100,10 @@ struct SettingsSidebarShell: View {
       NavigationStack {
         if let selected {
           selected.makeView().id(selected.id)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(appConsole == nil ? .automatic : .inline)
+            .consoleNavigationBars()
+            #endif
             // Only the pane's root leaf: a sub-leaf pushed from it is a different view, so Menu pops it natively.
             #if os(tvOS)
             .onExitCommand(perform: backToSidebar)
@@ -197,24 +203,36 @@ struct SettingsSidebarShell: View {
         Text(L("Settings")).icubeText(.nav)
         Spacer()
         if let onClose {
-          Button(L("Close"), action: onClose).keyboardShortcut(.cancelAction)
+          Button(action: onClose) { Text(L("Close")).consoleToolLabel() }.keyboardShortcut(.cancelAction)
         }
       }
       .padding(.horizontal)
-      TextField(L("Search Settings"), text: $searchText)
-        .textFieldStyle(.roundedBorder)
-        .padding(.horizontal)
+      if let appConsole {
+        ConsoleSearchField(appConsole, text: $searchText) {
+          TextField(L("Search Settings"), text: $searchText)
+        }.padding(.horizontal)
+      } else {
+        TextField(L("Search Settings"), text: $searchText)
+          .textFieldStyle(.roundedBorder)
+          .padding(.horizontal)
+      }
       sidebarContent
     }
     .padding(.top)
+    .background { if let appConsole { ConsoleHousing(appConsole).allowsHitTesting(false) } }
     #else
     NavigationStack {
       sidebarContent
         .navigationTitle(L("Settings"))
-        .searchable(text: $searchText, prompt: L("Search Settings"))
-        .toolbar {
+        .navigationBarTitleDisplayMode(appConsole == nil ? .automatic : .inline)
+        .consoleNavigationBars()
+        .consoleSearchable(text: $searchText, prompt: L("Search Settings"))
+        .background { if let appConsole { ConsoleHousing(appConsole).allowsHitTesting(false) } }
+        .consoleToolbar(appConsole) {
           if let onClose {
-            ToolbarItem(placement: .navigationBarTrailing) { Button(L("Close"), action: onClose) }
+            ToolbarItem(placement: .navigationBarTrailing) {
+              Button(action: onClose) { Text(L("Close")).consoleToolLabel() }
+            }
           }
         }
     }
@@ -259,7 +277,7 @@ struct SettingsSidebarShell: View {
             Capsule()
               .fill(ICubeDesign.color(.accent))
               .frame(width: ICubeDesign.Line.focus.rawValue, height: ICubeDesign.Spacing.l.rawValue)
-            Text(section.header)
+            Text(section.header).consoleSectionLabel()
               .icubeText(.section)
               .foregroundStyle(ICubeDesign.color(.textPrimary))
           }
@@ -314,7 +332,7 @@ struct SettingsSidebarShell: View {
     ScrollView {
       VStack(alignment: .leading, spacing: Layout.rowStackSpacing) {
         ForEach(sections) { section in
-          Text(section.header)
+          Text(section.header).consoleSectionLabel()
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.top, Layout.headerTopPadding)
@@ -334,6 +352,7 @@ struct SettingsSidebarShell: View {
               .background(
                 RoundedRectangle(cornerRadius: Layout.rowRadius, style: .continuous)
                   .fill(selectedID == entry.id ? theme.tileAccent.opacity(Layout.selectedOpacity) : .clear))
+              .consoleNavigationKey(selected: selectedID == entry.id)
             }
             .buttonStyle(FocusButtonStyle())
             #if targetEnvironment(macCatalyst)

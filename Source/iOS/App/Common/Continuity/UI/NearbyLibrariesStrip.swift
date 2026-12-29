@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// Nearby libraries as cards across the top of the iOS library, and as rows
@@ -17,7 +18,7 @@ struct NearbyLibrariesStrip: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Metrics.headerSpacing) {
-      Label(L("Nearby Libraries"), systemImage: "antenna.radiowaves.left.and.right")
+      Label(L("Nearby Libraries"), systemImage: "antenna.radiowaves.left.and.right").consoleSectionLabel()
         .icubeText(.nav)
         .foregroundStyle(.secondary)
       ScrollView(.horizontal, showsIndicators: false) {
@@ -66,6 +67,7 @@ struct NearbyLibrariesStrip: View {
 
 /// One nearby device: its kind, name, and what opening it will show.
 struct NearbyLibraryCard: View {
+  @Environment(\.appConsoleStyle) private var console
   let name: String
   @Environment(\.icube) private var icube
   let glyph: String
@@ -101,11 +103,15 @@ struct NearbyLibraryCard: View {
         .accessibilityHidden(true)
     }
     .padding(Metrics.padding)
-    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous))
-    .overlay(
-      RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous)
-        .stroke(.white.opacity(Metrics.strokeOpacity), lineWidth: ICubeDesign.Line.hairline.rawValue)
-    )
+    .background {
+      if let console {
+        Color.clear.consoleKey(.action, style: console)
+      } else {
+        let plate = RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous)
+        plate.fill(.thinMaterial)
+          .overlay { plate.stroke(.white.opacity(Metrics.strokeOpacity), lineWidth: ICubeDesign.Line.hairline.rawValue) }
+      }
+    }
     .accessibilityElement(children: .combine)
   }
 

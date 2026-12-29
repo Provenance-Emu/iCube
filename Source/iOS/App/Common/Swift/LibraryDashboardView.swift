@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 import UIKit
 
@@ -11,6 +12,7 @@ import UIKit
 ///
 /// Owns its save index, so a scan finishing re-renders this view rather than the whole library.
 struct LibraryDashboardView<RecentCard: View>: View {
+  @Environment(\.appConsoleStyle) private var appConsoleStyle
   /// What the library is doing, for the Activity tile.
   struct Activity: Equatable {
     var isScanning = false
@@ -125,7 +127,8 @@ struct LibraryDashboardView<RecentCard: View>: View {
             Text(LibraryMetadataService.customTitle(for: game) ?? game.title)
               .icubeText(.title)
               .foregroundStyle(.white)
-              .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+              .lineLimit(appConsoleStyle == nil && !dynamicTypeSize.isAccessibilitySize ? 3 : nil)
+              .fixedSize(horizontal: false, vertical: true)
               .multilineTextAlignment(.leading)
             Text(platformName(game))
               .icubeText(.body)
@@ -150,7 +153,7 @@ struct LibraryDashboardView<RecentCard: View>: View {
         }
       }
       .padding(ICubeDesign.Spacing.l.rawValue)
-      .frame(maxWidth: .infinity, minHeight: heroHeight, alignment: .topLeading)
+      .frame(maxWidth: .infinity, minHeight: isWide && appConsoleStyle != nil ? heroHeight * 0.72 : heroHeight, alignment: .topLeading)
       .background {
         if !disableArtwork {
           Image(uiImage: game.coverImage)
@@ -180,10 +183,11 @@ struct LibraryDashboardView<RecentCard: View>: View {
   }
 
   private func heroCover(_ game: TVGameItem) -> some View {
-    Image(uiImage: game.coverImage)
+    let scale: CGFloat = isWide && appConsoleStyle != nil ? 0.66 : 1
+    return Image(uiImage: game.coverImage)
       .resizable()
       .scaledToFill()
-      .frame(width: Metrics.heroCoverSize.width, height: Metrics.heroCoverSize.height)
+      .frame(width: Metrics.heroCoverSize.width * scale, height: Metrics.heroCoverSize.height * scale)
       .clipShape(RoundedRectangle(cornerRadius: ICubeDesign.Radius.small.rawValue, style: .continuous))
       .rotationEffect(.degrees(Metrics.heroCoverTilt))
       .shadow(
@@ -195,18 +199,22 @@ struct LibraryDashboardView<RecentCard: View>: View {
       .accessibilityHidden(true)
   }
 
+  @ViewBuilder
   private func playLabel(_ game: TVGameItem) -> some View {
     let canResume = LibraryDashboardBuilder.canResume(
       gameID: game.gameID, groups: data.saveGroups, resumeEnabled: SaveStateService.resumeEnabled)
-    return Label(canResume ? L("Resume") : L("Play"), systemImage: "play.fill")
+    let label = Label(canResume ? L("Resume") : L("Play"), systemImage: "play.fill")
       .icubeText(.body)
       .fontWeight(.semibold)
       .lineLimit(1)
       .fixedSize()
-      .foregroundStyle(.black)
       .padding(.horizontal, ICubeDesign.Spacing.m.rawValue)
       .padding(.vertical, ICubeDesign.Spacing.xs.rawValue)
-      .background(Color.accentColor, in: Capsule())
+    if let appConsoleStyle {
+      label.consoleKey(.resume, style: appConsoleStyle)
+    } else {
+      label.foregroundStyle(.black).background(Color.accentColor, in: Capsule())
+    }
   }
 
   @ViewBuilder
@@ -345,9 +353,13 @@ struct LibraryDashboardView<RecentCard: View>: View {
     }
     .padding(Self.rowGap)
     .frame(maxWidth: .infinity, alignment: .topLeading)
-    .background(.thinMaterial, in: shape)
-    .overlay {
-      shape.strokeBorder(ICubeDesign.color(.hairline), lineWidth: ICubeDesign.Line.hairline.rawValue)
+    .background {
+      if let appConsoleStyle {
+        Color.clear.consoleKey(.action, style: appConsoleStyle)
+      } else {
+        shape.fill(.thinMaterial)
+          .overlay { shape.strokeBorder(ICubeDesign.color(.hairline), lineWidth: ICubeDesign.Line.hairline.rawValue) }
+      }
     }
   }
 
@@ -435,6 +447,7 @@ struct LibraryDashboardView<RecentCard: View>: View {
 
   private func sectionTitle(_ title: String) -> some View {
     Text(title)
+      .consoleSectionLabel()
       .icubeText(.section)
       .foregroundStyle(ICubeDesign.color(.textPrimary))
       .accessibilityAddTraits(.isHeader)
@@ -443,6 +456,7 @@ struct LibraryDashboardView<RecentCard: View>: View {
 
 /// A status tile: glyph, what it says now, what tapping it reaches.
 private struct DashboardTile: View {
+  @Environment(\.appConsoleStyle) private var appConsoleStyle
   let title: String
   let detail: String
   let systemImage: String
@@ -464,16 +478,25 @@ private struct DashboardTile: View {
         .foregroundStyle(ICubeDesign.color(.textPrimary))
         .lineLimit(1)
         .minimumScaleFactor(0.75)
-      Text(detail)
-        .icubeText(.detail)
-        .foregroundStyle(ICubeDesign.color(.textSecondary))
-        .lineLimit(2, reservesSpace: true)
+      Group {
+        if appConsoleStyle == nil {
+          Text(detail).lineLimit(2, reservesSpace: true)
+        } else {
+          Text(detail).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .icubeText(.detail)
+      .foregroundStyle(ICubeDesign.color(.textSecondary))
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(ICubeDesign.Spacing.s.rawValue)
-    .background(.thinMaterial, in: shape)
-    .overlay {
-      shape.strokeBorder(ICubeDesign.color(.hairline), lineWidth: ICubeDesign.Line.hairline.rawValue)
+    .background {
+      if let appConsoleStyle {
+        Color.clear.consoleKey(.action, style: appConsoleStyle)
+      } else {
+        shape.fill(.thinMaterial)
+          .overlay { shape.strokeBorder(ICubeDesign.color(.hairline), lineWidth: ICubeDesign.Line.hairline.rawValue) }
+      }
     }
     .contentShape(shape)
     .accessibilityElement(children: .combine)

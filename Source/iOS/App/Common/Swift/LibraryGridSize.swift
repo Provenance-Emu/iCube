@@ -93,6 +93,40 @@ enum LibraryGridZoom {
     min(range.upperBound, max(range.lowerBound, zoom))
   }
 
+  /// The grid, slider and pinch all use the same scale, including when the usable
+  /// height changes without a change in width.
+  struct Layout: Equatable {
+    private let scale: Double
+
+    init(availableWidth: CGFloat, fitting columns: Int? = nil) {
+      let regular = LibraryGridZoom.widthScale(availableWidth: availableWidth)
+      guard let columns else {
+        scale = regular
+        return
+      }
+      if Double(columns) < defaultValue {
+        // Short, narrow windows can fit fewer than the regular four covers.
+        scale = Double(max(1, columns)) / defaultValue
+      } else {
+        // Increase only enough to round up to the fitted count at default zoom.
+        // This keeps the one-cover stop available on landscape phones.
+        scale = max(regular, (Double(columns) - 0.5) / defaultValue)
+      }
+    }
+
+    func columns(zoom: Double) -> Int {
+      min(maxColumns, max(1, Int((clamped(zoom) * scale).rounded())))
+    }
+
+    var columnRange: ClosedRange<Int> {
+      columns(zoom: range.lowerBound) ... columns(zoom: range.upperBound)
+    }
+
+    func zoom(forColumns count: Int) -> Double {
+      clamped(Double(count) / scale)
+    }
+  }
+
   /// How many times the phone's column count a grid of `availableWidth` shows.
   static func widthScale(availableWidth: CGFloat) -> Double {
     max(1, Double(max(0, availableWidth) / referenceWidth).squareRoot())
@@ -100,20 +134,18 @@ enum LibraryGridZoom {
 
   /// Covers per row for `zoom` in a grid of `availableWidth`.
   static func columns(zoom: Double, availableWidth: CGFloat) -> Int {
-    let scaled = clamped(zoom) * widthScale(availableWidth: availableWidth)
-    return min(maxColumns, max(1, Int(scaled.rounded())))
+    Layout(availableWidth: availableWidth).columns(zoom: zoom)
   }
 
   /// The column counts the whole zoom range reaches at `availableWidth`.
   static func columnRange(availableWidth: CGFloat) -> ClosedRange<Int> {
-    columns(zoom: range.lowerBound, availableWidth: availableWidth)
-      ... columns(zoom: range.upperBound, availableWidth: availableWidth)
+    Layout(availableWidth: availableWidth).columnRange
   }
 
   /// The zoom that shows `columns` per row at `availableWidth`; `columns(zoom:availableWidth:)` returns the
   /// same count for it, for every count in `columnRange(availableWidth:)`.
   static func zoom(forColumns columns: Int, availableWidth: CGFloat) -> Double {
-    clamped(Double(columns) / widthScale(availableWidth: availableWidth))
+    Layout(availableWidth: availableWidth).zoom(forColumns: columns)
   }
 
   /// The zoom a pinch has reached. Spreading the fingers (`magnification` over 1) enlarges the covers, so

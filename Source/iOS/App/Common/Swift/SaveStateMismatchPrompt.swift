@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import UIKit
 
 /// "Load anyway?" for a state from another disc revision or mod. Presented from whatever is on top, so
@@ -14,6 +15,7 @@ enum SaveStateMismatchPrompt {
       let alert = UIAlertController(title: L("Load this save state?"), message: message, preferredStyle: .alert)
       alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel) { _ in answer.give(false) })
       alert.addAction(UIAlertAction(title: L("Load Anyway"), style: .destructive) { _ in answer.give(true) })
+      alert.applyConsoleTint(ConsoleStyle(preference: UserDefaults.standard.string(forKey: PauseTileStyle.key) ?? ""))
       presenter.present(alert, animated: true)
     }
   }

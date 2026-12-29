@@ -281,6 +281,25 @@ final class GameplayBezelTests: XCTestCase {
     XCTAssertFalse(ICubeBezels.offersSwitcher(appleTV))
   }
 
+  func testLivePlacementUsesPortraitRoomAndFrontRim() throws {
+    let tv = try XCTUnwrap(TVBezelCatalog.bezel(id: "studio-monitor"))
+    let phone = CGSize(width: 402, height: 874)
+    let portrait = try XCTUnwrap(ICubeBezels.livePlacement(bezel: tv, display: phone, seat: .front, shape: .standard,
+                                                           safeTop: 62, covered: 0))
+    XCTAssertGreaterThan(portrait.canvas.height, portrait.canvas.width)
+    XCTAssertEqual(portrait.topInset * phone.width / portrait.canvas.width, 62, accuracy: 0.001)
+    XCTAssertEqual(portrait.surface, CGRect(origin: .zero, size: phone))
+    XCTAssertTrue(ICubeBezels.supportsLiveRoom(bezel: tv, display: phone, covered: 0))
+    XCTAssertFalse(ICubeBezels.supportsLiveRoom(bezel: tv, display: phone, covered: 130))
+    XCTAssertNil(ICubeBezels.livePlacement(bezel: tv, display: phone, seat: .front, shape: .standard, safeTop: 62, covered: 130))
+    let wide = CGSize(width: phone.height, height: phone.width)
+    let front = try XCTUnwrap(ICubeBezels.livePlacement(bezel: tv, display: wide, seat: .front, shape: .standard,
+                                                        safeTop: 0, covered: 0))
+    XCTAssertGreaterThan(front.surface.height, wide.height)
+    XCTAssertEqual(front.viewport, CGRect(x: 0, y: 0, width: 1, height: 1))
+    XCTAssertTrue(front.surface.contains(CGRect(origin: .zero, size: wide)))
+  }
+
   func test_portrait_showsATV_asLandscapeDoes() {
     XCTAssertTrue(ICubeBezels.showsTV(state(canvas: GameplayBezelTests.portrait, controller: true), choiceIsAutomatic: true))
     XCTAssertTrue(ICubeBezels.showsTV(state(canvas: GameplayBezelTests.portrait, touch: true), choiceIsAutomatic: true))
@@ -328,7 +347,9 @@ final class GameplayBezelTests: XCTestCase {
     let back = try XCTUnwrap(ICubeBezels.layout(bezel: bezel, container: container, pictureAspect: aspect, seat: .back))
     let front = try XCTUnwrap(ICubeBezels.layout(bezel: bezel, container: container, pictureAspect: aspect, seat: .front))
     XCTAssertGreaterThan(front.screenFrame.width, back.screenFrame.width)
-    XCTAssertEqual(front.artworkFrame, CGRect(origin: .zero, size: container))
+    let bounds = CGRect(origin: .zero, size: container)
+    XCTAssertTrue(front.artworkFrame.contains(bounds))
+    XCTAssertTrue(bounds.contains(front.screenFrame))
   }
 
   /// A built-in TV's room is drawn for the screen's shape, so it covers a phone and a tablet alike.

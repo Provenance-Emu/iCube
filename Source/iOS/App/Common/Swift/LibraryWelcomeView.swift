@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// The first thing a new user sees: the animated room, the About screen's moving logo and the three ways forward
@@ -201,6 +202,7 @@ private struct WelcomeActionCard: View {
       .padding(ICubeDesign.Spacing.m.rawValue)
       .frame(maxWidth: .infinity, alignment: .leading)
       .icubeCardSurface(cornerRadius: ICubeDesign.Card.rowCornerRadius)
+      .consoleWidget(.card)
       .contentShape(RoundedRectangle(cornerRadius: ICubeDesign.Card.rowCornerRadius, style: .continuous))
     }
     .buttonStyle(ICubeCardButtonStyle())

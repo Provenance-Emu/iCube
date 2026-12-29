@@ -24,10 +24,11 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     var stretchesPicture = false
     var fullSizeLight = false
     var reflections = true
+    var topInset: CGFloat = 0
 
     func sharesResources(with other: Request) -> Bool {
       bezel == other.bezel && canvas == other.canvas && pixelWidth == other.pixelWidth &&
-        shape == other.shape && variant == other.variant
+        shape == other.shape && topInset == other.topInset && variant == other.variant
     }
 
     struct Variant: Hashable, Sendable {
@@ -47,7 +48,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     /// place, drawn another way (a tube of another shape, the room light). The picture changing shape then
     /// swaps one TV for the next, with no frame of the bare picture in between.
     func keepsScene(until next: Request) -> Bool {
-      bezel.id == next.bezel.id && canvas == next.canvas && viewport == next.viewport
+      bezel.id == next.bezel.id && canvas == next.canvas && topInset == next.topInset && viewport == next.viewport
         && surfaceAspect == next.surfaceAspect && screenEffect == next.screenEffect
     }
   }
@@ -63,6 +64,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
   private let lock = NSLock()
   private let loader: @Sendable (Request) -> Loaded?
   private var generation = 0
+  private var needsHistoryFrame = false
   private var request: Request?
   private var loaded: Loaded?
   private var loadedRequest: Request?
@@ -161,6 +163,7 @@ final class GameplayBezelRenderer: @unchecked Sendable {
           }
           self.loadedRequest = loaded == nil ? nil : next
           self.loaded = loaded
+          self.needsHistoryFrame = loaded?.scene.presetID.hasSuffix("/phosphor-persistence") == true
           // A scene that did not load must not keep the screen filter off or the image path away.
           self.requestFailed = loaded == nil
           return true
@@ -181,16 +184,16 @@ final class GameplayBezelRenderer: @unchecked Sendable {
     if let effect = request.screenEffect.sharedEffect {
       let light = request.lightsRoom && request.bezel.presetID == nil ? plainRoomLightID : nil
       let key = TVBezelScene.key(bezel: request.bezel, screenEffect: effect, roomLightPresetID: light,
-                                 scenePixelWidth: request.pixelWidth, canvas: request.canvas, shape: request.shape)
+                                 scenePixelWidth: request.pixelWidth, canvas: request.canvas, shape: request.shape, topInset: request.topInset)
       return TVBezelScene.make(bezel: request.bezel, screenEffect: effect, roomLightPresetID: light,
                                scenePixelWidth: request.pixelWidth, key: key, canvas: request.canvas,
-                               shape: request.shape, hasPreset: hasPreset)
+                               shape: request.shape, topInset: request.topInset, hasPreset: hasPreset)
     }
     let key = TVBezelScene.key(bezel: request.bezel, lightsRoom: request.lightsRoom, flatGlass: request.flatGlass,
-                               scenePixelWidth: request.pixelWidth, canvas: request.canvas, shape: request.shape)
+                               scenePixelWidth: request.pixelWidth, canvas: request.canvas, shape: request.shape, topInset: request.topInset)
     return TVBezelScene.make(bezel: request.bezel, lightsRoom: request.lightsRoom, flatGlass: request.flatGlass,
                              scenePixelWidth: request.pixelWidth, key: key, canvas: request.canvas,
-                             shape: request.shape, hasPreset: hasPreset)
+                             shape: request.shape, topInset: request.topInset, hasPreset: hasPreset)
   }
 
   static func load(_ request: Request, findPreset: (String) -> URL? = { presetURL($0) }) -> Loaded? {
@@ -303,6 +306,20 @@ final class GameplayBezelRenderer: @unchecked Sendable {
           + (lit ? " · Light" : " · Unlit") + " #" + String(generation)
       }
       pictureCommandBuffer = commandBuffer
+      // Phosphor Persistence presents the previous frame. A paused switch
+      // needs one more present after the first frame has populated history.
+      if needsHistoryFrame {
+        needsHistoryFrame = false
+        let token = generation
+        commandBuffer.addCompletedHandler { [weak self] buffer in
+          guard buffer.status == .completed else { return }
+          DispatchQueue.main.async {
+            guard let self, self.lock.withLock({ self.generation == token && !self.dropped }),
+                  TVEmulationBridge.isPaused() else { return }
+            TVEmulationBridge.redrawPausedFrame()
+          }
+        }
+      }
       commandBuffer.addCompletedHandler { [weak self] buffer in
         guard let error = buffer.error else { return }
         let action = TVFrameFailure.action(for: error)

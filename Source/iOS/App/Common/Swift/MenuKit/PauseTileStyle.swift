@@ -27,6 +27,7 @@ private struct InterfaceStyleModifier: ViewModifier {
     design.interfaceFont = deck?.type
     design.tileAccent = deck?.accent ?? .accentColor
     return content
+      .consoleAppWidgets(deck)
       .environment(\.icube, design)
       .environment(\.skinKitWidgetTheme, style.theme?.resolved(for: scheme) ?? inherited)
       .fontDesign(deck?.type)

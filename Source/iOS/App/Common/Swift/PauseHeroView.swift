@@ -8,7 +8,9 @@ import SwiftUI
 /// the display face, the game ID and the running engine. tvOS and the iPad use the tall column beside the tiles; an
 /// iPhone gets a banner above them (portrait) or a narrow column without the cover (landscape).
 struct PauseHeroView: View {
-  @AppStorage(PauseTileStyle.key) private var tileStyle = PauseTileStyle.classic
+  @AppStorage(ConsoleWidgetScope.defaultsKey) private var widgetScope = ConsoleWidgetScope.pause
+  @AppStorage(PauseTileStyle.key) private var preference = PauseTileStyle.classic
+  private var tileStyle: PauseTileStyle { widgetScope.usesPauseWidgets ? preference : .classic }
 
   enum Layout {
     /// Cover above the text, `artWidth` wide.

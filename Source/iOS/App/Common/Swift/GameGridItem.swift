@@ -1,6 +1,7 @@
 // Copyright 2025 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 private let fileLog = ICubeLog.logger("GameGridItem")
@@ -637,6 +638,7 @@ struct GameGridItem: View {
         }
       }
     }
+    .consoleWidget(.card)
     .frame(width: cardSize.width)
     .icubeCardFocus(isFocused: isFocused)
     // The focused card paints over its neighbours, so its lift and glow are never covered by the next card.
@@ -843,9 +845,8 @@ struct GameGridItem: View {
         VStack(alignment: .leading, spacing: 6) {
           // Enhanced title with better typography
           Text(tileTitle)
+            .consoleGameTitle()
             .font(enhancedHeadlineFont)
-            .lineLimit(2)
-            .minimumScaleFactor(0.75)
             .foregroundStyle(
               LinearGradient(
                 colors: [Color.primary, Color.primary.opacity(0.8)],
@@ -882,6 +883,7 @@ struct GameGridItem: View {
         }
       }
       .frame(width: cardSize.width)
+      .consoleWidget(.card)
     }
     .buttonStyle(.plain)
     .scaleEffect(1.0)
