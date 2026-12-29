@@ -77,14 +77,37 @@ Reference ReferenceAt(OperatingPoint point, double fps)
   const auto legacy = AdaptiveClock::KeysForGame(@"GNDE69", false);
   const auto feedback = AdaptiveClock::KeysForGame(@"GNDE69", true);
   const auto other = AdaptiveClock::KeysForGame(@"GGTE01", true);
-  XCTAssertEqualObjects(legacy.cpu, @"adaptive_clock_cpu_GNDE69");
-  XCTAssertEqualObjects(legacy.vi, @"adaptive_clock_vi_GNDE69");
+  XCTAssertEqualObjects(legacy.cpu, @"adaptive_clock_cpu_legacy_GNDE69");
+  XCTAssertEqualObjects(legacy.vi, @"adaptive_clock_vi_legacy_GNDE69");
   XCTAssertEqualObjects(feedback.cpu, @"adaptive_clock_cpu_feedback_GNDE69");
   XCTAssertEqualObjects(feedback.vi, @"adaptive_clock_vi_feedback_GNDE69");
   XCTAssertNotEqualObjects(other.cpu, feedback.cpu);
   XCTAssertNotEqualObjects(other.vi, feedback.vi);
   XCTAssertNil(AdaptiveClock::KeysForGame(nil, true).cpu);
   XCTAssertNil(AdaptiveClock::KeysForGame(@"", false).vi);
+}
+
+- (void)testNeitherPolicyReusesUntaggedClocksFromAnEarlierBuild
+{
+  NSString* suite = [@"AdaptiveClockTests." stringByAppendingString:NSUUID.UUID.UUIDString];
+  NSUserDefaults* defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+  [defaults setFloat:0.55f forKey:@"adaptive_clock_cpu_GNDE69"];
+  [defaults setFloat:0.90f forKey:@"adaptive_clock_vi_GNDE69"];
+  const auto legacy = AdaptiveClock::KeysForGame(@"GNDE69", false);
+  const auto feedback = AdaptiveClock::KeysForGame(@"GNDE69", true);
+  XCTAssertNil([defaults objectForKey:legacy.cpu]);
+  XCTAssertNil([defaults objectForKey:legacy.vi]);
+  [defaults setFloat:0.75f forKey:legacy.cpu];
+  [defaults setFloat:0.95f forKey:legacy.vi];
+  XCTAssertNil([defaults objectForKey:feedback.cpu]);
+  XCTAssertNil([defaults objectForKey:feedback.vi]);
+  [defaults setFloat:0.65f forKey:feedback.cpu];
+  [defaults setFloat:0.85f forKey:feedback.vi];
+  XCTAssertEqual([defaults floatForKey:legacy.cpu], 0.75f);
+  XCTAssertEqual([defaults floatForKey:legacy.vi], 0.95f);
+  XCTAssertEqual([defaults floatForKey:@"adaptive_clock_cpu_GNDE69"], 0.55f);
+  XCTAssertEqual([defaults floatForKey:@"adaptive_clock_vi_GNDE69"], 0.90f);
+  [defaults removePersistentDomainForName:suite];
 }
 
 - (void)testSparseWindowsRespectThermalCapsAndManualControl

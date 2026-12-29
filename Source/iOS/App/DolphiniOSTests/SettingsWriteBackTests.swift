@@ -155,6 +155,7 @@ final class SettingsWriteBackTests: XCTestCase {
     try preservingDefaults { defaults, domain in
       let key = PerformanceTuningDefaultsKey.adaptiveClockFrameFeedback
       let seeds = ["adaptive_clock_cpu_GNDE69", "adaptive_clock_vi_GNDE69",
+                   "adaptive_clock_cpu_legacy_GNDE69", "adaptive_clock_vi_legacy_GNDE69",
                    "adaptive_clock_cpu_feedback_GNDE69", "adaptive_clock_vi_feedback_GNDE69"]
       defaults.set(false, forKey: key)
       for seed in seeds { defaults.set(0.65, forKey: seed) }

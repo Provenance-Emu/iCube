@@ -34,8 +34,9 @@ struct Session
   bool IsCurrent(uint64_t ticket) const { return generation == ticket; }
 };
 
-// A clock learned by one policy must not seed the other after an A/B toggle. Keep the old
-// names for legacy mode and both prefixes for settings repair and Reset All.
+// Untagged v7 seeds have no policy provenance. Older releases learned them without
+// feedback, but intermediate builds could write either policy. Start both histories
+// cold and leave untagged clocks for downgrades. Reset All still clears all three.
 struct SeedKeys
 {
   NSString* cpu;
@@ -46,7 +47,8 @@ inline SeedKeys KeysForGame(NSString* game, bool feedback)
 {
   if (!game.length)
     return {nil, nil};
-  NSString* suffix = feedback ? [@"feedback_" stringByAppendingString:game] : game;
+  NSString* policy = feedback ? @"feedback_" : @"legacy_";
+  NSString* suffix = [policy stringByAppendingString:game];
   return {[@"adaptive_clock_cpu_" stringByAppendingString:suffix],
           [@"adaptive_clock_vi_" stringByAppendingString:suffix]};
 }
