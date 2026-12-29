@@ -1,9 +1,9 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import SkinKitWidgets
 import Combine
 import GameController
+import SkinKitWidgets
 import SwiftUI
 
 /// iOS-only visual treatment for `MenuScreen`. tvOS ignores this and always
@@ -513,10 +513,10 @@ struct MenuScreen: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
         if let subtitle {
-          Text(subtitle).font(.caption).foregroundColor(appConsole?.ink.opacity(0.8) ?? .secondary)
+          Text(subtitle).icubeText(.detail).foregroundColor(appConsole?.ink.opacity(0.8) ?? .secondary)
         }
         if let description {
-          Text(description).font(.caption).foregroundColor(appConsole?.ink.opacity(0.8) ?? .secondary)
+          Text(description).icubeText(.detail).foregroundColor(appConsole?.ink.opacity(0.8) ?? .secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
       }

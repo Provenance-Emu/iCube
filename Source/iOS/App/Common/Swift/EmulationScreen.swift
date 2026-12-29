@@ -1,7 +1,7 @@
-import SkinKitWidgets
 import Combine
 import GameController
 import SkinKitBezelsUI
+import SkinKitWidgets
 import SwiftUI
 import UIKit
 
@@ -682,7 +682,7 @@ struct EmulationScreen: View {
       let shape = TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1))
       if ICubeBezels.usesLiveScene(bezel: bezel, effect: bezelScreenEffect),
          let live = ICubeBezels.livePlacement(bezel: bezel, display: canvas, seat: seat, shape: shape,
-                                             safeTop: insets.top, covered: bezelBottomObscured) {
+                                              safeTop: insets.top, covered: bezelBottomObscured) {
         let bounds = live.surface.offsetBy(dx: -insets.leading, dy: -insets.top)
         let cap = outputCap(scene: true, filter: nil)
         let sceneScale = cap > 0 ? min(cap, displayScale) : displayScale

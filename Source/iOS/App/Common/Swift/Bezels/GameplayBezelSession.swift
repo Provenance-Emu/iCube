@@ -84,7 +84,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
     let filterChanged = DOLShaderPostProcessor.shared.useBezelRenderer(renderer, pictureShader: request.pictureShader)
     // A new chain redraws when it finishes loading. Drawing an empty chain first
     // flashes the unframed picture and can leave a paused surface on that frame.
-    if (sceneChanged || filterChanged) && (request.scene == nil || renderer.isReady) {
+    if sceneChanged || filterChanged, request.scene == nil || renderer.isReady {
       TVEmulationBridge.redrawPausedFrame()
     }
   }

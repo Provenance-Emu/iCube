@@ -1,8 +1,8 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import SkinKitWidgets
 import Foundation
+import SkinKitWidgets
 
 /// UserDefaults keys behind the Interface screen. TVLibraryView reads the library ones through `@AppStorage`.
 enum ConfigInterfaceDefaultsKey {
