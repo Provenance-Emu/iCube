@@ -6506,3 +6506,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device." = "Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device.";
 "Skip Guest Cache Hints" = "Skip Guest Cache Hints";
 "Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count." = "Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count.";
+
+/* Scope of custom interface controls */
+"Custom Controls" = "Custom Controls";
+"Choose an interface style other than Classic to customize controls." = "Choose an interface style other than Classic to customize controls.";
+"General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "General styling keeps standard controls. Choose custom controls for pause or throughout the app.";
