@@ -610,7 +610,7 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setGfxCpuCull:(BOOL)enabled;
 
 + (void)resetAllToDefaults NS_SWIFT_NAME(resetAllToDefaults());
-// Delete every Cached Interpreter knob (Core/CIR*) from the Base and CurrentRun layers, so each one
+// Delete interpreter, idle and prefetch overrides from the Base and CurrentRun layers, so each one
 // is back on its compiled default (the recommended set), then save.
 + (void)resetCirOptimizationsToDefaults NS_SWIFT_NAME(resetCirOptimizationsToDefaults());
 

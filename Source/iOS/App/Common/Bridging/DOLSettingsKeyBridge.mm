@@ -775,8 +775,6 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::GFX_SHADER_COMPILATION_MODE),
         MakeResetBlock(Config::GFX_SHADER_COMPILATION_MODE.GetLocation()));
 
-    // Read once in CachedInterpreter::Init; the core comment records that the hints were
-    // measured SLOWER (+33 % by removal), hence default false.
     t[@"mainRelaxedIdleDetection"] = mk(
         DOLSettingTypeBool, NO,
         ^id {
@@ -799,6 +797,7 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::MAIN_FAST_FORWARD_CTR_IDLE),
         MakeResetBlock(Config::MAIN_FAST_FORWARD_CTR_IDLE.GetLocation()));
 
+    // Host prefetch is sampled at core startup and defaults off.
     t[@"mainCachedInterpreterPrefetch"] = mk(
         DOLSettingTypeBool, NO,
         ^id {

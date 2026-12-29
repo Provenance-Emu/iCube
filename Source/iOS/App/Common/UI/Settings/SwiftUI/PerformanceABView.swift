@@ -116,14 +116,13 @@ enum PerfAB {
   // Once snapshots captured interpreter experiments, each one represented the full set
   // available at the time. Paths added later must stay off to reproduce that run.
   static func flagsForRestore(_ saved: [String: Bool]) -> [String: Bool] {
-    guard experiments.contains(where: { saved[$0.key] != nil }) else { return saved }
     var restored = saved
+    // The relaxed-idle switch had no consumer when older snapshots were recorded.
+    if saved["relaxedIdleDetection"] == nil { restored["relaxedIdleDetection"] = false }
+    guard experiments.contains(where: { saved[$0.key] != nil }) else { return restored }
     for flag in experiments where saved[flag.key] == nil {
       restored[flag.key] = false
     }
-    // The relaxed-idle switch used to have no consumer. An old experiment baseline
-    // must keep the new register countdown off, even if the current default is on.
-    if saved["relaxedIdleDetection"] == nil { restored["relaxedIdleDetection"] = false }
     return restored
   }
 

@@ -18,6 +18,15 @@ for name in ["bcx","cmpi","lwz","ori","addi","addzex"]:
     fields = re.search(r'\{\d+,\s*("' + name + r'",\s*OpType::[^}]+)\}',table)[1]
     definitions += "const GekkoOPInfo op_" + name + "{" + fields + ", nullptr};\n"
 helpers = src[src.index("static bool IsMfspr("):src.index("\n}",src.index("static bool InstructionCanEndBlock("))+2]
+# Exercise the bridge's actual preset membership against the core's config locations.
+bridge = Path("Source/iOS/App/Common/Bridging/DOLConfigBridge.mm").read_text()
+settings = Path("Source/Core/Core/Config/MainSettings.cpp").read_text()
+names = ("RELAXED_IDLE_DETECTION", "FAST_FORWARD_CTR_IDLE", "CACHED_INTERPRETER_PREFETCH",
+         "CIR_SKIP_CACHE_HINTS", "CIR_PSQ_ADDRESS_FUSION")
+preset = "\n".join(re.search(r"const Info<bool> MAIN_" + n + r"\{.*?;", settings)[0] for n in names)
+strings = Path("Source/Core/Common/StringUtil.cpp").read_text()
+equals = strings[strings.index("bool CaseInsensitiveEquals("):strings.index("bool CaseInsensitiveContains(")]
+predicate = bridge[bridge.index("static bool IsCirKey("):bridge.index("// Delete every CIR key")]
 code = r"""
 #include <algorithm>
 #include <array>
@@ -58,6 +67,15 @@ void compare(const char* name, int rounds, A a, B b)
   std::printf("%s   passed\n",name);
 #endif
 }
+#include "Common/Config/ConfigInfo.h"
+#include "Common/StringUtil.h"
+namespace Common {
+""" + equals + r"""
+}
+namespace Config {
+""" + preset + r"""
+}
+""" + predicate + r"""
 #include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
 #include <bitset>
 #include <cstdio>
@@ -103,6 +121,19 @@ unsigned run(const std::vector<Step>& steps, unsigned v) {
   return v;
 }
 int main() {
+  for (const auto* flag : {&Config::MAIN_RELAXED_IDLE_DETECTION, &Config::MAIN_FAST_FORWARD_CTR_IDLE,
+                           &Config::MAIN_CACHED_INTERPRETER_PREFETCH, &Config::MAIN_CIR_SKIP_CACHE_HINTS,
+                           &Config::MAIN_CIR_PSQ_ADDRESS_FUSION}) {
+    auto location = flag->GetLocation();
+    assert(IsCirKey(location));
+    location.system = Config::System::GFX;
+    assert(!IsCirKey(location));
+    location.system = Config::System::Main;
+    location.section = "Other";
+    assert(!IsCirKey(location));
+  }
+  assert(IsCirKey({Config::System::Main, "core", "fastforwardctridle"}));
+  assert(!IsCirKey({Config::System::Main, "Core", "Overclock"}));
   using namespace PPCAnalyst;
   probe(false,true,{{op_lwz,0x80640000},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
   probe(false,false,{{op_lwz,0x80630000},{op_cmpi,0x2c030000},{op_bcx,0x4082fff8}});
@@ -221,5 +252,5 @@ with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp) / "test"
     cpp.write_text(code)
     for args in [["-O1","-DCHECK_ONLY","-fsanitize=address,undefined","-fno-sanitize-recover=all"], ["-O3"]]:
-        sp.run(["xcrun","clang++","-std=c++23","-fno-access-control","-ISource/Core","-IExternals/fmt/fmt/include",*args,str(cpp),"-o",str(exe)],check=True)
+        sp.run(["xcrun","clang++","-std=c++23","-fno-access-control","-ISource/Core","-IExternals/fmt/fmt/include",*args,"Source/Core/Common/Config/ConfigInfo.cpp",str(cpp),"-o",str(exe)],check=True)
         sp.run([str(exe)],check=True)

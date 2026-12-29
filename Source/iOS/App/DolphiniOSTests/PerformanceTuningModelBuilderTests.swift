@@ -394,8 +394,8 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     }
     let current = Dictionary(uniqueKeysWithValues: PerfAB.flags.map { ($0.key, true) })
     XCTAssertEqual(PerfAB.flagsForRestore(current), current)
-    let unrelated = ["otherSetting": false]
-    XCTAssertEqual(PerfAB.flagsForRestore(unrelated), unrelated)
+    let legacy = ["cachedInterpreterPrefetch": true]
+    XCTAssertEqual(PerfAB.flagsForRestore(legacy), ["cachedInterpreterPrefetch": true, "relaxedIdleDetection": false])
   }
 
   func test_everyFlag_hasExactlyOneRow() {
