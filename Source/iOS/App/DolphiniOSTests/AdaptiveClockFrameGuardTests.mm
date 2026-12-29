@@ -1,7 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include <initializer_list>
 #import <XCTest/XCTest.h>
+#include <initializer_list>
 #include "../Common/Emulation/AdaptiveClockFrameGuard.h"
 
 using namespace AdaptiveClockFrameGuard;
@@ -49,6 +49,30 @@ Reference ReferenceAt(OperatingPoint point, double fps)
   XCTAssertTrue(SampleWindow(Window(60, 0.5), true) == WindowAction::Extend);
   XCTAssertTrue(SampleWindow(Window(30, 1), true) == WindowAction::Evaluate);
   XCTAssertTrue(SampleWindow(Window(10, 1), false) == WindowAction::Evaluate);
+}
+
+- (void)testSparseWindowsRespectThermalCapsAndManualControl
+{
+  XCTAssertTrue(SampleWindow(Window(0, 1.5), true) == WindowAction::Extend);
+  XCTAssertTrue(NeedsThermalUpdate(1.0f, 1.0f, 0.80f, false));
+  XCTAssertTrue(NeedsThermalUpdate(1.0f, 0.80f, 0.65f, false));
+  XCTAssertTrue(NeedsThermalUpdate(0.90f, 0.65f, 1.0f, false));
+  XCTAssertFalse(NeedsThermalUpdate(0.60f, 0.60f, 0.65f, false));
+  XCTAssertFalse(NeedsThermalUpdate(1.0f, 0.65f, 0.65f, false));
+  XCTAssertFalse(NeedsThermalUpdate(1.0f, 1.0f, 0.65f, true));
+}
+
+- (void)testGpuBoundDoesNotBlockFineTuneRecovery
+{
+  const auto up = FineTuneRollback(true, 0.70f, 0.80f, 0.01, 0.05);
+  const auto down = FineTuneRollback(false, 0.70f, 0.70f, 0.01, 0.05);
+  const auto gain = FineTuneRollback(false, 0.70f, 0.70f, 0.05, 0.05);
+  XCTAssertTrue(up == FineRollback::Stable);
+  XCTAssertTrue(down == FineRollback::Baseline);
+  XCTAssertTrue(gain == FineRollback::None);
+  XCTAssertFalse(HoldForGpu(true, false, up != FineRollback::None, true));
+  XCTAssertFalse(HoldForGpu(true, false, down != FineRollback::None, true));
+  XCTAssertTrue(HoldForGpu(true, false, gain != FineRollback::None, true));
 }
 
 - (void)testGpuBoundDoesNotStartADownwardCpuSweep
