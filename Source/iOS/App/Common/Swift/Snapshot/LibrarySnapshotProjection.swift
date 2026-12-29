@@ -55,36 +55,35 @@ struct LibrarySnapshotLookups<Cover> {
 /// in `getattrlist`. The writer now reads `LibrarySnapshotSource` values on main and calls
 /// `project` from its background task. The rows are the ones the old loop produced.
 enum LibrarySnapshotProjection {
-  struct Result<Cover> {
-    var rows: [LibrarySnapshotRow] = []
-    /// Art to mirror into the App Group, for the rows with `hasCover`.
-    var covers: [(gameID: String, cover: Cover)] = []
-  }
-
   static func project<Cover>(
     _ sources: [LibrarySnapshotSource<Cover>],
     lastPlayed: [String: Date],
-    lookups: LibrarySnapshotLookups<Cover>
-  ) -> Result<Cover> {
-    var result = Result<Cover>()
-    result.rows.reserveCapacity(sources.count)
+    lookups: LibrarySnapshotLookups<Cover>,
+    mirror: (_ gameID: String, _ cover: Cover) -> Void
+  ) -> [LibrarySnapshotRow] {
+    var rows: [LibrarySnapshotRow] = []
+    rows.reserveCapacity(sources.count)
     for source in sources {
       guard !source.gameID.isEmpty else { continue }
-      let customCover = lookups.customCover(source)
-      let hasCover = customCover != nil || source.hasOriginalCover
-      result.rows.append(LibrarySnapshotRow(
-        gameID: source.gameID,
-        title: lookups.customTitle(source) ?? source.originalTitle,
-        filePath: source.filePath,
-        platform: source.platform,
-        gametdbID: source.gametdbID,
-        countryName: source.countryName,
-        lastPlayed: lastPlayed[source.gameID],
-        isFavorite: source.isFavorite,
-        dateAdded: lookups.addedDate(source.filePath),
-        hasCover: hasCover))
-      if hasCover { result.covers.append((source.gameID, customCover ?? source.originalCover)) }
+      // A scan can still be finishing when a game boots. Mirror each image before the next
+      // lookup so cache eviction can release it and UIKit's temporary render buffers can drain.
+      autoreleasepool {
+        let customCover = lookups.customCover(source)
+        let hasCover = customCover != nil || source.hasOriginalCover
+        rows.append(LibrarySnapshotRow(
+          gameID: source.gameID,
+          title: lookups.customTitle(source) ?? source.originalTitle,
+          filePath: source.filePath,
+          platform: source.platform,
+          gametdbID: source.gametdbID,
+          countryName: source.countryName,
+          lastPlayed: lastPlayed[source.gameID],
+          isFavorite: source.isFavorite,
+          dateAdded: lookups.addedDate(source.filePath),
+          hasCover: hasCover))
+        if hasCover { mirror(source.gameID, customCover ?? source.originalCover) }
+      }
     }
-    return result
+    return rows
   }
 }
