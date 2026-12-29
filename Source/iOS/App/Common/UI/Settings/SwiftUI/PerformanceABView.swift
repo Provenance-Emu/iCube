@@ -57,6 +57,8 @@ enum PerfAB {
     Flag(key: "compareReturnFusion", get: { DOLConfigBridge.cirCompareReturnFusion() }, set: { DOLConfigBridge.setCirCompareReturnFusion($0) }),
     Flag(key: "unsignedLoadFusion", get: { DOLConfigBridge.cirUnsignedLoadFusion() }, set: { DOLConfigBridge.setCirUnsignedLoadFusion($0) }),
     Flag(key: "indexedReturnFusion", get: { DOLConfigBridge.cirIndexedReturnFusion() }, set: { DOLConfigBridge.setCirIndexedReturnFusion($0) }),
+    Flag(key: "orderedLoadFusion", get: { DOLConfigBridge.cirOrderedLoadFusion() }, set: { DOLConfigBridge.setCirOrderedLoadFusion($0) }),
+    Flag(key: "signedRegisterFusion", get: { DOLConfigBridge.cirSignedRegisterFusion() }, set: { DOLConfigBridge.setCirSignedRegisterFusion($0) }),
     Flag(key: "registerBursts", get: { DOLConfigBridge.cirRegisterBursts() }, set: { DOLConfigBridge.setCirRegisterBursts($0) }),
   ]
 
@@ -106,8 +108,20 @@ enum PerfAB {
       adaptiveClock: UserDefaults.standard.bool(forKey: PerformanceTuningDefaultsKey.adaptiveClock))
   }
 
+  // Once snapshots captured interpreter experiments, each one represented the full set
+  // available at the time. Paths added later must stay off to reproduce that run.
+  static func flagsForRestore(_ saved: [String: Bool]) -> [String: Bool] {
+    guard experiments.contains(where: { saved[$0.key] != nil }) else { return saved }
+    var restored = saved
+    for flag in experiments where saved[flag.key] == nil {
+      restored[flag.key] = false
+    }
+    return restored
+  }
+
   static func apply(_ s: PerfSnapshot) {
-    for f in flags { if let v = s.bools[f.key] { f.set(v) } }
+    let restored = flagsForRestore(s.bools)
+    for f in flags { if let v = restored[f.key] { f.set(v) } }
     DOLConfigBridge.setMainCpuCore(s.cpuEngine)
     DOLConfigBridge.setMainOverclockEnable(s.overclockEnable)
     DOLConfigBridge.setMainOverclockPercent(s.overclockPercent)

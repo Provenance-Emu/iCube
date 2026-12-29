@@ -248,8 +248,12 @@ std::size_t CachedInterpreter::Disassemble(const JitBlock& block, std::ostream& 
     {
       for (int cmp = CI_CMPL_RETURN; cmp < CI_CMP_FORM_COUNT; ++cmp)
       {
-        add(GetCmpBranchCallback(cmp, 2, (form & 1) != 0, (form & 2) != 0),
-            static_cast<ErasedDisassemble>(CmpBranch));
+        const u32 first_bit = cmp == CI_CMP_LWZ_RR || cmp == CI_CMPL_LWZ_RR ? 0 : 2;
+        for (u32 bit = first_bit; bit <= 2; ++bit)
+        {
+          add(GetCmpBranchCallback(cmp, bit, (form & 1) != 0, (form & 2) != 0),
+              static_cast<ErasedDisassemble>(CmpBranch));
+        }
       }
     }
     add(AnyCallback{ContinueIfNpc<false>}, static_cast<ErasedDisassemble>(ContinueIfNpc));

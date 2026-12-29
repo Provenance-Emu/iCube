@@ -75,11 +75,17 @@ static bool s_long_blocks = true;
 // Each experiment can be isolated without disabling the rest of the memory/branch dispatcher.
 static bool s_quantized_stores = true;
 static bool s_quantized_loads = true;
-static bool s_load_compare_fusion = true;
-static bool s_narrow_load_fusion = true;
+struct CI_LoadFusionOptions
+{
+  bool words = false;
+  bool narrow = false;
+  bool unsigned_words = false;
+  bool indexed_returns = false;
+  bool ordered = false;
+  bool signed_registers = false;
+};
+static CI_LoadFusionOptions s_load_fusion;
 static bool s_compare_return_fusion = true;
-static bool s_unsigned_load_fusion = true;
-static bool s_indexed_return_fusion = true;
 static bool s_register_bursts = true;
 // MAIN_CIR_MICRO_PAIRS: fused micro-op pairs (see MicroOpHandlers::GetPair).
 static bool s_micro_pairs = true;
@@ -1801,11 +1807,13 @@ void CachedInterpreter::Init()
   s_long_blocks = Config::Get(Config::MAIN_CIR_LONG_BLOCKS);
   s_quantized_stores = Config::Get(Config::MAIN_CIR_QUANTIZED_STORES);
   s_quantized_loads = Config::Get(Config::MAIN_CIR_QUANTIZED_LOADS);
-  s_load_compare_fusion = Config::Get(Config::MAIN_CIR_LOAD_COMPARE_FUSION);
-  s_narrow_load_fusion = Config::Get(Config::MAIN_CIR_NARROW_LOAD_FUSION);
+  s_load_fusion.words = Config::Get(Config::MAIN_CIR_LOAD_COMPARE_FUSION);
+  s_load_fusion.narrow = Config::Get(Config::MAIN_CIR_NARROW_LOAD_FUSION);
   s_compare_return_fusion = Config::Get(Config::MAIN_CIR_COMPARE_RETURN_FUSION);
-  s_unsigned_load_fusion = Config::Get(Config::MAIN_CIR_UNSIGNED_LOAD_FUSION);
-  s_indexed_return_fusion = Config::Get(Config::MAIN_CIR_INDEXED_RETURN_FUSION);
+  s_load_fusion.unsigned_words = Config::Get(Config::MAIN_CIR_UNSIGNED_LOAD_FUSION);
+  s_load_fusion.indexed_returns = Config::Get(Config::MAIN_CIR_INDEXED_RETURN_FUSION);
+  s_load_fusion.ordered = Config::Get(Config::MAIN_CIR_ORDERED_LOAD_FUSION);
+  s_load_fusion.signed_registers = Config::Get(Config::MAIN_CIR_SIGNED_REGISTER_FUSION);
   s_register_bursts = Config::Get(Config::MAIN_CIR_REGISTER_BURSTS);
   s_micro_pairs = Config::Get(Config::MAIN_CIR_MICRO_PAIRS);
   s_gp_copy_fusion = Config::Get(Config::MAIN_CIR_GP_COPY_FUSION);
@@ -3236,21 +3244,28 @@ constexpr int CI_LoadBranchForm(MicroOpCode op, bool words, bool narrow)
 // Decide at emission time, after the branch has established the compare type. A register
 // comparison can consume either side of the load. Keep its operand order for CR.LT and CR.GT.
 constexpr int CI_FusedLoadForm(const MicroOp& load, const MicroOp& compare, int cmp, u32 cr_bit,
-                               bool words, bool narrow, bool unsigned_words, bool indexed_returns)
+                               const CI_LoadFusionOptions& options)
 {
+  // SO comes from XER, independently of the loaded value.
+  if (cr_bit > 2)
+    return -1;
+  const bool consumes_load = load.rd == compare.ra || load.rd == compare.rb;
+  if (load.op == MicroOpCode::MEM_LWZ && consumes_load)
+  {
+    if (cmp == 0 && options.signed_registers)
+      return CI_CMP_LWZ_RR;
+    if (cmp == 1 && (cr_bit == 2 ? options.unsigned_words : options.ordered))
+      return CI_CMPL_LWZ_RR;
+  }
   if (cr_bit != 2)
     return -1;
   if (cmp == 2 && load.rd == compare.ra)
-    return CI_LoadBranchForm(load.op, words, narrow);
-  if (unsigned_words && load.op == MicroOpCode::MEM_LWZ)
-  {
-    if (cmp == 3 && load.rd == compare.ra)
-      return CI_CMPL_LWZ_IMM;
-    if (cmp == 1 && (load.rd == compare.ra || load.rd == compare.rb))
-      return CI_CMPL_LWZ_RR;
-  }
-  if (indexed_returns && cmp == CI_CMPL_RETURN && load.op == MicroOpCode::MEM_LWZX &&
-      (load.rd == compare.ra || load.rd == compare.rb))
+    return CI_LoadBranchForm(load.op, options.words, options.narrow);
+  if (options.unsigned_words && cmp == 3 && load.op == MicroOpCode::MEM_LWZ &&
+      load.rd == compare.ra)
+    return CI_CMPL_LWZ_IMM;
+  if (options.indexed_returns && cmp == CI_CMPL_RETURN && load.op == MicroOpCode::MEM_LWZX &&
+      consumes_load)
     return CI_CMPL_LWZX_RETURN;
   return -1;
 }
@@ -3260,6 +3275,7 @@ template <int cmp>
 struct CI_BranchLoad
 {
   static constexpr int compare = cmp == CI_CMPL_LWZX_RETURN ? CI_CMPL_RETURN :
+                                 cmp == CI_CMP_LWZ_RR       ? 0 :
                                  cmp == CI_CMPL_LWZ_RR      ? 1 :
                                  cmp == CI_CMPL_LWZ_IMM     ? 3 :
                                                               2;
@@ -3272,8 +3288,9 @@ struct CI_BranchLoad
   static MicroOpPayload Payload(const auto& operands)
   {
     const UGeckoInstruction inst{operands.load_inst};
-    const u8 rd =
-        compare == 1 || compare == CI_CMPL_RETURN ? static_cast<u8>(inst.RD) : operands.ra;
+    const u8 rd = compare == 0 || compare == 1 || compare == CI_CMPL_RETURN ?
+                      static_cast<u8>(inst.RD) :
+                      operands.ra;
     return {rd, operands.load_ra, static_cast<u8>(inst.RB), 0, operands.load_inst};
   }
 };
@@ -3292,7 +3309,7 @@ s32 CachedInterpreter::CmpBranch(PowerPC::PowerPCState& ppc_state, const void* p
   {
     const MicroOpPayload load = Load::Payload(operands);
     if (!CI_MicroMemAccess<Load::kind, Load::indexed, false>(ppc_state, load)) [[unlikely]]
-      CI_MUSTTAIL return CmpBranchSlow<cmp, mid_block, chain>(ppc_state, payload);
+      CI_MUSTTAIL return CmpBranchSlow<cmp, cr_bit, mid_block, chain>(ppc_state, payload);
   }
   constexpr int compare = with_load ? Load::compare : cmp;
 
@@ -3410,7 +3427,17 @@ CachedInterpreter::AnyCallback CachedInterpreter::GetCmpBranchCallback(int cmp, 
     return CI_CB_FORM(CI_CMP_LHA, 2);
   case CI_CMPL_LWZ_IMM:
     return CI_CB_FORM(CI_CMPL_LWZ_IMM, 2);
+  case CI_CMP_LWZ_RR:
+    if (cr_bit == 0)
+      return CI_CB_FORM(CI_CMP_LWZ_RR, 0);
+    if (cr_bit == 1)
+      return CI_CB_FORM(CI_CMP_LWZ_RR, 1);
+    return CI_CB_FORM(CI_CMP_LWZ_RR, 2);
   case CI_CMPL_LWZ_RR:
+    if (cr_bit == 0)
+      return CI_CB_FORM(CI_CMPL_LWZ_RR, 0);
+    if (cr_bit == 1)
+      return CI_CB_FORM(CI_CMPL_LWZ_RR, 1);
     return CI_CB_FORM(CI_CMPL_LWZ_RR, 2);
   case CI_CMPL_LWZX_RETURN:
     return CI_CB_FORM(CI_CMPL_LWZX_RETURN, 2);
@@ -3697,14 +3724,14 @@ template <CIMemKind kind, bool indexed, bool update>
 
 // Keep the interpreter call and its addressable load payload off the direct RAM path.
 // Reuse the original compare/branch callback after exactly one interpreter load.
-template <int cmp, bool mid_block, bool chain>
+template <int cmp, u32 cr_bit, bool mid_block, bool chain>
 [[gnu::noinline]] s32 CachedInterpreter::CmpBranchSlow(PowerPC::PowerPCState& ppc_state,
                                                        const void* payload)
 {
   const auto& operands = *static_cast<const CmpBranchOperands*>(payload);
   using Load = CI_BranchLoad<cmp>;
   CI_SlowMem<Load::kind, Load::indexed, false>(ppc_state, Load::Payload(operands));
-  CI_MUSTTAIL return CmpBranch<Load::compare, 2, mid_block, chain>(ppc_state, payload);
+  CI_MUSTTAIL return CmpBranch<Load::compare, cr_bit, mid_block, chain>(ppc_state, payload);
 }
 
 // iCube WIN#2: micro-op fusion engine (MAIN_CIR_MICROOP_FUSION). CI_SetPCForMicroOps mirrors the
@@ -6377,7 +6404,7 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
                 compare_load_record = nullptr;
                 if (s_micro_pairs && k > 0 && last_micro_record &&
                     (packed.op == MicroOpCode::CMP_S_IMM || packed.op == MicroOpCode::CMPL_U_IMM ||
-                     packed.op == MicroOpCode::CMPL_U_RR) &&
+                     packed.op == MicroOpCode::CMPL_U_RR || packed.op == MicroOpCode::CMP_S_RR) &&
                     last_micro_record + sizeof(AnyCallback) + sizeof(MicroOpPayload) ==
                         GetCodePtr())
                 {
@@ -7322,9 +7349,7 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
             {
               const int compare_load_form =
                   compare_load_record ?
-                      CI_FusedLoadForm(compare_load, last_micro, fused_cmp, cr_bit,
-                                       s_load_compare_fusion, s_narrow_load_fusion,
-                                       s_unsigned_load_fusion, s_indexed_return_fusion) :
+                      CI_FusedLoadForm(compare_load, last_micro, fused_cmp, cr_bit, s_load_fusion) :
                       -1;
               const bool with_load = compare_load_form >= 0;
               if (with_load)

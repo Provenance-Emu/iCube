@@ -1134,6 +1134,22 @@ static bool IsGameOverride(const Config::Location& location)
 {
   Config::SetBaseOrCurrent(Config::MAIN_CIR_INDEXED_RETURN_FUSION, (bool)enabled);
 }
++ (BOOL)cirOrderedLoadFusion
+{
+  return Config::Get(Config::MAIN_CIR_ORDERED_LOAD_FUSION);
+}
++ (void)setCirOrderedLoadFusion:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_CIR_ORDERED_LOAD_FUSION, (bool)enabled);
+}
++ (BOOL)cirSignedRegisterFusion
+{
+  return Config::Get(Config::MAIN_CIR_SIGNED_REGISTER_FUSION);
+}
++ (void)setCirSignedRegisterFusion:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_CIR_SIGNED_REGISTER_FUSION, (bool)enabled);
+}
 + (BOOL)cirRegisterBursts
 {
   return Config::Get(Config::MAIN_CIR_REGISTER_BURSTS);

@@ -6255,3 +6255,8 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion." = "インデックス指定ワードロード、符号なし比較、条件付きリターンをまとめて処理します。「比較とリターンの融合」を有効にしてください。";
 "Indexed Load and Return Fusion" = "インデックス指定ロードとリターンの融合";
 "Unsigned Word Branch Fusion" = "符号なしワード比較と分岐の融合";
+
+"Combine a word load, a signed register comparison and a branch that tests the result. Requires Micro-Op Fusion." = "ワードロード、符号付きレジスタ比較、結果に応じた分岐をまとめて処理します。「マイクロ命令の融合」を有効にしてください。";
+"Combine a word load, an unsigned register comparison and a branch that tests less than or greater than. Requires Micro-Op Fusion." = "ワードロード、符号なしレジスタ比較、大小判定による分岐をまとめて処理します。「マイクロ命令の融合」を有効にしてください。";
+"Signed Register Branch Fusion" = "符号付きレジスタ比較と分岐の融合";
+"Unsigned Ordering Branch Fusion" = "符号なし大小比較と分岐の融合";

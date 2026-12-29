@@ -35,6 +35,7 @@ code = r"""
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
 #include <vector>
 
 template<class F> double timed(F f, int rounds)
@@ -88,10 +89,12 @@ const u8* s_chain_base=nullptr;
 constexpr std::uintptr_t CHAIN_TAG=1;
 #define CTR(s) ((s).ctr)
 #define LR(s) ((s).lr)
-#define CI_BRANCH_SUCCESSOR(T) return ppc_state.npc
+bool s_chain_links=true;
 #define CI_MUSTTAIL [[clang::musttail]]
 #define ASSERT_MSG(channel, test, ...) assert(test)
-""" + record("CmpBranchOperands") + record("CacheLoopFlushOperands") + \
+""" + cpp[cpp.index("#define CI_CHAIN_EXIT("):cpp.index("\n\n",cpp.index("#define CI_CHAIN_EXIT("))] + "\n" + \
+    cpp[cpp.index("#define CI_BRANCH_SUCCESSOR("):cpp.index("\n\n",cpp.index("#define CI_BRANCH_SUCCESSOR("))] + "\n" + \
+    record("CmpBranchOperands") + record("CacheLoopFlushOperands") + \
     function(header, "struct MicroOpPayload\n") + ";\n" + \
     function(cpp, "static inline void CI_WriteCompare(") + \
     function(cache, "static bool CacheLinesEmpty(") + r"""
@@ -108,6 +111,7 @@ bool CI_IsWriteInhibitedPage(State&, u32) { return false; }
     function(header,"struct MicroOp\n") + ";\n" + \
     function(cpp,"template <int cmp>\nstruct CI_BranchLoad") + ";\n" + \
     function(cpp,"constexpr int CI_LoadBranchForm(") + \
+    function(cpp,"struct CI_LoadFusionOptions\n") + ";\n" + \
     function(cpp,"constexpr int CI_FusedLoadForm(") + \
     function(cpp,"constexpr u32 CI_AlignMask(") + \
     function(cpp,"constexpr bool CI_IsSubWordStore(") + \
@@ -133,13 +137,14 @@ struct Cache {
 } fixture;
 Cache* s_cache_loop_jit=&fixture;
 bool s_cache_loop_ff_validate=true;
-template <int cmp, bool mid_block, bool chain>
+template <int cmp, u32 cr_bit, bool mid_block, bool chain>
 s32 CmpBranchSlow(PowerPC::PowerPCState& ppc_state, const void* payload);
 """ + function(cpp, "template <int cmp, u32 cr_bit, bool mid_block, bool chain>\ns32 CachedInterpreter::CmpBranch") + \
-    function(cpp, "template <int cmp, bool mid_block, bool chain>\n[[gnu::noinline]] s32 CachedInterpreter::CmpBranchSlow") + \
+    function(cpp, "template <int cmp, u32 cr_bit, bool mid_block, bool chain>\n[[gnu::noinline]] s32 CachedInterpreter::CmpBranchSlow") + \
+    function(cpp, "CachedInterpreter::AnyCallback CachedInterpreter::GetCmpBranchCallback(") + \
     function(cpp, "s32 CachedInterpreter::CacheLoopFlush(PowerPC::PowerPCState&") + r"""
 // Use the actual memory handler and tagged successor for the unfused timing leg.
-""" + cpp[cpp.index("#define CI_CHAIN_EXIT("):cpp.index("\n\n",cpp.index("#define CI_CHAIN_EXIT("))] + "\n" + \
+""" + \
     cpp[cpp.index("#define CI_MICRO_NEXT("):cpp.index("\n\n",cpp.index("#define CI_MICRO_NEXT("))] + r"""
 struct Direct {
 """ + cpp[cpp.index("  template <CIMemKind kind, bool indexed, bool update, bool chain>\n  [[gnu::noinline]] static s32 MemSlow"):cpp.index("\n};",cpp.index("static s32 MemSlow"))] + r"""
@@ -149,13 +154,22 @@ struct Direct {
   CI_MICRO_MEM(LHZ,LHZ,false,false)
   CI_MICRO_MEM(LHA,LHA,false,false)
 };
+// Real mid-block successor slots. Distinct return values catch a swapped skip target.
+s32 taken_exit(State&,const void*) { return 1; }
+s32 continue_block(State&,const void*) { return 2; }
+struct BranchTape {
+  CmpBranchOperands branch;
+  std::uintptr_t taken=reinterpret_cast<std::uintptr_t>(&taken_exit)+CHAIN_TAG;
+  std::uintptr_t fallthrough=reinterpret_cast<std::uintptr_t>(&continue_block)+CHAIN_TAG;
+};
+static_assert(offsetof(BranchTape,taken)==sizeof(CmpBranchOperands));
 struct LoadTape {
   MicroOpPayload load;
   std::uintptr_t next;
-  CmpBranchOperands branch;
+  BranchTape branch;
 };
 static_assert(offsetof(LoadTape,branch)==sizeof(MicroOpPayload)+sizeof(AnyCallback));
-// Independent reference. Use separate callbacks for the two original records.
+// Independent reference for the two original records.
 [[gnu::noinline]] void compare_rr(State& s, const CmpBranchOperands& p) {
   u32 a=s.gpr[p.ra], b=s.gpr[p.rb];
   s.cr.fields[p.crfd]=PowerPC::ConditionRegister::PPCToInternal((a<b?8:a>b?4:2)|s.so);
@@ -170,20 +184,24 @@ static_assert(offsetof(LoadTape,branch)==sizeof(MicroOpPayload)+sizeof(AnyCallba
 }
 // Dispatch through the same kind of indirect entry on both legs. Hard-coding the
 // load in the caller lets the compiler fold the address and skip a dispatch.
-template<int form, int base>
+template<int form, int base, u32 bit=2>
 void time_load(const char* name, State& s, const CmpBranchOperands& p, AnyCallback load) {
   const UGeckoInstruction inst{p.load_inst};
+  BranchTape target{p};
+  target.branch.skip=sizeof(AnyCallback);
   const LoadTape tape{{u8(inst.RD),u8(inst.RA),u8(inst.RB),0,inst.hex},
-      reinterpret_cast<std::uintptr_t>(&CmpBranch<base,2,false,false>)+CHAIN_TAG,p};
+      reinterpret_cast<std::uintptr_t>(GetCmpBranchCallback(base,bit,true,false))+CHAIN_TAG,target};
   AnyCallback volatile first=load;
-  AnyCallback volatile combined=CmpBranch<form,2,false,false>;
+  AnyCallback volatile combined=GetCmpBranchCallback(form,bit,true,false);
   s.gpr[8]=4;
   compare(name,1000000,
     [&](int i){s.gpr[7]=i&4088; return first(s,&tape);},
-    [&](int i){s.gpr[7]=i&4088; return combined(s,&p);});
+    [&](int i){s.gpr[7]=i&4088; return combined(s,&target);});
 }
-template<int form> [[gnu::noinline]] u32 fused(State& s, const CmpBranchOperands& p) {
-  return CmpBranch<form,2,false,false>(s,&p);
+template<int form, u32 bit=2> [[gnu::noinline]] u32 fused(State& s, const CmpBranchOperands& p) {
+  s_chain_base=reinterpret_cast<const u8*>(&p);
+  CmpBranch<form,bit,false,false>(s,&p);
+  return s.npc;
 }
 template<int form, CIMemKind kind>
 void narrow(const char* name, u32 opcode) {
@@ -213,12 +231,19 @@ void narrow(const char* name, u32 opcode) {
       kind==CIMemKind::LHZ ? Direct::LHZ<true> : Direct::LHA<true>);
 }
 
-template<int form, int base, bool indexed>
-void unsigned_branches(const char* name) {
+template<int form, int base, bool indexed, u32 bit=2>
+void word_branches(const char* name) {
   constexpr bool imm=base==3;
   constexpr bool lr=base==CI_CMPL_RETURN;
   constexpr auto op=indexed ? MicroOpCode::MEM_LWZX : MicroOpCode::MEM_LWZ;
-  constexpr auto cmp=imm ? MicroOpCode::CMPL_U_IMM : MicroOpCode::CMPL_U_RR;
+  constexpr auto cmp=imm ? MicroOpCode::CMPL_U_IMM :
+                     base==0 ? MicroOpCode::CMP_S_RR : MicroOpCode::CMPL_U_RR;
+  // Enable only the relevant flag, then everything except that flag.
+  constexpr bool ordered=base==1 && bit<2;
+  constexpr bool eq=!indexed && base!=0 && bit==2;
+  constexpr CI_LoadFusionOptions on{false,false,eq,indexed,ordered,base==0};
+  constexpr CI_LoadFusionOptions off{true,true,!eq,!indexed,!ordered,base!=0};
+  constexpr CI_LoadFusionOptions all{true,true,true,true,true,true};
   std::mt19937 rng(614);
   State s{};
   for (int i=0; i<65536; ++i) {
@@ -229,39 +254,65 @@ void unsigned_branches(const char* name) {
                            : (32u<<26)|(u32(rd)<<21)|(u32(ra)<<16)|0xfffc;
     const u8 other=rd==5 ? 6 : 5;
     CmpBranchOperands p{u32(rng()),lr?0x4d820020u:0x41820010u,0,5,6,u8((i>>3)&7),ra,u32(rng()&65535),inst};
-    p.inst.BI=p.crfd*4+2; p.inst.BO=(i&64)?4:12;
+    if (!imm && (i&8192)) p.ra=p.rb=rd;
+    p.inst.BI=p.crfd*4+bit; p.inst.BO=(i&64)?4:12;
     if (!lr) { p.inst.AA=(i>>7)&1; p.inst.BD=rng()&16383; }
     s.lr=rng(); s.so=(i>>8)&1;
     const u32 ea=(i%5==0) ? 4096u : (i%7==0) ? 3u : (rng()%1024)*4;
     const bool miss=ea>=4096 || (ea&3);
-    const u32 value=miss ? 0x80000000u : (imm && (i&512)) ? p.imm : u32(rng());
+    constexpr u32 limits[]={0,0x7fffffffu,0x80000000u,0xffffffffu};
+    const u32 value=miss ? 0x80000000u : (imm && (i&512)) ? p.imm :
+                    (i&16384) ? limits[i%4] : u32(rng());
     if (!miss) ram[ea/4]=Common::swap32(value);
-    s.gpr[other]=(i&512) ? value : u32(rng());
+    s.gpr[other]=(i&512) ? value : (i&32768) ? limits[(i>>2)%4] : u32(rng());
     if (indexed) s.gpr[rb]=u32(rng());
     s.gpr[ra]=ea-(indexed ? s.gpr[rb] : u32(-4));
     State ref=s;
     ref.gpr[rd]=value;
-    const u32 a=ref.gpr[p.ra], b=imm ? p.imm : ref.gpr[p.rb];
+    using Value=std::conditional_t<base==0,s32,u32>;
+    const Value a=Value(ref.gpr[p.ra]), b=Value(imm ? p.imm : ref.gpr[p.rb]);
     ref.cr.fields[p.crfd]=PowerPC::ConditionRegister::PPCToInternal((a<b?8:a>b?4:2)|s.so);
     const u32 target=lr ? (s.lr&~3u) : (p.inst.AA?0:p.current_pc)+s16(p.inst.BD*4);
     slow_calls=0;
-    fused<form>(s,p);
+    const bool condition=bit==0 ? a<b : bit==1 ? a>b : a==b;
+    const bool taken=condition==bool(p.inst.BO&8);
+    BranchTape tape{p};
+    tape.branch.skip=sizeof(AnyCallback);
+    s_chain_base=reinterpret_cast<const u8*>(&tape);
+    const bool mid=i&1024, chain=!mid && (i&2048);
+    s_chain_links=(i&4096)!=0;
+    const auto callback=GetCmpBranchCallback(form,bit,mid,chain);
+    const s32 next=callback(s,&tape);
+    if (mid && s_chain_links)
+      assert(next==(taken ? 1 : 2));
+    else if (chain)
+      assert(next==1);
+    else
+      assert(next==s32(sizeof(CmpBranchOperands)+(mid && !taken ? tape.branch.skip : 0)));
+    s_chain_links=true;
     assert(slow_calls==u32(miss) && s.lr==ref.lr && s.pc==p.current_pc);
     assert(!memcmp(s.gpr,ref.gpr,sizeof(s.gpr)));
     assert(!memcmp(s.cr.fields,ref.cr.fields,sizeof(s.cr.fields)));
-    assert(s.npc==((a==b)==bool(p.inst.BO&8)?target:p.current_pc+4));
-    MicroOp load_op{op,rd,ra,rb,0,inst}, compare_op{cmp,p.crfd,5,6,0,p.imm};
-    assert(CI_FusedLoadForm(load_op,compare_op,base,2,false,false,!indexed,indexed)==form);
-    assert(CI_FusedLoadForm(load_op,compare_op,base,2,true,true,indexed,!indexed)==-1);
-    assert(CI_FusedLoadForm(load_op,compare_op,base,1,true,true,true,true)==-1);
+    assert(s.npc==(taken?target:p.current_pc+4));
+    MicroOp load_op{op,rd,ra,rb,0,inst}, compare_op{cmp,p.crfd,p.ra,p.rb,0,p.imm};
+    assert(CI_FusedLoadForm(load_op,compare_op,base,bit,all)==form);
+    assert(CI_FusedLoadForm(load_op,compare_op,base,bit,on)==form);
+    assert(CI_FusedLoadForm(load_op,compare_op,base,bit,off)==-1);
+    assert(CI_FusedLoadForm(load_op,compare_op,base,3,all)==-1);
+    if constexpr (lr || imm) {
+      assert(CI_FusedLoadForm(load_op,compare_op,base,0,all)==-1);
+      assert(CI_FusedLoadForm(load_op,compare_op,base,1,all)==-1);
+    }
     load_op.rd=imm?6:9;
-    assert(CI_FusedLoadForm(load_op,compare_op,base,2,true,true,true,true)==-1);
+    assert(CI_FusedLoadForm(load_op,compare_op,base,bit,all)==-1);
     load_op.rd=rd;
     load_op.op=indexed ? MicroOpCode::MEM_LWZUX : MicroOpCode::MEM_LWZU;
-    assert(CI_FusedLoadForm(load_op,compare_op,base,2,true,true,true,true)==-1);
+    assert(CI_FusedLoadForm(load_op,compare_op,base,bit,all)==-1);
   }
   CmpBranchOperands p{0x80001000,lr?0x4d820020u:0x41820010u,0,5,6,0,7,0,indexed?0x7ca7402eu:0x80a70000u};
-  time_load<form,base>(name,s,p,indexed ? Direct::LWZX<true> : Direct::LWZ<true>);
+  p.inst.BI=bit;
+  s.gpr[6]=0x64313893;  // Fixed threshold for ordered branches on both timing legs.
+  time_load<form,base,bit>(name,s,p,indexed ? Direct::LWZX<true> : Direct::LWZ<true>);
 }
 
 void test_branches() {
@@ -270,19 +321,25 @@ void test_branches() {
     assert(CI_LoadBranchForm(MicroOpCode::MEM_LHZ,w,n)==(n?CI_CMP_LHZ:-1));
     assert(CI_LoadBranchForm(MicroOpCode::MEM_LHA,w,n)==(n?CI_CMP_LHA:-1));
     assert(CI_LoadBranchForm(MicroOpCode::MEM_LBZ,w,n)==(n?CI_CMP_LBZ:-1));
+    const CI_LoadFusionOptions options{w,n,true,true,true,true};
     const MicroOp cmp{MicroOpCode::CMP_S_IMM,0,5,0,0,0};
     for (const auto op:{MicroOpCode::MEM_LWZ,MicroOpCode::MEM_LHZ,MicroOpCode::MEM_LBZ,MicroOpCode::MEM_LHA}) {
       const MicroOp m{op,5,7,0,0,0};
-      assert(CI_FusedLoadForm(m,cmp,2,2,w,n,true,true)==CI_LoadBranchForm(op,w,n));
-      assert(CI_FusedLoadForm(m,cmp,2,3,w,n,true,true)==-1);
-      assert(CI_FusedLoadForm(m,cmp,CI_CMP_IMM_RETURN,2,w,n,true,true)==-1);
+      assert(CI_FusedLoadForm(m,cmp,2,2,options)==CI_LoadBranchForm(op,w,n));
+      assert(CI_FusedLoadForm(m,cmp,2,3,options)==-1);
+      assert(CI_FusedLoadForm(m,cmp,CI_CMP_IMM_RETURN,2,options)==-1);
     }
     assert(CI_LoadBranchForm(MicroOpCode::MEM_LWZU,w,n)==-1);
     assert(CI_LoadBranchForm(MicroOpCode::MEM_LBZX,w,n)==-1);
   }
-  unsigned_branches<CI_CMPL_LWZ_IMM,3,false>("lwz + cmplwi + bc");
-  unsigned_branches<CI_CMPL_LWZ_RR,1,false>("lwz + cmplw + bc");
-  unsigned_branches<CI_CMPL_LWZX_RETURN,CI_CMPL_RETURN,true>("lwzx + cmplw + bclr");
+  word_branches<CI_CMPL_LWZ_IMM,3,false>("lwz + cmplwi + bc");
+  word_branches<CI_CMPL_LWZ_RR,1,false>("lwz + cmplw + bc");
+  word_branches<CI_CMPL_LWZ_RR,1,false,0>("lwz + cmplw + blt");
+  word_branches<CI_CMPL_LWZ_RR,1,false,1>("lwz + cmplw + bgt");
+  word_branches<CI_CMP_LWZ_RR,0,false,0>("lwz + cmpw + blt");
+  word_branches<CI_CMP_LWZ_RR,0,false,1>("lwz + cmpw + bgt");
+  word_branches<CI_CMP_LWZ_RR,0,false,2>("lwz + cmpw + beq");
+  word_branches<CI_CMPL_LWZX_RETURN,CI_CMPL_RETURN,true>("lwzx + cmplw + bclr");
   narrow<CI_CMP_LBZ,CIMemKind::LBZ>("lbz + cmpwi + bc",34);
   narrow<CI_CMP_LHZ,CIMemKind::LHZ>("lhz + cmpwi + bc",40);
   narrow<CI_CMP_LHA,CIMemKind::LHA>("lha + cmpwi + bc",42);

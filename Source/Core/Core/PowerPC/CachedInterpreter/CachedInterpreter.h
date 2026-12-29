@@ -156,8 +156,8 @@ enum class CIMemKind : u8
 };
 constexpr u32 CI_MEM_KIND_COUNT = static_cast<u32>(CIMemKind::PSQST) + 1;
 
-// CmpBranch forms 0..3 are the plain compares. The remaining forms only
-// specialize EQ/NE to keep the callback table small.
+// CmpBranch forms 0..3 are the plain compares. Only the register-comparison
+// word loads also specialize LT and GT among the fused forms.
 enum CICompareForm : int
 {
   CI_CMPL_RETURN = 4,
@@ -167,6 +167,7 @@ enum CICompareForm : int
   CI_CMP_LHZ,
   CI_CMP_LHA,
   CI_CMPL_LWZ_IMM,
+  CI_CMP_LWZ_RR,
   CI_CMPL_LWZ_RR,
   CI_CMPL_LWZX_RETURN,
   CI_CMP_FORM_COUNT,
@@ -466,7 +467,7 @@ private:
   struct CmpBranchOperands;
   template <int cmp, u32 cr_bit, bool mid_block, bool chain>
   static s32 CmpBranch(PowerPC::PowerPCState& ppc_state, const void* payload);
-  template <int cmp, bool mid_block, bool chain>
+  template <int cmp, u32 cr_bit, bool mid_block, bool chain>
   static s32 CmpBranchSlow(PowerPC::PowerPCState& ppc_state, const void* payload);
   static s32 CmpBranch(std::ostream& stream, const void* payload);
   static AnyCallback GetCmpBranchCallback(int cmp, u32 cr_bit, bool mid_block, bool chain);

@@ -977,6 +977,28 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::MAIN_CIR_INDEXED_RETURN_FUSION),
         MakeResetBlock(Config::MAIN_CIR_INDEXED_RETURN_FUSION.GetLocation()));
 
+    t[@"cirOrderedLoadFusion"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirOrderedLoadFusion]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirOrderedLoadFusion:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_ORDERED_LOAD_FUSION),
+        MakeResetBlock(Config::MAIN_CIR_ORDERED_LOAD_FUSION.GetLocation()));
+
+    t[@"cirSignedRegisterFusion"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirSignedRegisterFusion]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirSignedRegisterFusion:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_SIGNED_REGISTER_FUSION),
+        MakeResetBlock(Config::MAIN_CIR_SIGNED_REGISTER_FUSION.GetLocation()));
+
     t[@"cirRegisterBursts"] = mk(
         DOLSettingTypeBool, NO,
         ^id {

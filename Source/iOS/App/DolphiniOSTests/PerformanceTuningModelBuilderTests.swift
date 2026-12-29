@@ -330,6 +330,8 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     ("cir-compare-return-fusion", .cirCompareReturnFusion),
     ("cir-unsigned-load-fusion", .cirUnsignedLoadFusion),
     ("cir-indexed-return-fusion", .cirIndexedReturnFusion),
+    ("cir-ordered-load-fusion", .cirOrderedLoadFusion),
+    ("cir-signed-register-fusion", .cirSignedRegisterFusion),
     ("cir-register-bursts", .cirRegisterBursts),
     ("cir-cache-management-loop-fast-forward", .cirCacheLoopFF),
     ("ir-constant-address-fusion", .cirIrConstFusion), ("ir-micro-op-fusion", .cirIrMicroOpFusion), ("ir-dead-cr-flag-elimination", .cirIrDeadFlagElim),
@@ -348,17 +350,40 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
       $0.engine = .cachedInterpreter
     })
     let rows = defaults.sections.first { $0.id == "interpreter-experiments" }?.items ?? []
-    XCTAssertEqual(rows.count, 8)
+    XCTAssertEqual(rows.count, 10)
     for row in rows { XCTAssertEqual(isOn(row), true, row.id) }
     let experimentKeys = PerfAB.experiments.map(\.key)
     XCTAssertEqual(experimentKeys.count, rows.count)
     let keys = PerfAB.flags.map(\.key)
-    for key in ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "unsignedLoadFusion", "indexedReturnFusion", "registerBursts"] {
+    for key in ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "unsignedLoadFusion", "indexedReturnFusion", "orderedLoadFusion", "signedRegisterFusion", "registerBursts"] {
       XCTAssertTrue(experimentKeys.contains(key), key)
       XCTAssertEqual(keys.filter { $0 == key }.count, 1, key)
     }
     XCTAssertFalse(model(ir).sections.contains { $0.id == "interpreter-experiments" })
     XCTAssertFalse(model(jit).sections.contains { $0.id == "interpreter-experiments" })
+  }
+
+  func test_restoringOlderExperimentSnapshots_disablesOnlyMissingExperiments() {
+    let original = ["quantizedStores", "quantizedLoads", "loadCompareFusion", "narrowLoadFusion", "compareReturnFusion", "registerBursts"]
+    let eight = original + ["unsignedLoadFusion", "indexedReturnFusion"]
+    for keys in [original, eight] {
+      var saved = Dictionary(uniqueKeysWithValues: keys.map { ($0, false) })
+      saved["otherSetting"] = true
+      let baseline = PerfAB.flagsForRestore(saved)
+      for flag in PerfAB.experiments { XCTAssertEqual(baseline[flag.key], false, flag.key) }
+      XCTAssertEqual(baseline["otherSetting"], true)
+      XCTAssertEqual(baseline.count, PerfAB.experiments.count + 1)
+
+      saved["quantizedLoads"] = true
+      let mixed = PerfAB.flagsForRestore(saved)
+      XCTAssertEqual(mixed["quantizedLoads"], true)
+      XCTAssertEqual(mixed["orderedLoadFusion"], false)
+      XCTAssertEqual(mixed["signedRegisterFusion"], false)
+    }
+    let current = Dictionary(uniqueKeysWithValues: PerfAB.experiments.map { ($0.key, true) })
+    XCTAssertEqual(PerfAB.flagsForRestore(current), current)
+    let unrelated = ["otherSetting": false]
+    XCTAssertEqual(PerfAB.flagsForRestore(unrelated), unrelated)
   }
 
   func test_everyFlag_hasExactlyOneRow() {

@@ -179,6 +179,11 @@ jobs:
       - name: Test the core fetch
         run: python3 -m unittest discover -s Tools/core -p 'test_*.py'
 
+      # The host fixtures exercise the checked-out CIR callbacks with ASan and UBSan.
+      # The optimized pass prints timings for comparison without a timing threshold.
+      - name: Check JITless CPU callbacks and memory paths
+        run: python3 Tools/jitless-cpu/run.py
+
       - name: Fetch the pinned Dolphin core
         env:
           GH_TOKEN: ${{ github.token }}
