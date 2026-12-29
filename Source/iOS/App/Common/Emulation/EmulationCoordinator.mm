@@ -156,6 +156,8 @@ static std::string _ICubeBuildPerfSettingsString(const char* phase)
   lineB("MAIN_VI_OVERCLOCK_ENABLE", Config::Get(Config::MAIN_VI_OVERCLOCK_ENABLE));
   lineF("MAIN_VI_OVERCLOCK", (float)Config::Get(Config::MAIN_VI_OVERCLOCK));
   lineB("adaptive_clock_enable(NSUserDefault)", adaptiveClock);
+  lineB("adaptive_clock_frame_feedback(NSUserDefault)",
+        [NSUserDefaults.standardUserDefaults boolForKey:@"adaptive_clock_frame_feedback"]);
   lineB("MAIN_CIR_PIC_LOADSTORE", Config::Get(Config::MAIN_CIR_PIC_LOADSTORE));
   lineB("MAIN_CIR_MICROOP_FUSION", Config::Get(Config::MAIN_CIR_MICROOP_FUSION));
   lineB("MAIN_CIR_BLOCK_LINKING", Config::Get(Config::MAIN_CIR_BLOCK_LINKING));
@@ -1107,6 +1109,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
 
   // Optional NSUserDefaults override tunables (no Config/bridge entries; read here only). Any of
   // these absent -> the compiled defaults above are used.
+  const bool frameFeedback = [defaults boolForKey:@"adaptive_clock_frame_feedback"];
   const float speedThreshold = [defaults objectForKey:@"adaptive_clock_speed_threshold"] ?
                                    [defaults floatForKey:@"adaptive_clock_speed_threshold"] :
                                    ACSpeedThreshold;
@@ -1189,7 +1192,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     const NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
     // Capture by value (self, thermal, tunables): the host job can run after this handler returns.
     Core::QueueHostJob(
-        [self, thermal, speedThreshold, sweepStep](Core::System& s) {
+        [self, thermal, speedThreshold, sweepStep, frameFeedback](Core::System& s) {
           if (Core::GetState(s) != Core::State::Running)
             return;
 
@@ -1229,8 +1232,6 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
           // --- Sample the sensors. ---
           const double vps =
               Core::System::GetInstance().GetPerfMetrics().GetVPS();  // emulated field rate
-          if (vps <= 0.0)
-            return;  // metrics not warmed up (warmup guard only)
           const double speed = Core::System::GetInstance()
                                    .GetPerfMetrics()
                                    .GetSpeed();  // achieved emulation speed vs realtime
@@ -1300,6 +1301,17 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             Config::SetCurrent(Config::MAIN_OVERCLOCK, applied);
             self->_acLastApplied = applied;
           };
+          namespace FG = AdaptiveClockFrameGuard;
+          if (frameFeedback && FG::NeedsThermalUpdate(self->_acCPU, self->_acLastApplied, ceiling,
+                                                      self->_acCpuYielded))
+          {
+            applyCPU(self->_acCPU);
+            self->_acRef = FG::Reference{};
+            resetWindow();  // Never compare windows straddling a thermal cap change.
+            return;
+          }
+          if (vps <= 0.0)
+            return;  // Metrics have not warmed up yet.
           const auto applyVI = ^(float v) {
             // VI lever yielded to manual control: leave it to the user (step #2).
             if (self->_acViYielded)
@@ -1347,6 +1359,11 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
           self->_acLastTick = now;
 
           self->_acPhaseTicks++;
+          const auto fineRollback =
+              self->_acPhase == ACPhase_FineTune && !meetsFStar ?
+                  FG::FineTuneRollback(self->_acFineConfirmed, self->_acStableCPU, self->_acCPU,
+                                       speed - self->_acProbeBaseSpeed, ACProbeMinGain) :
+                  FG::FineRollback::None;
 
           // Starvation guard (AdaptiveClockFrameGuard.h): evaluated once per completed window (same
           // tick thresholds the phases use). A window below the reference point that delivers
@@ -1356,7 +1373,6 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
           // reference yet (a seeded boot starts below native) the top point is measured before any
           // lower point is trusted.
           {
-            namespace FG = AdaptiveClockFrameGuard;
             int needTicks = ACHoldTicks;
             switch (self->_acPhase)
             {
@@ -1393,6 +1409,21 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
               const FG::OperatingPoint point{self->_acCpuYielded ? bar.cpu :
                                                                    MIN(self->_acCPU, ceiling),
                                              self->_acViYielded ? bar.vi : self->_acVI};
+              if (frameFeedback)
+              {
+                const bool measuringReference =
+                    self->_acStarveConfirming || !FG::IsBelow(point, bar);
+                switch (FG::SampleWindow(window, measuringReference))
+                {
+                case FG::WindowAction::Extend:
+                  return;  // Keep the original start time and present counters.
+                case FG::WindowAction::Restart:
+                  resetWindow();
+                  return;
+                case FG::WindowAction::Evaluate:
+                  break;
+                }
+              }
               const double rate = FG::Rate(window);
               if (self->_acStarveConfirming)
               {
@@ -1471,6 +1502,18 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                 break;
               case FG::Verdict::Ignore:
                 break;
+              }
+
+              const bool rollbackPending =
+                  self->_acUpProbeLever != AC_LEVER_NONE ||
+                  (self->_acPhase == ACPhase_Verify && self->_acVerifyProbedUp) ||
+                  fineRollback != FG::FineRollback::None;
+              if (frameFeedback && FG::HoldForGpu(bound == PerformanceMetrics::Bound::GpuBound,
+                                                  meetsFStar, rollbackPending, cool))
+              {
+                // Leave the current point and phase intact. Re-evaluate the next fresh window.
+                resetWindow();
+                return;
               }
             }
           }
@@ -1620,7 +1663,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
               break;
             }
             // Not keeping up at this clock.
-            if (self->_acFineConfirmed && self->_acStableCPU < self->_acCPU - 0.001f)
+            if (fineRollback == FG::FineRollback::Stable)
             {
               // We had climbed up and just overshot the cliff: settle at the last confirmed-good.
               applyCPU(self->_acStableCPU);
@@ -1633,7 +1676,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             // raise achieved speed, the CPU lever isn't the bottleneck (GPU/video wall misread as
             // CpuBound on single-core) — restore the baseline clock and PARK the lever so we don't
             // ratchet to slow-mo.
-            if ((speed - self->_acProbeBaseSpeed) < ACProbeMinGain)
+            if (fineRollback == FG::FineRollback::Baseline)
             {
               ACRecordDecision(
                   fmt::format("no speed gain below cpu {:.2f} ({:.2f} vs {:.2f}), CPU lever parked",

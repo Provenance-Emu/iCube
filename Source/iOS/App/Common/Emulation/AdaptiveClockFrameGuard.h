@@ -69,6 +69,59 @@ constexpr unsigned long long kMinJudgedFrames = 10;
 // no reference when it trips (NeedsReference), so the confirmation is the only comparison it gets.
 constexpr double kStarvationLoss = 0.15;
 
+enum class WindowAction
+{
+  Evaluate,
+  Extend,
+  Restart,
+};
+
+// The search phase wakes after three 500 ms ticks. A 16 fps race cannot provide the
+// 30 frames required for a reference in that interval. Keep the same clock and counters
+// until there is a sample. Discard an empty/loading window instead of learning from it.
+inline WindowAction SampleWindow(const FrameWindow& window, bool measuring_reference)
+{
+  const auto minimum = measuring_reference ? kMinReferenceFrames : kMinJudgedFrames;
+  if (window.seconds >= kMinWindowSeconds && window.uniqueFrames >= minimum)
+    return WindowAction::Evaluate;
+  return window.seconds < 4.0 ? WindowAction::Extend : WindowAction::Restart;
+}
+
+// Reapply the requested clock when the thermal ceiling changes, including while loading.
+// A manual clock is never owned by this controller.
+inline bool NeedsThermalUpdate(float requested, float applied, float ceiling, bool manual)
+{
+  const float next = requested < ceiling ? requested : ceiling;
+  return !manual && (next < applied - kClockEpsilon || next > applied + kClockEpsilon);
+}
+
+enum class FineRollback
+{
+  None,
+  Stable,
+  Baseline,
+};
+
+// A missed upward probe returns to the confirmed point first. A predictive drop that
+// bought no speed returns to its pre-drop baseline, even if the bottleneck has changed.
+inline FineRollback FineTuneRollback(bool confirmed, float stable, float current, double speed_gain,
+                                     double minimum_gain)
+{
+  if (confirmed && stable < current - kClockEpsilon)
+    return FineRollback::Stable;
+  if (speed_gain < minimum_gain)
+    return FineRollback::Baseline;
+  return FineRollback::None;
+}
+
+// When the existing sensor positively identifies a GPU bottleneck, a downward CPU/VI
+// sweep trades away guest work without addressing that limit. A failed probe must
+// still get its normal rollback, and thermal protection always takes precedence.
+inline bool HoldForGpu(bool gpu_bound, bool meets_target, bool rollback_pending, bool cool)
+{
+  return gpu_bound && !meets_target && !rollback_pending && cool;
+}
+
 inline double Rate(const FrameWindow& w)
 {
   return w.seconds > 0.0 ? (double)w.uniqueFrames / w.seconds : 0.0;

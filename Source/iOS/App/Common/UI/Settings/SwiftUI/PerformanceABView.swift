@@ -38,6 +38,7 @@ struct PerfSnapshot: Codable, Identifiable {
   var viOverclockEnable: Bool
   var viOverclockPercent: Int
   var adaptiveClock: Bool
+  var frameFeedback: Bool? // Absent in snapshots taken before frame feedback existed.
 }
 
 enum PerfAB {
@@ -105,7 +106,8 @@ enum PerfAB {
       name: name, bools: bools, cpuEngine: DOLConfigBridge.mainCpuCoreBase(),
       overclockEnable: DOLConfigBridge.mainOverclockEnableBase(), overclockPercent: DOLConfigBridge.mainOverclockPercentBase(),
       viOverclockEnable: DOLConfigBridge.mainViOverclockEnableBase(), viOverclockPercent: DOLConfigBridge.mainViOverclockPercentBase(),
-      adaptiveClock: UserDefaults.standard.bool(forKey: PerformanceTuningDefaultsKey.adaptiveClock))
+      adaptiveClock: UserDefaults.standard.bool(forKey: PerformanceTuningDefaultsKey.adaptiveClock),
+      frameFeedback: UserDefaults.standard.object(forKey: PerformanceTuningDefaultsKey.adaptiveClockFrameFeedback) as? Bool ?? true)
   }
 
   // Once snapshots captured interpreter experiments, each one represented the full set
@@ -127,6 +129,7 @@ enum PerfAB {
     DOLConfigBridge.setMainOverclockPercent(s.overclockPercent)
     DOLConfigBridge.setMainViOverclockEnable(s.viOverclockEnable)
     DOLConfigBridge.setMainViOverclockPercent(s.viOverclockPercent)
+    UserDefaults.standard.set(s.frameFeedback ?? false, forKey: PerformanceTuningDefaultsKey.adaptiveClockFrameFeedback)
     UserDefaults.standard.set(s.adaptiveClock, forKey: PerformanceTuningDefaultsKey.adaptiveClock)
     DOLConfigBridge.flushSettingsToDisk()
   }

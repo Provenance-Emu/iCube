@@ -281,7 +281,10 @@ static inline void SetBaseIfUnspecified(const Config::Info<T>& info, const T& va
   // otherwise defaults false, so the catch-up clock never engaged out of the box. registerDefaults
   // does NOT override a user's explicit choice — only the never-set case — so this is safe for both
   // fresh and existing installs.
-  [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"adaptive_clock_enable" : @YES}];
+  [[NSUserDefaults standardUserDefaults] registerDefaults:@{
+    @"adaptive_clock_enable" : @YES,
+    @"adaptive_clock_frame_feedback" : @YES,
+  }];
 
   // One-time repair of settings older builds saved by mistake (SettingsRepair.swift). Before the
   // seeds below, so a key it deletes is seeded again where the launch has a value for it.
