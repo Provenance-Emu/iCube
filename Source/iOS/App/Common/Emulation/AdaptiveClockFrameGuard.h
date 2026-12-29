@@ -87,20 +87,23 @@ inline WindowAction SampleWindow(const FrameWindow& window, bool measuring_refer
   return window.seconds < 4.0 ? WindowAction::Extend : WindowAction::Restart;
 }
 
-// Reapply the requested clock when the thermal ceiling changes, including while loading.
-// A manual clock is never owned by this controller.
-inline bool NeedsThermalUpdate(float requested, float applied, float ceiling, bool manual)
+// Start one fresh window on a cap change, even during loading. Once the ceiling
+// stabilizes the controller must keep measuring and may step down further. On cooling,
+// the old capped reference cannot be used to endorse an unmeasured higher clock.
+struct ThermalWindow
 {
-  const float next = requested < ceiling ? requested : ceiling;
-  return !manual && (next < applied - kClockEpsilon || next > applied + kClockEpsilon);
-}
+  float ceiling = 1.0f;
 
-// Keep the pending probe and start its measurement over after the cap lifts. A
-// successful window at a lower, capped clock cannot verify the requested one.
-inline bool DeferCappedProbe(bool pending, bool manual, float requested, float applied)
-{
-  return pending && !manual && requested > applied + kClockEpsilon;
-}
+  bool Changed(float next, bool manual)
+  {
+    if (manual || next == ceiling)
+      return false;
+    ceiling = next;
+    return true;
+  }
+
+  float Limit(float requested) const { return requested < ceiling ? requested : ceiling; }
+};
 
 enum class FineRollback
 {

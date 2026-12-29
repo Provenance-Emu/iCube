@@ -89,24 +89,39 @@ Reference ReferenceAt(OperatingPoint point, double fps)
 
 - (void)testSparseWindowsRespectThermalCapsAndManualControl
 {
+  ThermalWindow thermal;
   XCTAssertTrue(SampleWindow(Window(0, 1.5), true) == WindowAction::Extend);
-  XCTAssertTrue(NeedsThermalUpdate(1.0f, 1.0f, 0.80f, false));
-  XCTAssertTrue(NeedsThermalUpdate(1.0f, 0.80f, 0.65f, false));
-  XCTAssertTrue(NeedsThermalUpdate(0.90f, 0.65f, 1.0f, false));
-  XCTAssertFalse(NeedsThermalUpdate(0.60f, 0.60f, 0.65f, false));
-  XCTAssertFalse(NeedsThermalUpdate(1.0f, 0.65f, 0.65f, false));
-  XCTAssertFalse(NeedsThermalUpdate(1.0f, 1.0f, 0.65f, true));
+  XCTAssertFalse(thermal.Changed(0.65f, true));
+  XCTAssertEqual(thermal.Limit(1.0f), 1.0f);
+  XCTAssertTrue(thermal.Changed(0.80f, false));
+  XCTAssertEqual(thermal.Limit(1.0f), 0.80f);
+  XCTAssertTrue(thermal.Changed(0.65f, false));
+  XCTAssertEqual(thermal.Limit(0.90f), 0.65f);
+  XCTAssertEqual(thermal.Limit(0.60f), 0.60f);
 }
 
-- (void)testCappedProbeNeedsAnUncappedMeasurement
+- (void)testProlongedCapRestartsOnlyOnceAndAllowsFurtherDownsteps
 {
-  XCTAssertTrue(NeedsThermalUpdate(0.90f, 0.90f, 0.80f, false));
-  XCTAssertTrue(DeferCappedProbe(true, false, 0.90f, 0.80f));
-  XCTAssertTrue(DeferCappedProbe(true, false, 0.90f, 0.65f));
-  XCTAssertTrue(NeedsThermalUpdate(0.90f, 0.65f, 1.0f, false));
-  XCTAssertFalse(DeferCappedProbe(true, false, 0.90f, 0.90f));
-  XCTAssertFalse(DeferCappedProbe(false, false, 0.90f, 0.65f));
-  XCTAssertFalse(DeferCappedProbe(true, true, 0.90f, 0.65f));
+  ThermalWindow thermal;
+  unsigned resets = 0;
+  float cpu = 0.90f;
+  for (int tick = 0; tick < 60; ++tick)
+  {
+    if (thermal.Changed(0.80f, false))
+    {
+      cpu = thermal.Limit(cpu);
+      ++resets;
+      continue;
+    }
+    XCTAssertLessThanOrEqual(cpu, 0.80f);
+    if (tick == 3)
+      cpu = thermal.Limit(cpu - 0.10f);
+  }
+  XCTAssertEqual(resets, 1u);
+  XCTAssertEqualWithAccuracy(cpu, 0.70f, 0.001f);
+  XCTAssertTrue(thermal.Changed(1.0f, false));
+  XCTAssertFalse(thermal.Changed(1.0f, false));
+  XCTAssertTrue(Judge({cpu, 1.0f}, Window(20), {}, kNative) == Verdict::NeedsReference);
 }
 
 - (void)testGpuBoundDoesNotBlockFineTuneRecovery

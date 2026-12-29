@@ -534,6 +534,7 @@ static std::pair<std::string, std::string> ACLastDecisionAndLearned()
   float _acCPU;  // current applied CPU overclock (the lever we sweep). [floor .. 1.0]
   float _acVI;   // current applied VI overclock (the second lever, used only when CPU is
                  // already floored and still short). Adapted since v2 (v1 never touched it).
+  AdaptiveClockFrameGuard::ThermalWindow _acThermal;
   float _acLastApplied;    // last MAIN_OVERCLOCK we wrote; if it changes underneath us, user did it
   float _acLastAppliedVI;  // last MAIN_VI_OVERCLOCK we wrote; for per-knob manual-move detection
   float _acStableCPU;  // f* — highest CPU clock confirmed at-full-speed this session (converged)
@@ -1134,6 +1135,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   _acCPU = 1.0f;
   _acVI = 1.0f;
   _acStableCPU = 1.0f;
+  _acThermal = {};
   _acLastApplied = -1.f;
   _acLastAppliedVI = -1.f;
   _acLastPersisted = -1.f;
@@ -1301,7 +1303,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             // CPU lever yielded to manual control: don't fight the user's slider (step #2).
             if (self->_acCpuYielded)
               return;
-            self->_acCPU = MIN(1.0f, MAX(ACCpuFloor, v));
+            self->_acCPU = self->_acThermal.Limit(MAX(ACCpuFloor, v));
             const float applied = MIN(self->_acCPU, ceiling);
             if (fabsf(applied - self->_acLastApplied) > AdaptiveClockFrameGuard::kClockEpsilon)
               self->_acPointVetted = NO;
@@ -1310,25 +1312,6 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             self->_acLastApplied = applied;
           };
           namespace FG = AdaptiveClockFrameGuard;
-          if (frameFeedback && FG::NeedsThermalUpdate(self->_acCPU, self->_acLastApplied, ceiling,
-                                                      self->_acCpuYielded))
-          {
-            applyCPU(self->_acCPU);
-            self->_acRef = FG::Reference{};
-            resetWindow();  // Never compare windows straddling a thermal cap change.
-            return;
-          }
-          const bool measuringProbe =
-              self->_acStarveConfirming || self->_acUpProbeLever != AC_LEVER_NONE ||
-              self->_acPhase == ACPhase_Verify || self->_acPhase == ACPhase_FineTune;
-          if (frameFeedback && FG::DeferCappedProbe(measuringProbe, self->_acCpuYielded,
-                                                    self->_acCPU, self->_acLastApplied))
-          {
-            resetWindow();
-            return;
-          }
-          if (vps <= 0.0)
-            return;  // Metrics have not warmed up yet.
           const auto applyVI = ^(float v) {
             // VI lever yielded to manual control: leave it to the user (step #2).
             if (self->_acViYielded)
@@ -1341,6 +1324,31 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             Config::SetCurrent(Config::MAIN_VI_OVERCLOCK, self->_acVI);
             self->_acLastAppliedVI = self->_acVI;
           };
+          if (frameFeedback && self->_acThermal.Changed(ceiling, self->_acCpuYielded))
+          {
+            // Discard a speculative raise and start Search at the clock that can actually
+            // be applied. Reset once per transition so a prolonged cap never freezes a probe.
+            if (self->_acUpProbeLever == AC_LEVER_VI)
+              applyVI(self->_acPreProbeVI);
+            float restart = self->_acCPU;
+            if (self->_acUpProbeLever == AC_LEVER_CPU)
+              restart = self->_acPreProbeCPU;
+            else if ((self->_acPhase == ACPhase_Verify && self->_acVerifyProbedUp) ||
+                     (self->_acPhase == ACPhase_FineTune && self->_acFineConfirmed))
+              restart = self->_acStableCPU;
+            applyCPU(restart);
+            self->_acPhase = ACPhase_Search;
+            self->_acUpProbeLever = AC_LEVER_NONE;
+            self->_acFineConfirmed = NO;
+            self->_acVerifyProbedUp = NO;
+            self->_acStarveConfirming = NO;
+            self->_acPointVetted = NO;
+            self->_acRef = FG::Reference{};
+            resetWindow();
+            return;
+          }
+          if (vps <= 0.0)
+            return;  // Metrics have not warmed up yet.
           const auto persistConverged = ^{
             if (!cool || !seeds.cpu)
               return;
@@ -1564,7 +1572,8 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
               break;
             }
             // Seed still meets f*. Probe ONE step up to see if f* rose (cooler than when learned).
-            if (!self->_acVerifyProbedUp && applied_now + sweepStep <= 1.0f + 0.001f)
+            if (!self->_acVerifyProbedUp &&
+                applied_now + sweepStep <= self->_acThermal.ceiling + 0.001f)
             {
               self->_acVerifyProbedUp = YES;
               applyCPU(self->_acCPU + sweepStep);
@@ -1609,7 +1618,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             {
               const float fhat = applied_now * (float)maxSpeed;       // estimated cliff
               float target = floorf(fhat / ACFineStep) * ACFineStep;  // fine grid, biased down
-              target = MAX(ACCpuFloor, MIN(1.0f, target));
+              target = MAX(ACCpuFloor, self->_acThermal.Limit(target));
               if (target < applied_now - 0.001f)
               {
                 // Record the pre-jump baseline so FineTune can tell CPU-bound (lowering raised
@@ -1661,7 +1670,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
               self->_acStableCPU = self->_acCPU;  // confirmed good
               const float fhat = applied_ft * (float)maxSpeed;
               float target = floorf(fhat / ACFineStep) * ACFineStep;
-              target = MAX(ACCpuFloor, MIN(1.0f, target));
+              target = MAX(ACCpuFloor, self->_acThermal.Limit(target));
               if (target > self->_acCPU + 0.001f && !self->_acCpuYielded)
               {
                 applyCPU(target);  // estimate says room above: jump up and re-verify
@@ -1705,7 +1714,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             // one window — vs slow fine-stepping). At an overshoot max_speed≈speed, so
             // c·max_speed≈cliff.
             float target = floorf(applied_ft * (float)maxSpeed / ACFineStep) * ACFineStep;
-            target = MAX(ACCpuFloor, MIN(1.0f, target));
+            target = MAX(ACCpuFloor, self->_acThermal.Limit(target));
             if (target < applied_ft - 0.001f)
             {
               applyCPU(target);
