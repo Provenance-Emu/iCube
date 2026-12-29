@@ -3,6 +3,7 @@
 #import <XCTest/XCTest.h>
 #include <initializer_list>
 #include "../Common/Emulation/AdaptiveClockFrameGuard.h"
+#include "../Common/Emulation/AdaptiveClockSeeds.h"
 
 using namespace AdaptiveClockFrameGuard;
 
@@ -51,15 +52,115 @@ Reference ReferenceAt(OperatingPoint point, double fps)
   XCTAssertTrue(SampleWindow(Window(10, 1), false) == WindowAction::Evaluate);
 }
 
+- (void)testQueuedTicksAndCleanupCannotCrossRuns
+{
+  AdaptiveClock::Session session;
+  const auto first = session.Start(false);
+  XCTAssertTrue(session.IsCurrent(first));
+  XCTAssertFalse(session.feedback.value_or(true));  // Live run overrides a changed preference.
+  const auto cleanup = session.Stop();
+  XCTAssertFalse(session.IsCurrent(first));
+  XCTAssertTrue(session.IsCurrent(cleanup));
+  XCTAssertTrue(session.feedback.value_or(true));
+  const auto second = session.Start(true);
+  XCTAssertFalse(session.IsCurrent(first));
+  XCTAssertFalse(session.IsCurrent(cleanup));
+  XCTAssertTrue(session.IsCurrent(second));
+  XCTAssertTrue(session.feedback.value_or(false));
+  session.Stop();
+  session.Start(true);
+  XCTAssertFalse(session.IsCurrent(second));  // Same settings, different game.
+}
+
+- (void)testSeedHistoryIsSeparateForEachGameAndPolicy
+{
+  const auto legacy = AdaptiveClock::KeysForGame(@"GNDE69", false);
+  const auto feedback = AdaptiveClock::KeysForGame(@"GNDE69", true);
+  const auto other = AdaptiveClock::KeysForGame(@"GGTE01", true);
+  XCTAssertEqualObjects(legacy.cpu, @"adaptive_clock_cpu_legacy_GNDE69");
+  XCTAssertEqualObjects(legacy.vi, @"adaptive_clock_vi_legacy_GNDE69");
+  XCTAssertEqualObjects(feedback.cpu, @"adaptive_clock_cpu_feedback_GNDE69");
+  XCTAssertEqualObjects(feedback.vi, @"adaptive_clock_vi_feedback_GNDE69");
+  XCTAssertNotEqualObjects(other.cpu, feedback.cpu);
+  XCTAssertNotEqualObjects(other.vi, feedback.vi);
+  XCTAssertNil(AdaptiveClock::KeysForGame(nil, true).cpu);
+  XCTAssertNil(AdaptiveClock::KeysForGame(@"", false).vi);
+}
+
+- (void)testNeitherPolicyReusesUntaggedClocksFromAnEarlierBuild
+{
+  NSString* suite = [@"AdaptiveClockTests." stringByAppendingString:NSUUID.UUID.UUIDString];
+  NSUserDefaults* defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+  [defaults setFloat:0.55f forKey:@"adaptive_clock_cpu_GNDE69"];
+  [defaults setFloat:0.90f forKey:@"adaptive_clock_vi_GNDE69"];
+  const auto legacy = AdaptiveClock::KeysForGame(@"GNDE69", false);
+  const auto feedback = AdaptiveClock::KeysForGame(@"GNDE69", true);
+  XCTAssertNil([defaults objectForKey:legacy.cpu]);
+  XCTAssertNil([defaults objectForKey:legacy.vi]);
+  [defaults setFloat:0.75f forKey:legacy.cpu];
+  [defaults setFloat:0.95f forKey:legacy.vi];
+  XCTAssertNil([defaults objectForKey:feedback.cpu]);
+  XCTAssertNil([defaults objectForKey:feedback.vi]);
+  [defaults setFloat:0.65f forKey:feedback.cpu];
+  [defaults setFloat:0.85f forKey:feedback.vi];
+  XCTAssertEqual([defaults floatForKey:legacy.cpu], 0.75f);
+  XCTAssertEqual([defaults floatForKey:legacy.vi], 0.95f);
+  XCTAssertEqual([defaults floatForKey:@"adaptive_clock_cpu_GNDE69"], 0.55f);
+  XCTAssertEqual([defaults floatForKey:@"adaptive_clock_vi_GNDE69"], 0.90f);
+  [defaults removePersistentDomainForName:suite];
+}
+
 - (void)testSparseWindowsRespectThermalCapsAndManualControl
 {
+  ThermalWindow thermal;
   XCTAssertTrue(SampleWindow(Window(0, 1.5), true) == WindowAction::Extend);
-  XCTAssertTrue(NeedsThermalUpdate(1.0f, 1.0f, 0.80f, false));
-  XCTAssertTrue(NeedsThermalUpdate(1.0f, 0.80f, 0.65f, false));
-  XCTAssertTrue(NeedsThermalUpdate(0.90f, 0.65f, 1.0f, false));
-  XCTAssertFalse(NeedsThermalUpdate(0.60f, 0.60f, 0.65f, false));
-  XCTAssertFalse(NeedsThermalUpdate(1.0f, 0.65f, 0.65f, false));
-  XCTAssertFalse(NeedsThermalUpdate(1.0f, 1.0f, 0.65f, true));
+  XCTAssertFalse(thermal.Changing(0.65f, true));
+  XCTAssertEqual(thermal.Limit(1.0f), 1.0f);
+  XCTAssertTrue(thermal.Changing(0.80f, false));
+  XCTAssertEqual(thermal.Restart(0.80f, 1.0f), 0.80f);
+  XCTAssertTrue(thermal.Changing(0.65f, false));
+  XCTAssertEqual(thermal.Restart(0.65f, 0.80f), 0.65f);
+  XCTAssertEqual(thermal.Limit(0.60f), 0.60f);
+}
+
+- (void)testProlongedCapRestartsOnlyOnceAndAllowsFurtherDownsteps
+{
+  ThermalWindow thermal;
+  unsigned resets = 0;
+  float cpu = 0.90f;
+  for (int tick = 0; tick < 60; ++tick)
+  {
+    if (thermal.Changing(0.80f, false))
+    {
+      cpu = thermal.Restart(0.80f, cpu);
+      ++resets;
+      continue;
+    }
+    XCTAssertLessThanOrEqual(cpu, 0.80f);
+    if (tick == 3)
+      cpu = thermal.Limit(cpu - 0.10f);
+  }
+  XCTAssertEqual(resets, 1u);
+  XCTAssertEqualWithAccuracy(cpu, 0.70f, 0.001f);
+  XCTAssertTrue(thermal.Changing(1.0f, false));
+  cpu = thermal.Restart(1.0f, cpu);
+  XCTAssertEqual(cpu, 0.90f);
+  XCTAssertFalse(thermal.Changing(1.0f, false));
+  XCTAssertTrue(Judge({cpu, 1.0f}, Window(20), {}, kNative) == Verdict::NeedsReference);
+}
+
+- (void)testCoolingRecoversThePreCapRequestWithoutAcceptingAProbe
+{
+  ThermalWindow thermal;
+  XCTAssertEqual(thermal.Restart(0.65f, 0.95f), 0.65f);
+  XCTAssertEqual(thermal.Restart(0.80f, 0.60f), 0.80f);
+  XCTAssertEqual(thermal.Restart(0.65f, 0.70f), 0.65f);
+  XCTAssertEqual(thermal.Restart(1.0f, 0.65f), 0.95f);
+  // A new episode starts from its own learned clock, even below the partial cap.
+  XCTAssertEqual(thermal.Restart(0.80f, 0.73f), 0.73f);
+  XCTAssertEqual(thermal.Restart(0.65f, 0.73f), 0.65f);
+  XCTAssertEqual(thermal.Restart(0.80f, 0.65f), 0.73f);
+  XCTAssertEqual(thermal.Restart(1.0f, 0.70f), 0.73f);
 }
 
 - (void)testGpuBoundDoesNotBlockFineTuneRecovery

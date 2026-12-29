@@ -3,6 +3,7 @@
 
 #import "EmulationCoordinator.h"
 #include "AdaptiveClockFrameGuard.h"
+#include "AdaptiveClockSeeds.h"
 #import "AudioVolumeRuntime.h"
 
 NSString* const DOLEmulationWillStartNotification = @"DOLEmulationWillStartNotification";
@@ -513,6 +514,7 @@ static std::pair<std::string, std::string> ACLastDecisionAndLearned()
   id<MTLDevice> _device;
   UIView* _mainDisplayView;
   dispatch_source_t _adaptiveClockTimer;
+  AdaptiveClock::Session _clockSession;
   dispatch_source_t _inputPumpTimer;
 
   // --- Adaptive clock v3 (descending CLIFF-FIND, highest-clock-at-full-speed objective) ---
@@ -532,6 +534,7 @@ static std::pair<std::string, std::string> ACLastDecisionAndLearned()
   float _acCPU;  // current applied CPU overclock (the lever we sweep). [floor .. 1.0]
   float _acVI;   // current applied VI overclock (the second lever, used only when CPU is
                  // already floored and still short). Adapted since v2 (v1 never touched it).
+  AdaptiveClockFrameGuard::ThermalWindow _acThermal;
   float _acLastApplied;    // last MAIN_OVERCLOCK we wrote; if it changes underneath us, user did it
   float _acLastAppliedVI;  // last MAIN_VI_OVERCLOCK we wrote; for per-knob manual-move detection
   float _acStableCPU;  // f* — highest CPU clock confirmed at-full-speed this session (converged)
@@ -573,7 +576,6 @@ static std::pair<std::string, std::string> ACLastDecisionAndLearned()
   unsigned long long _acDupBase;    // duplicate-present count at window start
   unsigned long long _acTotalBase;  // total-present count at window start
 
-  NSString* _adaptiveGameID;  // current game id, for persisting learned clocks per game
   CGSize _lastDrawableSize;
   /// Last scale read on main thread; safe for emulation thread WSI setup.
   CGFloat _cachedRenderSurfaceScale;
@@ -1043,6 +1045,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
 
 - (void)startAdaptiveClockIfEnabled
 {
+  std::lock_guard startLock(_clockSession.mutex);
   if (_adaptiveClockTimer)
     return;
   NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
@@ -1115,6 +1118,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   // Optional NSUserDefaults override tunables (no Config/bridge entries; read here only). Any of
   // these absent -> the compiled defaults above are used.
   const bool frameFeedback = [defaults boolForKey:@"adaptive_clock_frame_feedback"];
+  const auto ticket = _clockSession.Start(frameFeedback);
   const float speedThreshold = [defaults objectForKey:@"adaptive_clock_speed_threshold"] ?
                                    [defaults floatForKey:@"adaptive_clock_speed_threshold"] :
                                    ACSpeedThreshold;
@@ -1131,6 +1135,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   _acCPU = 1.0f;
   _acVI = 1.0f;
   _acStableCPU = 1.0f;
+  _acThermal = {};
   _acLastApplied = -1.f;
   _acLastAppliedVI = -1.f;
   _acLastPersisted = -1.f;
@@ -1161,20 +1166,19 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   // Per-game seed: if we converged + verified f* for this title before, start there and run a
   // SHORT verify + bounded ±1-step re-find (thermal drift), instead of a full sweep.
   const std::string gid = SConfig::GetInstance().GetGameID();
-  _adaptiveGameID = gid.empty() ? nil : [NSString stringWithUTF8String:gid.c_str()];
-  if (_adaptiveGameID)
+  const auto seeds =
+      AdaptiveClock::KeysForGame([NSString stringWithUTF8String:gid.c_str()], frameFeedback);
+  if (seeds.cpu)
   {
-    NSString* cpuKey = [@"adaptive_clock_cpu_" stringByAppendingString:_adaptiveGameID];
-    if ([defaults objectForKey:cpuKey])
+    if ([defaults objectForKey:seeds.cpu])
     {
-      _acCPU = MIN(1.0f, MAX(ACCpuFloor, [defaults floatForKey:cpuKey]));
+      _acCPU = MIN(1.0f, MAX(ACCpuFloor, [defaults floatForKey:seeds.cpu]));
       _acStableCPU = _acCPU;
       _acLastPersisted = _acCPU;
       _acPhase = ACPhase_Verify;
     }
-    NSString* viKey = [@"adaptive_clock_vi_" stringByAppendingString:_adaptiveGameID];
-    if ([defaults objectForKey:viKey])
-      _acVI = MAX(ACViFloor, [defaults floatForKey:viKey]);
+    if ([defaults objectForKey:seeds.vi])
+      _acVI = MAX(ACViFloor, [defaults floatForKey:seeds.vi]);
   }
 
   // Apply the starting clocks on the CurrentRun layer only (never Base/Dolphin.ini).
@@ -1197,8 +1201,9 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     const NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
     // Capture by value (self, thermal, tunables): the host job can run after this handler returns.
     Core::QueueHostJob(
-        [self, thermal, speedThreshold, sweepStep, frameFeedback](Core::System& s) {
-          if (Core::GetState(s) != Core::State::Running)
+        [self, thermal, speedThreshold, sweepStep, frameFeedback, seeds, ticket](Core::System& s) {
+          std::lock_guard tickLock(self->_clockSession.mutex);
+          if (!self->_clockSession.IsCurrent(ticket) || Core::GetState(s) != Core::State::Running)
             return;
 
           // --- Per-knob manual-override detection (step #2). ---
@@ -1298,7 +1303,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             // CPU lever yielded to manual control: don't fight the user's slider (step #2).
             if (self->_acCpuYielded)
               return;
-            self->_acCPU = MIN(1.0f, MAX(ACCpuFloor, v));
+            self->_acCPU = self->_acThermal.Limit(MAX(ACCpuFloor, v));
             const float applied = MIN(self->_acCPU, ceiling);
             if (fabsf(applied - self->_acLastApplied) > AdaptiveClockFrameGuard::kClockEpsilon)
               self->_acPointVetted = NO;
@@ -1307,16 +1312,6 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             self->_acLastApplied = applied;
           };
           namespace FG = AdaptiveClockFrameGuard;
-          if (frameFeedback && FG::NeedsThermalUpdate(self->_acCPU, self->_acLastApplied, ceiling,
-                                                      self->_acCpuYielded))
-          {
-            applyCPU(self->_acCPU);
-            self->_acRef = FG::Reference{};
-            resetWindow();  // Never compare windows straddling a thermal cap change.
-            return;
-          }
-          if (vps <= 0.0)
-            return;  // Metrics have not warmed up yet.
           const auto applyVI = ^(float v) {
             // VI lever yielded to manual control: leave it to the user (step #2).
             if (self->_acViYielded)
@@ -1329,8 +1324,33 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             Config::SetCurrent(Config::MAIN_VI_OVERCLOCK, self->_acVI);
             self->_acLastAppliedVI = self->_acVI;
           };
+          if (frameFeedback && self->_acThermal.Changing(ceiling, self->_acCpuYielded))
+          {
+            // Discard a speculative raise and start Search at the clock that can actually
+            // be applied. Reset once per transition so a prolonged cap never freezes a probe.
+            if (self->_acUpProbeLever == AC_LEVER_VI)
+              applyVI(self->_acPreProbeVI);
+            float restart = self->_acStarveConfirming ? self->_acStarveTripCPU : self->_acCPU;
+            if (self->_acUpProbeLever == AC_LEVER_CPU)
+              restart = self->_acPreProbeCPU;
+            else if ((self->_acPhase == ACPhase_Verify && self->_acVerifyProbedUp) ||
+                     (self->_acPhase == ACPhase_FineTune && self->_acFineConfirmed))
+              restart = self->_acStableCPU;
+            applyCPU(self->_acThermal.Restart(ceiling, restart));
+            self->_acPhase = ACPhase_Search;
+            self->_acUpProbeLever = AC_LEVER_NONE;
+            self->_acFineConfirmed = NO;
+            self->_acVerifyProbedUp = NO;
+            self->_acStarveConfirming = NO;
+            self->_acPointVetted = NO;
+            self->_acRef = FG::Reference{};
+            resetWindow();
+            return;
+          }
+          if (vps <= 0.0)
+            return;  // Metrics have not warmed up yet.
           const auto persistConverged = ^{
-            if (!cool || !self->_adaptiveGameID)
+            if (!cool || !seeds.cpu)
               return;
             // Only a point the frame guard passed this run is learned (1.0/1.0 needs no vetting):
             // an unchecked underclock saved here is where every later boot of the title would
@@ -1343,14 +1363,10 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             {
               ACRecordLearned(
                   fmt::format("learned cpu {:.3f} vi {:.3f}", self->_acCPU, self->_acVI));
-              [NSUserDefaults.standardUserDefaults
-                  setFloat:self->_acCPU
-                    forKey:[@"adaptive_clock_cpu_" stringByAppendingString:self->_adaptiveGameID]];
+              [NSUserDefaults.standardUserDefaults setFloat:self->_acCPU forKey:seeds.cpu];
               self->_acLastPersisted = self->_acCPU;
             }
-            [NSUserDefaults.standardUserDefaults
-                setFloat:self->_acVI
-                  forKey:[@"adaptive_clock_vi_" stringByAppendingString:self->_adaptiveGameID]];
+            [NSUserDefaults.standardUserDefaults setFloat:self->_acVI forKey:seeds.vi];
           };
 
           // A window that spans a pause or a stalled host thread does not measure the current
@@ -1556,7 +1572,8 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
               break;
             }
             // Seed still meets f*. Probe ONE step up to see if f* rose (cooler than when learned).
-            if (!self->_acVerifyProbedUp && applied_now + sweepStep <= 1.0f + 0.001f)
+            if (!self->_acVerifyProbedUp &&
+                applied_now + sweepStep <= self->_acThermal.ceiling + 0.001f)
             {
               self->_acVerifyProbedUp = YES;
               applyCPU(self->_acCPU + sweepStep);
@@ -1601,7 +1618,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             {
               const float fhat = applied_now * (float)maxSpeed;       // estimated cliff
               float target = floorf(fhat / ACFineStep) * ACFineStep;  // fine grid, biased down
-              target = MAX(ACCpuFloor, MIN(1.0f, target));
+              target = MAX(ACCpuFloor, self->_acThermal.Limit(target));
               if (target < applied_now - 0.001f)
               {
                 // Record the pre-jump baseline so FineTune can tell CPU-bound (lowering raised
@@ -1653,7 +1670,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
               self->_acStableCPU = self->_acCPU;  // confirmed good
               const float fhat = applied_ft * (float)maxSpeed;
               float target = floorf(fhat / ACFineStep) * ACFineStep;
-              target = MAX(ACCpuFloor, MIN(1.0f, target));
+              target = MAX(ACCpuFloor, self->_acThermal.Limit(target));
               if (target > self->_acCPU + 0.001f && !self->_acCpuYielded)
               {
                 applyCPU(target);  // estimate says room above: jump up and re-verify
@@ -1697,7 +1714,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             // one window — vs slow fine-stepping). At an overshoot max_speed≈speed, so
             // c·max_speed≈cliff.
             float target = floorf(applied_ft * (float)maxSpeed / ACFineStep) * ACFineStep;
-            target = MAX(ACCpuFloor, MIN(1.0f, target));
+            target = MAX(ACCpuFloor, self->_acThermal.Limit(target));
             if (target < applied_ft - 0.001f)
             {
               applyCPU(target);
@@ -1881,6 +1898,18 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   dispatch_resume(_adaptiveClockTimer);
 }
 
+- (uint64_t)stopAdaptiveClockTimer
+{
+  std::lock_guard stopLock(_clockSession.mutex);
+  if (_adaptiveClockTimer)
+  {
+    dispatch_source_cancel(_adaptiveClockTimer);
+    _adaptiveClockTimer = nil;
+  }
+  PerformanceMetrics::SetAdaptiveClockActive(false);
+  return _clockSession.Stop();
+}
+
 // Live adaptive-clock toggle. ON: persist the default, then start the controller now (the start
 // method early-returns unless the default is true, so order matters). OFF: cancel + nil the timer
 // (mirror the inputPump stop pattern; start() guards on a non-nil source, so a
@@ -1896,19 +1925,15 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   }
   else
   {
-    if (_adaptiveClockTimer)
-    {
-      dispatch_source_cancel(_adaptiveClockTimer);
-      _adaptiveClockTimer = nil;
-    }
-    // Adaptive clock no longer owns speed regulation: let VISkip honor the user's tri-state mode
-    // again (step #4).
-    PerformanceMetrics::SetAdaptiveClockActive(false);
+    const auto stopped = [self stopAdaptiveClockTimer];
     // Clear the four CurrentRun keys the controller sets (CPU + VI clock + their enables). The
     // controller writes only the CurrentRun layer (never Base/Dolphin.ini), so deleting these keys
     // restores whatever the user set manually (Base) or the 1.0 default — no override left stuck.
     Core::QueueHostJob(
-        [](Core::System&) {
+        [self, stopped](Core::System&) {
+          std::lock_guard cleanupLock(self->_clockSession.mutex);
+          if (!self->_clockSession.IsCurrent(stopped))
+            return;
           if (Config::GetLayer(Config::LayerType::CurrentRun))
           {
             Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_OVERCLOCK);
@@ -2033,22 +2058,27 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     NSUserDefaults* ud = [NSUserDefaults standardUserDefaults];
     const bool acOn = [ud boolForKey:@"adaptive_clock_enable"];
     b += std::string("  adaptive_clock_enable=") + (acOn ? "true" : "false") + "\n";
-    if (!gid.empty())
+    const bool preference = [ud boolForKey:@"adaptive_clock_frame_feedback"];
+    auto& session = [EmulationCoordinator shared]->_clockSession;
+    const bool feedback = [&] {
+      std::lock_guard reportLock(session.mutex);
+      return session.feedback.value_or(preference);
+    }();
+    b += std::string("  adaptive_clock_frame_feedback=") + (feedback ? "true" : "false") + "\n";
+    const auto seeds =
+        AdaptiveClock::KeysForGame([NSString stringWithUTF8String:gid.c_str()], feedback);
+    if (seeds.cpu)
     {
-      NSString* cpuKey = [@"adaptive_clock_cpu_"
-          stringByAppendingString:[NSString stringWithUTF8String:gid.c_str()]];
-      NSString* viKey = [@"adaptive_clock_vi_"
-          stringByAppendingString:[NSString stringWithUTF8String:gid.c_str()]];
-      if ([ud objectForKey:cpuKey])
+      if ([ud objectForKey:seeds.cpu])
       {
         char buf[32];
-        snprintf(buf, sizeof(buf), "%.3f", [ud floatForKey:cpuKey]);
+        snprintf(buf, sizeof(buf), "%.3f", [ud floatForKey:seeds.cpu]);
         b += "  adaptive_clock_cpu_seed=" + std::string(buf) + "\n";
       }
-      if ([ud objectForKey:viKey])
+      if ([ud objectForKey:seeds.vi])
       {
         char buf[32];
-        snprintf(buf, sizeof(buf), "%.3f", [ud floatForKey:viKey]);
+        snprintf(buf, sizeof(buf), "%.3f", [ud floatForKey:seeds.vi]);
         b += "  adaptive_clock_vi_seed=" + std::string(buf) + "\n";
       }
     }
@@ -2743,12 +2773,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   // Tear down the adaptive clock timer + flag on game exit so it doesn't leak into the next launch
   // (the timer's state guard would otherwise keep a stale source around, and the VISkip rule must
   // not stay forced Off once emulation stops). Mirrors the OFF branch of setAdaptiveClockEnabled.
-  if (_adaptiveClockTimer)
-  {
-    dispatch_source_cancel(_adaptiveClockTimer);
-    _adaptiveClockTimer = nil;
-  }
-  PerformanceMetrics::SetAdaptiveClockActive(false);
+  [self stopAdaptiveClockTimer];
   [DOLModdedBoot endBoot];
 
   if ([DOLHomebrewSDCard hasCard])
