@@ -50,6 +50,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check TXM fallback evidence parser
+        run: python3 -m unittest discover -s Tools/dev-loop -p 'test_txm_fallback.py'
       - name: Compile picture geometry and native XFB regression assertions
         run: c++ -std=c++20 -Wall -Wextra -Werror -ISource/Core -fsyntax-only Source/UnitTests/VideoCommon/ICubeAutoResolutionTest.cpp
 
