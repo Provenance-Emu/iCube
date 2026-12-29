@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import UIKit
 
 /// The way out of a game that will not stop.
@@ -64,6 +65,7 @@ final class ExitWatchdog {
       // deadline and then _exits, so a wedged core cannot hold the process open.
       exit(0)
     })
+    alert.applyConsoleTint(ConsoleStyle(preference: UserDefaults.standard.string(forKey: PauseTileStyle.key) ?? ""))
     host.present(alert, animated: true)
     self.alert = alert
   }

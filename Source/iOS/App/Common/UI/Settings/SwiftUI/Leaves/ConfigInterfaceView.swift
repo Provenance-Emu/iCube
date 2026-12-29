@@ -1,6 +1,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// Interface, on the menu engine. `sync()` reads Config and UserDefaults into the snapshot and writes nothing; `apply(_:)` is the only writer.
@@ -16,6 +17,7 @@ struct ConfigInterfaceView: View {
     var s = ConfigInterfaceState()
     s.useNamesDB = DOLConfigBridge.mainUseBuiltInTitleDatabase()
     s.useCovers = DOLConfigBridge.mainUseGameCovers()
+    s.widgetScope = ConsoleWidgetScope(stored: defaults.string(forKey: ConsoleWidgetScope.defaultsKey))
     s.pauseStyle = PauseTileStyle.from(stored: defaults.string(forKey: PauseTileStyle.key))
     s.backgroundStyle = LibraryBackgroundStyle.from(stored: defaults.string(forKey: ConfigInterfaceDefaultsKey.backgroundStyle))
     s.showSubtitles = ConfigInterfaceState.storedShowSubtitles(defaults.object(forKey: ConfigInterfaceDefaultsKey.showSubtitles) as? Bool)
@@ -35,6 +37,8 @@ struct ConfigInterfaceView: View {
       DOLConfigBridge.setMainUseBuiltInTitleDatabase(v)
     case .useCovers(let v): state.useCovers = v
       DOLConfigBridge.setMainUseGameCovers(v)
+    case .widgetScope(let v): state.widgetScope = v
+      defaults.set(v.rawValue, forKey: ConsoleWidgetScope.defaultsKey)
     case .pauseStyle(let v): state.pauseStyle = v
       defaults.set(v.rawValue, forKey: PauseTileStyle.key)
     case .backgroundStyle(let v): state.backgroundStyle = v

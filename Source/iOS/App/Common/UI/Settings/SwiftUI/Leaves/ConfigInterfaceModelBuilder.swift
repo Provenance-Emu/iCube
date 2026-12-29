@@ -1,6 +1,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// Pure: snapshot in, changes out (it cannot write). Descriptions are the captions the hand-built screen showed.
@@ -48,6 +49,11 @@ enum ConfigInterfaceModelBuilder {
       SettingsRow.cycle("pause-style", L("Interface Style"), PauseTileStyle.allCases.map { ($0.title, $0) }, state.pauseStyle,
                         L("Styles the library, settings and pause menu. Classic restores the original iCube controls."),
                         icon: "paintpalette", set: { apply(.pauseStyle($0)) }),
+      SettingsRow.cycle("widget-scope", L("Custom Controls"), ConsoleWidgetScope.allCases.map { ($0.title, $0) }, state.widgetScope,
+                        L("General styling keeps standard controls. Choose custom controls for pause or throughout the app."),
+                        enabled: state.pauseStyle != .classic, icon: "switch.2",
+                        disabledReason: L("Choose an interface style other than Classic to customize controls."),
+                        set: { apply(.widgetScope($0)) }),
       SettingsRow.toggle("confirm-on-stop", L("Confirm on Stop"), state.confirmOnStop,
                          L("Asks before quitting a running game so you don't lose unsaved progress."),
                          set: { apply(.confirmOnStop($0)) }),

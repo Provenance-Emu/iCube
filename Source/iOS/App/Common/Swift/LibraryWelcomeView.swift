@@ -1,3 +1,4 @@
+import SkinKitWidgets
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -201,6 +202,7 @@ private struct WelcomeActionCard: View {
       .padding(ICubeDesign.Spacing.m.rawValue)
       .frame(maxWidth: .infinity, alignment: .leading)
       .icubeCardSurface(cornerRadius: ICubeDesign.Card.rowCornerRadius)
+      .consoleWidget(.card)
       .contentShape(RoundedRectangle(cornerRadius: ICubeDesign.Card.rowCornerRadius, style: .continuous))
     }
     .buttonStyle(ICubeCardButtonStyle())

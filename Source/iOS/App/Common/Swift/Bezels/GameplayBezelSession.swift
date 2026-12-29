@@ -22,7 +22,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
   var bezelProcessingStatus: BezelProcessingStatus {
     guard let bezel, !droppedForSession else { return .init(renderer: .none, supported: [], active: []) }
     var supported: Set<BezelEffect> = [.screenEffects]
-    if renderer.isReady { supported.insert(.reflections) }
+    if renderer.isReady || (isBezelLoading && bezel.image == nil) { supported.insert(.reflections) }
     var active = renderer.activeEffects
     if DOLShaderPostProcessor.shared.hasPictureFilter(for: renderer) { active.insert(.screenEffects) }
     return .init(renderer: renderer.isReady || !active.isEmpty ? .metal : .none,
@@ -49,7 +49,7 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
 
   func supportsRoomLight(for effect: ICubeBezels.ScreenEffect) -> Bool {
     let hasPreset = effect == .automatic ? GameplayBezelRenderer.supportsRoomLight : GameplayBezelRenderer.supportsPlainRoomLight
-    return hasPreset && screenState.canvas.width > screenState.canvas.height
+    return hasPreset && (screenState.canvas.width > screenState.canvas.height || bezel?.drawsPortrait == true)
       && !droppedForSession && bezel?.image == nil && bezel?.lightsRoom == true
   }
 
@@ -80,9 +80,13 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
     }
     let sceneChanged = renderer.update(request.scene, redrawImmediately: false,
                                        didLoad: { [weak self] in self?.isBezelLoading = false })
-    if sceneChanged, request.scene != nil { isBezelLoading = true }
+    if sceneChanged { isBezelLoading = request.scene != nil }
     let filterChanged = DOLShaderPostProcessor.shared.useBezelRenderer(renderer, pictureShader: request.pictureShader)
-    if sceneChanged || filterChanged { TVEmulationBridge.redrawPausedFrame() }
+    // A new chain redraws when it finishes loading. Drawing an empty chain first
+    // flashes the unframed picture and can leave a paused surface on that frame.
+    if (sceneChanged || filterChanged) && (request.scene == nil || renderer.isReady) {
+      TVEmulationBridge.redrawPausedFrame()
+    }
   }
 
   func clearPresentation() {

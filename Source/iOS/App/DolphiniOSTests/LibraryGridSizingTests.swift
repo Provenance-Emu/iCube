@@ -3,6 +3,29 @@ import XCTest
 @testable import iCube
 
 final class LibraryGridSizingTests: XCTestCase {
+  func testCompactGridFitsFirstTitleBetweenNavigationAndDock() {
+    // 874 × 402 simulator, after side margins, navigation, dock and grid padding.
+    let count = LibraryLayout.compactColumns(availableWidth: 710, height: 218, spacing: 16, headline: 21, caption: 15)
+    let slot = LibraryLayout.cardSize(availableWidth: 710, columns: count, spacing: 16)
+    let cover = (slot.width - 14) * 1.5
+    XCTAssertEqual(count, 6)
+    XCTAssertLessThanOrEqual(cover + 14 + 12 + 42 + 6, 218)
+    XCTAssertEqual(LibraryLayout.compactColumns(availableWidth: 710, height: 440, spacing: 16, headline: 21, caption: 15), 4)
+    XCTAssertEqual(LibraryLayout.compactColumns(availableWidth: 0, height: 0, spacing: 16, headline: 21, caption: nil), 2)
+  }
+
+  func testCompactZoomMatchesTheSliderAndPinch() {
+    let width = LibraryGridZoom.width(available: 710, fitting: 6)
+    XCTAssertEqual(LibraryGridZoom.columns(zoom: LibraryGridZoom.defaultValue, availableWidth: width), 6)
+    XCTAssertEqual(LibraryGridZoom.columnRange(availableWidth: width).lowerBound, 1)
+    XCTAssertEqual(LibraryGridZoom.width(available: 710, fitting: 4), 710)
+    for count in LibraryGridZoom.columnRange(availableWidth: width) {
+      let stored = LibraryGridZoom.zoom(forColumns: count, availableWidth: width)
+      let unchanged = LibraryGridZoom.zoom(from: stored, magnification: 1)
+      XCTAssertEqual(LibraryGridZoom.columns(zoom: unchanged, availableWidth: width), count)
+    }
+  }
+
   func testPageRowsIncludeBothTitleLinesAndOptionalSubtitle() {
     XCTAssertEqual(LibraryLayout.pageRows(height: 840, cover: 210, spacing: 16, headline: 21, caption: nil), 3)
     XCTAssertEqual(LibraryLayout.pageRows(height: 840, cover: 210, spacing: 16, headline: 21, caption: 15), 2)

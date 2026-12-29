@@ -1,3 +1,4 @@
+import SkinKitWidgets
 // Copyright 2025 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -214,6 +215,7 @@ func libraryPlatformFilterPill(
   category: LibraryPlatformCategory,
   count: Int,
   isSelected: Bool,
+  console: ConsoleStyle? = nil,
   action: @escaping () -> Void
 ) -> some View {
   Button(action: action) {
@@ -229,17 +231,16 @@ func libraryPlatformFilterPill(
           .monospacedDigit()
       }
     }
-    .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
     .padding(.horizontal, 10)
     .padding(.vertical, 6)
     .fixedSize(horizontal: true, vertical: false)
-    .background {
-      if isSelected {
-        Capsule(style: .continuous)
-          .fill(Color.accentColor.opacity(0.18))
-      }
+    .consoleDockItem(console, selected: isSelected) {
+      $0.foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+        .background {
+          if isSelected { Capsule(style: .continuous).fill(Color.accentColor.opacity(0.18)) }
+        }
+        .contentShape(Capsule(style: .continuous))
     }
-    .contentShape(Capsule(style: .continuous))
   }
   .buttonStyle(.plain)
   .accessibilityLabel("\(category.displayName), \(count) \(L("games"))")
@@ -345,6 +346,7 @@ struct LibrarySourcePill: Identifiable, Equatable {
 /// (`sourcePlatforms`, from its catalog) follow its pill when it holds more
 /// than one platform, as iFly's remote console pills do.
 struct LibrarySearchFilterBar: View {
+  @Environment(\.appConsoleStyle) private var console
   @Binding var selection: LibraryPlatformCategory
   @Binding var searchText: String
   @Binding var isExpanded: Bool
@@ -445,11 +447,12 @@ struct LibrarySearchFilterBar: View {
     .frame(minHeight: Self.rowMinHeight)
     .padding(.horizontal, 14)
     .padding(.vertical, 9)
-    .background {
-      libraryFilterGlassBackground(RoundedRectangle(cornerRadius: Self.barCornerRadius, style: .continuous))
+    .consoleDock(console) { bar in
+      let shape = RoundedRectangle(cornerRadius: Self.barCornerRadius, style: .continuous)
+      bar.background { libraryFilterGlassBackground(shape) }
+        .clipShape(shape)
+        .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
     }
-    .clipShape(RoundedRectangle(cornerRadius: Self.barCornerRadius, style: .continuous))
-    .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
   }
 
   @ViewBuilder
@@ -460,9 +463,11 @@ struct LibrarySearchFilterBar: View {
         .frame(minHeight: Self.rowMinHeight)
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
-        .background { libraryFilterGlassBackground(Capsule(style: .continuous)) }
-        .clipShape(Capsule(style: .continuous))
-        .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+        .consoleDock(console) {
+          $0.background { libraryFilterGlassBackground(Capsule(style: .continuous)) }
+            .clipShape(Capsule(style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+        }
     } else {
       Spacer(minLength: 0)
     }
@@ -475,7 +480,7 @@ struct LibrarySearchFilterBar: View {
         HStack(spacing: 4) {
           ForEach(visibleCategories) { cat in
             let count = LibraryPlatformMapper.count(in: games, for: cat, overrides: overrides)
-            libraryPlatformFilterPill(category: cat, count: count, isSelected: selectedSource == nil && selection == cat) {
+            libraryPlatformFilterPill(category: cat, count: count, isSelected: selectedSource == nil && selection == cat, console: console) {
               select(cat)
               UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
@@ -514,7 +519,7 @@ struct LibrarySearchFilterBar: View {
     Divider().frame(height: Self.sourceDividerHeight)
     ForEach(sourcePlatformChoices) { cat in
       libraryPlatformFilterPill(
-        category: cat, count: sourcePlatformCount(cat), isSelected: sourcePlatformSelection.wrappedValue == cat
+        category: cat, count: sourcePlatformCount(cat), isSelected: sourcePlatformSelection.wrappedValue == cat, console: console
       ) {
         withAnimation(.easeInOut(duration: 0.2)) { selectSourcePlatform(cat) }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -549,16 +554,15 @@ struct LibrarySearchFilterBar: View {
             .monospacedDigit()
         }
       }
-      .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
       .padding(.horizontal, 10)
       .padding(.vertical, 6)
-      .background {
-        if isSelected {
-          Capsule(style: .continuous)
-            .fill(Color.accentColor.opacity(0.18))
-        }
+      .consoleDockItem(console, selected: isSelected) {
+        $0.foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+          .background {
+            if isSelected { Capsule(style: .continuous).fill(Color.accentColor.opacity(0.18)) }
+          }
+          .contentShape(Capsule(style: .continuous))
       }
-      .contentShape(Capsule(style: .continuous))
     }
     .buttonStyle(.plain)
     .accessibilityLabel(source.accessibilityLabel)
@@ -616,10 +620,11 @@ struct LibrarySearchFilterBar: View {
         Image(systemName: "chevron.down")
           .font(.caption2.weight(.semibold))
       }
-      .foregroundStyle(.white)
       .padding(.horizontal, 12)
       .padding(.vertical, 7)
-      .background(Capsule().fill(Color.accentColor))
+      .consoleDockItem(console, selected: true) {
+        $0.foregroundStyle(.white).background(Capsule().fill(Color.accentColor))
+      }
     }
     .buttonStyle(.plain)
     .fixedSize()
@@ -668,9 +673,11 @@ struct LibrarySearchFilterBar: View {
       }
       .frame(width: Self.searchButtonDimension, height: Self.searchButtonDimension)
       .contentShape(Rectangle())
-      .background { libraryFilterGlassBackground(Circle()) }
-      .clipShape(Circle())
-      .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+      .consoleDock(console) {
+        $0.background { libraryFilterGlassBackground(Circle()) }
+          .clipShape(Circle())
+          .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+      }
     }
     .buttonStyle(.plain)
     .accessibilityLabel(

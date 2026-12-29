@@ -1,6 +1,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 import XCTest
 
@@ -18,17 +19,28 @@ final class ConfigInterfaceModelBuilderTests: XCTestCase {
     let skinStoreIDs = ["show-mature-skins"]
     let backgroundIDs = ["background-style"]
     let headers = ["Game List", "Library UI", "General", "Recording", "Skin Store"]
-    let counts = [2, 3, 4, recordingIDs.count, skinStoreIDs.count]
+    let counts = [2, 3, 5, recordingIDs.count, skinStoreIDs.count]
     #else
     let skinStoreIDs: [String] = []
     let backgroundIDs: [String] = []
     let headers = ["Game List", "Library UI", "General", "Recording"]
-    let counts = [2, 2, 4, recordingIDs.count]
+    let counts = [2, 2, 5, recordingIDs.count]
     #endif
-    let ids = ["names-db", "covers"] + backgroundIDs + ["show-subtitles", "show-patched-separately", "pause-style", "confirm-on-stop", "panic-handlers", "osd-messages"]
+    let ids = ["names-db", "covers"] + backgroundIDs + ["show-subtitles", "show-patched-separately", "pause-style", "widget-scope", "confirm-on-stop", "panic-handlers", "osd-messages"]
     XCTAssertEqual(model().allItems.map(\.id), ids + recordingIDs + skinStoreIDs)
     XCTAssertEqual(model().sections.map(\.header), headers)
     XCTAssertEqual(model().sections.map(\.items.count), counts)
+  }
+
+  func testWidgetScopeKeepsClassicNativeAndOffersAllModes() {
+    XCTAssertEqual(model().item(id: "widget-scope")?.isEnabled, false)
+    var state = ConfigInterfaceState()
+    state.pauseStyle = .studioRGB
+    guard case .cycle(let options, let selection)? = model(state).item(id: "widget-scope")?.role else { return XCTFail("cycle") }
+    XCTAssertEqual(selection.wrappedValue, AnyHashable(ConsoleWidgetScope.pause))
+    XCTAssertEqual(options.map { $0.1 }, ConsoleWidgetScope.allCases.map { AnyHashable($0) })
+    selection.wrappedValue = AnyHashable(ConsoleWidgetScope.app)
+    XCTAssertEqual(changes, [.widgetScope(.app)])
   }
 
   func test_pauseStyleDefaultsToNativeAndOffersEveryTheme() {

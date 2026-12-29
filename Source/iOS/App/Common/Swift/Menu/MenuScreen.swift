@@ -1,6 +1,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import Combine
 import GameController
 import SwiftUI
@@ -102,6 +103,7 @@ struct MenuModal {
 /// over another one silences the covered screen's input even though SwiftUI
 /// does not fire `onDisappear` for a merely-covered view (design doc §2/§3).
 struct MenuScreen: View {
+  @Environment(\.appConsoleStyle) private var appConsole
   #if !os(tvOS)
   @Environment(\.horizontalSizeClass) private var horizontalSizeClass
   #endif
@@ -511,10 +513,10 @@ struct MenuScreen: View {
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
         if let subtitle {
-          Text(subtitle).font(.caption).foregroundStyle(.secondary)
+          Text(subtitle).font(.caption).foregroundColor(appConsole?.ink.opacity(0.8) ?? .secondary)
         }
         if let description {
-          Text(description).font(.caption).foregroundStyle(.secondary)
+          Text(description).font(.caption).foregroundColor(appConsole?.ink.opacity(0.8) ?? .secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -580,11 +582,16 @@ struct MenuScreen: View {
           listSection(section)
         }
       }
+      .scrollContentBackground(appConsole == nil ? .automatic : .hidden)
+      .background {
+        if let appConsole { ConsoleHousing(appConsole).ignoresSafeArea().allowsHitTesting(false) }
+      }
       .onChange(of: focusedID) { _, id in
         if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
       }
       .onAppear { revealRowTarget(proxy) }
     }
+    .consoleScreen("iCube")
   }
 
   /// A settings deep link's row (`settingsRowTarget`): scroll it to the middle and tint it for a moment. The delay
@@ -606,7 +613,7 @@ struct MenuScreen: View {
   @ViewBuilder
   private func listSection(_ section: MenuSection) -> some View {
     if let header = section.header {
-      Section(header: Text(header), footer: footerView(section)) {
+      Section(header: Text(header).consoleSectionLabel(), footer: footerView(section)) {
         ForEach(section.items) { item in listRow(item) }
       }
     } else {
@@ -621,7 +628,11 @@ struct MenuScreen: View {
     Group {
       switch item.role {
       case .toggle(let binding):
-        Toggle(isOn: binding) { rowLabel(item) }
+        if appConsole != nil {
+          Toggle(isOn: binding) { rowLabel(item) }.toggleStyle(.skinKit)
+        } else {
+          Toggle(isOn: binding) { rowLabel(item) }
+        }
       case .picker(let options, let selection):
         menuPicker(item, options: options, selection: selection)
       case .cycle(let options, let selection) where item.role.showsAsMenuInIOSList:
@@ -644,18 +655,34 @@ struct MenuScreen: View {
     }
     .disabled(!item.isEnabled)
     .id(item.id)
-    .listRowBackground(focusedID == item.id || highlightedID == item.id ? Color.accentColor.opacity(0.22) : nil)
+    .listRowSeparator(appConsole == nil ? .automatic : .hidden)
+    .listRowBackground(rowBackground(for: item))
   }
 
-  private func menuPicker(_ item: MenuItem, options: [(String, AnyHashable)], selection: Binding<AnyHashable>) -> some View {
-    Picker(selection: Binding(get: { selection.wrappedValue }, set: { selection.wrappedValue = $0 })) {
-      ForEach(options, id: \.1) { option in
-        Text(option.0).tag(option.1)
-      }
-    } label: {
-      rowLabel(item)
+  private func rowBackground(for item: MenuItem) -> AnyView? {
+    let active = focusedID == item.id || highlightedID == item.id
+    guard let appConsole else {
+      return active ? AnyView(Color.accentColor.opacity(0.22)) : nil
     }
-    .pickerStyle(.menu)
+    return AnyView(Color.clear.consoleSettingsGroup(appConsole)
+      .overlay(active ? appConsole.accent.opacity(0.14) : Color.clear)
+      .allowsHitTesting(false))
+  }
+
+  @ViewBuilder
+  private func menuPicker(_ item: MenuItem, options: [(String, AnyHashable)], selection: Binding<AnyHashable>) -> some View {
+    let choices = ForEach(options, id: \.1) { option in Text(option.0).tag(option.1) }
+    if let appConsole {
+      VStack(alignment: .leading, spacing: 6) {
+        rowLabel(item)
+        ConsolePicker(appConsole, title: item.title, value: item.currentValueTitle ?? "—", selection: selection) {
+          choices
+        }
+      }
+    } else {
+      Picker(selection: selection) { choices } label: { rowLabel(item) }
+        .pickerStyle(.menu)
+    }
   }
 
   // MARK: iOS — tiles style
@@ -696,12 +723,16 @@ struct MenuScreen: View {
     let columns = style.columns
     typealias Touch = ICubeDesign.PauseCard.Touch
     typealias ConsoleSection = PauseMenuModelBuilder.ConsoleSection
+    // Keep the console's exit controls reachable even on a short landscape screen.
+    // They stay in the model so controller navigation uses the same order as touch.
+    let footer = model.sections.first { $0.id == ConsoleSection.footer.rawValue }
+    let scrolling = model.sections.filter { $0.id != ConsoleSection.footer.rawValue }
     return VStack(spacing: Touch.gridSpacing) {
       GeometryReader { viewport in
         ScrollViewReader { proxy in
           ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: Touch.sectionSpacing) {
-              ForEach(model.sections) { section in
+              ForEach(scrolling) { section in
                 if let header = section.header {
                   VStack(alignment: .leading, spacing: Touch.sectionLabelSpacing) {
                     if section.id != ConsoleSection.actions.rawValue {
@@ -743,13 +774,23 @@ struct MenuScreen: View {
             }
           }
           .onChange(of: focusedID) { _, id in
-            if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+            if let id, footer?.items.contains(where: { $0.id == id }) != true { withAnimation { proxy.scrollTo(id, anchor: .center) } }
           }
         }
       }
-      .padding(-Touch.scrollInset)
-      PauseHintLine(text: (focusedItem ?? lastTouchedID.flatMap { model.item(id: $0) })?.description
-        ?? L("Tap a tile to use it. Long-press for all of its options."))
+      .padding(.horizontal, -Touch.scrollInset)
+      .padding(.vertical, footer == nil ? -Touch.scrollInset : 0)
+      if let footer {
+        HStack(spacing: Touch.gridSpacing) {
+          ForEach(footer.items) { item in
+            card(item, prominent: true, isLead: item.id == ConsoleSection.resumeID)
+          }
+        }
+        .padding(.bottom, Touch.gridSpacing)
+      } else {
+        PauseHintLine(text: (focusedItem ?? lastTouchedID.flatMap { model.item(id: $0) })?.description
+          ?? L("Tap a tile to use it. Long-press for all of its options."))
+      }
     }
   }
 
@@ -782,6 +823,7 @@ struct MenuScreen: View {
     })
     .id(item.id)
     .accessibilityIdentifier("pause.tile.\(item.id)")
+    .accessibilityHint(Text(item.description ?? ""))
   }
 
   // MARK: iOS — grid style (pause-menu card look, §5 token table)
@@ -825,24 +867,38 @@ struct MenuScreen: View {
   @ViewBuilder
   private func gridCard(_ item: MenuItem) -> some View {
     Button { performActivate(item) } label: {
-      rowLabel(
-        title: item.title, subtitle: item.subtitle, icon: item.icon, tint: item.tint, badge: item.badge
-      )
-      .padding(12)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-          .fill(.ultraThinMaterial)
-          .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-              .stroke(Color.white.opacity(0.08), lineWidth: 1)
-          )
-      )
-      .overlay(
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-          .stroke(Color.accentColor, lineWidth: 3)
-          .opacity(focusedID == item.id ? 1 : 0)
-      )
+      if let appConsole {
+        HStack(spacing: 12) {
+          if let icon = item.icon {
+            Image(systemName: icon).frame(width: 44, height: 44)
+          }
+          VStack(alignment: .leading, spacing: 2) {
+            Text(item.title)
+            if let subtitle = item.subtitle { Text(subtitle).font(.caption) }
+          }
+          Spacer(minLength: 0)
+          if let badge = item.badge { Text(badge).font(.caption) }
+        }
+        .padding(12)
+        .consoleKey(item.role.isDestructive ? .quit : .secondary, style: appConsole,
+                    focused: focusedID == item.id)
+      } else {
+        rowLabel(
+          title: item.title, subtitle: item.subtitle, icon: item.icon, tint: item.tint, badge: item.badge
+        )
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+          RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(.ultraThinMaterial)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.08)))
+        }
+        .overlay(
+          RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Color.accentColor, lineWidth: 3)
+            .opacity(focusedID == item.id ? 1 : 0)
+        )
+      }
     }
     .buttonStyle(.plain)
     .disabled(!item.isEnabled)

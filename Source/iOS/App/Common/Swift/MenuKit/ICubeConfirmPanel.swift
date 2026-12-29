@@ -2,6 +2,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// An in-place modal card over a scrim: title, message, then the model's rows (pause Reset/Exit confirms, the
@@ -9,6 +10,7 @@ import SwiftUI
 /// Unlike a `.sheet`, the rows' `MenuScreen` claims its own controller scope and never touches the pause
 /// menu's child-presented state.
 struct ICubeConfirmPanel: View {
+  @Environment(\.appConsoleStyle) private var console
   let title: String
   /// nil for a panel that is only rows (a long-press options picker).
   let message: String?
@@ -61,10 +63,13 @@ struct ICubeConfirmPanel: View {
       }
       .padding(isTV ? ICubeDesign.Spacing.xl.rawValue : ICubeDesign.Spacing.m.rawValue)
       .frame(maxWidth: isTV ? Self.tvWidth : Self.touchWidth)
-      .background(
-        RoundedRectangle(cornerRadius: ICubeDesign.Radius.large.rawValue, style: .continuous)
-          .fill(.ultraThinMaterial)
-      )
+      .background {
+        if console == nil {
+          RoundedRectangle(cornerRadius: ICubeDesign.Radius.large.rawValue, style: .continuous)
+            .fill(.ultraThinMaterial)
+        }
+      }
+      .consoleDialogPanel()
       .overlay(
         RoundedRectangle(cornerRadius: ICubeDesign.Radius.large.rawValue, style: .continuous)
           .stroke(ICubeDesign.color(.hairline), lineWidth: ICubeDesign.Line.hairline.rawValue)

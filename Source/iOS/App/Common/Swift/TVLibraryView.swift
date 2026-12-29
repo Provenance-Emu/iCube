@@ -1,3 +1,4 @@
+import SkinKitWidgets
 import SwiftUI
 import UIKit
 import GameController
@@ -65,7 +66,7 @@ private struct KeyCommandHostView: UIViewRepresentable {
 enum LibraryLayout {
   /// GameGridItem has a 12 pt title gap and an optional caption with spacing and insets.
   static func pageRows(height: CGFloat, cover: CGFloat, spacing: CGFloat, headline: CGFloat, caption: CGFloat?) -> Int {
-    let labels = 12 + 2 * headline + (caption.map { $0 + 10 } ?? 0)
+    let labels = labelHeight(headline, caption)
     return max(1, Int(height / max(1, cover + labels + spacing)))
   }
 
@@ -93,6 +94,21 @@ enum LibraryLayout {
     guard !accessibility else { return min(availableWidth, accessibilitySingleCoverWidth) }
     let fitting = min(LibraryGridZoom.referenceWidth, visibleHeight * cardSize.width / cardSize.height)
     return min(availableWidth, max(cardSize.width, fitting))
+  }
+
+  /// A wide phone can fit four large cases across but leave the first title
+  /// below the dock. Fit the cover to the usable height before applying zoom.
+  /// Keep a readable column width on short screens and for larger type.
+  static func compactColumns(availableWidth: CGFloat, height: CGFloat, spacing: CGFloat,
+                             headline: CGFloat, caption: CGFloat?) -> Int {
+    let coverHeight = max(0, height - labelHeight(headline, caption))
+    let target = max(100, min(cardSize.width, coverHeight * cardSize.width / cardSize.height))
+    let fitting = Int((max(0, availableWidth) + spacing) / (target + spacing))
+    return min(8, max(2, fitting))
+  }
+
+  private static func labelHeight(_ headline: CGFloat, _ caption: CGFloat?) -> CGFloat {
+    12 + 2 * headline + (caption.map { $0 + 10 } ?? 0)
   }
 
   /// Fit cover artwork to its grid slot while preserving the standard case aspect ratio.
@@ -384,6 +400,7 @@ struct EmptyLibraryScene<Content: View>: View {
 }
 
 struct TVLibraryView: View {
+  @Environment(\.appConsoleStyle) private var appConsoleStyle
 
   // MARK: - UI Settings
 
@@ -411,7 +428,7 @@ struct TVLibraryView: View {
   /// gesture, so the grid never stays on a pinch's columns.
   @GestureState private var isPinching = false
   /// Width the grid lays its columns out in, for the slider's range.
-  @State private var gridAvailableWidth: CGFloat = LibraryGridZoom.referenceWidth
+  @State private var gridZoomWidth: CGFloat = LibraryGridZoom.referenceWidth
   @State private var showsGridZoomBar = false
 #endif
 #if os(tvOS)
@@ -823,14 +840,33 @@ struct TVLibraryView: View {
   }
 
   @ViewBuilder
-  private var navigationConfiguration: some View {
+  private var libraryViewport: some View {
+#if os(tvOS)
     navigationContent
+#else
+    // A safe-area inset still lets game labels scroll behind a floating bar.
+    // Reserve a real viewport for opaque docks, including expanded search.
+    if let appConsoleStyle {
+      VStack(spacing: 8) {
+        navigationContent.frame(maxHeight: .infinity).clipped()
+        libraryBottomChrome
+      }
+      .background { ConsoleHousing(appConsoleStyle).ignoresSafeArea().allowsHitTesting(false) }
+    } else {
+      navigationContent.safeAreaInset(edge: .bottom, spacing: 8) { libraryBottomChrome }
+    }
+#endif
+  }
+
+  @ViewBuilder
+  private var navigationConfiguration: some View {
+    libraryViewport
 #if os(tvOS)
       .toolbar(.hidden, for: .navigationBar)
 #else
       .navigationTitle(usesScrollingLibraryTitle ? "" : "iCube Library")
       .toolbar { libraryToolbar }
-      .navigationBarTitleDisplayMode(usesScrollingLibraryTitle ? .inline : .large)
+      .navigationBarTitleDisplayMode(usesScrollingLibraryTitle || appConsoleStyle != nil ? .inline : .large)
 #endif
 #if os(iOS) || targetEnvironment(macCatalyst)
       // Presented, not pushed: Settings brings its own NavigationStack, and inside the library's stack the
@@ -857,18 +893,12 @@ struct TVLibraryView: View {
         }
       }
 #endif
-#if !os(tvOS)
-      .safeAreaInset(edge: .bottom, spacing: 8) {
-        libraryBottomChrome
 #if targetEnvironment(macCatalyst)
-          // Escape leaves the search field on a Mac, where the field otherwise keeps the keyboard;
-          // the query stays, as when the field loses focus any other way.
-          .onKeyPress(.escape) {
-            guard searchFieldFocused else { return .ignored }
-            searchFieldFocused = false
-            return .handled
-          }
-#endif
+      // Escape dismisses the keyboard while leaving the query intact.
+      .onKeyPress(.escape) {
+        guard searchFieldFocused else { return .ignored }
+        searchFieldFocused = false
+        return .handled
       }
 #endif
 #if !os(tvOS)
@@ -1180,8 +1210,19 @@ struct TVLibraryView: View {
       editLibraryMetadata: { editLibraryMetadataFor = $0 },
       platform: platform,
       metadataRevision: model.metadataRevision,
-      cardSize: cardSize
+      cardSize: libraryArtworkSize(in: cardSize)
     )
+  }
+
+  private func libraryArtworkSize(in slot: CGSize) -> CGSize {
+    #if os(iOS)
+    // Fixed-width artwork needs space for the console card rim on each side.
+    if appConsoleStyle != nil, slot.width > 14 {
+      let width = slot.width - 14
+      return CGSize(width: width, height: slot.height * width / slot.width)
+    }
+    #endif
+    return slot
   }
 
   #if os(tvOS)
@@ -1662,6 +1703,11 @@ struct TVLibraryView: View {
   private func libraryDashboard(_ displayGames: [TVGameItem], size: CGSize, cardSize: CGSize) -> some View {
     let filtered = showPlatformFilterBar && platformFilter != .all
     let overrides = platformOverrides
+    // Keep the first shelf in view on wide, shallow tablets. Scale both axes
+    // together, and leave the user's chosen main grid density untouched.
+    let compactShelf = appConsoleStyle != nil && size.width > size.height && !libraryTextSize.isAccessibilityCategory
+    let scale = compactShelf ? min(1, max(174, size.height * 0.24) / max(1, cardSize.height)) : 1
+    let shelfSize = CGSize(width: cardSize.width * scale, height: cardSize.height * scale)
     return LibraryDashboardView(
       games: displayGames,
       isWide: size.width > size.height && size.width >= ICubeDesign.LibraryDashboard.sideBySideMinimumWidth,
@@ -1678,7 +1724,7 @@ struct TVLibraryView: View {
       onShowSaves: { showSaveStatesBrowser = true },
       onShowActivity: { showSources = true }
     ) { game in
-      gameGridItem(for: game, cardSize: cardSize)
+      gameGridItem(for: game, cardSize: shelfSize)
     }
   }
 
@@ -1746,7 +1792,15 @@ struct TVLibraryView: View {
       let paddingH = Constants.gridHorizontalPadding
       let spacingH = Constants.gridHorizontalSpacing
       let available = max(0, proxy.size.width - (paddingH * 2))
-      let count = effectiveColumnCount(availableWidth: available, spacing: spacingH)
+      let compact = verticalSizeClass == .compact && !libraryTextSize.isAccessibilityCategory
+      let gridPadding = compact ? Constants.gridVerticalSpacing / 2 : Constants.gridVerticalSpacing
+      let viewport = proxy.size.height - proxy.safeAreaInsets.top - proxy.safeAreaInsets.bottom - libraryBottomInsetPadding
+      let zoomWidth = compact
+        ? LibraryGridZoom.width(available: available, fitting: LibraryLayout.compactColumns(
+          availableWidth: available, height: viewport - gridPadding * 2,
+          spacing: spacingH, headline: headlineHeight, caption: showSubtitles ? captionHeight : nil))
+        : available
+      let count = effectiveColumnCount(availableWidth: zoomWidth, spacing: spacingH)
       let columns = Array(repeating: GridItem(.flexible(), spacing: spacingH), count: count)
       let coverWidth = count == 1
         ? LibraryLayout.singleCoverWidth(
@@ -1756,7 +1810,7 @@ struct TVLibraryView: View {
       let cardSize = LibraryLayout.cardSize(availableWidth: coverWidth, columns: count, spacing: spacingH)
       // Page Up / Page Down move the highlight by about a screen of rows.
       let pageStep = count * LibraryLayout.pageRows(
-        height: max(0, proxy.size.height - libraryBottomInsetPadding), cover: cardSize.height,
+        height: max(0, viewport), cover: cardSize.height,
         spacing: Constants.gridVerticalSpacing, headline: headlineHeight, caption: showSubtitles ? captionHeight : nil)
       ScrollViewReader { scr in
         ScrollView {
@@ -1780,30 +1834,35 @@ struct TVLibraryView: View {
           }
           if !isSearching, let favs = favorites(), !favs.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-              // Premium favorites header
-              HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                  Text("⭐ Favorites")
-                    .font(enhancedTitle2BoldFont)
-                    .foregroundStyle(
-                      LinearGradient(
-                        colors: [Color.primary, Color.primary.opacity(0.8)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                      )
-                    )
+              Group {
+                if appConsoleStyle != nil {
+                  Label("Favorites", systemImage: "star.fill").consoleSectionLabel()
+                } else {
+                  HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                      Text("⭐ Favorites")
+                        .font(enhancedTitle2BoldFont)
+                        .foregroundStyle(
+                          LinearGradient(
+                            colors: [Color.primary, Color.primary.opacity(0.8)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                          )
+                        )
 
-                  Text("Your most-loved games")
-                    .font(enhancedCaptionMediumFont)
-                    .foregroundColor(.secondary)
+                      Text("Your most-loved games")
+                        .font(enhancedCaptionMediumFont)
+                        .foregroundColor(.secondary)
+                    }
+                    Spacer()
+
+                    // Subtle floating sparkle
+                    Image(systemName: "sparkles")
+                      .font(.system(size: 16, weight: .light))
+                      .foregroundColor(.yellow.opacity(0.7))
+                      .scaleEffect(0.9)
+                  }
                 }
-                Spacer()
-
-                // Subtle floating sparkle
-                Image(systemName: "sparkles")
-                  .font(.system(size: 16, weight: .light))
-                  .foregroundColor(.yellow.opacity(0.7))
-                  .scaleEffect(0.9)
               }
               .padding(.horizontal, paddingH)
 
@@ -1856,7 +1915,7 @@ struct TVLibraryView: View {
             scr.scrollTo(newVal, anchor: nil)
           }
           .padding(.horizontal, paddingH)
-          .padding(.vertical, Constants.gridVerticalSpacing)
+          .padding(.vertical, gridPadding)
           .padding(.bottom, libraryBottomInsetPadding)
         }
         .simultaneousGesture(
@@ -1864,7 +1923,7 @@ struct TVLibraryView: View {
             .updating($isPinching) { _, pinching, _ in pinching = true }
             .onChanged { value in
               guard !libraryTextSize.isAccessibilityCategory else { return }
-              let columns = pinchedColumns(value.magnification, availableWidth: available)
+              let columns = pinchedColumns(value.magnification, availableWidth: zoomWidth)
               guard columns != pinchColumns else { return }
               withAnimation(ICubeDesign.Motion.selection) { pinchColumns = columns }
             }
@@ -1872,8 +1931,8 @@ struct TVLibraryView: View {
               guard !libraryTextSize.isAccessibilityCategory else { return }
               // Store the zoom of the columns on screen, so the next pinch starts from what is shown. A
               // pinch that changed nothing keeps the stored zoom, which may sit between two stops.
-              let columns = pinchedColumns(value.magnification, availableWidth: available)
-              if columns != LibraryGridZoom.columns(zoom: gridZoom, availableWidth: available) {
+              let columns = pinchedColumns(value.magnification, availableWidth: zoomWidth)
+              if columns != LibraryGridZoom.columns(zoom: gridZoom, availableWidth: zoomWidth) {
                 setGridColumns(columns)
               }
               pinchColumns = nil
@@ -1950,8 +2009,8 @@ struct TVLibraryView: View {
           }
           emuEndObs = NotificationCenter.default.addObserver(forName: Notification.Name("DOLEmulationDidEndNotification"), object: nil, queue: .main) { _ in emulationRunning = false }
         }
-        .onChangeCompat(of: available, initial: true) { _, newVal in
-          gridAvailableWidth = newVal
+        .onChangeCompat(of: zoomWidth, initial: true) { _, newVal in
+          gridZoomWidth = newVal
         }
         .task {
           gridColumnCount = count
@@ -2242,24 +2301,30 @@ struct TVLibraryView: View {
         aboutDolphinToolbarButton
       }
     }
+    .consoleToolGroup(appConsoleStyle)
     #if os(iOS)
     ToolbarItem(placement: .navigationBarTrailing) {
       playOnAppleTVButton
     }
+    .consoleToolGroup(appConsoleStyle)
     #endif
     ToolbarItem(placement: .navigationBarTrailing) {
       libraryViewMenu
     }
+    .consoleToolGroup(appConsoleStyle)
     ToolbarItem(placement: .navigationBarTrailing) {
       libraryImportMenu
         .tipAttachCompat(.importGame)
     }
+    .consoleToolGroup(appConsoleStyle)
     ToolbarItem(placement: .navigationBarTrailing) {
       librarySystemMenu
     }
+    .consoleToolGroup(appConsoleStyle)
     ToolbarItem(placement: .navigationBarTrailing) {
       librarySettingsButton
     }
+    .consoleToolGroup(appConsoleStyle)
 
   }
   #endif
@@ -2280,7 +2345,7 @@ struct TVLibraryView: View {
     Menu {
       libraryViewMenuSection
     } label: {
-      Image(systemName: TVToolbarSheet.view.systemImage)
+      Image(systemName: TVToolbarSheet.view.systemImage).consoleToolLabel()
     }
     .accessibilityLabel(TVToolbarSheet.view.title)
   }
@@ -2291,7 +2356,7 @@ struct TVLibraryView: View {
     Menu {
       libraryImportMenuSection
     } label: {
-      Image(systemName: TVToolbarSheet.importGames.systemImage)
+      Image(systemName: TVToolbarSheet.importGames.systemImage).consoleToolLabel()
     }
     .accessibilityLabel(TVToolbarSheet.importGames.title)
   }
@@ -2302,7 +2367,7 @@ struct TVLibraryView: View {
     Menu {
       librarySystemMenuSection
     } label: {
-      Image(systemName: TVToolbarSheet.system.systemImage)
+      Image(systemName: TVToolbarSheet.system.systemImage).consoleToolLabel()
     }
     .accessibilityLabel(TVToolbarSheet.system.title)
   }
@@ -2369,7 +2434,7 @@ struct TVLibraryView: View {
   /// One tap: this iPhone becomes a Wii Remote for iCube on the Apple TV.
   private var playOnAppleTVButton: some View {
     Button(action: { PhoneControllerSession.begin() }) {
-      Image(systemName: "appletv")
+      Image(systemName: "appletv").consoleToolLabel()
     }
     .accessibilityLabel(L("Play on Apple TV"))
   }
@@ -2378,7 +2443,7 @@ struct TVLibraryView: View {
   @ViewBuilder
   private var librarySettingsButton: some View {
     Button(action: openLibrarySettings) {
-      Image(systemName: "gearshape")
+      Image(systemName: "gearshape").consoleToolLabel()
     }
     .accessibilityLabel(L("Settings"))
   }
@@ -2441,7 +2506,7 @@ struct TVLibraryView: View {
 #endif
   }
 
-  /// The toolbar supplies its system glass background; keep the mark itself undecorated.
+  /// Retain the native glass group outside app-wide widgets.
   @ViewBuilder
   private var aboutDolphinToolbarButton: some View {
     Button(action: { showAbout = true }) {
@@ -2449,7 +2514,8 @@ struct TVLibraryView: View {
         .resizable()
         .scaledToFit()
         .frame(width: 28, height: 28)
-        .padding(6)
+        .padding(appConsoleStyle == nil ? 6 : 0)
+        .consoleToolLabel()
     }
     .buttonStyle(.plain)
     .accessibilityLabel(L("About iCube"))
@@ -2656,8 +2722,8 @@ struct TVLibraryView: View {
       }
       if showsGridZoomSlider {
         LibraryGridZoomBar(
-          columns: pinchColumns ?? LibraryGridZoom.columns(zoom: gridZoom, availableWidth: gridAvailableWidth),
-          columnRange: LibraryGridZoom.columnRange(availableWidth: gridAvailableWidth),
+          columns: pinchColumns ?? LibraryGridZoom.columns(zoom: gridZoom, availableWidth: gridZoomWidth),
+          columnRange: LibraryGridZoom.columnRange(availableWidth: gridZoomWidth),
           onChange: { columns in withAnimation(ICubeDesign.Motion.selection) { setGridColumns(columns) } },
           onReset: { withAnimation(ICubeDesign.Motion.selection) { gridZoom = LibraryGridZoom.defaultValue } },
           onClose: { withAnimation(ICubeDesign.Motion.selection) { showsGridZoomBar = false } }
@@ -2695,6 +2761,10 @@ struct TVLibraryView: View {
   }
 #endif
 
+  private static func gameCountText(_ count: Int) -> String {
+    count == 1 ? L("1 game") : String(format: L("%d games"), count)
+  }
+
   private var libraryNavigationSubtitle: String {
 #if !os(tvOS)
     if let id = librarySourceID, let peer = nearby.peer(withID: id) {
@@ -2704,14 +2774,11 @@ struct TVLibraryView: View {
       return "\(peer.name) · \(nearby.subtitle(for: peer))"
     }
 #endif
-    let count = matchingGames(from: model.games).count
+    let count = Self.gameCountText(matchingGames(from: model.games).count)
     if showPlatformFilterBar, platformFilter != .all {
-      return "\(platformFilter.displayName) · \(count) \(L("games"))"
+      return "\(platformFilter.displayName) · \(count)"
     }
-    if count != model.games.count {
-      return "\(count) \(L("games"))"
-    }
-    return "\(model.games.count) \(L("games"))"
+    return count
   }
 
   /// Extra scroll padding so the last grid row clears bottom filter/selection chrome.
@@ -2720,6 +2787,7 @@ struct TVLibraryView: View {
 #if os(iOS) || targetEnvironment(macCatalyst)
     // The combined search+filter bar is shown whenever there are games or another library (see
     // `libraryBottomChrome`), not just when the platform pills apply.
+    if appConsoleStyle != nil { return 0 }
     if showsLibraryFilterBar { pad += 56 }
     if showsGridZoomSlider { pad += LibraryGridZoomBar.height + 6 }
 #else
@@ -2745,7 +2813,7 @@ struct TVLibraryView: View {
 
   /// Stores the zoom that shows `columns` per row at the grid's present width.
   private func setGridColumns(_ columns: Int) {
-    gridZoom = LibraryGridZoom.zoom(forColumns: columns, availableWidth: gridAvailableWidth)
+    gridZoom = LibraryGridZoom.zoom(forColumns: columns, availableWidth: gridZoomWidth)
   }
 #endif
 
@@ -3982,7 +4050,7 @@ struct TVLibraryView: View {
     NotificationCenter.default.post(
       name: NSNotification.Name("DOLShowSnackbar"),
       object: nil,
-      userInfo: ["text": "\(title) · \(count) \(L("games"))"]
+      userInfo: ["text": "\(title) · \(Self.gameCountText(count))"]
     )
   }
 #endif
@@ -4011,7 +4079,7 @@ struct TVLibraryView: View {
     NotificationCenter.default.post(
       name: NSNotification.Name("DOLShowSnackbar"),
       object: nil,
-      userInfo: ["text": "\(platformFilter.displayName) · \(count) \(L("games"))"]
+      userInfo: ["text": "\(platformFilter.displayName) · \(Self.gameCountText(count))"]
     )
     UIImpactFeedbackGenerator(style: .light).impactOccurred()
   }

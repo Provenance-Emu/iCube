@@ -93,6 +93,14 @@ enum LibraryGridZoom {
     min(range.upperBound, max(range.lowerBound, zoom))
   }
 
+  /// Minimum grid width that rounds to the fitted count at the default zoom. Use only for
+  /// zoom math (including pinch and slider), so a short landscape grid still fits the title.
+  /// Keeping the increase minimal preserves the wide end of the slider on small phones.
+  static func width(available: CGFloat, fitting columns: Int) -> CGFloat {
+    let scale = max(1, (CGFloat(columns) - 0.5) / CGFloat(defaultValue))
+    return max(available, referenceWidth * scale * scale)
+  }
+
   /// How many times the phone's column count a grid of `availableWidth` shows.
   static func widthScale(availableWidth: CGFloat) -> Double {
     max(1, Double(max(0, availableWidth) / referenceWidth).squareRoot())

@@ -29,7 +29,9 @@ struct PauseCardFace: View {
     return value
   }
 
-  @AppStorage(PauseTileStyle.key) private var tileStyle = PauseTileStyle.classic
+  @AppStorage(ConsoleWidgetScope.defaultsKey) private var widgetScope = ConsoleWidgetScope.pause
+  @AppStorage(PauseTileStyle.key) private var preference = PauseTileStyle.classic
+  private var tileStyle: PauseTileStyle { widgetScope.usesPauseWidgets ? preference : .classic }
 
   var body: some View {
     if let deck = ConsoleStyle(tileStyle.theme) {
@@ -213,7 +215,9 @@ struct PauseCardFace: View {
 #if os(iOS)
 /// The plain line under the iPhone and iPad tiles: what the focused or last touched tile does.
 struct PauseHintLine: View {
-  @AppStorage(PauseTileStyle.key) private var tileStyle = PauseTileStyle.classic
+  @AppStorage(ConsoleWidgetScope.defaultsKey) private var widgetScope = ConsoleWidgetScope.pause
+  @AppStorage(PauseTileStyle.key) private var preference = PauseTileStyle.classic
+  private var tileStyle: PauseTileStyle { widgetScope.usesPauseWidgets ? preference : .classic }
   let text: String
 
   private typealias Touch = ICubeDesign.PauseCard.Touch

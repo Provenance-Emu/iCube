@@ -136,7 +136,16 @@ static NSArray<TVGameItem*>* DOLScreenshotDemoGames(void)
 #ifdef DEBUG
   if ([self isScreenshotDemoMode])
   {
-    return DOLScreenshotDemoGames();
+    // Spotlight can request the catalog before the library appears. Create
+    // UIKit covers on main, before taking the catalog's dispatch_once token.
+    if ([NSThread isMainThread])
+      return DOLScreenshotDemoGames();
+
+    __block NSArray<TVGameItem*>* games;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+      games = DOLScreenshotDemoGames();
+    });
+    return games;
   }
 #endif
   return [[GameFileCacheManager sharedManager] currentGames];

@@ -13,9 +13,9 @@ import SwiftUI
 /// (the game stays paused on the screen's own claim) and the screen shows this in its place.
 struct GameplayBezelStrip: View {
   @ObservedObject var session: GameplayBezelSession
-  /// Keep or Cancel: back to the pause menu.
+  /// Apply or Cancel: back to the pause menu.
   let onClose: () -> Void
-  /// "More…": the full list, in the strip's place.
+  /// "Library": the full list, in the strip's place.
   let onMore: () -> Void
   @AppStorage(ICubeBezels.screenEffectKey) private var screenEffect = ICubeBezels.ScreenEffect.automatic
   /// How close the player sits to a built-in TV (`ICubeBezels.seat`), for the strip's Seat button.
@@ -38,15 +38,6 @@ struct GameplayBezelStrip: View {
       Spacer(minLength: 0)
       let effect: ICubeBezels.ScreenEffect = session.effectOverrides.contains(.screenEffects) ? .none : screenEffect
       let roomLight = session.supportsRoomLight(for: effect)
-      Menu {
-        BezelArtworkPreference(gameID: session.bezelGameID, onMatch: onClose)
-      } label: {
-        Label(L("The Bezel Project"), systemImage: "photo")
-          .lineLimit(1)
-          .frame(minHeight: 44)
-      }
-      .padding(.horizontal)
-      .background(.regularMaterial, in: Capsule())
       #if os(tvOS)
       BezelSwitcherHost(session: session, commands: nil, showsControllerHints: false, supportsRoomLight: roomLight,
                         seat: seat, onClose: onClose,
@@ -99,7 +90,7 @@ final class BezelPadInput {
 
 #endif
 
-/// The full list of TVs, opened from the strip's "More…": the choice for every game, the player's own bezels,
+/// The full list of TVs, opened from the strip's "Library": the choice for every game, the player's own bezels,
 /// import, and The Bezel Project for the running game's system.
 struct GameplayBezelLibrarySheet: View {
   let game: ExternalDisplayGameContext?
@@ -129,7 +120,7 @@ struct BezelLibrarySettings: View {
 
   var body: some View {
     TVBezelPickerView(
-      // Over a running game the TV picked is the TV that shows: the game's own TV goes, as it does for Keep
+      // Over a running game the TV picked is the TV that shows: the game's own TV goes, as it does for Apply
       // in the strip.
       selection: Binding(get: { chosenBezel }, set: { choice in
         BezelChoice.chooseForEveryGame(choice ?? ExternalDisplayBezelRules.automaticBezelID, playing: game?.gameID,
@@ -162,7 +153,11 @@ struct BezelLibrarySettings: View {
       if roomLightPreference ?? TVBezelRoomLight.isOn {
         Toggle(L("Full-Resolution Room Light"), isOn: $fullSizeLight)
       }
-      BezelArtworkPreference(gameID: game?.gameID, showsGlobalPreference: false, onMatch: onMatch)
+      Menu {
+        BezelArtworkPreference(gameID: game?.gameID, onMatch: onMatch)
+      } label: {
+        Label(L("The Bezel Project"), systemImage: "photo")
+      }
       HStack(spacing: 12) {
         Text(L("Seat"))
         Picker(L("Seat"), selection: $seat) {
