@@ -6260,3 +6260,10 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Combine a word load, an unsigned register comparison and a branch that tests less than or greater than. Requires Micro-Op Fusion." = "ワードロード、符号なしレジスタ比較、大小判定による分岐をまとめて処理します。「マイクロ命令の融合」を有効にしてください。";
 "Signed Register Branch Fusion" = "符号付きレジスタ比較と分岐の融合";
 "Unsigned Ordering Branch Fusion" = "符号なし大小比較と分岐の融合";
+
+"Combine an address calculation and a paired-single load. Requires Fast Integer Load/Store and Micro-Op Fusion." = "アドレスの計算とペア単精度の読み込みをまとめます。高速整数ロード・ストアとマイクロ命令の融合が必要です。";
+"Fast-forward simple register countdowns in the Cached Interpreter. The final iteration runs normally at each timing boundary. Restart the game to compare." = "キャッシュインタプリタで単純なレジスタのカウントダウンを早送りします。各タイミング境界の最後の反復は通常どおり実行します。ゲームを再起動して比較してください。";
+"PSQ Address Fusion" = "PSQ アドレス計算の融合";
+"Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device." = "インタプリタの実行開始時に CPU レジスタ配列をプリフェッチします。初期設定はオフです。ゲームを再起動してこの端末で比較してください。";
+"Skip Guest Cache Hints" = "ゲストのキャッシュヒントを省略";
+"Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count." = "処理が空の PowerPC データプリフェッチ命令の呼び出しを省きます。ゲストのサイクル数は維持します。";

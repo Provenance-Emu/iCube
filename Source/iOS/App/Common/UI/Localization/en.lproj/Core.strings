@@ -6496,3 +6496,10 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Combine a word load, an unsigned register comparison and a branch that tests less than or greater than. Requires Micro-Op Fusion." = "Combine a word load, an unsigned register comparison and a branch that tests less than or greater than. Requires Micro-Op Fusion.";
 "Signed Register Branch Fusion" = "Signed Register Branch Fusion";
 "Unsigned Ordering Branch Fusion" = "Unsigned Ordering Branch Fusion";
+
+"Combine an address calculation and a paired-single load. Requires Fast Integer Load/Store and Micro-Op Fusion." = "Combine an address calculation and a paired-single load. Requires Fast Integer Load/Store and Micro-Op Fusion.";
+"Fast-forward simple register countdowns in the Cached Interpreter. The final iteration runs normally at each timing boundary. Restart the game to compare." = "Fast-forward simple register countdowns in the Cached Interpreter. The final iteration runs normally at each timing boundary. Restart the game to compare.";
+"PSQ Address Fusion" = "PSQ Address Fusion";
+"Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device." = "Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device.";
+"Skip Guest Cache Hints" = "Skip Guest Cache Hints";
+"Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count." = "Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count.";
