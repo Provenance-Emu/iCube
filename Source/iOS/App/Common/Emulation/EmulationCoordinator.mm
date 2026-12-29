@@ -1324,19 +1324,19 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             Config::SetCurrent(Config::MAIN_VI_OVERCLOCK, self->_acVI);
             self->_acLastAppliedVI = self->_acVI;
           };
-          if (frameFeedback && self->_acThermal.Changed(ceiling, self->_acCpuYielded))
+          if (frameFeedback && self->_acThermal.Changing(ceiling, self->_acCpuYielded))
           {
             // Discard a speculative raise and start Search at the clock that can actually
             // be applied. Reset once per transition so a prolonged cap never freezes a probe.
             if (self->_acUpProbeLever == AC_LEVER_VI)
               applyVI(self->_acPreProbeVI);
-            float restart = self->_acCPU;
+            float restart = self->_acStarveConfirming ? self->_acStarveTripCPU : self->_acCPU;
             if (self->_acUpProbeLever == AC_LEVER_CPU)
               restart = self->_acPreProbeCPU;
             else if ((self->_acPhase == ACPhase_Verify && self->_acVerifyProbedUp) ||
                      (self->_acPhase == ACPhase_FineTune && self->_acFineConfirmed))
               restart = self->_acStableCPU;
-            applyCPU(restart);
+            applyCPU(self->_acThermal.Restart(ceiling, restart));
             self->_acPhase = ACPhase_Search;
             self->_acUpProbeLever = AC_LEVER_NONE;
             self->_acFineConfirmed = NO;

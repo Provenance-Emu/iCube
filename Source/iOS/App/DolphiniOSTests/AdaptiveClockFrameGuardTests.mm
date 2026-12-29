@@ -91,12 +91,12 @@ Reference ReferenceAt(OperatingPoint point, double fps)
 {
   ThermalWindow thermal;
   XCTAssertTrue(SampleWindow(Window(0, 1.5), true) == WindowAction::Extend);
-  XCTAssertFalse(thermal.Changed(0.65f, true));
+  XCTAssertFalse(thermal.Changing(0.65f, true));
   XCTAssertEqual(thermal.Limit(1.0f), 1.0f);
-  XCTAssertTrue(thermal.Changed(0.80f, false));
-  XCTAssertEqual(thermal.Limit(1.0f), 0.80f);
-  XCTAssertTrue(thermal.Changed(0.65f, false));
-  XCTAssertEqual(thermal.Limit(0.90f), 0.65f);
+  XCTAssertTrue(thermal.Changing(0.80f, false));
+  XCTAssertEqual(thermal.Restart(0.80f, 1.0f), 0.80f);
+  XCTAssertTrue(thermal.Changing(0.65f, false));
+  XCTAssertEqual(thermal.Restart(0.65f, 0.80f), 0.65f);
   XCTAssertEqual(thermal.Limit(0.60f), 0.60f);
 }
 
@@ -107,9 +107,9 @@ Reference ReferenceAt(OperatingPoint point, double fps)
   float cpu = 0.90f;
   for (int tick = 0; tick < 60; ++tick)
   {
-    if (thermal.Changed(0.80f, false))
+    if (thermal.Changing(0.80f, false))
     {
-      cpu = thermal.Limit(cpu);
+      cpu = thermal.Restart(0.80f, cpu);
       ++resets;
       continue;
     }
@@ -119,9 +119,25 @@ Reference ReferenceAt(OperatingPoint point, double fps)
   }
   XCTAssertEqual(resets, 1u);
   XCTAssertEqualWithAccuracy(cpu, 0.70f, 0.001f);
-  XCTAssertTrue(thermal.Changed(1.0f, false));
-  XCTAssertFalse(thermal.Changed(1.0f, false));
+  XCTAssertTrue(thermal.Changing(1.0f, false));
+  cpu = thermal.Restart(1.0f, cpu);
+  XCTAssertEqual(cpu, 0.90f);
+  XCTAssertFalse(thermal.Changing(1.0f, false));
   XCTAssertTrue(Judge({cpu, 1.0f}, Window(20), {}, kNative) == Verdict::NeedsReference);
+}
+
+- (void)testCoolingRecoversThePreCapRequestWithoutAcceptingAProbe
+{
+  ThermalWindow thermal;
+  XCTAssertEqual(thermal.Restart(0.65f, 0.95f), 0.65f);
+  XCTAssertEqual(thermal.Restart(0.80f, 0.60f), 0.80f);
+  XCTAssertEqual(thermal.Restart(0.65f, 0.70f), 0.65f);
+  XCTAssertEqual(thermal.Restart(1.0f, 0.65f), 0.95f);
+  // A new episode starts from its own learned clock, even below the partial cap.
+  XCTAssertEqual(thermal.Restart(0.80f, 0.73f), 0.73f);
+  XCTAssertEqual(thermal.Restart(0.65f, 0.73f), 0.65f);
+  XCTAssertEqual(thermal.Restart(0.80f, 0.65f), 0.73f);
+  XCTAssertEqual(thermal.Restart(1.0f, 0.70f), 0.73f);
 }
 
 - (void)testGpuBoundDoesNotBlockFineTuneRecovery

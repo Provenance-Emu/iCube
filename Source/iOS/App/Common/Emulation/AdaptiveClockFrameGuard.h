@@ -94,12 +94,19 @@ struct ThermalWindow
 {
   float ceiling = 1.0f;
 
-  bool Changed(float next, bool manual)
+  float before_cap = 1.0f;
+
+  bool Changing(float next, bool manual) const { return !manual && next != ceiling; }
+
+  // Keep the rollback point from before the first cap. A hot Search may still move
+  // down. On partial or full cooling, remeasure the original request up to the new cap.
+  float Restart(float next, float requested)
   {
-    if (manual || next == ceiling)
-      return false;
+    if (ceiling == 1.0f)
+      before_cap = requested;
+    const bool cooling = next > ceiling;
     ceiling = next;
-    return true;
+    return Limit(cooling ? before_cap : requested);
   }
 
   float Limit(float requested) const { return requested < ceiling ? requested : ceiling; }
