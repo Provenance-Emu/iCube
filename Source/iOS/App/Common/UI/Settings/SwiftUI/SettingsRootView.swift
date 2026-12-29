@@ -120,14 +120,13 @@ struct SettingsRootView: View {
       // app hangs. An inline title has no collapse to settle.
       .navigationBarTitleDisplayMode(initialLeafID == nil && console == nil ? .automatic : .inline)
       .consoleSearchable(text: $searchText, prompt: L("Search Settings"))
-      .toolbar {
+      .consoleToolbar(console) {
         ToolbarItemGroup(placement: .navigationBarTrailing) {
           if let onClose {
             Button(action: onClose) { Text(L("Close")).consoleToolLabel() }
           }
           SettingsResetAllButton { Text(L("Reset All")).consoleToolLabel() }
         }
-        .consoleToolGroup(console)
       }
       // The row target is handed on explicitly, so a pushed leaf gets it whichever stack ends up hosting the push.
       .navigationDestination(item: $pushed) { entry in entry.pushedView().environment(\.settingsRowTarget, rowTarget) }

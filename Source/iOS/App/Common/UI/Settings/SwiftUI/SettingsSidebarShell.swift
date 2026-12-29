@@ -228,12 +228,11 @@ struct SettingsSidebarShell: View {
         .consoleNavigationBars()
         .consoleSearchable(text: $searchText, prompt: L("Search Settings"))
         .background { if let appConsole { ConsoleHousing(appConsole).allowsHitTesting(false) } }
-        .toolbar {
+        .consoleToolbar(appConsole) {
           if let onClose {
             ToolbarItem(placement: .navigationBarTrailing) {
               Button(action: onClose) { Text(L("Close")).consoleToolLabel() }
             }
-            .consoleToolGroup(appConsole)
           }
         }
     }

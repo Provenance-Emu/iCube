@@ -682,7 +682,7 @@ struct EmulationScreen: View {
       let shape = TVBezelPictureShape(aspect: CGSize(width: pictureAspect, height: 1))
       if ICubeBezels.usesLiveScene(bezel: bezel, effect: bezelScreenEffect),
          let live = ICubeBezels.livePlacement(bezel: bezel, display: canvas, seat: seat, shape: shape,
-                                              safeTop: insets.top, covered: bezelBottomObscured) {
+                                              safeTop: insets.top, covered: bezels.bottomObscured) {
         let bounds = live.surface.offsetBy(dx: -insets.leading, dy: -insets.top)
         let cap = outputCap(scene: true, filter: nil)
         let sceneScale = cap > 0 ? min(cap, displayScale) : displayScale
@@ -696,7 +696,7 @@ struct EmulationScreen: View {
         }
       }
       if let layout = ICubeBezels.layout(bezel: bezel, container: canvas, pictureAspect: CGSize(width: pictureAspect, height: 1),
-                                         seat: seat, safeAreaTop: insets.top, bottomObscured: bezelBottomObscured) {
+                                         seat: seat, safeAreaTop: insets.top, bottomObscured: bezels.bottomObscured) {
         // The surface's coordinates start inside the safe area.
         let picture = layout.pictureFrame.offsetBy(dx: -insets.leading, dy: -insets.top)
         return BezelStage(
@@ -734,16 +734,6 @@ struct EmulationScreen: View {
     .id(artwork.bezel.id)
     #if os(iOS) && !targetEnvironment(macCatalyst)
     .controllerClearanceArtwork(bezel: artwork.bezel, layout: artwork.layout)
-    #endif
-  }
-
-  /// How much of the screen under the window a clamshell controller covers. The window is shortened when it
-  /// changes, so the layout that reads this is made again.
-  private var bezelBottomObscured: CGFloat {
-    #if os(iOS) && !targetEnvironment(macCatalyst)
-    ControllerClearance.shared.coveredHeight
-    #else
-    0
     #endif
   }
 

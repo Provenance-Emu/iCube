@@ -865,7 +865,7 @@ struct TVLibraryView: View {
       .toolbar(.hidden, for: .navigationBar)
 #else
       .navigationTitle(usesScrollingLibraryTitle ? "" : "iCube Library")
-      .toolbar { libraryToolbar }
+      .consoleToolbar(appConsoleStyle) { libraryToolbar }
       .navigationBarTitleDisplayMode(usesScrollingLibraryTitle || appConsoleStyle != nil ? .inline : .large)
 #endif
 #if os(iOS) || targetEnvironment(macCatalyst)
@@ -1794,7 +1794,9 @@ struct TVLibraryView: View {
       let available = max(0, proxy.size.width - (paddingH * 2))
       let compact = verticalSizeClass == .compact && !libraryTextSize.isAccessibilityCategory
       let gridPadding = compact ? Constants.gridVerticalSpacing / 2 : Constants.gridVerticalSpacing
-      let viewport = proxy.size.height - proxy.safeAreaInsets.top - proxy.safeAreaInsets.bottom - libraryBottomInsetPadding
+      // The parent has already placed the dock outside this view or reserved it as a
+      // safe-area inset. Extra scroll padding belongs only to the last row.
+      let viewport = max(0, proxy.size.height - proxy.safeAreaInsets.top - proxy.safeAreaInsets.bottom)
       let zoomWidth = compact
         ? LibraryGridZoom.width(available: available, fitting: LibraryLayout.compactColumns(
           availableWidth: available, height: viewport - gridPadding * 2,
@@ -1804,7 +1806,7 @@ struct TVLibraryView: View {
       let columns = Array(repeating: GridItem(.flexible(), spacing: spacingH), count: count)
       let coverWidth = count == 1
         ? LibraryLayout.singleCoverWidth(
-          availableWidth: available, visibleHeight: proxy.size.height,
+          availableWidth: available, visibleHeight: viewport,
           accessibility: libraryTextSize.isAccessibilityCategory)
         : available
       let cardSize = LibraryLayout.cardSize(availableWidth: coverWidth, columns: count, spacing: spacingH)
@@ -2301,30 +2303,24 @@ struct TVLibraryView: View {
         aboutDolphinToolbarButton
       }
     }
-    .consoleToolGroup(appConsoleStyle)
     #if os(iOS)
     ToolbarItem(placement: .navigationBarTrailing) {
       playOnAppleTVButton
     }
-    .consoleToolGroup(appConsoleStyle)
     #endif
     ToolbarItem(placement: .navigationBarTrailing) {
       libraryViewMenu
     }
-    .consoleToolGroup(appConsoleStyle)
     ToolbarItem(placement: .navigationBarTrailing) {
       libraryImportMenu
         .tipAttachCompat(.importGame)
     }
-    .consoleToolGroup(appConsoleStyle)
     ToolbarItem(placement: .navigationBarTrailing) {
       librarySystemMenu
     }
-    .consoleToolGroup(appConsoleStyle)
     ToolbarItem(placement: .navigationBarTrailing) {
       librarySettingsButton
     }
-    .consoleToolGroup(appConsoleStyle)
 
   }
   #endif

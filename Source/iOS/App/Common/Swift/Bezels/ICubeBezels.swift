@@ -91,6 +91,12 @@ enum ICubeBezels {
     var topInset: CGFloat = 0
   }
 
+  /// A covered portrait room uses static artwork extending under the second window.
+  static func supportsLiveRoom(bezel: TVBezel, display: CGSize, covered: CGFloat) -> Bool {
+    guard display.width > 0, display.height > 0 else { return false }
+    return display.width > display.height || (covered <= 0 && bezel.drawsPortrait)
+  }
+
   static func livePlacement(bezel: TVBezel, display: CGSize, seat: TVBezelSeat, shape: TVBezelPictureShape,
                             safeTop: CGFloat, covered: CGFloat) -> LivePlacement? {
     guard display.width > 0, display.height > 0 else { return nil }
@@ -99,7 +105,8 @@ enum ICubeBezels {
     let portrait = display.width <= display.height
     if portrait, bezel.presetID == nil {
       // A clamshell can require lifted artwork extending under a second window.
-      guard covered <= 0, let canvas = TVBezelPlainArtwork.portraitCanvas(of: bezel, display: display, seat: seat) else { return nil }
+      guard supportsLiveRoom(bezel: bezel, display: display, covered: covered),
+            let canvas = TVBezelPlainArtwork.portraitCanvas(of: bezel, display: display, seat: seat) else { return nil }
       return LivePlacement(canvas: canvas, surface: bounds, viewport: full, topInset: max(0, safeTop) * canvas.width / display.width)
     }
     let canvas = bezel.presetID == nil ? TVBezelCanvas.size(display: display, seat: seat) : TVBezelArtwork.canvas

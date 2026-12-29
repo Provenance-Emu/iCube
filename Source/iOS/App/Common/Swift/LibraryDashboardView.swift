@@ -127,7 +127,7 @@ struct LibraryDashboardView<RecentCard: View>: View {
             Text(LibraryMetadataService.customTitle(for: game) ?? game.title)
               .icubeText(.title)
               .foregroundStyle(.white)
-              .lineLimit(nil)
+              .lineLimit(appConsoleStyle == nil && !dynamicTypeSize.isAccessibilitySize ? 3 : nil)
               .fixedSize(horizontal: false, vertical: true)
               .multilineTextAlignment(.leading)
             Text(platformName(game))
@@ -478,10 +478,15 @@ private struct DashboardTile: View {
         .foregroundStyle(ICubeDesign.color(.textPrimary))
         .lineLimit(1)
         .minimumScaleFactor(0.75)
-      Text(detail)
-        .icubeText(.detail)
-        .foregroundStyle(ICubeDesign.color(.textSecondary))
-        .fixedSize(horizontal: false, vertical: true)
+      Group {
+        if appConsoleStyle == nil {
+          Text(detail).lineLimit(2, reservesSpace: true)
+        } else {
+          Text(detail).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .icubeText(.detail)
+      .foregroundStyle(ICubeDesign.color(.textSecondary))
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(ICubeDesign.Spacing.s.rawValue)

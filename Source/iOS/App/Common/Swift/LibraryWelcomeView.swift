@@ -1,8 +1,7 @@
-import SkinKitWidgets
-
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 
 /// The first thing a new user sees: the animated room, the About screen's moving logo and the three ways forward

@@ -45,12 +45,22 @@ final class GameplayBezelSession: ObservableObject, BezelSwitcherSession, BezelP
   /// Scene variants that failed. Choosing another screen effect or light state can load a different compositor.
   @Published private(set) var sceneUnavailable: Set<GameplayBezelRenderer.Request.Variant> = []
 
+  /// How much of the screen under the window a clamshell controller covers. The window is shortened when it
+  /// changes, so the layout that reads this is made again.
+  var bottomObscured: CGFloat {
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    ControllerClearance.shared.coveredHeight
+    #else
+    0
+    #endif
+  }
+
   var supportsRoomLight: Bool { supportsRoomLight(for: .automatic) }
 
   func supportsRoomLight(for effect: ICubeBezels.ScreenEffect) -> Bool {
     let hasPreset = effect == .automatic ? GameplayBezelRenderer.supportsRoomLight : GameplayBezelRenderer.supportsPlainRoomLight
-    return hasPreset && (screenState.canvas.width > screenState.canvas.height || bezel?.drawsPortrait == true)
-      && !droppedForSession && bezel?.image == nil && bezel?.lightsRoom == true
+    guard hasPreset, !droppedForSession, let bezel, bezel.image == nil, bezel.lightsRoom else { return false }
+    return ICubeBezels.supportsLiveRoom(bezel: bezel, display: screenState.canvas, covered: bottomObscured)
   }
 
   @Published private(set) var wantsRoomLight = false

@@ -1,8 +1,7 @@
-import SkinKitWidgets
-
 // Copyright 2025 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 #if os(iOS)
 import UIKit
