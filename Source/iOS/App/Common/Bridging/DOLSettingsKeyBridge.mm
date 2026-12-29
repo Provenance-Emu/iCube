@@ -617,6 +617,21 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
           return YES;
         });
 
+    t[@"adaptiveClockFrameFeedback"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([[NSUserDefaults standardUserDefaults] boolForKey:@"adaptive_clock_frame_feedback"]);
+        },
+        ^(id v) {
+          [[NSUserDefaults standardUserDefaults] setBool:CoerceBool(v)
+                                                  forKey:@"adaptive_clock_frame_feedback"];
+        },
+        nil,
+        ^BOOL {
+          [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"adaptive_clock_frame_feedback"];
+          return YES;
+        });
+
     // NSUserDefaults-backed, read at boot into MAIN_CIR_PROFILE by EmulationCoordinator
     // (:1763) so CachedInterpreter::Init picks it up for the run. Its own comment already
     // promised "or via the debug API"; this is that key. Needed to answer "which guest code

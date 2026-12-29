@@ -22,6 +22,7 @@ struct PerformanceTuningView: View {
     s.engine = CpuEngine.from(raw: DOLConfigBridge.mainCpuCoreBase())
     s.mmu = DOLConfigBridge.mainMMU()
     s.adaptiveClock = defaults.bool(forKey: PerformanceTuningDefaultsKey.adaptiveClock)
+    s.adaptiveClockFrameFeedback = defaults.object(forKey: PerformanceTuningDefaultsKey.adaptiveClockFrameFeedback) as? Bool ?? true
     s.vertexLoaderMode = VertexLoaderMode.storedRawValue(defaults.object(forKey: PerformanceTuningDefaultsKey.vertexLoaderMode) as? Int)
     s.pauseOnPanic = DOLConfigBridge.mainPauseOnPanic()
     s.writeBackCache = DOLConfigBridge.mainAccurateCpuCache()
@@ -120,6 +121,7 @@ struct PerformanceTuningView: View {
     case .fastForwardCtrIdle: DOLConfigBridge.setMainFastForwardCtrIdle(v)
     case .syncOnSkipIdle: DOLConfigBridge.setMainSyncOnSkipIdle(v)
     case .adaptiveClock: UserDefaults.standard.set(v, forKey: PerformanceTuningDefaultsKey.adaptiveClock)
+    case .adaptiveClockFrameFeedback: UserDefaults.standard.set(v, forKey: PerformanceTuningDefaultsKey.adaptiveClockFrameFeedback)
     case .cpuClockEnabled: DOLConfigBridge.setMainOverclockEnable(v)
     case .vbiEnabled: DOLConfigBridge.setMainViOverclockEnable(v)
     case .cirProfile: UserDefaults.standard.set(v, forKey: PerformanceTuningDefaultsKey.cirProfile)

@@ -3723,6 +3723,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Action Replay" = "Action Replay";
 "Actions" = "Actions";
 "Activates AR/Gecko cheat codes for the running game." = "Activates AR/Gecko cheat codes for the running game.";
+"Adaptive Clock Frame Feedback" = "Adaptive Clock Frame Feedback";
+"Wait for enough new game frames to judge clock changes and avoid lowering the CPU clock when graphics are the limit. Requires Adaptive Clock. Restart the game to compare." = "Wait for enough new game frames to judge clock changes and avoid lowering the CPU clock when graphics are the limit. Requires Adaptive Clock. Restart the game to compare.";
+
 "Adaptive Clock (auto VI/CPU)" = "Adaptive Clock (auto VI/CPU)";
 "Add Action Replay Code" = "Add Action Replay Code";
 "Add Effect" = "Add Effect";

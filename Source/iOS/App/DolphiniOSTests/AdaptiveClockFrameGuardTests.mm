@@ -1,5 +1,6 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <initializer_list>
 #import <XCTest/XCTest.h>
 #include "../Common/Emulation/AdaptiveClockFrameGuard.h"
 
@@ -25,6 +26,39 @@ Reference ReferenceAt(OperatingPoint point, double fps)
 @end
 
 @implementation AdaptiveClockFrameGuardTests
+
+- (void)testUndergroundSlowRaceGetsAReferenceBeforeAnotherClockChange
+{
+  for (double fps : {16.0, 18.0, 19.0})
+  {
+    const auto first = Window(fps, 1.5);
+    XCTAssertFalse(CanConfirm(first));
+    XCTAssertTrue(SampleWindow(first, true) == WindowAction::Extend);
+    XCTAssertTrue(SampleWindow(first, false) == WindowAction::Evaluate);
+    const auto next = Window(fps, 2.0);
+    XCTAssertTrue(SampleWindow(next, true) == WindowAction::Evaluate);
+    XCTAssertTrue(CanConfirm(next));
+  }
+}
+
+- (void)testLoadingDoesNotJustifyAClockChange
+{
+  XCTAssertTrue(SampleWindow(Window(0, 1.5), true) == WindowAction::Extend);
+  XCTAssertTrue(SampleWindow(Window(0, 4), true) == WindowAction::Restart);
+  XCTAssertTrue(SampleWindow(Window(1, 7), false) == WindowAction::Restart);
+  XCTAssertTrue(SampleWindow(Window(60, 0.5), true) == WindowAction::Extend);
+  XCTAssertTrue(SampleWindow(Window(30, 1), true) == WindowAction::Evaluate);
+  XCTAssertTrue(SampleWindow(Window(10, 1), false) == WindowAction::Evaluate);
+}
+
+- (void)testGpuBoundDoesNotStartADownwardCpuSweep
+{
+  XCTAssertTrue(HoldForGpu(true, false, false, true));
+  XCTAssertFalse(HoldForGpu(false, false, false, true));
+  XCTAssertFalse(HoldForGpu(true, true, false, true));
+  XCTAssertFalse(HoldForGpu(true, false, true, true));
+  XCTAssertFalse(HoldForGpu(true, false, false, false));
+}
 
 // F-Zero GX on the interpreter: clock 1.0 runs at ~55 % speed but every field is a new frame
 // (~33 per wall second); clock 0.40 reaches 100 % speed with the game finishing ~20 frames per

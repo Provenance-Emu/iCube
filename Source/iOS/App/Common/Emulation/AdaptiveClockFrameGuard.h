@@ -69,6 +69,32 @@ constexpr unsigned long long kMinJudgedFrames = 10;
 // no reference when it trips (NeedsReference), so the confirmation is the only comparison it gets.
 constexpr double kStarvationLoss = 0.15;
 
+enum class WindowAction
+{
+  Evaluate,
+  Extend,
+  Restart,
+};
+
+// The search phase wakes after three 500 ms ticks. A 16 fps race cannot provide the
+// 30 frames required for a reference in that interval. Keep the same clock and counters
+// until there is a sample. Discard an empty/loading window instead of learning from it.
+inline WindowAction SampleWindow(const FrameWindow& window, bool measuring_reference)
+{
+  const auto minimum = measuring_reference ? kMinReferenceFrames : kMinJudgedFrames;
+  if (window.seconds >= kMinWindowSeconds && window.uniqueFrames >= minimum)
+    return WindowAction::Evaluate;
+  return window.seconds < 4.0 ? WindowAction::Extend : WindowAction::Restart;
+}
+
+// When the existing sensor positively identifies a GPU bottleneck, a downward CPU/VI
+// sweep trades away guest work without addressing that limit. A failed upward test must
+// still get its normal rollback, and thermal protection always takes precedence.
+inline bool HoldForGpu(bool gpu_bound, bool meets_target, bool probing_up, bool cool)
+{
+  return gpu_bound && !meets_target && !probing_up && cool;
+}
+
 inline double Rate(const FrameWindow& w)
 {
   return w.seconds > 0.0 ? (double)w.uniqueFrames / w.seconds : 0.0;

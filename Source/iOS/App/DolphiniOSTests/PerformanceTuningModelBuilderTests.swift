@@ -28,6 +28,15 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     $0.engine = .jitARM64
   } }
 
+  func test_clockFeedback_defaultsOnAndPreservesTheParentSetting() {
+    var value = cir
+    value.adaptiveClock = false
+    XCTAssertEqual(isOn(model(value).item(id: "adaptive-clock-feedback")), true)
+    value.adaptiveClockFrameFeedback = false
+    XCTAssertEqual(isOn(model(value).item(id: "adaptive-clock")), false)
+    XCTAssertEqual(isOn(model(value).item(id: "adaptive-clock-feedback")), false)
+  }
+
   func test_clockMetadata_explainsParentAndAutomaticOrGameOverrides() {
     var value = cir
     value.cpuClockEnabled = false
@@ -312,7 +321,8 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
 
   /// Toggle rows by id, each paired with the flag it must read and write.
   private let toggleRows: [(String, PerformanceTuningFlag)] = [
-    ("mmu", .mmu), ("adaptive-clock", .adaptiveClock), ("pause-on-panic", .pauseOnPanic), ("accurate-cpu-cache", .writeBackCache),
+    ("mmu", .mmu), ("adaptive-clock", .adaptiveClock),
+    ("adaptive-clock-feedback", .adaptiveClockFrameFeedback), ("pause-on-panic", .pauseOnPanic), ("accurate-cpu-cache", .writeBackCache),
     ("bypass-icache", .disableICache), ("ci-prefetch", .cachedInterpreterPrefetch), ("neon-texture-decode", .neonTextureDecode),
     ("dcbz-hack", .lowDCBZ), ("relaxed-idle", .relaxedIdleDetection), ("ff-ctr-idle", .fastForwardCtrIdle),
     ("sync-on-skip-idle", .syncOnSkipIdle), ("cpu-clock-enabled", .cpuClockEnabled), ("vbi-enabled", .vbiEnabled),

@@ -98,6 +98,8 @@ enum PerformanceTuningModelBuilder {
                 L("Emulates the PowerPC memory management unit. Required by a small number of games (e.g. some Star Wars titles) but adds CPU overhead on every memory access, so it hurts the framerate on this already CPU-bound build. Leave OFF unless a specific game needs it.")),
         flagRow("adaptive-clock", L("Adaptive Clock (auto VI/CPU)"), .adaptiveClock, state, apply,
                 L("Lets iCube auto-tune the emulated CPU/VI clock to trade accuracy for speed when frames run long. Experimental iCube option. Applies on next game launch.")),
+        flagRow("adaptive-clock-feedback", L("Adaptive Clock Frame Feedback"), .adaptiveClockFrameFeedback, state, apply,
+                L("Wait for enough new game frames to judge clock changes and avoid lowering the CPU clock when graphics are the limit. Requires Adaptive Clock. Restart the game to compare.")),
         SettingsRow.cycle("vertex-loader", L("Vertex Loader"), VertexLoaderMode.allCases.map { ($0.label, $0.rawValue) }, state.vertexLoaderMode,
                           L("How vertex data is decoded on the CPU. NEON SIMD is the fast default on Apple Silicon; Software is the slow reference path; Compare runs both and asserts they match (debug only — slowest). Leave on NEON SIMD. Applies on next game launch."),
                           set: { apply(.vertexLoaderMode($0)) }),

@@ -6,6 +6,7 @@ import Foundation
 /// UserDefaults keys behind the Performance Tuning screen. The ObjC++ EmulationCoordinator reads the same strings.
 enum PerformanceTuningDefaultsKey {
   static let adaptiveClock = "adaptive_clock_enable"
+  static let adaptiveClockFrameFeedback = "adaptive_clock_frame_feedback"
   static let vertexLoaderMode = "icube_vertex_loader_mode"
   static let cirProfile = "icube.cirProfile"
 }
@@ -45,6 +46,7 @@ struct PerformanceTuningState: Equatable {
   var jitAvailable = false
   var mmu = false
   var adaptiveClock = false
+  var adaptiveClockFrameFeedback = true
   var vertexLoaderMode = VertexLoaderMode.default.rawValue
   var pauseOnPanic = false
   var writeBackCache = false
@@ -124,7 +126,7 @@ enum PerformanceTuningFlag: CaseIterable {
   case mmu, pauseOnPanic, writeBackCache, disableICache, lowDCBZ
   case cachedInterpreterPrefetch, neonTextureDecode
   case relaxedIdleDetection, fastForwardCtrIdle, syncOnSkipIdle
-  case adaptiveClock, cpuClockEnabled, vbiEnabled, cirProfile
+  case adaptiveClock, adaptiveClockFrameFeedback, cpuClockEnabled, vbiEnabled, cirProfile
   case cirPicLoadStore, cirSpecializedOps, cirSpecializedOpsValidate
   case cirSpecializedFpLs, cirSpecializedPsq, cirSpecializedFpArith
   case cirMicroOpFusion, cirMicroOpFusionValidate
@@ -163,6 +165,7 @@ enum PerformanceTuningFlag: CaseIterable {
     case .fastForwardCtrIdle: return \.fastForwardCtrIdle
     case .syncOnSkipIdle: return \.syncOnSkipIdle
     case .adaptiveClock: return \.adaptiveClock
+    case .adaptiveClockFrameFeedback: return \.adaptiveClockFrameFeedback
     case .cpuClockEnabled: return \.cpuClockEnabled
     case .vbiEnabled: return \.vbiEnabled
     case .cirProfile: return \.cirProfile
