@@ -78,6 +78,17 @@ Reference ReferenceAt(OperatingPoint point, double fps)
   XCTAssertFalse(NeedsThermalUpdate(1.0f, 1.0f, 0.65f, true));
 }
 
+- (void)testCappedProbeNeedsAnUncappedMeasurement
+{
+  XCTAssertTrue(NeedsThermalUpdate(0.90f, 0.90f, 0.80f, false));
+  XCTAssertTrue(DeferCappedProbe(true, false, 0.90f, 0.80f));
+  XCTAssertTrue(DeferCappedProbe(true, false, 0.90f, 0.65f));
+  XCTAssertTrue(NeedsThermalUpdate(0.90f, 0.65f, 1.0f, false));
+  XCTAssertFalse(DeferCappedProbe(true, false, 0.90f, 0.90f));
+  XCTAssertFalse(DeferCappedProbe(false, false, 0.90f, 0.65f));
+  XCTAssertFalse(DeferCappedProbe(true, true, 0.90f, 0.65f));
+}
+
 - (void)testGpuBoundDoesNotBlockFineTuneRecovery
 {
   const auto up = FineTuneRollback(true, 0.70f, 0.80f, 0.01, 0.05);

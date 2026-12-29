@@ -156,7 +156,17 @@ def cir_reset_keys(bridge, definitions):
     expected = '''return location.system == Config::System::Main &&
       Common::CaseInsensitiveEquals(location.section, "Core") && location.key.size() > 3 &&
       Common::CaseInsensitiveEquals(std::string_view(location.key).substr(0, 3), "CIR");'''
-    if re.sub(r"\s+", "", predicate) != re.sub(r"\s+", "", expected):
+    # The recommended A/B action also resets three non-CIR locations. Recognize the
+    # exact disjunction only. A renamed or narrowed predicate still fails closed.
+    extras = ("MAIN_RELAXED_IDLE_DETECTION", "MAIN_FAST_FORWARD_CTR_IDLE",
+              "MAIN_CACHED_INTERPRETER_PREFETCH")
+    guard = "if (" + " || ".join(f"location == Config::{name}.GetLocation()" for name in extras) + ") return true;"
+    compact = re.sub(r"\s+", "", predicate)
+    if compact == re.sub(r"\s+", "", guard + expected):
+        explicit = set(extras)
+    elif compact == re.sub(r"\s+", "", expected):
+        explicit = set()
+    else:
         return set()
     if not (re.search(r"\bDeleteCirKeys\(", reset)
             and re.search(r"\bIsCirKey\(location\)", helper)
@@ -167,8 +177,8 @@ def cir_reset_keys(bridge, definitions):
         without_comments(definitions),
     )
     return {name for name, system, section, key in locations
-            if system == "Main" and section.lower() == "core"
-            and len(key) > 3 and key[:3].lower() == "cir"}
+            if name in explicit or (system == "Main" and section.lower() == "core"
+                                    and len(key) > 3 and key[:3].lower() == "cir")}
 
 
 def main():

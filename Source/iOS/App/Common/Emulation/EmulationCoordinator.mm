@@ -1314,6 +1314,15 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             resetWindow();  // Never compare windows straddling a thermal cap change.
             return;
           }
+          const bool measuringProbe =
+              self->_acStarveConfirming || self->_acUpProbeLever != AC_LEVER_NONE ||
+              self->_acPhase == ACPhase_Verify || self->_acPhase == ACPhase_FineTune;
+          if (frameFeedback && FG::DeferCappedProbe(measuringProbe, self->_acCpuYielded,
+                                                    self->_acCPU, self->_acLastApplied))
+          {
+            resetWindow();
+            return;
+          }
           if (vps <= 0.0)
             return;  // Metrics have not warmed up yet.
           const auto applyVI = ^(float v) {

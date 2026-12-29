@@ -59,6 +59,16 @@ class CirResetCoverageTests(unittest.TestCase):
         self.assertIn("MAIN_CIR_PIC_LOADSTORE", covered)
         self.assertIn("MAIN_CIR_SPECIALIZED_OPS_VALIDATE", covered)
         self.assertNotIn("MAIN_SLOT_B", covered)
+        self.assertIn("MAIN_RELAXED_IDLE_DETECTION", covered)
+        self.assertIn("MAIN_FAST_FORWARD_CTR_IDLE", covered)
+        self.assertIn("MAIN_CACHED_INTERPRETER_PREFETCH", covered)
+
+    def test_do_not_infer_idle_reset_from_prefix_or_unreviewed_conditions(self):
+        extra = 'const Info<bool> MAIN_FAST_FORWARD_CTR_IDLE{{System::Main, "Core", "FastForwardCtrIdle"}, true};'
+        self.assertNotIn("MAIN_FAST_FORWARD_CTR_IDLE", lint.cir_reset_keys(HELPER, DEFINITIONS + extra))
+        altered = lint.read(lint.BRIDGE).replace("MAIN_FAST_FORWARD_CTR_IDLE.GetLocation()",
+                                                 "MAIN_OVERCLOCK.GetLocation()")
+        self.assertEqual(lint.cir_reset_keys(altered, DEFINITIONS + extra), set())
 
 
 class GlobalResetScopeTests(unittest.TestCase):

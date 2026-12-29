@@ -95,6 +95,13 @@ inline bool NeedsThermalUpdate(float requested, float applied, float ceiling, bo
   return !manual && (next < applied - kClockEpsilon || next > applied + kClockEpsilon);
 }
 
+// Keep the pending probe and start its measurement over after the cap lifts. A
+// successful window at a lower, capped clock cannot verify the requested one.
+inline bool DeferCappedProbe(bool pending, bool manual, float requested, float applied)
+{
+  return pending && !manual && requested > applied + kClockEpsilon;
+}
+
 enum class FineRollback
 {
   None,
