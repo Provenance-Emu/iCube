@@ -344,7 +344,7 @@ std::unique_ptr<AbstractShader> Metal::Gfx::CreateShaderFromMSL(ShaderStage stag
     if (stage == ShaderStage::Compute)
     {
       MTLComputePipelineReflection* reflection = nullptr;
-      auto desc = [MTLComputePipelineDescriptor new];
+      auto desc = MRCTransfer([MTLComputePipelineDescriptor new]);
       [desc setComputeFunction:fn];
       [desc setLabel:[fn label]];
       MRCOwned<id<MTLComputePipelineState>> pipeline =
@@ -829,8 +829,7 @@ bool Metal::Gfx::TryComputeBlitRGBA8(AbstractTexture* dst, const MathUtil::Recta
     // MSAA resolve path
     if (src_tex.sampleCount > 1)
     {
-      static std::unique_ptr<AbstractShader> s_resolve_ms_cs;
-      if (!s_resolve_ms_cs)
+      if (!m_resolve_ms_cs)
       {
         static const char* msl_ms = R"(
           #include <metal_stdlib>
@@ -850,7 +849,7 @@ bool Metal::Gfx::TryComputeBlitRGBA8(AbstractTexture* dst, const MathUtil::Recta
         auto cs = CreateShaderFromMSL(ShaderStage::Compute, msl_ms, "", "resolve_rgba8_ms");
         if (!cs)
           return false;
-        s_resolve_ms_cs = std::move(cs);
+        m_resolve_ms_cs = std::move(cs);
       }
       SetComputeImageTexture(0, const_cast<AbstractTexture*>(src), true, false);
       SetComputeImageTexture(1, dst, false, true);
@@ -859,7 +858,7 @@ bool Metal::Gfx::TryComputeBlitRGBA8(AbstractTexture* dst, const MathUtil::Recta
       const u32 tgx = 16, tgy = 16;
       const u32 gx = (w + tgx - 1) / tgx;
       const u32 gy = (h + tgy - 1) / tgy;
-      DispatchComputeShader(s_resolve_ms_cs.get(), tgx, tgy, 1, gx, gy, 1);
+      DispatchComputeShader(m_resolve_ms_cs.get(), tgx, tgy, 1, gx, gy, 1);
       return true;
     }
 
@@ -914,8 +913,7 @@ bool Metal::Gfx::TryComputeResolveDepth(AbstractTexture* dst,
     if (src_tex.sampleCount <= 1)
       return false;
 
-    static std::unique_ptr<AbstractShader> s_depth_resolve_ms_cs;
-    if (!s_depth_resolve_ms_cs)
+    if (!m_depth_resolve_ms_cs)
     {
       static const char* msl = R"(
         #include <metal_stdlib>
@@ -935,7 +933,7 @@ bool Metal::Gfx::TryComputeResolveDepth(AbstractTexture* dst,
       auto cs = CreateShaderFromMSL(ShaderStage::Compute, msl, "", "resolve_depth_ms");
       if (!cs)
         return false;
-      s_depth_resolve_ms_cs = std::move(cs);
+      m_depth_resolve_ms_cs = std::move(cs);
     }
     SetComputeImageTexture(0, const_cast<AbstractTexture*>(src), true, false);
     SetComputeImageTexture(1, dst, false, true);
@@ -944,7 +942,7 @@ bool Metal::Gfx::TryComputeResolveDepth(AbstractTexture* dst,
     const u32 tgx = 16, tgy = 16;
     const u32 gx = (w + tgx - 1) / tgx;
     const u32 gy = (h + tgy - 1) / tgy;
-    DispatchComputeShader(s_depth_resolve_ms_cs.get(), tgx, tgy, 1, gx, gy, 1);
+    DispatchComputeShader(m_depth_resolve_ms_cs.get(), tgx, tgy, 1, gx, gy, 1);
     return true;
   }
 }

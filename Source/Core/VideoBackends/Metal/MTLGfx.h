@@ -119,6 +119,8 @@ private:
   std::array<u32, 4> m_shader_counter = {};
 
   // Cached compute pipelines for the EFB/XFB acceleration path (lazily created on first use).
+  std::unique_ptr<AbstractShader> m_resolve_ms_cs;
+  std::unique_ptr<AbstractShader> m_depth_resolve_ms_cs;
   std::unique_ptr<AbstractShader> m_rgba8_blit_cs;
   std::unique_ptr<AbstractShader> m_rgba8_scale_cs;
   std::unique_ptr<AbstractShader> m_rgba8_down2x_cs;
