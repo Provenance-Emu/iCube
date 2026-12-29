@@ -2839,6 +2839,7 @@ static NSString* BaseLayerKeyName(const Config::Location& location)
   // ICubeJitlessVertexLoaderType), and triple-buffering defaults to true.
   NSArray<NSString*>* gameplayKeys = @[
     @"adaptive_clock_enable",
+    @"adaptive_clock_frame_feedback",
     @"adaptive_clock_schema_v",
     @"adaptive_clock_speed_threshold",
     @"adaptive_clock_sweep_step",

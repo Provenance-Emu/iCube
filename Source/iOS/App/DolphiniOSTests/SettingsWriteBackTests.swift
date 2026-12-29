@@ -137,6 +137,10 @@ final class SettingsWriteBackTests: XCTestCase {
   /// These Config regressions also exercise the public reset's UserDefaults cleanup. Restore the
   /// host's preferences afterwards, just as the fixture restores its Base Config layer.
   private func resetAllPreservingUserDefaults() throws {
+    try preservingDefaults { _, _ in DOLConfigBridge.resetAllToDefaults() }
+  }
+
+  private func preservingDefaults(_ body: (UserDefaults, String) -> Void) throws {
     let domain = try XCTUnwrap(Bundle.main.bundleIdentifier)
     let defaults = UserDefaults.standard
     let saved = defaults.persistentDomain(forName: domain)
@@ -144,7 +148,20 @@ final class SettingsWriteBackTests: XCTestCase {
       if let saved { defaults.setPersistentDomain(saved, forName: domain) }
       else { defaults.removePersistentDomain(forName: domain) }
     }
-    DOLConfigBridge.resetAllToDefaults()
+    body(defaults, domain)
+  }
+
+  func testResetAllClearsFrameFeedbackAndBothClockHistories() throws {
+    try preservingDefaults { defaults, domain in
+      let key = PerformanceTuningDefaultsKey.adaptiveClockFrameFeedback
+      let seeds = ["adaptive_clock_cpu_GNDE69", "adaptive_clock_vi_GNDE69",
+                   "adaptive_clock_cpu_feedback_GNDE69", "adaptive_clock_vi_feedback_GNDE69"]
+      defaults.set(false, forKey: key)
+      for seed in seeds { defaults.set(0.65, forKey: seed) }
+      DOLConfigBridge.resetAllToDefaults()
+      let remaining = defaults.persistentDomain(forName: domain)
+      for name in seeds + [key] { XCTAssertNil(remaining?[name], name) }
+    }
   }
 
   func testAControlChangeWritesOnce() {
@@ -413,12 +430,19 @@ final class SettingsWriteBackTests: XCTestCase {
   /// Dynamic Links and NEON paired-single math (both default ON), which the old hand-kept
   /// "recommended" list switched off.
   func testResetToRecommendedRestoresCompiledDefaults() {
-    DOLConfigBridge.setCirDynLinking(false)
-    DOLConfigBridge.setCirPsNeon(false)
+    PerfAB.applyAllOptimizationsOff()
+    XCTAssertFalse(DOLConfigBridge.mainRelaxedIdleDetection())
+    XCTAssertFalse(DOLConfigBridge.mainFastForwardCtrIdle())
+    DOLConfigBridge.setMainCachedInterpreterPrefetch(true)
     DOLConfigBridge.setCirSpecializedOpsValidate(true)
 
-    DOLConfigBridge.resetCirOptimizationsToDefaults()
+    PerfAB.applyAllOptimizationsOn()
 
+    XCTAssertTrue(DOLConfigBridge.mainRelaxedIdleDetection())
+    XCTAssertTrue(DOLConfigBridge.mainFastForwardCtrIdle())
+    XCTAssertFalse(DOLConfigBridge.mainCachedInterpreterPrefetch())
+    XCTAssertTrue(DOLConfigBridge.cirSkipCacheHints())
+    XCTAssertTrue(DOLConfigBridge.cirPsqAddressFusion())
     XCTAssertTrue(DOLConfigBridge.cirDynLinking())
     XCTAssertTrue(DOLConfigBridge.cirPsNeon())
     XCTAssertFalse(DOLConfigBridge.cirSpecializedOpsValidate())

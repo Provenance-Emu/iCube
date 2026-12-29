@@ -3,6 +3,7 @@
 #import <XCTest/XCTest.h>
 #include <initializer_list>
 #include "../Common/Emulation/AdaptiveClockFrameGuard.h"
+#include "../Common/Emulation/AdaptiveClockSeeds.h"
 
 using namespace AdaptiveClockFrameGuard;
 
@@ -49,6 +50,21 @@ Reference ReferenceAt(OperatingPoint point, double fps)
   XCTAssertTrue(SampleWindow(Window(60, 0.5), true) == WindowAction::Extend);
   XCTAssertTrue(SampleWindow(Window(30, 1), true) == WindowAction::Evaluate);
   XCTAssertTrue(SampleWindow(Window(10, 1), false) == WindowAction::Evaluate);
+}
+
+- (void)testSeedHistoryIsSeparateForEachGameAndPolicy
+{
+  const auto legacy = AdaptiveClock::KeysForGame(@"GNDE69", false);
+  const auto feedback = AdaptiveClock::KeysForGame(@"GNDE69", true);
+  const auto other = AdaptiveClock::KeysForGame(@"GGTE01", true);
+  XCTAssertEqualObjects(legacy.cpu, @"adaptive_clock_cpu_GNDE69");
+  XCTAssertEqualObjects(legacy.vi, @"adaptive_clock_vi_GNDE69");
+  XCTAssertEqualObjects(feedback.cpu, @"adaptive_clock_cpu_feedback_GNDE69");
+  XCTAssertEqualObjects(feedback.vi, @"adaptive_clock_vi_feedback_GNDE69");
+  XCTAssertNotEqualObjects(other.cpu, feedback.cpu);
+  XCTAssertNotEqualObjects(other.vi, feedback.vi);
+  XCTAssertNil(AdaptiveClock::KeysForGame(nil, true).cpu);
+  XCTAssertNil(AdaptiveClock::KeysForGame(@"", false).vi);
 }
 
 - (void)testSparseWindowsRespectThermalCapsAndManualControl

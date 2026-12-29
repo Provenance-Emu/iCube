@@ -3,6 +3,7 @@
 
 #import "EmulationCoordinator.h"
 #include "AdaptiveClockFrameGuard.h"
+#include "AdaptiveClockSeeds.h"
 #import "AudioVolumeRuntime.h"
 
 NSString* const DOLEmulationWillStartNotification = @"DOLEmulationWillStartNotification";
@@ -573,7 +574,6 @@ static std::pair<std::string, std::string> ACLastDecisionAndLearned()
   unsigned long long _acDupBase;    // duplicate-present count at window start
   unsigned long long _acTotalBase;  // total-present count at window start
 
-  NSString* _adaptiveGameID;  // current game id, for persisting learned clocks per game
   CGSize _lastDrawableSize;
   /// Last scale read on main thread; safe for emulation thread WSI setup.
   CGFloat _cachedRenderSurfaceScale;
@@ -1161,20 +1161,19 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   // Per-game seed: if we converged + verified f* for this title before, start there and run a
   // SHORT verify + bounded ±1-step re-find (thermal drift), instead of a full sweep.
   const std::string gid = SConfig::GetInstance().GetGameID();
-  _adaptiveGameID = gid.empty() ? nil : [NSString stringWithUTF8String:gid.c_str()];
-  if (_adaptiveGameID)
+  const auto seeds =
+      AdaptiveClock::KeysForGame([NSString stringWithUTF8String:gid.c_str()], frameFeedback);
+  if (seeds.cpu)
   {
-    NSString* cpuKey = [@"adaptive_clock_cpu_" stringByAppendingString:_adaptiveGameID];
-    if ([defaults objectForKey:cpuKey])
+    if ([defaults objectForKey:seeds.cpu])
     {
-      _acCPU = MIN(1.0f, MAX(ACCpuFloor, [defaults floatForKey:cpuKey]));
+      _acCPU = MIN(1.0f, MAX(ACCpuFloor, [defaults floatForKey:seeds.cpu]));
       _acStableCPU = _acCPU;
       _acLastPersisted = _acCPU;
       _acPhase = ACPhase_Verify;
     }
-    NSString* viKey = [@"adaptive_clock_vi_" stringByAppendingString:_adaptiveGameID];
-    if ([defaults objectForKey:viKey])
-      _acVI = MAX(ACViFloor, [defaults floatForKey:viKey]);
+    if ([defaults objectForKey:seeds.vi])
+      _acVI = MAX(ACViFloor, [defaults floatForKey:seeds.vi]);
   }
 
   // Apply the starting clocks on the CurrentRun layer only (never Base/Dolphin.ini).
@@ -1197,7 +1196,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     const NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
     // Capture by value (self, thermal, tunables): the host job can run after this handler returns.
     Core::QueueHostJob(
-        [self, thermal, speedThreshold, sweepStep, frameFeedback](Core::System& s) {
+        [self, thermal, speedThreshold, sweepStep, frameFeedback, seeds](Core::System& s) {
           if (Core::GetState(s) != Core::State::Running)
             return;
 
@@ -1330,7 +1329,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             self->_acLastAppliedVI = self->_acVI;
           };
           const auto persistConverged = ^{
-            if (!cool || !self->_adaptiveGameID)
+            if (!cool || !seeds.cpu)
               return;
             // Only a point the frame guard passed this run is learned (1.0/1.0 needs no vetting):
             // an unchecked underclock saved here is where every later boot of the title would
@@ -1343,14 +1342,10 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             {
               ACRecordLearned(
                   fmt::format("learned cpu {:.3f} vi {:.3f}", self->_acCPU, self->_acVI));
-              [NSUserDefaults.standardUserDefaults
-                  setFloat:self->_acCPU
-                    forKey:[@"adaptive_clock_cpu_" stringByAppendingString:self->_adaptiveGameID]];
+              [NSUserDefaults.standardUserDefaults setFloat:self->_acCPU forKey:seeds.cpu];
               self->_acLastPersisted = self->_acCPU;
             }
-            [NSUserDefaults.standardUserDefaults
-                setFloat:self->_acVI
-                  forKey:[@"adaptive_clock_vi_" stringByAppendingString:self->_adaptiveGameID]];
+            [NSUserDefaults.standardUserDefaults setFloat:self->_acVI forKey:seeds.vi];
           };
 
           // A window that spans a pause or a stalled host thread does not measure the current
@@ -2033,22 +2028,20 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     NSUserDefaults* ud = [NSUserDefaults standardUserDefaults];
     const bool acOn = [ud boolForKey:@"adaptive_clock_enable"];
     b += std::string("  adaptive_clock_enable=") + (acOn ? "true" : "false") + "\n";
-    if (!gid.empty())
+    const auto seeds = AdaptiveClock::KeysForGame([NSString stringWithUTF8String:gid.c_str()],
+                                                  [ud boolForKey:@"adaptive_clock_frame_feedback"]);
+    if (seeds.cpu)
     {
-      NSString* cpuKey = [@"adaptive_clock_cpu_"
-          stringByAppendingString:[NSString stringWithUTF8String:gid.c_str()]];
-      NSString* viKey = [@"adaptive_clock_vi_"
-          stringByAppendingString:[NSString stringWithUTF8String:gid.c_str()]];
-      if ([ud objectForKey:cpuKey])
+      if ([ud objectForKey:seeds.cpu])
       {
         char buf[32];
-        snprintf(buf, sizeof(buf), "%.3f", [ud floatForKey:cpuKey]);
+        snprintf(buf, sizeof(buf), "%.3f", [ud floatForKey:seeds.cpu]);
         b += "  adaptive_clock_cpu_seed=" + std::string(buf) + "\n";
       }
-      if ([ud objectForKey:viKey])
+      if ([ud objectForKey:seeds.vi])
       {
         char buf[32];
-        snprintf(buf, sizeof(buf), "%.3f", [ud floatForKey:viKey]);
+        snprintf(buf, sizeof(buf), "%.3f", [ud floatForKey:seeds.vi]);
         b += "  adaptive_clock_vi_seed=" + std::string(buf) + "\n";
       }
     }
