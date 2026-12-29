@@ -620,7 +620,8 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
     t[@"adaptiveClockFrameFeedback"] = mk(
         DOLSettingTypeBool, NO,
         ^id {
-          return @([[NSUserDefaults standardUserDefaults] boolForKey:@"adaptive_clock_frame_feedback"]);
+          return @(
+              [[NSUserDefaults standardUserDefaults] boolForKey:@"adaptive_clock_frame_feedback"]);
         },
         ^(id v) {
           [[NSUserDefaults standardUserDefaults] setBool:CoerceBool(v)
@@ -628,7 +629,8 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         },
         nil,
         ^BOOL {
-          [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"adaptive_clock_frame_feedback"];
+          [[NSUserDefaults standardUserDefaults]
+              removeObjectForKey:@"adaptive_clock_frame_feedback"];
           return YES;
         });
 
