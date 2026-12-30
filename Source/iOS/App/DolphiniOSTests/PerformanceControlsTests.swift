@@ -23,6 +23,17 @@ final class PerformanceControlsTests: XCTestCase {
     }
   }
 
+  func testRemoteHUDContainsOnlyImmediateControlsEvenWithValidationExpanded() {
+    var state = PerformanceControlsState()
+    state.tuning.runningEngine = .cachedInterpreter
+    state.showValidation = true
+    let hud = PerformanceControlsModelBuilder.liveControls(state: state) { _ in }
+    XCTAssertEqual(hud.sections.map(\.id), ["performance-clocks", "performance-graphics", "performance-hud"])
+    XCTAssertNotNil(hud.item(id: "performance-adaptive-clock"))
+    XCTAssertNil(hud.item(id: "cpu-engine"))
+    XCTAssertNil(hud.item(id: "cir-psq-address-fusion"))
+  }
+
   func testRestartOnlySelectionDoesNotChangeTheRunningEnginesRows() {
     var state = PerformanceControlsState()
     state.tuning.runningEngine = .cachedInterpreter

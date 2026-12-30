@@ -6,6 +6,15 @@ import SwiftUI
 /// One set of live controls shared by the paused pane and remote overlay.
 enum PerformanceControlsModelBuilder {
   static func build(state: PerformanceControlsState, apply: @escaping (PerformanceControlChange) -> Void) -> MenuModel {
+    let live = liveControls(state: state, apply: apply)
+    let tuning = PerformanceTuningModelBuilder.quickSections(state: state.tuning, showValidation: state.showValidation,
+                                                             apply: { apply(.tuning($0)) })
+    return MenuModel(sections: live.sections + tuning)
+  }
+
+  /// The Siri Remote HUD stays open during gameplay and only offers immediate controls.
+  /// The paused pane and the top bar also expose changes for the next boot.
+  static func liveControls(state: PerformanceControlsState, apply: @escaping (PerformanceControlChange) -> Void) -> MenuModel {
     let cpuOwner: PerformanceControlOverride = state.adaptiveClock ? .auto : state.cpuOverride
     let viOwner: PerformanceControlOverride = state.adaptiveClock ? .auto : state.viOverride
     let clocks = MenuSection(id: "performance-clocks", header: L("Clock Tuning"), items: [
@@ -43,9 +52,7 @@ enum PerformanceControlsModelBuilder {
                          L("Show this statistic over the game."), set: { apply(.hudStatistic(statistic, $0)) })
     }
     let hud = MenuSection(id: "performance-hud", header: L("Display Overlays"), items: hudItems)
-    let tuning = PerformanceTuningModelBuilder.quickSections(state: state.tuning, showValidation: state.showValidation,
-                                                             apply: { apply(.tuning($0)) })
-    return MenuModel(sections: [clocks, graphics, hud] + tuning)
+    return MenuModel(sections: [clocks, graphics, hud])
   }
 
   static func resolutionOptions(maxScale: Int) -> [(String, Int)] {
