@@ -339,5 +339,17 @@ final class AudioUnitEditorTests: XCTestCase {
     XCTAssertEqual(AudioUnitEditor.controlValue(1.7, for: parameter(.indexed, 3)), 2)
     XCTAssertEqual(AudioUnitEditor.controlValue(1.7, for: parameter(.generic, 3)), 1.7)
   }
+
+  @MainActor
+  func testFallbackExcludesReadOnlyAndExpertControls() async {
+    func editable(_ flags: AudioUnitParameterOptions) -> Bool {
+      let parameter = AUParameterTree.createParameter(withIdentifier: "mode", name: "Mode", address: 0, min: 0, max: 1, unit: .generic,
+                                                      unitName: nil, flags: flags, valueStrings: nil, dependentParameters: nil)
+      return AudioUnitEditor.isEditable(parameter)
+    }
+    XCTAssertFalse(editable([.flag_IsReadable]))
+    XCTAssertFalse(editable([.flag_IsWritable, .flag_ExpertMode]))
+    XCTAssertTrue(editable([.flag_IsWritable]))
+  }
 }
 #endif

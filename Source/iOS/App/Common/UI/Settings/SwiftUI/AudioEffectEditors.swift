@@ -267,10 +267,13 @@ struct AudioUnitEditor: View {
     }
   }
 
+  static func isEditable(_ parameter: AUParameter) -> Bool {
+    parameter.flags.contains(.flag_IsWritable) && !parameter.flags.contains(.flag_ExpertMode)
+      && parameter.minValue.isFinite && parameter.maxValue.isFinite && parameter.minValue < parameter.maxValue
+  }
+
   static func parameters(for unit: AVAudioUnit) -> [AUParameter] {
-    (unit.auAudioUnit.parameterTree?.allParameters ?? []).filter {
-      $0.flags.contains(.flag_IsWritable) && $0.minValue.isFinite && $0.maxValue.isFinite && $0.minValue < $0.maxValue
-    }
+    (unit.auAudioUnit.parameterTree?.allParameters ?? []).filter(isEditable)
   }
 
   var body: some View {
@@ -323,6 +326,7 @@ struct AudioUnitEditor: View {
     let parameter: AUParameter
     let isCurrent: () -> Bool
     @State private var value: AUValue
+    @State private var observer: AUParameterObserverToken?
 
     init(parameter: AUParameter, isCurrent: @escaping () -> Bool) {
       self.isCurrent = isCurrent
@@ -346,11 +350,31 @@ struct AudioUnitEditor: View {
 
     private func write(_ updated: AUValue) {
       guard isCurrent() else { return }
-      parameter.value = AudioUnitEditor.controlValue(updated, for: parameter)
+      parameter.setValue(AudioUnitEditor.controlValue(updated, for: parameter), originator: observer)
       value = parameter.value
     }
 
     var body: some View {
+      control
+        .onAppear {
+          guard observer == nil else { return }
+          let address = parameter.address
+          observer = parameter.token(byAddingParameterObserver: { changed, _ in
+            guard changed == address else { return }
+            DispatchQueue.main.async {
+              guard observer != nil, isCurrent() else { return }
+              value = parameter.value
+            }
+          })
+          value = parameter.value
+        }
+        .onDisappear {
+          if let observer { parameter.removeParameterObserver(observer) }
+          observer = nil
+        }
+    }
+
+    @ViewBuilder private var control: some View {
       let binding = Binding(get: { value }, set: write)
       if parameter.unit == .boolean {
         Toggle(parameter.displayName, isOn: Binding(get: { value == parameter.maxValue }, set: {
