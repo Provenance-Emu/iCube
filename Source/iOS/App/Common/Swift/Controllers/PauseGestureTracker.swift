@@ -342,6 +342,7 @@ final class PauseGestureTracker {
     lastPauseRequest = now
     let teaches = teachesOptionsHold ?? requestTeachesOptionsHold(reason: reason)
     DispatchQueue.main.async {
+      guard !EmulationState.shared.topBarQuitBusy else { return }
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting quick menu (\(String(describing: reason)))")
       }
@@ -414,6 +415,7 @@ final class PauseGestureTracker {
     // The pause menu is always shown once requested.
     if requestTeachesOptionsHold(reason: reason) { Self.noteOptionsHoldOpenedMenu() }
     DispatchQueue.main.async {
+      guard !EmulationState.shared.topBarQuitBusy else { return }
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting pause menu (\(String(describing: reason)))")
       }

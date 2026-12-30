@@ -27,6 +27,42 @@ final class EmulationStateTests: XCTestCase {
     wait(for: [drained], timeout: 2)
   }
 
+  func testTopBarQuitBlocksRepeatsUntilMatchingCoordinatorEnd() throws {
+    XCTAssertNil(state.beginTopBarQuit())
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "first"])
+    let attempt = try XCTUnwrap(state.beginTopBarQuit())
+    XCTAssertNil(state.beginTopBarQuit())
+    XCTAssertTrue(state.completeTopBarQuit(attempt, queued: true))
+    XCTAssertTrue(state.topBarStopQueued)
+    XCTAssertFalse(state.completeTopBarQuit(attempt, queued: false))
+    center.post(name: EmulationState.didEndName, object: nil)
+    center.post(name: EmulationState.didEndName, object: coordinator, userInfo: ["bootID": "old"])
+    XCTAssertNil(state.beginTopBarQuit())
+    XCTAssertTrue(state.topBarQuitBusy)
+    center.post(name: EmulationState.didEndName, object: coordinator, userInfo: ["bootID": "first"])
+    XCTAssertFalse(state.topBarQuitBusy)
+    XCTAssertFalse(state.topBarStopQueued)
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "second"])
+    XCTAssertNotNil(state.beginTopBarQuit())
+  }
+
+  func testRejectedSaveAndDiscardAllowRetryAndIgnoreLateCompletions() throws {
+    state.setActive(true)
+    let save = try XCTUnwrap(state.beginTopBarQuit())
+    XCTAssertTrue(state.completeTopBarQuit(save, queued: false))
+    let discard = try XCTUnwrap(state.beginTopBarQuit())
+    XCTAssertFalse(state.completeTopBarQuit(save, queued: true))
+    XCTAssertTrue(state.completeTopBarQuit(discard, queued: false))
+    let retry = try XCTUnwrap(state.beginTopBarQuit())
+    state.setActive(false)
+    state.setActive(true)
+    let next = try XCTUnwrap(state.beginTopBarQuit())
+    XCTAssertFalse(state.completeTopBarQuit(retry, queued: false))
+    XCTAssertFalse(state.completeTopBarQuit(retry, queued: true))
+    XCTAssertTrue(state.topBarQuitBusy)
+    XCTAssertTrue(state.completeTopBarQuit(next, queued: true))
+  }
+
   func testReplacementKeepsSelectedVariantUntilRealSessionEnd() {
     center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["path": "/mods/A.xml"])
     XCTAssertTrue(state.matchesLaunch(path: "/mods/A.xml", gameID: "TITLE", runningID: "TITLE"))
@@ -246,12 +282,22 @@ final class GameReplacementCoreTests: XCTestCase {
         XCTAssertTrue(accepted)
         savedResume = (url, try Data(contentsOf: url))
       } else {
-        XCTAssertTrue(TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: session))
+        let lifecycle = EmulationState.shared
+        let rejected = try XCTUnwrap(lifecycle.beginTopBarQuit())
+        let stale = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: session &- 1)
+        XCTAssertFalse(stale)
+        XCTAssertTrue(lifecycle.completeTopBarQuit(rejected, queued: stale))
+        let discard = try XCTUnwrap(lifecycle.beginTopBarQuit())
+        let accepted = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: session)
+        XCTAssertTrue(accepted)
+        XCTAssertTrue(lifecycle.completeTopBarQuit(discard, queued: accepted))
+        XCTAssertNil(lifecycle.beginTopBarQuit())
         // B and then C request admission before the host dispatches A's accepted stop.
         SyncLocalIOGate.shared.beginEmulation()
         admission = SyncLocalIOGate.shared.beginEmulation()
       }
       await fulfillment(of: [end], timeout: 20)
+      XCTAssertFalse(EmulationState.shared.topBarQuitBusy)
       XCTAssertFalse(TVEmulationBridge.isRunning())
     }
 

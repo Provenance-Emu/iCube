@@ -421,7 +421,7 @@ struct EmulationScreen: View {
   @State private var obsWiiOverlayLayoutChanged: NSObjectProtocol?
   @State private var showExitConfirm = false
   @State private var quitSaveFailure: UserQuitSaveFailure?
-  @State private var quitRequestInFlight = false
+  private var quitRequestInFlight: Bool { EmulationState.shared.topBarQuitBusy }
   @State private var quitExpectedGameID = ""
   @State private var quitExpectedSessionIdentifier: UInt64 = 0
   @State private var quitSavePauseToken: PauseArbiter.Token?
@@ -512,6 +512,7 @@ struct EmulationScreen: View {
 
   /// The skin's Menu, Quick Save and Quick Load items: the same things the top bar does.
   private func handleSkinAction(_ action: SkinAction) {
+    guard !EmulationState.shared.topBarQuitBusy else { return }
     switch action {
     case .menu: showPauseMenu = true
     case .quickSave: quickSaveFromTopBar()
@@ -944,6 +945,7 @@ struct EmulationScreen: View {
   }
 
   private func showControllerQuitMenu() {
+    guard !EmulationState.shared.topBarQuitBusy else { return }
     pauseStartsInExitConfirm = true
     captureMenuPreview()
     PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
@@ -993,6 +995,7 @@ struct EmulationScreen: View {
   /// The boot-stall overlay's Quit. The game never drew a frame, so there is nothing to save, and
   /// the exit watchdog offers to close iCube if the stuck core never stops.
   private func quitStalledBoot() {
+    guard !EmulationState.shared.topBarQuitBusy else { return }
     ExitWatchdog.shared.arm()
     let queued = TVEmulationBridge.stopWithoutSavingForUser(
       expectedSessionIdentifier: TVEmulationBridge.currentSessionIdentifier())
@@ -1508,7 +1511,7 @@ struct EmulationScreen: View {
     // Centered "Paused" HUD pill (tap pill or x resumes). Hidden when the full
     // pause menu is open; the disconnect banner (zIndex 5) sits above it.
     // Not with the TV switcher either: its strip is the paused game's menu then.
-    if isPaused && !showPauseMenu && !bezelSwitcherIsUp && controllerManager.disconnectPause == nil {
+    if isPaused && !quitRequestInFlight && !showPauseMenu && !bezelSwitcherIsUp && controllerManager.disconnectPause == nil {
       PausedPill(onResume: {
         if QuickStateHandoff.shared.hasPendingOperation {
           QuickStateHandoff.shared.noteGameplayInputBegan()
@@ -1913,12 +1916,10 @@ struct EmulationScreen: View {
           if let failure = quitSaveFailure {
             Button(L("Retry")) { retryTopBarQuit(failure) }
             Button(L("Quit Without Saving"), role: .destructive) {
-              ExitWatchdog.shared.arm()
+              guard let attempt = beginTopBarQuit(session: quitExpectedSessionIdentifier) else { return }
               let queued = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier)
               NSLog("[UserStop] top bar quit without saving: queued=%d", queued ? 1 : 0)
-              if queued {
-                finishQuitFromTopBar()
-              } else { cancelTopBarQuitFailure() }
+              completeTopBarQuit(attempt, queued: queued, failure: nil)
             }
             Button(L("Cancel"), role: .cancel) { cancelTopBarQuitFailure() }
           }
@@ -2223,7 +2224,9 @@ struct EmulationScreen: View {
       onQuickLoad: { quickLoadFromTopBar() })
       .disabled(quitRequestInFlight || quickStateActionInFlight)
       .overlay {
-        if quitRequestInFlight { ProgressView(L("Saving…")) }
+        if quitRequestInFlight {
+          ProgressView(EmulationState.shared.topBarStopQueued ? L("Quitting…") : L("Saving…"))
+        }
       }
   }
 
@@ -2338,14 +2341,11 @@ struct EmulationScreen: View {
 
   private func runTopBarQuit(_ operation: UserQuitSaveFailure, expectedGameID: String? = nil,
                              expectedSessionIdentifier: UInt64? = nil) {
-    guard !quitRequestInFlight else { return }
-    ExitWatchdog.shared.arm()
     let expected = expectedGameID ?? TVEmulationBridge.currentGameID()
     let session = expectedSessionIdentifier ?? TVEmulationBridge.currentSessionIdentifier()
+    guard let attempt = beginTopBarQuit(session: session) else { return }
     quitExpectedGameID = expected
     quitExpectedSessionIdentifier = session
-    quitSaveFailure = nil
-    quitRequestInFlight = true
     if quitSavePauseToken == nil { quitSavePauseToken = PauseArbiter.shared.claim("quit-save") }
     let slot = selectedSlot
     Task { @MainActor in
@@ -2357,19 +2357,41 @@ struct EmulationScreen: View {
         outcome = await SaveStateService.stopForUserAsync(savedStatePath: path, expectedGameID: expected, expectedSessionIdentifier: session)
           ? .stopped : .failed(operation)
       }
-      quitRequestInFlight = false
       switch outcome {
-      case .stopped: finishQuitFromTopBar()
-      case .failed(let failure):
-        // The prompt hands the decision back to the user; each of its ways out arms again.
-        ExitWatchdog.shared.disarm()
-        if session == TVEmulationBridge.currentSessionIdentifier() { quitSaveFailure = failure }
-        else { cancelTopBarQuitFailure() }
+      case .stopped: completeTopBarQuit(attempt, queued: true, failure: nil)
+      case .failed(let failure): completeTopBarQuit(attempt, queued: false, failure: failure)
       }
     }
   }
 
+  private func beginTopBarQuit(session: UInt64) -> UUID? {
+    guard !quitRequestInFlight, !ExitWatchdog.shared.isArmed else { return nil }
+    guard session == TVEmulationBridge.currentSessionIdentifier(),
+          let attempt = EmulationState.shared.beginTopBarQuit() else {
+      cancelTopBarQuitFailure()
+      return nil
+    }
+    quitSaveFailure = nil
+    ExitWatchdog.shared.arm()
+    return attempt
+  }
+
+  private func completeTopBarQuit(_ attempt: UUID, queued: Bool, failure: UserQuitSaveFailure?) {
+    guard EmulationState.shared.completeTopBarQuit(attempt, queued: queued) else { return }
+    if queued {
+      finishQuitFromTopBar()
+      return
+    }
+    ExitWatchdog.shared.disarm()
+    if let failure, quitExpectedSessionIdentifier == TVEmulationBridge.currentSessionIdentifier() {
+      quitSaveFailure = failure
+    } else {
+      cancelTopBarQuitFailure()
+    }
+  }
+
   private func cancelTopBarQuitFailure() {
+    guard !quitRequestInFlight else { return }
     quitSaveFailure = nil
     if let token = quitSavePauseToken {
       PauseArbiter.shared.release(token)
