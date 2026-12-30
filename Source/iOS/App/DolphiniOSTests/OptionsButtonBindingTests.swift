@@ -12,6 +12,12 @@ final class OptionsButtonBindingTests: XCTestCase {
     XCTAssertTrue(OptionsButtonBinding.binds(["`R Stick` | `Options`"]))
   }
 
+  func testTouchpadClickBindingDoesNotMatchTheAxesOrShare() {
+    XCTAssertTrue(OptionsButtonBinding.binds(["`Touchpad`"], inputName: "Touchpad"))
+    XCTAssertTrue(OptionsButtonBinding.binds(["`MFi/0/DualShock 4:Touchpad`"], inputName: "Touchpad"))
+    XCTAssertFalse(OptionsButtonBinding.binds(["`Touchpad X+`", "`Options`"], inputName: "Touchpad"))
+  }
+
   func test_otherInputs_areNotBound() {
     XCTAssertFalse(OptionsButtonBinding.binds([]))
     XCTAssertFalse(OptionsButtonBinding.binds(["`Menu`", "`R Stick`", RemapExpression.unboundDisplay, ""]))

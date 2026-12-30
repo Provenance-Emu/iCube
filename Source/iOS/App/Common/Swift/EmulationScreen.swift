@@ -1196,6 +1196,9 @@ struct EmulationScreen: View {
     .onAppear {
       refreshBezelGame()
       attachLivePerformance()
+      // The event controller's overlay flag is process-wide. A previous
+      // game may have been quit directly from its pause cover.
+      postOverlayVisibility()
       log.debug("[INPUT] tvOS EmulationScreen onAppear. input_debug=\(UserDefaults.standard.bool(forKey: "input_debug"))")
       let initialCount = GCController.controllers().count
       log.debug("[INPUT] tvOS initial controllers count: \(initialCount)")
@@ -1396,8 +1399,15 @@ struct EmulationScreen: View {
       else if livePerformance.isPresented { _ = livePerformance.handleBack() }
       else if showPauseMenu { showPauseMenu = false }
       else if showQuickMenu { showQuickMenu = false }
+      else if !showNoControllerNotice && !showBezelLibrary && bezelStripToken == nil {
+        PauseGestureTracker.shared.handleRemoteCommand(.back)
+      }
     }
-    .onPlayPauseCommand {}
+    .onPlayPauseCommand {
+      guard !showPauseMenu, !showQuickMenu, !showNoControllerNotice, !showBezelLibrary,
+            bezelStripToken == nil else { return }
+      PauseGestureTracker.shared.handleRemoteCommand(.playPause)
+    }
     .navigationBarBackButtonHidden(true)
   }
   #else // os(iOS)

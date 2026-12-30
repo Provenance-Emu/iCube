@@ -11,9 +11,9 @@ enum OptionsButtonBinding {
   /// The MFi backend's name for the button (`MFiController.mm`).
   static let inputName = "Options"
 
-  /// True when any of `expressions` reads the Options input, bare (`` `Options` ``) or qualified
+  /// True when any of `expressions` reads the named input, bare (`` `Options` ``) or qualified
   /// (`` `MFi/0/Xbox Wireless Controller:Options` ``).
-  static func binds(_ expressions: [String]) -> Bool {
+  static func binds(_ expressions: [String], inputName: String = OptionsButtonBinding.inputName) -> Bool {
     expressions.contains { expression in
       // Backquoted control names are the odd pieces of a split on the backquote.
       expression.split(separator: "`", omittingEmptySubsequences: false).enumerated().contains { index, piece in
@@ -25,7 +25,7 @@ enum OptionsButtonBinding {
   /// Reads the mapping of every port `controller` is bound to: the GameCube ports always, the Wii
   /// Remotes in a Wii title. False when nothing is running, so the button pauses as it always did.
   @MainActor
-  static func isBoundInRunningGame(for controller: GCController) -> Bool {
+  static func isBoundInRunningGame(for controller: GCController, inputName: String = OptionsButtonBinding.inputName) -> Bool {
     guard TVEmulationBridge.isRunning() else { return false }
     let qualifier = TVControllerMappingBridge.qualifiedName(for: controller) as String
     guard !qualifier.isEmpty else { return false }
@@ -41,6 +41,6 @@ enum OptionsButtonBinding {
           .flatMap { io.controlRows(owner: $0.owner, group: $0.id, port: port) }.map(\.expression)
       }
     }
-    return binds(expressions)
+    return binds(expressions, inputName: inputName)
   }
 }

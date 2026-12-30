@@ -8,6 +8,7 @@ private let fileLog = ICubeLog.logger("PauseGestureTracker")
 struct MenuPressOwnership {
   private var routes: Set<String> = []
   private var overlayOwned = false
+  var isIdle: Bool { routes.isEmpty }
   mutating func began(route: String, overlayOwned: Bool) {
     if routes.isEmpty { self.overlayOwned = false }
     routes.insert(route)
@@ -74,6 +75,30 @@ final class PauseGestureTracker {
   /// for a short window after any connect.
   private static let connectGraceWindow: TimeInterval = 0.75
   private var lastControllerConnect: TimeInterval = 0
+
+  #if os(tvOS)
+  @MainActor
+  func handleRemoteCommand(_ command: TVRemotePauseInput.Command) {
+    guard TVRemotePauseInput.shouldRequest(command, overlay: EmuEventVC.isPauseOverlayVisible(),
+                                           menuInFlight: EmuEventVC.menuPressIsActive() || !remoteOwnership.isIdle,
+                                           padStartDown: extendedGamepadMenuIsDown || GCController.controllers().contains {
+                                             $0.extendedGamepad?.buttonMenu.isPressed == true
+                                           }) else { return }
+    // Back honors the Live Performance preference. Play/Pause is always a way to pause.
+    requestPauseMenu(reason: command == .back ? Self.uipressMenuReason : "remote.playPause")
+  }
+
+  /// Consume both releases after the chord, including an Options hold already in progress.
+  func handlePauseChord(_ action: TVPauseChord.Action) -> Bool {
+    guard action != .forward else { return false }
+    optionsPressStart = nil
+    optionsPressIsGameOwned = false
+    menuPressStart.removeValue(forKey: Self.optionsReason)
+    otherOwnership.removeValue(forKey: Self.optionsReason)
+    if action == .pause { requestPauseMenu(reason: "extendedGamepad.selectStart") }
+    return true
+  }
+  #endif
 
   func noteControllerConnected() {
     lastControllerConnect = Date().timeIntervalSinceReferenceDate
