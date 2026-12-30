@@ -99,7 +99,7 @@ struct NearbyPeerLibraryView: View {
         if let server = peer.server, needsServerAccess {
           card {
             Text(L("Connect to browse")).font(icube.font(.nav))
-            EmulationServerConnectionFields(model: .shared, discoveredServer: server, initialFocus: initialFocus) {
+            EmulationServerConnectionFields(model: .shared, discoveredServer: server, initialFocus: initialFocus) { _ in
               if peer.serverConnected { Task { await load() } }
             }
           }
@@ -347,13 +347,31 @@ struct NearbyPeerLibraryView: View {
     }
   }
 
-  private var grid: some View {
+  @ViewBuilder private var grid: some View {
+    let games = visibleEntries
+    #if os(tvOS)
+    if peer.isServer, platformFilter == .all {
+      let sections = PairedLibraryRoute.sections(games) { $0.game.platform }
+      ForEach(sections, id: \.id) { section in
+        Text(LibraryPlatformCategory(remotePlatform: section.id)?.displayName ?? section.id)
+          .font(icube.font(.nav))
+        gameGrid(section.games, receivesFocus: section.id == sections.first?.id)
+      }
+    } else {
+      gameGrid(games, receivesFocus: true)
+    }
+    #else
+    gameGrid(games, receivesFocus: true)
+    #endif
+  }
+
+  private func gameGrid(_ games: [ContinuityLibraryEntry], receivesFocus: Bool) -> some View {
     LazyVGrid(
       columns: [GridItem(.adaptive(minimum: Metrics.tileWidth), spacing: Metrics.gridSpacing, alignment: .top)],
       alignment: .leading,
       spacing: Metrics.gridSpacing
     ) {
-      ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { index, entry in
+      ForEach(Array(games.enumerated()), id: \.element.id) { index, entry in
         Button { open(entry) } label: {
           NearbyGameTile(
             entry: entry,
@@ -371,7 +389,7 @@ struct NearbyPeerLibraryView: View {
         .contextMenu {
           Button(L("Game Options")) { sheet = .options(entry) }
         }
-        .modifier(FirstFocus(binding: index == 0 && !hasStatusControl ? initialFocus : nil))
+        .modifier(FirstFocus(binding: receivesFocus && index == 0 && !hasStatusControl ? initialFocus : nil))
         .task { await controller.loadArtwork(for: entry) }
       }
     }

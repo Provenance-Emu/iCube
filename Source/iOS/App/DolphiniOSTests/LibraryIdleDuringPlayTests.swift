@@ -268,10 +268,12 @@ final class LibraryCoordinatorDeferralTests: XCTestCase {
     NotificationCenter.default.post(name: NSNotification.Name("RemoteLibraryUpdated"), object: nil)
     ownState.setActive(false) // starts the rescan; a debounce is still pending
     wait(0.5)
+    XCTAssertFalse(own.hasScannedLocal)
     XCTAssertEqual(ownLoads, 0, "nothing may reload while the rescan is still scanning")
 
     rescanDone?()
     wait(0.6)
+    XCTAssertTrue(own.hasScannedLocal)
     XCTAssertEqual(ownLoads, 1, "the rescan's completion is the single reload")
   }
 

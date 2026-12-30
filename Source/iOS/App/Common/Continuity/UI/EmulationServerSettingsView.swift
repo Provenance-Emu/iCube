@@ -7,6 +7,7 @@ import SwiftUI
 
 struct EmulationServerSettingsView: View {
   @ObservedObject var model: NearbyLibrariesModel
+  var onConnect: (String) -> Void = { _ in }
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -22,7 +23,10 @@ struct EmulationServerSettingsView: View {
           }
         }
         Section {
-          EmulationServerConnectionFields(model: model, onConnect: { dismiss() })
+          EmulationServerConnectionFields(model: model, onConnect: { id in
+            dismiss()
+            onConnect(id)
+          })
         } footer: {
           Text(L("Enter a hostname such as studio.local. Local HTTP uses port 8473 unless you enter a different port."))
         }
@@ -208,7 +212,7 @@ struct EmulationServerConnectionFields: View {
   @ObservedObject var model: NearbyLibrariesModel
   var discoveredServer: EmulationServer?
   var initialFocus: FocusState<Bool>.Binding?
-  var onConnect: () -> Void = {}
+  var onConnect: (String) -> Void = { _ in }
   @State private var address = ""
   @State private var token = ""
   @State private var errorMessage: String?
@@ -359,7 +363,7 @@ struct EmulationServerConnectionFields: View {
     try await EmulationServerLibrary(server: server, token: token).checkAccess()
     try Task.checkCancellation()
     try model.addServer(server, token: token)
-    onConnect()
+    onConnect(server.id)
   }
 
   private func pair() {

@@ -550,6 +550,8 @@ final class LibraryCoordinator: ObservableObject {
 
   /// Current list of games after merging local cache and remote entries
   @Published private(set) var games: [TVGameItem] = []
+  /// Read alongside each games publication. The startup cache can be empty before a scan.
+  private(set) var hasScannedLocal = false
   /// True while a refresh is running
   @Published private(set) var isUpdating: Bool = false
 
@@ -647,6 +649,7 @@ final class LibraryCoordinator: ObservableObject {
       SentryTelemetryService.finishTrace(trace)
       Task { @MainActor in
         self?.isUpdating = false
+        self?.hasScannedLocal = true
         self?.triggerReload()
         completion?()
       }
@@ -662,6 +665,7 @@ final class LibraryCoordinator: ObservableObject {
       SentryTelemetryService.finishTrace(trace)
       Task { @MainActor in
         self?.isUpdating = false
+        self?.hasScannedLocal = true
         self?.triggerReload()
         NotificationCenter.default.post(name: NSNotification.Name("DOLShowSnackbar"), object: nil, userInfo: ["text": L("Library refreshed")])
         completion?()

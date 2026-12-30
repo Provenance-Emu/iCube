@@ -187,6 +187,7 @@ final class TVLibraryViewModel: ObservableObject {
   /// Backing collection of games shown in the grid. Without "Show patched versions as separate library items"
   /// it leaves out patched copies and saved mods; `allGames` has them.
   @Published var games: [TVGameItem] = []
+  @Published private(set) var receivedLocalScan = false
   /// Invalidates same-reference cards after a metadata projection changes.
   @Published private(set) var metadataRevision: UInt = 0
   /// Every game the library found, patched copies and saved mods included.
@@ -214,9 +215,11 @@ final class TVLibraryViewModel: ObservableObject {
 
   init() {
     LibraryCoordinator.shared.$games
+      .map { ($0, LibraryCoordinator.shared.hasScannedLocal) }
       .receive(on: RunLoop.main)
-      .sink { [weak self] items in
+      .sink { [weak self] items, scanned in
         self?.groupAndDedup(items: items)
+        if scanned { self?.receivedLocalScan = true }
       }
       .store(in: &cancellables)
     LibraryCoordinator.shared.start()
@@ -663,8 +666,9 @@ struct TVLibraryView: View {
   @StateObject private var model = TVLibraryViewModel()
   /// Other devices sharing their library on this network.
   @ObservedObject private var nearby = NearbyLibrariesModel.shared
-  /// A nearby library opened in a sheet (iOS cards; the empty library on iOS).
+  /// A nearby library opened in a sheet from an iOS card.
   @State private var nearbySheet: NearbySheetRoute?
+  @State private var resolvedInitialServer = false
   @State private var showEmulationServers = false
   @State private var showRomM = false
   @State private var pendingNearbyPlay: (TVGameItem, URL?)?
@@ -767,7 +771,7 @@ struct TVLibraryView: View {
   private var navigationContent: some View {
     // Bound the generic type SwiftUI resolves when building library navigation (ICUBE-WF).
     AnyView(libraryDestinations)
-      .workspaceSheet(isPresented: $showEmulationServers) { EmulationServerSettingsView(model: nearby) }
+      .workspaceSheet(isPresented: $showEmulationServers) { EmulationServerSettingsView(model: nearby, onConnect: showLibrarySource) }
       .workspaceSheet(isPresented: $showRomM) {
         NavigationStack {
           RomMServersView(model: nearby) { server in
@@ -828,8 +832,35 @@ struct TVLibraryView: View {
 #endif
   }
 
-  /// Shows another library's games in place: a server that was just connected, or a pill in the filter bar.
+  private var initialServerID: String? {
+    guard !resolvedInitialServer, model.receivedLocalScan else { return nil }
+    let saved = nearby.peers.filter { $0.isServer && $0.serverConnected }
+    let reachable = saved.compactMap { peer -> String? in
+      guard case .games = nearby.status(for: peer) else { return nil }
+      return peer.id
+    }
+#if os(tvOS)
+    guard tvLibraryDestination == .home else { return nil }
+    let previous: String? = nil
+    let current = tvNearbyPeerID
+#else
+    let previous = lastServerTab
+    let current = librarySourceID
+#endif
+    return PairedLibraryRoute.destination(
+      localIsEmpty: model.allGames.isEmpty, current: current,
+      saved: Set(saved.map(\.id)), reachable: Set(reachable), previous: previous
+    )
+  }
+
+  private func openConnectedServer(_ id: String) {
+    showSources = false
+    showLibrarySource(id)
+  }
+
   private func showLibrarySource(_ id: String) {
+    resolvedInitialServer = true
+    if showOnboarding { finishOnboarding(chose: true) }
 #if os(tvOS)
     tvLibraryDestination = .nearby(id)
     tvNearbyFocusPending = true
@@ -907,15 +938,19 @@ struct TVLibraryView: View {
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("FavoritesChanged"))) { _ in
         favoritesVersion &+= 1
       }
+      .onChange(of: initialServerID, initial: true) { _, id in
+        // Loading, offline or ambiguous choices leave this attempt pending.
+        if let id { showLibrarySource(id) }
+      }
       .onChangeCompat(of: model.games.count) { _, _ in
         if !showPlatformFilterBar { platformFilter = .all }
       }
 #if !os(tvOS)
       .onChange(of: nearby.peers.map(\.id), initial: true) { _, ids in
         if let id = librarySourceID, !ids.contains(id) { librarySourceID = nil }
-        if librarySourceID == nil, ids.contains(lastServerTab) { librarySourceID = lastServerTab }
       }
       .onChange(of: librarySourceID) { _, id in
+        if id != nil { resolvedInitialServer = true }
         librarySourcePlatform = .all
         lastServerTab = id.flatMap { nearby.peer(withID: $0) }.flatMap { $0.isServer ? $0.id : nil } ?? ""
       }
@@ -1469,11 +1504,12 @@ struct TVLibraryView: View {
     // safe-area margins inside it.
     .ignoresSafeArea(.container, edges: [.leading, .trailing, .bottom])
     .onAppear {
-      if platformFilter != .all {
+      if tvNearbyPeerID == nil, platformFilter != .all {
         tvLibraryDestination = .platform(platformFilter)
       }
     }
     .onChange(of: tvLibraryDestination) { _, destination in
+      if destination != .home { resolvedInitialServer = true }
       if case .nearby = destination, isSelectionMode { exitSelectionMode() }
       applyTVLibraryDestination(destination)
     }
@@ -2171,7 +2207,13 @@ struct TVLibraryView: View {
     .frame(maxWidth: ICubeDesign.Motion.railExpandedWidth * 2)
 #else
     if !nearby.peers.isEmpty {
-      NearbyLibrariesStrip(model: nearby) { nearbySheet = NearbySheetRoute(id: $0.id) }
+      NearbyLibrariesStrip(model: nearby) { peer in
+        if peer.isServer {
+          showLibrarySource(peer.id)
+        } else {
+          nearbySheet = NearbySheetRoute(id: peer.id)
+        }
+      }
         .frame(maxWidth: Self.emptyNearbyMaxWidth)
     }
 #endif
@@ -2958,7 +3000,8 @@ struct TVLibraryView: View {
       // Requests made from the Mac menu bar before this window existed.
       LibraryObserverQueue.flush()
       // First-run onboarding
-      if !UserDefaults.standard.bool(forKey: "onboarding_seen_v1") {
+      if !UserDefaults.standard.bool(forKey: "onboarding_seen_v1"), !showsNearbyColumn,
+         !nearby.peers.contains(where: { $0.isServer && $0.serverConnected }) {
         withAnimation { showOnboarding = true }
       } else {
         LibraryTipsState.welcomeFinished(choseAnAction: false)
@@ -3118,9 +3161,9 @@ struct TVLibraryView: View {
     // Sources sheet
 #if os(tvOS)
       // Full screen: tvOS draws a `.sheet` as a small centred card.
-      .fullScreenCover(isPresented: $showSources) { SourcesView().claimsController() }
+      .fullScreenCover(isPresented: $showSources) { SourcesView(onServerConnected: openConnectedServer).claimsController() }
 #else
-      .workspaceSheet(isPresented: $showSources) { SourcesView().claimsController() }
+      .workspaceSheet(isPresented: $showSources) { SourcesView(onServerConnected: openConnectedServer).claimsController() }
 #endif
       .modBrowserSheet(libraryGames: model.games)
       .homebrewBrowserSheet()
