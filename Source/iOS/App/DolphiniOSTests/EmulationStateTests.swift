@@ -74,6 +74,23 @@ final class EmulationStateTests: XCTestCase {
     XCTAssertFalse(state.matchesLaunch(path: "/mods/A.xml", gameID: "TITLE", runningID: "TITLE"))
   }
 
+  func testReplacementRetiresExitBeforeOutgoingEnd() throws {
+    var resets = 0
+    state.onBootReplacement = { resets += 1 }
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "A"])
+    let old = try XCTUnwrap(state.beginTopBarQuit())
+    XCTAssertTrue(state.completeTopBarQuit(old, queued: true))
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "A"])
+    XCTAssertTrue(state.topBarQuitBusy)
+    XCTAssertEqual(resets, 0)
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "B"])
+    XCTAssertEqual(resets, 1)
+    let current = try XCTUnwrap(state.beginTopBarQuit())
+    center.post(name: EmulationState.didEndName, object: coordinator, userInfo: ["bootID": "A"])
+    XCTAssertFalse(state.completeTopBarQuit(old, queued: false))
+    XCTAssertTrue(state.completeTopBarQuit(current, queued: true))
+  }
+
   func testLateEndFromOutgoingBootKeepsReplacementActive() {
     center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "A", "path": "/A"])
     var flushes = 0

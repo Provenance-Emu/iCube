@@ -42,6 +42,7 @@ final class EmulationState {
   private(set) var isActive = false
   // The bridge changes its session identifier on Stopping, before the coordinator
   // finishes teardown. Keep accepted exits latched until that coordinator ends.
+  @ObservationIgnored var onBootReplacement: (@MainActor () -> Void)?
   private var topBarQuitID: UUID?
   private(set) var topBarStopQueued = false
   var topBarQuitBusy: Bool { topBarQuitID != nil }
@@ -89,6 +90,13 @@ final class EmulationState {
         let path = note.userInfo?["path"] as? String
         let id = note.userInfo?["bootID"] as? String
         MainActor.assumeIsolated {
+          if let self, self.isActive, let id, id != self.bootID {
+            // A replacement can publish WillStart before the old DidEnd. Do not
+            // flush deferred work, but retire exit state belonging to the old boot.
+            self.topBarQuitID = nil
+            self.topBarStopQueued = false
+            self.onBootReplacement?()
+          }
           self?.bootID = id
           self?.launchPath = path
           self?.setActive(true)

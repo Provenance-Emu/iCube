@@ -334,7 +334,7 @@ final class PauseGestureTracker {
 
   @MainActor
   private func canPresentMenu(request: TimeInterval, previous: TimeInterval) -> Bool {
-    guard EmulationState.shared.topBarQuitBusy else { return true }
+    guard EmulationState.shared.topBarQuitBusy || ExitWatchdog.blocksMenuRequest else { return true }
     // A blocked press must not suppress a retry after save failure or undo a newer press.
     if lastPauseRequest == request { lastPauseRequest = previous }
     return false
@@ -343,6 +343,7 @@ final class PauseGestureTracker {
   /// The single sink for "the user asked for the quick menu". Same guards as `requestPauseMenu`: emulation
   /// running, outside the controller-connect grace window, coalesced. The panel claims the pause itself.
   func requestQuickMenu(reason: String = "", teachesOptionsHold: Bool? = nil) {
+    guard !ExitWatchdog.blocksMenuRequest else { return }
     guard TVEmulationBridge.isRunning() else { return }
     let now = Date().timeIntervalSinceReferenceDate
     guard now - lastControllerConnect >= Self.connectGraceWindow else { return }
@@ -374,6 +375,7 @@ final class PauseGestureTracker {
   ///    the UIPress path and the GCController path; without a window the menu
   ///    would be requested twice for one press.
   func requestPauseMenu(reason: String = "") {
+    guard !ExitWatchdog.blocksMenuRequest else { return }
     guard TVEmulationBridge.isRunning() else {
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] pause request ignored (\(String(describing: reason))): emulation not running")

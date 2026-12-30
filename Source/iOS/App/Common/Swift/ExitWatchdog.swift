@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import Observation
+import os
 import SkinKitWidgets
 import UIKit
 
@@ -20,6 +21,11 @@ final class ExitWatchdog {
   /// Longer than a normal Save & Quit, shorter than anyone waits before force-quitting.
   static let timeout: Duration = .seconds(8)
 
+  // Controller callbacks can arrive off the main actor. Reject the press before
+  // coalescing, even if a failed save disarms us before the UI callback runs.
+  private nonisolated static let menuBlock = OSAllocatedUnfairLock(initialState: false)
+  nonisolated static var blocksMenuRequest: Bool { menuBlock.withLock { $0 } }
+
   var isArmed: Bool { pending != nil || alert != nil }
   private var pending: Task<Void, Never>?
   private var alert: UIAlertController?
@@ -29,7 +35,9 @@ final class ExitWatchdog {
   /// The user asked to leave the running game. Does nothing when no game session is active.
   func arm() {
     guard EmulationState.shared.isActive else { return }
+    Self.menuBlock.withLock { $0 = true }
     if sessionEndToken == nil {
+      EmulationState.shared.onBootReplacement = { [weak self] in self?.disarm() }
       sessionEndToken = EmulationState.shared.addTransitionHandler { [weak self] active in
         guard !active, let self else { return }
         if let saved = self.saveFinishedAt {
@@ -54,6 +62,7 @@ final class ExitWatchdog {
 
   /// The game ended, or a prompt handed the decision back to the user.
   func disarm() {
+    Self.menuBlock.withLock { $0 = false }
     saveFinishedAt = nil
     pending?.cancel()
     pending = nil
@@ -62,6 +71,9 @@ final class ExitWatchdog {
   }
 
   private func offerToClose() {
+    defer {
+      if !isArmed { Self.menuBlock.withLock { $0 = false } }
+    }
     pending = nil
     guard EmulationState.shared.isActive, alert == nil, let host = Self.topViewController() else { return }
     NSLog("[UserStop] the game did not stop within %d s; offering to close iCube",
