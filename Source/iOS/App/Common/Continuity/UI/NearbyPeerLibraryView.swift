@@ -349,7 +349,7 @@ struct NearbyPeerLibraryView: View {
 
   @ViewBuilder private var grid: some View {
     let games = visibleEntries
-#if os(tvOS)
+    #if os(tvOS)
     if peer.isServer, platformFilter == .all {
       let sections = PairedLibraryRoute.sections(games) { $0.game.platform }
       ForEach(sections, id: \.id) { section in
@@ -360,9 +360,9 @@ struct NearbyPeerLibraryView: View {
     } else {
       gameGrid(games, receivesFocus: true)
     }
-#else
+    #else
     gameGrid(games, receivesFocus: true)
-#endif
+    #endif
   }
 
   private func gameGrid(_ games: [ContinuityLibraryEntry], receivesFocus: Bool) -> some View {
