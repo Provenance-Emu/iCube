@@ -20,6 +20,7 @@
 #include "AudioCommon/IOSAudioSession.h"
 #include "Core/System.h"
 #include "Common/Config/Config.h"
+#include <initializer_list>
 #include "Core/Config/iOSSettings.h"
 
 static inline AVAudioEngineSound* ActiveEngine()
