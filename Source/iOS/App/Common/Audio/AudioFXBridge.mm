@@ -13,11 +13,14 @@
 #ifndef IPHONEOS
 #define IPHONEOS 1
 #endif
+#include <initializer_list>
 #include "AudioCommon/AVAudioEngineSoundStream.h"
 #include "AudioCommon/AudioCommon.h"
 #include "AudioCommon/CoreAudioSoundStream.h"
 #include "AudioCommon/IOSAudioInput.h"
 #include "AudioCommon/IOSAudioSession.h"
+#include "Common/Config/Config.h"
+#include "Core/Config/iOSSettings.h"
 #include "Core/System.h"
 
 static inline AVAudioEngineSound* ActiveEngine()
@@ -79,6 +82,20 @@ static inline CoreAudioSound* ActiveCoreAudio()
 
 // MARK: - Plug-in chain
 
++ (NSString*)savedChain
+{
+  return [NSString stringWithUTF8String:Config::Get(Config::MAIN_AUDIO_AU_CHAIN).c_str()] ?: @"";
+}
+
++ (BOOL)storeChain:(NSString*)chain
+{
+  if (ActiveEngine())
+    return NO;
+  Config::SetBaseOrCurrent(Config::MAIN_AUDIO_AU_CHAIN, std::string(chain.UTF8String));
+  Config::Save();
+  return [[self savedChain] isEqualToString:chain];
+}
+
 + (NSArray<NSDictionary*>*)currentEffects
 {
   AVAudioEngineSound* eng = ActiveEngine();
@@ -105,14 +122,21 @@ static inline CoreAudioSound* ActiveCoreAudio()
   NSMutableArray<NSDictionary*>* out = [NSMutableArray array];
   AVAudioUnitComponentManager* mgr = [AVAudioUnitComponentManager sharedAudioUnitComponentManager];
   AudioComponentDescription desc{};
-  desc.componentType = kAudioUnitType_Effect;
-  for (AVAudioUnitComponent* c in [mgr componentsMatchingDescription:desc])
+  NSMutableSet<NSString*>* seen = [NSMutableSet set];
+  for (OSType type : {kAudioUnitType_Effect, kAudioUnitType_MusicEffect})
   {
-    const AudioComponentDescription acd = c.audioComponentDescription;
-    NSString* ident = [NSString
-        stringWithFormat:@"type:%u sub:%u manu:%u", (unsigned)acd.componentType,
-                         (unsigned)acd.componentSubType, (unsigned)acd.componentManufacturer];
-    [out addObject:@{@"name" : c.name ?: @"Effect", @"identifier" : ident}];
+    desc.componentType = type;
+    for (AVAudioUnitComponent* c in [mgr componentsMatchingDescription:desc])
+    {
+      const AudioComponentDescription acd = c.audioComponentDescription;
+      NSString* ident = [NSString
+          stringWithFormat:@"type:%u sub:%u manu:%u", (unsigned)acd.componentType,
+                           (unsigned)acd.componentSubType, (unsigned)acd.componentManufacturer];
+      if ([seen containsObject:ident])
+        continue;
+      [seen addObject:ident];
+      [out addObject:@{@"name" : c.name ?: @"Effect", @"identifier" : ident}];
+    }
   }
   return out;
 }
