@@ -4568,6 +4568,13 @@ enum LibraryFileDrop {
 
 /// A library drag can provide only one file, so exclude images that require companion files.
 enum LibraryDragPolicy {
+  /// Without a name, Files can substitute the shared software type's display name and first extension (.iso).
+  static func provider(for file: URL) -> NSItemProvider {
+    let provider = NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
+    provider.suggestedName = file.lastPathComponent
+    return provider
+  }
+
   static func canExport(_ file: URL, fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
     let ext = file.pathExtension.lowercased()
     guard ImportableFileTypes.softwareExtensions.contains(ext) else { return false }
@@ -4694,7 +4701,7 @@ private struct LocalLibraryDrag: ViewModifier {
           content.onDrag {
             // The file or its companions may have changed since the last notification.
             guard LibraryDragPolicy.available(file) else { return NSItemProvider() }
-            return NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
+            return LibraryDragPolicy.provider(for: file)
           }
         } else {
           content
