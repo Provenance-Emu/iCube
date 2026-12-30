@@ -70,11 +70,6 @@ internal struct PauseMenuView: View {
   @AppStorage(ConsoleWidgetScope.defaultsKey) private var widgetScope = ConsoleWidgetScope.pause
   private var deck: ConsoleStyle? { widgetScope.usesPauseWidgets ? ConsoleStyle(pauseStyle.theme) : nil }
 
-  private var stylePicker: some View {
-    ConsoleStylePicker(selection: Binding(get: { pauseStyle.rawValue },
-                                          set: { pauseStyle = PauseTileStyle.from(stored: $0) }))
-  }
-
   @Binding var selectedSlot: Int
   @AppStorage("quick_save_mode") private var quickSaveMode: QuickSaveMode = .history
   let onClose: () -> Void
@@ -704,7 +699,7 @@ internal struct PauseMenuView: View {
       // Remove all remote focus targets, including hero controls, until
       // the coordinator dismisses us, or a failed save returns control.
       if !quitRequestInFlight {
-        TVPauseGridView(model: PauseMenuModelBuilder.primaryLayout(pauseMenuModel), lastFocusID: $tvLastFocusID, onBack: {
+        TVPauseGridView(model: PauseMenuModelBuilder.tvMenu(pauseMenuModel, style: $pauseStyle, scope: $widgetScope), lastFocusID: $tvLastFocusID, onBack: {
           guard !quitRequestInFlight else { return }
           guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
           onClose()
@@ -712,7 +707,6 @@ internal struct PauseMenuView: View {
           VStack {
             if let deck { ConsoleBelt(deck, name: "iCube") }
             coverColumn
-            stylePicker
           }
         }
       }
@@ -1498,15 +1492,35 @@ enum PauseMenuModelBuilder {
   }
 
   /// Keep the style control in the controller model. Tap to cycle or hold for the full list.
-  static func touchMenu(_ model: MenuModel, style: Binding<PauseTileStyle>, widgets: Bool = true) -> MenuModel {
+  private static func styleItem(_ style: Binding<PauseTileStyle>) -> MenuItem {
     let selection = Binding<AnyHashable>(get: { AnyHashable(style.wrappedValue) }, set: { value in
       if let choice = value.base as? PauseTileStyle { style.wrappedValue = choice }
     })
     let options = PauseTileStyle.allCases.map { ($0.title, AnyHashable($0)) }
-    let picker = MenuItem(id: "pause-style", title: L("Interface Style"), icon: "paintpalette",
-                          role: .cycle(options: options, selection: selection))
+    return MenuItem(id: "pause-style", title: L("Interface Style"), icon: "paintpalette",
+                    role: .cycle(options: options, selection: selection),
+                    description: L("Styles the library, settings and pause menu. Classic restores the original iCube controls."))
+  }
+
+  /// Keep both IDs stable when the current palette or widget scope changes.
+  static func tvMenu(_ model: MenuModel, style: Binding<PauseTileStyle>, scope: Binding<ConsoleWidgetScope>) -> MenuModel {
+    let selection = Binding<AnyHashable>(get: { AnyHashable(scope.wrappedValue) }, set: { value in
+      if let choice = value.base as? ConsoleWidgetScope { scope.wrappedValue = choice }
+    })
+    let options = ConsoleWidgetScope.allCases.map { ($0.title, AnyHashable($0)) }
+    let scopeItem = MenuItem(id: "widget-scope", title: L("Custom Controls"), icon: "switch.2",
+                             role: .cycle(options: options, selection: selection),
+                             isEnabled: style.wrappedValue != .classic,
+                             description: L("General styling keeps standard controls. Choose custom controls for pause or throughout the app."),
+                             disabledReason: style.wrappedValue == .classic ? L("Choose an interface style other than Classic to customize controls.") : nil)
     var menu = model
-    menu.sections.append(MenuSection(id: "appearance", items: [picker]))
+    menu.sections.insert(MenuSection(id: "appearance", items: [styleItem(style), scopeItem]), at: 0)
+    return primaryLayout(menu)
+  }
+
+  static func touchMenu(_ model: MenuModel, style: Binding<PauseTileStyle>, widgets: Bool = true) -> MenuModel {
+    var menu = model
+    menu.sections.append(MenuSection(id: "appearance", items: [styleItem(style)]))
     return !widgets || style.wrappedValue == .classic ? touchLayout(menu) : consoleLayout(menu)
   }
 
