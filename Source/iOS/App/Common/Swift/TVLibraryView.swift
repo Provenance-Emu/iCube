@@ -4564,7 +4564,9 @@ private struct LocalLibraryDrag: ViewModifier {
     if ext == "iso", suffix.hasPrefix("part"), Int(suffix.dropFirst(4)) != nil { return false }
     guard ext == "wbfs" else { return true }
     let base = file.deletingPathExtension()
-    return !["wbf1", "WBF1"].contains { suffix in
+    // WbfsFileReader changes just the last character of the path.
+    let firstSegment = String(file.pathExtension.dropLast()) + "1"
+    return ![firstSegment, "wbf1", "WBF1"].contains { suffix in
       FileManager.default.fileExists(atPath: base.appendingPathExtension(suffix).path)
     }
   }
