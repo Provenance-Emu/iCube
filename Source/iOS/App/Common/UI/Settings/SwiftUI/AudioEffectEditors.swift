@@ -92,14 +92,14 @@ struct FXChainEditor: View {
     .sheet(isPresented: Binding(get: { showingAU != nil }, set: { if !$0 { showingAU = nil } }),
            onDismiss: { AudioFXBridge.saveEffectChain()
              refresh()
-           }) {
-      if let vc = showingAU { UIViewControllerWrapper(controller: vc) }
-    }
+           }, content: {
+             if let vc = showingAU { UIViewControllerWrapper(controller: vc) }
+           })
     .sheet(isPresented: $showAddSheet, onDismiss: {
       guard let id = pendingID else { return }
       pendingID = nil
       add(id)
-    }) { AUAddSheet { pendingID = $0 } }
+    }, content: { AUAddSheet { pendingID = $0 } })
   }
 
   private func refresh() {
@@ -137,27 +137,27 @@ struct FXChainEditor: View {
   }
 
   private func add(_ id: String) {
-    edit({ $0.entries.append([id, "0", ""]) }) {
+    edit({ $0.entries.append([id, "0", ""]) }, running: {
       let count = AudioFXBridge.currentEffects().count
       if !AudioFXBridge.addEffect(withName: id) {
         failure = L("The Audio Unit failed to load. Check that the plug-in is installed and authorized.")
       } else if AudioFXBridge.currentEffects().count != count + 1 {
         failure = L("The Audio Unit could not join this audio graph. Try a stereo output.")
       }
-    }
+    })
   }
 
   private func remove(_ index: Int) {
-    edit({ $0.entries.remove(at: index) }) { AudioFXBridge.removeEffect(at: UInt(index)) }
+    edit({ $0.entries.remove(at: index) }, running: { AudioFXBridge.removeEffect(at: UInt(index)) })
   }
 
   private func move(_ from: Int, _ to: Int) {
     guard effects.indices.contains(to) else { return }
-    edit({ $0.entries.swapAt(from, to) }) { AudioFXBridge.moveEffect(from: UInt(from), to: UInt(to)) }
+    edit({ $0.entries.swapAt(from, to) }, running: { AudioFXBridge.moveEffect(from: UInt(from), to: UInt(to)) })
   }
 
   private func setBypass(_ index: Int, _ value: Bool) {
-    edit({ $0.setBypass(value, at: index) }) { AudioFXBridge.setEffectAt(UInt(index), bypassed: value) }
+    edit({ $0.setBypass(value, at: index) }, running: { AudioFXBridge.setEffectAt(UInt(index), bypassed: value) })
   }
 
   private func showUI(_ index: Int) {
