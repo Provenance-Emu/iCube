@@ -1212,6 +1212,9 @@ struct TVLibraryView: View {
       metadataRevision: model.metadataRevision,
       cardSize: libraryArtworkSize(in: cardSize)
     )
+    #if os(iOS)
+    .modifier(LocalLibraryDrag(path: Self.localPath(for: item), selecting: isSelectionMode))
+    #endif
   }
 
   private func libraryArtworkSize(in slot: CGSize) -> CGSize {
@@ -4543,3 +4546,26 @@ struct ScreenshotDemoUnavailableView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
+
+#if os(iOS)
+/// Only vend an existing local image. Remote catalogue items never start a download on drag.
+private struct LocalLibraryDrag: ViewModifier {
+  let path: String?
+  let selecting: Bool
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let path, !selecting {
+      content.onDrag {
+        let file = URL(fileURLWithPath: path)
+        guard (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+          return NSItemProvider()
+        }
+        return NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
+      }
+    } else {
+      content
+    }
+  }
+}
+#endif
