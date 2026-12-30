@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Observation
 import SkinKitWidgets
 import UIKit
 
@@ -12,6 +13,7 @@ import UIKit
 /// leave, `timeout` without the session ending offers to close iCube. It is offered, not forced: a
 /// slow save can still finish, and Keep Waiting starts the wait again.
 @MainActor
+@Observable
 final class ExitWatchdog {
   static let shared = ExitWatchdog()
 

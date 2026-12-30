@@ -421,7 +421,11 @@ struct EmulationScreen: View {
   @State private var obsWiiOverlayLayoutChanged: NSObjectProtocol?
   @State private var showExitConfirm = false
   @State private var quitSaveFailure: UserQuitSaveFailure?
-  private var quitRequestInFlight: Bool { EmulationState.shared.topBarQuitBusy }
+  // The stalled-boot overlay can already be waiting for shutdown. Reflect its
+  // watchdog in the bar before offering commands that cannot start another exit.
+  private var quitRequestInFlight: Bool {
+    EmulationState.shared.topBarQuitBusy || ExitWatchdog.shared.isArmed
+  }
   @State private var quitExpectedGameID = ""
   @State private var quitExpectedSessionIdentifier: UInt64 = 0
   @State private var quitSavePauseToken: PauseArbiter.Token?
@@ -512,7 +516,7 @@ struct EmulationScreen: View {
 
   /// The skin's Menu, Quick Save and Quick Load items: the same things the top bar does.
   private func handleSkinAction(_ action: SkinAction) {
-    guard !EmulationState.shared.topBarQuitBusy else { return }
+    guard !EmulationState.shared.topBarQuitBusy, !ExitWatchdog.shared.isArmed else { return }
     switch action {
     case .menu: showPauseMenu = true
     case .quickSave: quickSaveFromTopBar()
@@ -945,7 +949,7 @@ struct EmulationScreen: View {
   }
 
   private func showControllerQuitMenu() {
-    guard !EmulationState.shared.topBarQuitBusy else { return }
+    guard !EmulationState.shared.topBarQuitBusy, !ExitWatchdog.shared.isArmed else { return }
     pauseStartsInExitConfirm = true
     captureMenuPreview()
     PauseArbiter.shared.claimPending(PauseArbiter.Reason.pauseMenuRequest)
@@ -995,7 +999,7 @@ struct EmulationScreen: View {
   /// The boot-stall overlay's Quit. The game never drew a frame, so there is nothing to save, and
   /// the exit watchdog offers to close iCube if the stuck core never stops.
   private func quitStalledBoot() {
-    guard !EmulationState.shared.topBarQuitBusy else { return }
+    guard !EmulationState.shared.topBarQuitBusy, !ExitWatchdog.shared.isArmed else { return }
     ExitWatchdog.shared.arm()
     let queued = TVEmulationBridge.stopWithoutSavingForUser(
       expectedSessionIdentifier: TVEmulationBridge.currentSessionIdentifier())
@@ -2225,7 +2229,8 @@ struct EmulationScreen: View {
       .disabled(quitRequestInFlight || quickStateActionInFlight)
       .overlay {
         if quitRequestInFlight {
-          ProgressView(EmulationState.shared.topBarStopQueued ? L("Quitting…") : L("Saving…"))
+          let saving = EmulationState.shared.topBarQuitBusy && !EmulationState.shared.topBarStopQueued
+          ProgressView(saving ? L("Saving…") : L("Quitting…"))
         }
       }
   }
@@ -2365,7 +2370,7 @@ struct EmulationScreen: View {
   }
 
   private func beginTopBarQuit(session: UInt64) -> UUID? {
-    guard !quitRequestInFlight, !ExitWatchdog.shared.isArmed else { return nil }
+    guard !quitRequestInFlight else { return nil }
     guard session == TVEmulationBridge.currentSessionIdentifier(),
           let attempt = EmulationState.shared.beginTopBarQuit() else {
       cancelTopBarQuitFailure()
