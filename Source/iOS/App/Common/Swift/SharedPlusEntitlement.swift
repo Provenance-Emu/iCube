@@ -155,8 +155,11 @@ final class SharedPlusEntitlement: ObservableObject {
   @Published private(set) var busy = false
   @Published private(set) var message: String?
   private var updates: Task<Void, Never>?
-  private var pendingScan: Task<Bool, Never>?
+  @Published private var pendingScan: Task<Bool, Never>?
   @Published private var verificationUnavailable = false
+  // Bridge only the short interval between a verified lifetime delivery and StoreKit's
+  // next snapshot. Never persist a second source of entitlement truth.
+  private var recentDelivery: (id: UInt64, environment: AppStore.Environment, deadline: ContinuousClock.Instant)?
   private var storeEnvironment: AppStore.Environment?
   private var sources: [String] {
     guard let environment = storeEnvironment, environment == .production || environment == .sandbox else { return [] }
@@ -194,11 +197,14 @@ final class SharedPlusEntitlement: ObservableObject {
     }
     guard case let .verified(app)? = try? await AppTransaction.shared else { return false }
     let environment = app.environment
+    var recent = recentDelivery
+    if recent?.environment != environment { recent = nil }
     var owned = false
     for await result in Transaction.currentEntitlements {
       guard result.unsafePayloadValue.productID == Self.productID else { continue }
       guard case let .verified(transaction) = result, transaction.environment == environment else { return false }
       if transaction.revocationDate == nil && !transaction.isUpgraded { owned = true }
+      if recent?.id == transaction.id { recent = nil }
     }
     // StoreKit retains unfinished deliveries across launches. Recover a transaction
     // received before the app receipt was available, even if the snapshot lags.
@@ -207,11 +213,33 @@ final class SharedPlusEntitlement: ObservableObject {
       for await result in Transaction.unfinished {
         guard case let .verified(transaction) = result, transaction.productID == Self.productID,
               transaction.environment == environment else { continue }
-        if transaction.revocationDate == nil && !transaction.isUpgraded { owned = true }
+        if transaction.revocationDate == nil && !transaction.isUpgraded {
+          if !owned { recent = (transaction.id, environment, .now + .seconds(120)) }
+          owned = true
+        } else if recent?.id == transaction.id {
+          recent = nil
+        }
         deliveries.append(transaction)
       }
     }
+    if !owned, let delivery = recent {
+      if let result = await Transaction.latest(for: Self.productID) {
+        guard case let .verified(latest) = result, latest.environment == environment else { return false }
+        if latest.id == delivery.id {
+          if latest.revocationDate != nil || latest.isUpgraded {
+            recent = nil
+          } else {
+            owned = true
+          }
+        }
+      }
+      if !owned, recent != nil {
+        if ContinuousClock.now < delivery.deadline { return false }
+        recent = nil
+      }
+    }
     guard !Task.isCancelled else { return false }
+    recentDelivery = recent
     applyOwnership(owned, environment: environment)
     for transaction in deliveries { await transaction.finish() }
     complete = true
@@ -247,10 +275,12 @@ final class SharedPlusEntitlement: ObservableObject {
     guard transaction.environment == storeEnvironment else { return false }
     // A refund can refer to an older transaction followed by a new purchase.
     if transaction.revocationDate != nil || transaction.isUpgraded {
+      if recentDelivery?.id == transaction.id { recentDelivery = nil }
       await refresh()
       await transaction.finish()
       return false
     }
+    recentDelivery = (transaction.id, transaction.environment, .now + .seconds(120))
     applyOwnership(true, environment: transaction.environment)
     verificationUnavailable = false
     NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
@@ -262,7 +292,7 @@ final class SharedPlusEntitlement: ObservableObject {
     product = try? await Product.products(for: [Self.productID]).first
   }
 
-  var canOfferPurchase: Bool { access == .inactive && !verificationUnavailable }
+  var canOfferPurchase: Bool { pendingScan == nil && access == .inactive && !verificationUnavailable }
 
   func purchase() async {
     guard !busy, canOfferPurchase, let product else { return }
@@ -354,7 +384,7 @@ final class SharedPlusEntitlement: ObservableObject {
     refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
       Task { @MainActor in
         // Retry an inconclusive scan without clearing the last verified record.
-        if SharedPlusEntitlement.shared.verificationUnavailable {
+        if SharedPlusEntitlement.shared.verificationUnavailable || SharedPlusEntitlement.shared.recentDelivery != nil {
           await SharedPlusEntitlement.shared.refresh()
         } else {
           NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
