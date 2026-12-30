@@ -4397,19 +4397,15 @@ extension TVLibraryView {
   }
 
   private func handleDrop(providers: [NSItemProvider]) {
-    let wanted = UTType.fileURL.identifier
     var pendingURLs = [URL?](repeating: nil, count: providers.count)
     let group = DispatchGroup()
     for (index, provider) in providers.enumerated() {
-      if provider.hasItemConformingToTypeIdentifier(wanted) {
-        group.enter()
-        provider.loadItem(forTypeIdentifier: wanted, options: nil) { (item, error) in
-          let url = ImportableFileTypes.droppedFileURL(item)
-          // Providers finish concurrently. Preserve Finder order and publish on one queue.
-          DispatchQueue.main.async {
-            pendingURLs[index] = url
-            group.leave()
-          }
+      group.enter()
+      LibraryFileDrop.loadURL(from: provider) { url in
+        // Providers finish concurrently. Preserve Finder order and publish on one queue.
+        DispatchQueue.main.async {
+          pendingURLs[index] = url
+          group.leave()
         }
       }
     }
@@ -4549,6 +4545,27 @@ struct ScreenshotDemoUnavailableView: View {
 }
 
 #if os(iOS)
+/// Read file providers using Foundation's URL decoder before trying Finder's raw URL bytes.
+enum LibraryFileDrop {
+  static func loadURL(from provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
+    let fileType = UTType.fileURL.identifier
+    guard provider.hasItemConformingToTypeIdentifier(fileType) else {
+      completion(nil)
+      return
+    }
+    // UIKit can encode a dragged file URL as a binary property list in loadItem.
+    _ = provider.loadObject(ofClass: URL.self) { url, _ in
+      if let url, url.isFileURL {
+        completion(url)
+        return
+      }
+      provider.loadItem(forTypeIdentifier: fileType, options: nil) { item, _ in
+        completion(ImportableFileTypes.droppedFileURL(item))
+      }
+    }
+  }
+}
+
 /// A library drag can provide only one file, so exclude images that require companion files.
 enum LibraryDragPolicy {
   static func canExport(_ file: URL, fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {

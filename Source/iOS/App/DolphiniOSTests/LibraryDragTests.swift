@@ -1,8 +1,41 @@
 import Foundation
+import UniformTypeIdentifiers
 import XCTest
 @testable import iCube
 
 final class LibraryDragTests: XCTestCase {
+  func testLibraryFileProviderDeliversTheOriginalBytes() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let game = directory.appendingPathComponent("Acorn Fixture.dol")
+    let bytes = Data((0 ... 255).map { UInt8($0) })
+    try bytes.write(to: game)
+    let provider = try XCTUnwrap(NSItemProvider(contentsOf: game))
+    let loaded = await droppedURL(from: provider)
+    let url = try XCTUnwrap(loaded)
+    XCTAssertEqual(url.lastPathComponent, game.lastPathComponent)
+    XCTAssertEqual(try Data(contentsOf: url), bytes)
+    XCTAssertEqual(try Data(contentsOf: game), bytes)
+  }
+
+  func testDropAcceptsPlainFileURLDataAndRejectsWebURLs() async throws {
+    let game = URL(fileURLWithPath: "/games/Acorn Fixture.dol")
+    let plain = NSItemProvider(item: game.dataRepresentation as NSData, typeIdentifier: UTType.fileURL.identifier)
+    let file = await droppedURL(from: plain)
+    XCTAssertEqual(file, game)
+    let web = try XCTUnwrap(URL(string: "https://example.org/game.iso"))
+    let disguised = NSItemProvider(item: web.dataRepresentation as NSData, typeIdentifier: UTType.fileURL.identifier)
+    let rejected = await droppedURL(from: disguised)
+    XCTAssertNil(rejected)
+  }
+
+  private func droppedURL(from provider: NSItemProvider) async -> URL? {
+    await withCheckedContinuation { continuation in
+      LibraryFileDrop.loadURL(from: provider) { continuation.resume(returning: $0) }
+    }
+  }
+
   func testSplitWBFSOnCaseSensitiveStorage() {
     // Match by exact path even when the simulator's filesystem ignores case.
     let extensions = [
