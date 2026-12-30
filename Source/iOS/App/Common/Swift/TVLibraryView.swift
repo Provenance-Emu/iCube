@@ -1957,7 +1957,9 @@ struct TVLibraryView: View {
           .padding(.vertical, gridPadding)
           .padding(.bottom, libraryBottomInsetPadding)
         }
-        .simultaneousGesture(
+        // A pinch can end with both fingers over the same enlarged game button.
+        // Let magnification win that touch sequence before a tile can launch or select.
+        .highPriorityGesture(
           MagnifyGesture()
             .updating($isPinching) { _, pinching, _ in pinching = true }
             .onChanged { value in
