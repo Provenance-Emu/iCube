@@ -40,7 +40,7 @@ final class PerformanceControlsTests: XCTestCase {
     var session: UInt64 = 7
     var writes: [PerformanceControlChange] = []
     let controller = PerformanceControlsController(read: { PerformanceControlsState() },
-                                                  apply: { writes.append($0) }, sessionIdentifier: { session })
+                                                   apply: { writes.append($0) }, sessionIdentifier: { session })
     controller.apply(.tuning(.showValidation(true)))
     controller.apply(.tuning(.flag(.adaptiveClock, true)))
     XCTAssertTrue(writes.isEmpty)

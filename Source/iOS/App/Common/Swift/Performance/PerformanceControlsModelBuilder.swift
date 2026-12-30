@@ -44,7 +44,7 @@ enum PerformanceControlsModelBuilder {
     }
     let hud = MenuSection(id: "performance-hud", header: L("Display Overlays"), items: hudItems)
     let tuning = PerformanceTuningModelBuilder.quickSections(state: state.tuning, showValidation: state.showValidation,
-                                                            apply: { apply(.tuning($0)) })
+                                                             apply: { apply(.tuning($0)) })
     return MenuModel(sections: [clocks, graphics, hud] + tuning)
   }
 
