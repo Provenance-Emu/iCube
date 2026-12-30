@@ -1328,7 +1328,10 @@ internal struct PauseMenuView: View {
     ExitWatchdog.shared.arm()
     let queued = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier)
     quitProgress.complete(queued ? .stopped : .failed(.finalizing(savedStatePath: nil)))
-    if !queued { ExitWatchdog.shared.disarm() }
+    // A wedged current game can refuse the stop. Keep its escape prompt armed.
+    if !queued, quitExpectedSessionIdentifier != TVEmulationBridge.currentSessionIdentifier() {
+      ExitWatchdog.shared.disarm()
+    }
     NSLog("[UserStop] pause menu quit without saving: queued=%d", queued ? 1 : 0)
   }
 
