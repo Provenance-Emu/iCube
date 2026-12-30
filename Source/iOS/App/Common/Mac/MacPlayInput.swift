@@ -85,7 +85,7 @@ struct MacPlayInput: UIViewRepresentable {
     if !enabled || view.wii != wii { view.releaseAll() }
     view.wii = wii
     #if !targetEnvironment(macCatalyst)
-    if enabled && !view.gameplayEnabled { route.events?.restoreGameplayFocus() }
+    if enabled, !view.gameplayEnabled { route.events?.restoreGameplayFocus() }
     #endif
     view.gameplayEnabled = enabled
     view.isUserInteractionEnabled = enabled && PointerMode.usesMouse
