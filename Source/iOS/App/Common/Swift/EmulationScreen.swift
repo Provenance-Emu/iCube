@@ -1404,13 +1404,16 @@ struct EmulationScreen: View {
     .onChange(of: showQuickMenu) { postOverlayVisibility() }
     .onChange(of: bezelStripToken != nil) { postOverlayVisibility() }
     .onExitCommand {
+      if !showBezelStrip && !livePerformance.isPresented && !showPauseMenu && !showQuickMenu {
+        if !showNoControllerNotice && !showBezelLibrary && bezelStripToken == nil {
+          PauseGestureTracker.shared.handleRemoteCommand(.back)
+        }
+        return
+      }
       if showBezelStrip { closeBezelStrip() }
       else if livePerformance.isPresented { _ = livePerformance.handleBack() }
       else if showPauseMenu { showPauseMenu = false }
       else if showQuickMenu { showQuickMenu = false }
-      else if !showNoControllerNotice && !showBezelLibrary && bezelStripToken == nil {
-        PauseGestureTracker.shared.handleRemoteCommand(.back)
-      }
     }
     .onPlayPauseCommand {
       guard !showPauseMenu, !showQuickMenu, !showNoControllerNotice, !showBezelLibrary,

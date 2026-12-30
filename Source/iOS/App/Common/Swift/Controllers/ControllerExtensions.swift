@@ -202,6 +202,12 @@ func installPauseMenuHandlers(_ c: GCController) {
     guard pressed, !EmuEventVC.isPauseOverlayVisible() else { return }
     Task { @MainActor in
       guard let c, TVEmulationBridge.isRunning(), !EmuEventVC.isPauseOverlayVisible() else { return }
+      // Keep the pre-existing DualShock shoulder shortcut even if the
+      // plain touchpad click belongs to a game control or Wii pointer.
+      if c.extendedGamepad is GCDualShockGamepad, PauseGestureTracker.shared.isAllShouldersHeld {
+        PauseGestureTracker.shared.menuOrStartPressed()
+        return
+      }
       if TVEmulationBridge.isCurrentSystemWii(), DOLConfigBridge.mainTouchPadIRMode() != 0 { return }
       guard !OptionsButtonBinding.isBoundInRunningGame(for: c, inputName: "Touchpad") else { return }
       PauseGestureTracker.shared.requestPauseMenu(reason: "playStation.touchpad")
@@ -233,10 +239,17 @@ func installPauseMenuHandlers(_ c: GCController) {
   eg.buttonOptions?.pressedChangedHandler = { [weak c] _, _, pressed in
     let overlayOwned = EmuEventVC.isPauseOverlayVisible()
     Task { @MainActor in
-      #if os(tvOS)
-      if let chord, PauseGestureTracker.shared.handlePauseChord(chord.update(.options, pressed: pressed, inOverlay: overlayOwned)) { return }
-      #endif
       let gameOwned = pressed && (c.map { OptionsButtonBinding.isBoundInRunningGame(for: $0) } ?? false)
+      #if os(tvOS)
+      if let chord {
+        let action = chord.update(.options, pressed: pressed, inOverlay: overlayOwned, gameOwned: gameOwned)
+        if PauseGestureTracker.shared.handlePauseChord(action) { return }
+        if !pressed, let press = chord.takeOptionsPress() {
+          PauseGestureTracker.shared.finishOptionsPress(press)
+        }
+        return
+      }
+      #endif
       PauseGestureTracker.shared.optionsButtonChanged(pressed: pressed, overlayOwned: overlayOwned, gameOwned: gameOwned)
       PauseGestureTracker.shared.menuButtonChanged(pressed: pressed, reason: PauseGestureTracker.optionsReason, overlayOwned: overlayOwned)
     }

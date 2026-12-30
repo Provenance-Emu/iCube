@@ -11,13 +11,20 @@ enum OptionsButtonBinding {
   /// The MFi backend's name for the button (`MFiController.mm`).
   static let inputName = "Options"
 
-  /// True when any of `expressions` reads the named input, bare (`` `Options` ``) or qualified
+  /// Dolphin accepts bare words (Options), quoted controls, and device-qualified names
   /// (`` `MFi/0/Xbox Wireless Controller:Options` ``).
   static func binds(_ expressions: [String], inputName: String = OptionsButtonBinding.inputName) -> Bool {
     expressions.contains { expression in
       // Backquoted control names are the odd pieces of a split on the backquote.
       expression.split(separator: "`", omittingEmptySubsequences: false).enumerated().contains { index, piece in
-        index % 2 == 1 && (piece == inputName || piece.hasSuffix(":" + inputName))
+        if index % 2 == 1 { return piece == inputName || piece.hasSuffix(":" + inputName) }
+        // ExpressionParser::FetchWordChars accepts letters, digits and underscores.
+        // Ignore single-quoted literals and keep $variables distinct from controls.
+        return piece.split(separator: "'", omittingEmptySubsequences: false).enumerated().contains { part, text in
+          guard part % 2 == 0 else { return false }
+          return text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" && $0 != "$" })
+            .contains { $0 == inputName }
+        }
       }
     }
   }

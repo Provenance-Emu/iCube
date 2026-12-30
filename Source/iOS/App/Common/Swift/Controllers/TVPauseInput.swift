@@ -1,6 +1,7 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Foundation
 import GamepadKit
 
 /// One per extended controller. GamepadKit latches the pair through both releases,
@@ -11,14 +12,38 @@ final class TVPauseChord {
   private var trigger = PauseTriggerTracker(trigger: .selectStart)
   private var overlayOwned = false
 
+  // Options can be held on two controllers at once. Keep the start time
+  // and game binding with the same pad that owns the chord.
+  struct OptionsPress: Equatable {
+    let start: TimeInterval
+    let gameOwned: Bool
+  }
+
+  private var pendingOptions: OptionsPress?
+
   @MainActor
-  func update(_ input: GamepadInput, pressed: Bool, inOverlay: Bool) -> Action {
+  func takeOptionsPress() -> OptionsPress? {
+    defer { pendingOptions = nil }
+    return pendingOptions
+  }
+
+  @MainActor
+  func update(_ input: GamepadInput, pressed: Bool, inOverlay: Bool,
+              gameOwned: Bool = false, now: TimeInterval = Date.timeIntervalSinceReferenceDate) -> Action {
     if trigger.held.isEmpty { overlayOwned = false }
     if pressed && inOverlay { overlayOwned = true }
     switch trigger.update(input, pressed: pressed) {
-    case .forward: return .forward
-    case .fired: return overlayOwned ? .consume : .pause
-    case .latched: return .consume
+    case .forward:
+      if input == .options && pressed {
+        pendingOptions = inOverlay ? nil : OptionsPress(start: now, gameOwned: gameOwned)
+      }
+      return .forward
+    case .fired:
+      pendingOptions = nil
+      return overlayOwned ? .consume : .pause
+    case .latched:
+      pendingOptions = nil
+      return .consume
     }
   }
 }
