@@ -156,6 +156,7 @@ final class SharedPlusEntitlement: ObservableObject {
   @Published private(set) var message: String?
   private var updates: Task<Void, Never>?
   private var revision = 0
+  private var verificationUnavailable = false
   private var storeEnvironment: AppStore.Environment?
   private var sources: [String] {
     guard let environment = storeEnvironment, environment == .production || environment == .sandbox else { return [] }
@@ -169,6 +170,13 @@ final class SharedPlusEntitlement: ObservableObject {
   func refresh() async -> Bool {
     revision += 1
     let requestRevision = revision
+    var complete = false
+    defer {
+      if requestRevision == revision && !Task.isCancelled {
+        verificationUnavailable = !complete
+        NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
+      }
+    }
     guard case let .verified(app)? = try? await AppTransaction.shared else { return false }
     let environment = app.environment
     var owned = false
@@ -185,7 +193,7 @@ final class SharedPlusEntitlement: ObservableObject {
       let account = environment == .sandbox ? "icube.plus.sandbox" : "icube.plus"
       SharedPlusMirrorReader.publishLifetime(owned: owned, account: account)
     }
-    NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
+    complete = true
     return true
   }
 
@@ -259,9 +267,15 @@ final class SharedPlusEntitlement: ObservableObject {
   }
 
   var statusText: String {
-    if !settled { return L("Checking Provenance Plus…") }
+    #if APPSTORE
+    if !settled {
+      return verificationUnavailable ? L("Couldn’t verify Plus right now. Try Restore Purchases again later.") : L("Checking Provenance Plus…")
+    }
     if ownsLifetime { return "Provenance Plus Lifetime is active." }
     return sources.isEmpty ? "Provenance Plus is not recognized on this device" : "Provenance Plus, bought in " + sources.joined(separator: " and ")
+    #else
+    return L("Plus features are included in this build.")
+    #endif
   }
 
   nonisolated static var restoreGuidance: String { PlusWording.restoreGuidance() }
@@ -272,7 +286,8 @@ final class SharedPlusEntitlement: ObservableObject {
     updates = Task { [weak self] in
       for await result in Transaction.updates {
         guard case let .verified(transaction) = result, transaction.productID == Self.productID else { continue }
-        await self?.refresh()
+        guard let self, await self.refresh(),
+              transaction.revocationDate != nil || self.ownsLifetime else { continue }
         await transaction.finish()
       }
     }
