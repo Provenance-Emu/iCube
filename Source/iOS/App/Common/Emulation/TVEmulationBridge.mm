@@ -21,6 +21,7 @@
 #include <cerrno>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #include <sys/stat.h>
 #include "Common/Config/Config.h"
 #include "Common/FileUtil.h"
@@ -40,10 +41,9 @@
 #import "Core/HW/SI/SI_Device.h"
 #import "Core/HW/Wiimote.h"
 #include "Core/Host.h"
-#include "Core/State.h"
 #include "Core/PowerPC/PowerPC.h"
+#include "Core/State.h"
 #include "Core/System.h"
-#include <string_view>
 #include "Core/TimePlayed.h"
 #include "DiscIO/VolumeDisc.h"
 #import "ICubeLog.h"
