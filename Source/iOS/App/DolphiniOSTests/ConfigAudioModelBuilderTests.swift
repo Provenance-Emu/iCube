@@ -1,6 +1,8 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import AudioToolbox
+import AVFoundation
 import SwiftUI
 import XCTest
 
@@ -295,3 +297,60 @@ final class ConfigAudioModelBuilderTests: XCTestCase {
     XCTAssertEqual(s.effects.crushDownsample, 1)
   }
 }
+
+#if os(iOS)
+final class AudioUnitEditorTests: XCTestCase {
+  @MainActor
+  func testDelayUsesLiveParametersInsteadOfCoreAudioKit() async throws {
+    let delay = AVAudioUnitDelay()
+    XCTAssertFalse(AudioUnitEditor.prefersCustomEditor(delay.audioComponentDescription))
+    let parameters = AudioUnitEditor.parameters(for: delay)
+    let wet = try XCTUnwrap(parameters.first { $0.address == AUParameterAddress(kDelayParam_WetDryMix) })
+    wet.value = 37
+    XCTAssertEqual(delay.wetDryMix, 37, accuracy: 0.01)
+    let restored = AVAudioUnitDelay()
+    restored.auAudioUnit.fullState = try XCTUnwrap(delay.auAudioUnit.fullState)
+    XCTAssertEqual(restored.wetDryMix, 37, accuracy: 0.01)
+  }
+
+  @MainActor
+  func testThirdPartyUnitsStillRequestTheirCustomEditor() async {
+    var description = AVAudioUnitDelay().audioComponentDescription
+    description.componentManufacturer = 0x5465_7374
+    XCTAssertTrue(AudioUnitEditor.prefersCustomEditor(description))
+  }
+
+  @MainActor
+  func testReplacementRejectsStaleEditorEvenForSameComponent() async {
+    let unit = AVAudioUnitDelay()
+    XCTAssertTrue(AudioUnitEditor.isCurrent(unit, in: unit))
+    XCTAssertFalse(AudioUnitEditor.isCurrent(unit, in: AVAudioUnitDelay()))
+    XCTAssertFalse(AudioUnitEditor.isCurrent(unit, in: nil))
+  }
+
+  @MainActor
+  func testDiscreteParameterWrites() async {
+    func parameter(_ unit: AudioUnitParameterUnit, _ max: Float) -> AUParameter {
+      AUParameterTree.createParameter(withIdentifier: "mode", name: "Mode", address: 0, min: 0, max: max, unit: unit,
+                                      unitName: nil, flags: [.flag_IsWritable], valueStrings: nil, dependentParameters: nil)
+    }
+    XCTAssertEqual(AudioUnitEditor.controlValue(0.4, for: parameter(.boolean, 1)), 0)
+    XCTAssertEqual(AudioUnitEditor.controlValue(0.6, for: parameter(.boolean, 1)), 1)
+    XCTAssertEqual(AudioUnitEditor.controlValue(1.7, for: parameter(.indexed, 3)), 2)
+    XCTAssertEqual(AudioUnitEditor.controlValue(1.7, for: parameter(.generic, 3)), 1.7)
+  }
+
+  @MainActor
+  func testFallbackRequiresReadableWritableNonExpertControls() async {
+    func editable(_ flags: AudioUnitParameterOptions) -> Bool {
+      let parameter = AUParameterTree.createParameter(withIdentifier: "mode", name: "Mode", address: 0, min: 0, max: 1, unit: .generic,
+                                                      unitName: nil, flags: flags, valueStrings: nil, dependentParameters: nil)
+      return AudioUnitEditor.isEditable(parameter)
+    }
+    XCTAssertFalse(editable([.flag_IsReadable]))
+    XCTAssertFalse(editable([.flag_IsReadable, .flag_IsWritable, .flag_ExpertMode]))
+    XCTAssertFalse(editable([.flag_IsWritable]))
+    XCTAssertTrue(editable([.flag_IsReadable, .flag_IsWritable]))
+  }
+}
+#endif
