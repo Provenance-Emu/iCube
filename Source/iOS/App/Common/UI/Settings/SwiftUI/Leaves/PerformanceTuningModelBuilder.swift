@@ -81,28 +81,20 @@ enum PerformanceTuningModelBuilder {
 
   // MARK: Copy
 
-  // The App Store build without JIT gets copy that does not mention JIT at all (a normal store install never has it).
+  // Readiness can change at runtime. Describe the available engines without inferring entitlements.
 
   private static func cpuFooter(_ state: PerformanceTuningState) -> String {
     if state.jitAvailable {
       return L("These options control the PowerPC CPU emulation. On iCube the emulated CPU is almost always the performance bottleneck, so the CPU options below matter far more than any graphics setting.")
     }
-    #if APPSTORE
-    return L("Games use the Cached Interpreter. The emulated CPU is the performance bottleneck on iCube — these options matter far more than any graphics setting.")
-    #else
-    return L("This build runs without JIT, so games always use the Cached Interpreter (the JIT engine choices are hidden). The emulated CPU is the performance bottleneck on iCube — these options matter far more than any graphics setting.")
-    #endif
+    return L("The selected CPU engine takes effect the next time you start a game.")
   }
 
   private static func engineCaption(_ state: PerformanceTuningState) -> String {
     if state.jitAvailable {
       return L("Cached Interpreter and the JIT recompilers are faster; the plain Interpreter is the most accurate but far too slow for full-speed play.")
     }
-    #if APPSTORE
-    return L("Cached Interpreter is the recommended (and default) choice; the plain Interpreter is the most accurate but far too slow for full-speed play.")
-    #else
-    return L("This build runs without a JIT entitlement, so only interpreter engines are available. Cached Interpreter is the recommended (and default) choice. Selecting a JIT engine on other builds would silently fall back to Cached Interpreter here.")
-    #endif
+    return L("Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental.")
   }
 
   private static func engineHint(_ state: PerformanceTuningState) -> String {

@@ -6293,3 +6293,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "基本スタイルでは標準の操作パネルを使います。カスタム操作パネルはポーズメニューのみ、またはアプリ全体に適用できます。";
 
 "Custom Controls" = "カスタム操作パネル";
+"The selected CPU engine takes effect the next time you start a game." = "選択した CPU エンジンは、次にゲームを起動したときに適用されます。";
+"Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental." = "ほとんどのゲームではキャッシュインタープリタを推奨します。インタープリタは精度を優先します。キャッシュインタープリタ IR は実験的な機能です。";

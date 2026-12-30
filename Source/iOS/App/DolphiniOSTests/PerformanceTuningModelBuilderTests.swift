@@ -108,11 +108,12 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     XCTAssertTrue(model(cir).sections[1].footer!.hasPrefix("Optimizations for the Cached Interpreter engine."))
     XCTAssertTrue(model(ir).sections[1].footer!.hasPrefix("Optimizations for the Cached Interpreter (IR) engine."))
     XCTAssertTrue(model(cir).sections[0].footer!.hasPrefix("These options control"))
-    #if APPSTORE
-    XCTAssertTrue(model(state { $0.engine = .cachedInterpreter }).sections[0].footer!.hasPrefix("Games use the Cached Interpreter."))
-    #else
-    XCTAssertTrue(model(state { $0.engine = .cachedInterpreter }).sections[0].footer!.hasPrefix("This build runs without JIT"))
-    #endif
+    for engine in [CpuEngine.interpreter, .cachedInterpreter, .cachedInterpreterIR] {
+      let menu = model(state { $0.engine = engine })
+      XCTAssertEqual(menu.item(id: "cpu-engine")?.currentValueTitle, engine.label)
+      XCTAssertEqual(menu.sections[0].footer, L("The selected CPU engine takes effect the next time you start a game."))
+      XCTAssertEqual(menu.item(id: "cpu-engine")?.description, L("Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental."))
+    }
   }
 
   func test_performanceAB_isADestination_andResetIsAnAction() {

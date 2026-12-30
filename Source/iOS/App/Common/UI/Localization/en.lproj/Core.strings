@@ -6528,3 +6528,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Provenance Plus is active." = "Provenance Plus is active.";
 "Your purchase is being verified. Please try Restore Purchases again before buying." = "Your purchase is being verified. Please try Restore Purchases again before buying.";
 "Plus features are included in this build." = "Plus features are included in this build.";
+"The selected CPU engine takes effect the next time you start a game." = "The selected CPU engine takes effect the next time you start a game.";
+"Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental." = "Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental.";
