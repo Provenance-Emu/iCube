@@ -1,25 +1,64 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#if targetEnvironment(macCatalyst)
+#if os(iOS)
 import GameController
 import GamepadKit
 import SwiftUI
 import UIKit
 
-/// The desktop's local player uses the same virtual device as the touch controls.
+/// The local keyboard player uses the same virtual device as the touch controls.
 /// Keep the responder inside the picture, below toolbar and menu hit targets.
 struct MacPlayInput: UIViewRepresentable {
   /// EmuEventVC owns first responder, including after a menu is dismissed.
   /// Its key events and the picture's clicks share one set of held controls.
   @MainActor @Observable final class Route {
     @ObservationIgnored weak var picture: PlayView?
+    @ObservationIgnored weak var events: Events?
   }
 
   final class Events: EmuEventVC {
-    var route: Route?
+    var route: Route? {
+      didSet { route?.events = self }
+    }
+
+    #if !targetEnvironment(macCatalyst)
+    // A page sheet can take keyboard focus without another viewDidAppear.
+    // Wait for UIKit to finish dismissing it before returning keys to gameplay.
+    func restoreGameplayFocus() {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.route?.picture?.gameplayEnabled == true else { return }
+        if let coordinator = self.transitionCoordinator,
+           coordinator.animate(alongsideTransition: nil, completion: { [weak self] _ in
+             self?.focusIfPlaying()
+           }) { return }
+        self.focusIfPlaying()
+      }
+    }
+
+    private func focusIfPlaying() {
+      guard route?.picture?.gameplayEnabled == true, viewIfLoaded?.window?.isKeyWindow == true,
+            presentedViewController == nil, !isFirstResponder else { return }
+      becomeFirstResponder()
+    }
+    #endif
+
+    private var acceptsGameplayKeys: Bool {
+      #if targetEnvironment(macCatalyst)
+      true
+      #else
+      // Text controls receive their own keystrokes even when UIKit bubbles
+      // unhandled presses to this controller.
+      isFirstResponder && presentedViewController == nil
+      #endif
+    }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      // A text field or a settings sheet owns its own responder chain.
+      guard acceptsGameplayKeys else {
+        super.pressesBegan(presses, with: event)
+        return
+      }
       let remaining = route?.picture?.keysDown(presses) ?? presses
       if !remaining.isEmpty { super.pressesBegan(remaining, with: event) }
     }
@@ -45,17 +84,28 @@ struct MacPlayInput: UIViewRepresentable {
     route.picture = view
     if !enabled || view.wii != wii { view.releaseAll() }
     view.wii = wii
-    view.isUserInteractionEnabled = enabled
+    #if !targetEnvironment(macCatalyst)
+    if enabled, !view.gameplayEnabled { route.events?.restoreGameplayFocus() }
+    #endif
+    view.gameplayEnabled = enabled
+    view.isUserInteractionEnabled = enabled && PointerMode.usesMouse
   }
 
   final class PlayView: UIView {
     var wii = false
+    var gameplayEnabled = false
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
       NotificationCenter.default.removeObserver(self)
-      if window != nil {
-        NotificationCenter.default.addObserver(self, selector: #selector(releaseAll), name: UIApplication.willResignActiveNotification, object: nil)
+      if let window {
+        NotificationCenter.default.addObserver(self, selector: #selector(releaseAll),
+                                               name: UIWindow.didResignKeyNotification, object: window)
+        for name in [UIApplication.willResignActiveNotification, .GCKeyboardDidDisconnect,
+                     ControllerManager.assignmentsChanged, UITextField.textDidBeginEditingNotification,
+                     UITextView.textDidBeginEditingNotification] {
+          NotificationCenter.default.addObserver(self, selector: #selector(releaseAll), name: name, object: nil)
+        }
       } else {
         releaseAll()
       }
@@ -128,13 +178,17 @@ struct MacPlayInput: UIViewRepresentable {
       held.removeAll()
     }
 
+    static func isGameplayKey(_ modifiers: UIKeyModifierFlags) -> Bool {
+      modifiers.isDisjoint(with: [.command, .control, .alternate])
+    }
+
     // UIKit immediately cancels a press that falls through the responder chain.
     // Return only unhandled keys so mapped buttons stay down until key-up.
     func keysDown(_ presses: Set<UIPress>) -> Set<UIPress> {
-      guard isUserInteractionEnabled, window != nil else { return presses }
+      guard gameplayEnabled, window != nil else { return presses }
       var remaining = presses
       for press in presses {
-        guard let key = press.key, key.modifierFlags.intersection([.command, .control, .alternate]).isEmpty,
+        guard let key = press.key, Self.isGameplayKey(key.modifierFlags),
               let mapped = control(key.keyCode) else { continue }
         self.press(press, mapped)
         if held[ObjectIdentifier(press)] != nil { remaining.remove(press) }
