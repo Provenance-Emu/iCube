@@ -98,10 +98,12 @@ struct MacPlayInput: UIViewRepresentable {
     override func didMoveToWindow() {
       super.didMoveToWindow()
       NotificationCenter.default.removeObserver(self)
-      if window != nil {
+      if let window {
+        NotificationCenter.default.addObserver(self, selector: #selector(releaseAll),
+                                               name: UIWindow.didResignKeyNotification, object: window)
         for name in [UIApplication.willResignActiveNotification, .GCKeyboardDidDisconnect,
                      ControllerManager.assignmentsChanged, UITextField.textDidBeginEditingNotification,
-                     UITextView.textDidBeginEditingNotification, UIWindow.didResignKeyNotification] {
+                     UITextView.textDidBeginEditingNotification] {
           NotificationCenter.default.addObserver(self, selector: #selector(releaseAll), name: name, object: nil)
         }
       } else {
