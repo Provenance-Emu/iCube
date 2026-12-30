@@ -46,6 +46,24 @@ final class PauseArbiterTests: XCTestCase {
     work.forEach { $0() }
   }
 
+  func testQuitPauseReusesOnlyALiveClaim() {
+    let first = arbiter.claimQuitPause(reusing: nil)
+    XCTAssertEqual(arbiter.claimQuitPause(reusing: first), first)
+    XCTAssertEqual(arbiter.holders, ["quit-save"])
+    arbiter.emulationDidStop()
+    fake.paused = false
+    arbiter.emulationDidStart()
+    let replacement = arbiter.claimQuitPause(reusing: first)
+    XCTAssertNotEqual(replacement, first)
+    XCTAssertTrue(fake.paused)
+    arbiter.release(first)
+    runScheduled()
+    XCTAssertTrue(fake.paused)
+    arbiter.release(replacement)
+    runScheduled()
+    XCTAssertFalse(fake.paused)
+  }
+
   func test_firstClaimPauses_nestedClaimDoesNot() {
     let a = arbiter.claim("menu")
     XCTAssertEqual(fake.pauseCalls, 1)

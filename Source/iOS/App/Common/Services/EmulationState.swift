@@ -40,6 +40,28 @@ final class EmulationState {
   static let didEndName = Notification.Name("DOLEmulationDidEndNotification")
 
   private(set) var isActive = false
+  // The bridge changes its session identifier on Stopping, before the coordinator
+  // finishes teardown. Keep accepted exits latched until that coordinator ends.
+  @ObservationIgnored var onBootReplacement: (@MainActor () -> Void)?
+  private var topBarQuitID: UUID?
+  private(set) var topBarStopQueued = false
+  var topBarQuitBusy: Bool { topBarQuitID != nil }
+
+  func beginTopBarQuit() -> UUID? {
+    guard isActive, !topBarQuitBusy else { return nil }
+    let id = UUID()
+    topBarQuitID = id
+    return id
+  }
+
+  /// A late result must never disarm another attempt's watchdog or end its activity.
+  func completeTopBarQuit(_ id: UUID, queued: Bool) -> Bool {
+    guard id == topBarQuitID, !topBarStopQueued else { return false }
+    topBarStopQueued = queued
+    if !queued { topBarQuitID = nil }
+    return true
+  }
+
   private var launchPath: String?
   private var bootID: String?
 
@@ -68,6 +90,13 @@ final class EmulationState {
         let path = note.userInfo?["path"] as? String
         let id = note.userInfo?["bootID"] as? String
         MainActor.assumeIsolated {
+          if let self, self.isActive, let id, id != self.bootID {
+            // A replacement can publish WillStart before the old DidEnd. Do not
+            // flush deferred work, but retire exit state belonging to the old boot.
+            self.topBarQuitID = nil
+            self.topBarStopQueued = false
+            self.onBootReplacement?()
+          }
           self?.bootID = id
           self?.launchPath = path
           self?.setActive(true)
@@ -96,7 +125,11 @@ final class EmulationState {
   /// only the coordinator's post, which carries an object, reaches here.
   func setActive(_ active: Bool) {
     guard active != isActive else { return }
-    if !active { launchPath = nil }
+    if !active {
+      launchPath = nil
+      topBarQuitID = nil
+      topBarStopQueued = false
+    }
     isActive = active
     if publishesProcessWideFlag { Self.processWideActive.withLock { $0 = active } }
     for handler in Array(handlers.values) { handler(active) }
