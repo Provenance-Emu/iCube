@@ -4553,15 +4553,39 @@ private struct LocalLibraryDrag: ViewModifier {
   let path: String?
   let selecting: Bool
 
+  @State private var standaloneWBFS: String?
+
+  /// Split WBFS images require all segments. Mod descriptors and playlists
+  /// are not importable game images and cannot be shared on their own.
+  private static func canExport(_ file: URL) -> Bool {
+    let ext = file.pathExtension.lowercased()
+    guard ImportableFileTypes.softwareExtensions.contains(ext) else { return false }
+    guard ext == "wbfs" else { return true }
+    let base = file.deletingPathExtension()
+    return !["wbf1", "WBF1"].contains { suffix in
+      FileManager.default.fileExists(atPath: base.appendingPathExtension(suffix).path)
+    }
+  }
+
   @ViewBuilder
   func body(content: Content) -> some View {
     if let path, !selecting {
-      content.onDrag {
-        let file = URL(fileURLWithPath: path)
-        guard (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
-          return NSItemProvider()
+      let file = URL(fileURLWithPath: path, isDirectory: false)
+      let ext = file.pathExtension.lowercased()
+      if ext == "wbfs", standaloneWBFS != path {
+        content.task(id: path) {
+          if Self.canExport(file) { standaloneWBFS = path }
         }
-        return NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
+      } else if ImportableFileTypes.softwareExtensions.contains(ext) {
+        content.onDrag {
+          guard Self.canExport(file),
+                (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+            return NSItemProvider()
+          }
+          return NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
+        }
+      } else {
+        content
       }
     } else {
       content
