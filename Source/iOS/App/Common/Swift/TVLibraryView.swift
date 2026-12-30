@@ -4681,12 +4681,13 @@ private struct LocalLibraryDrag: ViewModifier {
   let selecting: Bool
   let rescanning: Bool
 
-  @Environment(\.scenePhase) private var scenePhase
   @State private var availablePath: String?
 
   @ViewBuilder
   func body(content: Content) -> some View {
-    if let path, !selecting, !rescanning, scenePhase == .active {
+    // iCube's UIKit scene hosts this view with a SwiftUI phase of .background even on screen.
+    // Tie observation to the card's task, which is cancelled on disappearance or a path change.
+    if let path, !selecting, !rescanning {
       let file = URL(fileURLWithPath: path, isDirectory: false)
       Group {
         if availablePath == path {
