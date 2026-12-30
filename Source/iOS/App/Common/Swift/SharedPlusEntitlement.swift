@@ -201,6 +201,12 @@ final class SharedPlusEntitlement: ObservableObject {
       if transaction.revocationDate == nil && !transaction.isUpgraded { owned = true }
     }
     guard !Task.isCancelled else { return false }
+    applyOwnership(owned, environment: environment)
+    complete = true
+    return true
+  }
+
+  private func applyOwnership(_ owned: Bool, environment: AppStore.Environment) {
     storeEnvironment = environment
     ownsLifetime = owned
     settled = true
@@ -208,7 +214,24 @@ final class SharedPlusEntitlement: ObservableObject {
       let account = environment == .sandbox ? "icube.plus.sandbox" : "icube.plus"
       SharedPlusMirrorReader.publishLifetime(owned: owned, account: account)
     }
-    complete = true
+  }
+
+  /// A verified lifetime purchase can arrive before currentEntitlements catches up.
+  /// Only deliver it into an independently verified, matching app environment.
+  private func deliver(_ transaction: Transaction) async -> Bool {
+    if storeEnvironment == nil { await refresh() }
+    while let pendingScan { _ = await pendingScan.value }
+    guard transaction.productID == Self.productID, transaction.environment == storeEnvironment else { return false }
+    // A refund can refer to an older transaction followed by a new purchase.
+    if transaction.revocationDate != nil || transaction.isUpgraded {
+      if !(await refresh()) { applyOwnership(false, environment: transaction.environment) }
+      await transaction.finish()
+      return false
+    }
+    applyOwnership(true, environment: transaction.environment)
+    verificationUnavailable = false
+    NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
+    await transaction.finish()
     return true
   }
 
@@ -230,11 +253,9 @@ final class SharedPlusEntitlement: ObservableObject {
           message = "Apple could not verify the purchase."
           return
         }
-        guard await refresh(), ownsLifetime else {
+        if !(await deliver(transaction)) {
           message = L("Your purchase is being verified. Please try Restore Purchases again before buying.")
-          return
         }
-        await transaction.finish()
       case .pending: message = "Purchase approval is pending."
       case .userCancelled: break
       @unknown default: message = "Purchase status is unavailable."
@@ -302,9 +323,7 @@ final class SharedPlusEntitlement: ObservableObject {
     updates = Task { [weak self] in
       for await result in Transaction.updates {
         guard case let .verified(transaction) = result, transaction.productID == Self.productID else { continue }
-        guard let self, await self.refresh(),
-              transaction.revocationDate != nil || self.ownsLifetime else { continue }
-        await transaction.finish()
+        _ = await self?.deliver(transaction)
       }
     }
     Task { await refresh() }
