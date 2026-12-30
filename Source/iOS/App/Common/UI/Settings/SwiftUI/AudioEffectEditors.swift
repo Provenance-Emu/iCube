@@ -10,7 +10,7 @@ struct AudioEffectsSheet: View {
   @State private var state = ConfigAudioState()
 
   var body: some View {
-    SettingsLeafScreen(model: ConfigAudioModelBuilder.effectsModel(state: state, apply: apply), title: L("Audio Effects"), sync: sync)
+    SettingsLeafScreen(model: ConfigAudioModelBuilder.effectsModel(state: state, apply: apply).compactAudioControls(), title: L("Audio Effects"), sync: sync)
   }
 
   private func sync() { state = ConfigAudioSync.read() }
@@ -188,9 +188,19 @@ struct FXChainEditor: View {
             Button(action: { onPick(item.identifier)
               dismiss()
             }, label: {
-              VStack(alignment: .leading) {
-                Text(item.name)
-                Text(item.identifier).font(.footnote).foregroundStyle(.secondary)
+              HStack(spacing: 12) {
+                if let icon = item.icon {
+                  Image(uiImage: icon).resizable().scaledToFit().frame(width: 38, height: 38)
+                    .accessibilityHidden(true)
+                } else {
+                  Image(systemName: "waveform").frame(width: 38, height: 38).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading) {
+                  Text(item.name)
+                  if !item.manufacturer.isEmpty {
+                    Text(item.manufacturer).font(.footnote).foregroundStyle(.secondary)
+                  }
+                }
               }
             })
           }
@@ -204,19 +214,22 @@ struct FXChainEditor: View {
     private func reload() {
       rows = AudioFXBridge.availableEffects().compactMap { dict -> FXRow? in
         guard let name = dict["name"] as? String, let id = dict["identifier"] as? String else { return nil }
-        return FXRow(name: name, identifier: id)
-      }
+        return FXRow(name: name, identifier: id, manufacturer: dict["manufacturer"] as? String ?? "", icon: dict["icon"] as? UIImage)
+      }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private func filtered() -> [FXRow] {
       let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
       if q.isEmpty { return rows }
-      return rows.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.identifier.localizedCaseInsensitiveContains(q) }
+      return rows.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.manufacturer.localizedCaseInsensitiveContains(q) }
     }
 
-    struct FXRow: Identifiable { let id = UUID()
+    struct FXRow: Identifiable {
+      var id: String { identifier }
       let name: String
       let identifier: String
+      let manufacturer: String
+      let icon: UIImage?
     }
   }
 }
