@@ -155,8 +155,8 @@ final class SharedPlusEntitlement: ObservableObject {
   @Published private(set) var busy = false
   @Published private(set) var message: String?
   private var updates: Task<Void, Never>?
-  private var revision = 0
-  private var verificationUnavailable = false
+  private var pendingScan: Task<Bool, Never>?
+  @Published private var verificationUnavailable = false
   private var storeEnvironment: AppStore.Environment?
   private var sources: [String] {
     guard let environment = storeEnvironment, environment == .production || environment == .sandbox else { return [] }
@@ -168,11 +168,26 @@ final class SharedPlusEntitlement: ObservableObject {
   /// An incomplete verification must not overwrite the last verified membership.
   @discardableResult
   func refresh() async -> Bool {
-    revision += 1
-    let requestRevision = revision
+    // Wait for earlier work, then scan again. A restore must see transactions
+    // delivered by its own sync even when a foreground scan was already running.
+    while let pendingScan { _ = await pendingScan.value }
+    guard !Task.isCancelled else { return false }
+    let scan = Task {
+      defer { pendingScan = nil }
+      return await verifyMembership()
+    }
+    pendingScan = scan
+    return await withTaskCancellationHandler {
+      await scan.value
+    } onCancel: {
+      scan.cancel()
+    }
+  }
+
+  private func verifyMembership() async -> Bool {
     var complete = false
     defer {
-      if requestRevision == revision && !Task.isCancelled {
+      if !Task.isCancelled {
         verificationUnavailable = !complete
         NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
       }
@@ -185,7 +200,7 @@ final class SharedPlusEntitlement: ObservableObject {
       guard case let .verified(transaction) = result, transaction.environment == environment else { return false }
       if transaction.revocationDate == nil && !transaction.isUpgraded { owned = true }
     }
-    guard requestRevision == revision, !Task.isCancelled else { return false }
+    guard !Task.isCancelled else { return false }
     storeEnvironment = environment
     ownsLifetime = owned
     settled = true
@@ -201,8 +216,10 @@ final class SharedPlusEntitlement: ObservableObject {
     product = try? await Product.products(for: [Self.productID]).first
   }
 
+  var canOfferPurchase: Bool { access == .inactive && !verificationUnavailable }
+
   func purchase() async {
-    guard !busy, !hasPurchased, let product else { return }
+    guard !busy, canOfferPurchase, let product else { return }
     busy = true
     message = nil
     defer { busy = false }
@@ -268,9 +285,8 @@ final class SharedPlusEntitlement: ObservableObject {
 
   var statusText: String {
     #if APPSTORE
-    if !settled {
-      return verificationUnavailable ? L("Couldn’t verify Plus right now. Try Restore Purchases again later.") : L("Checking Provenance Plus…")
-    }
+    if verificationUnavailable && !hasPurchased { return L("Couldn’t verify Plus right now. Try Restore Purchases again later.") }
+    if !settled { return L("Checking Provenance Plus…") }
     if ownsLifetime { return "Provenance Plus Lifetime is active." }
     return sources.isEmpty ? "Provenance Plus is not recognized on this device" : "Provenance Plus, bought in " + sources.joined(separator: " and ")
     #else
