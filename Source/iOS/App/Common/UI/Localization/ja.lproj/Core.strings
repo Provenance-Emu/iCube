@@ -5544,6 +5544,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Retry the save or choose Quit Without Saving. Unsaved progress will be lost." = "Retry the save or choose Quit Without Saving. Unsaved progress will be lost.";
 "Quit Without Saving" = "Quit Without Saving";
 "Saving…" = "Saving…";
+"Quitting…" = "終了中…";
 "%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@" = "%@ がこのデバイスとのペアリングを要求しています。相手を確認するため、このコードを読み上げてください：\n\n%@\n\n%@";
 "All available games have been copied." = "利用可能なゲームをすべてコピーしました。";
 "Automatic Game Copying" = "ゲームの自動コピー";
@@ -6283,3 +6284,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Provenance Plus is active." = "Provenance Plus は有効です。";
 "Your purchase is being verified. Please try Restore Purchases again before buying." = "購入を確認中です。再購入する前に「購入を復元」をお試しください。";
 "Plus features are included in this build." = "このビルドには Plus 機能が含まれています。";
+
+"Choose an interface style other than Classic to customize controls." = "操作パネルをカスタマイズするには、クラシック以外のスタイルを選んでください。";
+
+"General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "基本スタイルでは標準の操作パネルを使います。カスタム操作パネルはポーズメニューのみ、またはアプリ全体に適用できます。";
+
+"Custom Controls" = "カスタム操作パネル";

@@ -77,8 +77,12 @@ struct QuickSaveHistoryPersistence {
   }
 
   private func historyStates(gameID: String) -> [SaveStateInfo] {
-    let entries = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-    return entries.compactMap { url in
+    // Skip unrelated games and sidecars before constructing and validating URLs.
+    let prefix = gameID + ".quick-"
+    let entries = (try? fm.contentsOfDirectory(atPath: root.path)) ?? []
+    return entries.compactMap { name in
+      guard name.hasPrefix(prefix) else { return nil }
+      let url = root.appendingPathComponent(name, isDirectory: false)
       guard let metadata = validatedMetadata(at: url, gameID: gameID) else { return nil }
       return SaveStateInfo(gameID: gameID, displayName: metadata.title, slot: nil,
                            createdAt: nil, modifiedAt: metadata.savedAt, sizeBytes: nil, versionHash: nil,

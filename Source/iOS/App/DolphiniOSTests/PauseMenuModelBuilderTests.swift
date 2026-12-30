@@ -2,6 +2,7 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import SkinKitWidgets
 import SwiftUI
 import XCTest
 
@@ -350,6 +351,46 @@ final class PauseMenuModelBuilderTests: XCTestCase {
     for id in ["reset", "exit"] {
       guard case .destructive = model.item(id: id)!.role else { return XCTFail("\(id) destructive") }
     }
+  }
+
+  func test_tvMenu_remembersStyleAndScopeAndKeepsRemoteTargetsStable() throws {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = PauseMenuModelBuilder.make(state: state(), bindings: bindings(), actions: actions())
+    func menu() -> MenuModel {
+      let style = Binding<PauseTileStyle>(
+        get: { .from(stored: defaults.string(forKey: PauseTileStyle.key)) },
+        set: { defaults.set($0.rawValue, forKey: PauseTileStyle.key) })
+      let scope = Binding<ConsoleWidgetScope>(
+        get: { ConsoleWidgetScope(stored: defaults.string(forKey: ConsoleWidgetScope.defaultsKey)) },
+        set: { defaults.set($0.rawValue, forKey: ConsoleWidgetScope.defaultsKey) })
+      return PauseMenuModelBuilder.tvMenu(model, style: style, scope: scope)
+    }
+    let classic = menu()
+    XCTAssertEqual(classic.sections.first?.items.map(\.id), PauseMenuModelBuilder.primaryIDs)
+    XCTAssertEqual(classic.sections.last?.items.prefix(2).map(\.id), ["pause-style", "widget-scope"])
+    XCTAssertFalse(classic.focusableIDs.contains("widget-scope"))
+    XCTAssertTrue(try XCTUnwrap(classic.item(id: "pause-style")).activateInPlace())
+    let themed = menu()
+    XCTAssertEqual(themed.item(id: "pause-style")?.currentValueTitle, PauseTileStyle.afterglow.title)
+    XCTAssertEqual(themed.item(id: "widget-scope")?.currentValueTitle, ConsoleWidgetScope.pause.title)
+    XCTAssertTrue(themed.focusableIDs.contains("widget-scope"))
+    XCTAssertEqual(themed.focusableIDs.filter { $0 == "pause-style" }.count, 1)
+    guard case .options(_, let styles, let style)? = themed.item(id: "pause-style")?.effectiveLongPress,
+          case .options(_, let scopes, let scope)? = themed.item(id: "widget-scope")?.effectiveLongPress else {
+      return XCTFail("Holding Select should list styles and scopes")
+    }
+    XCTAssertEqual(styles.map { $0.0 }, PauseTileStyle.allCases.map(\.title))
+    XCTAssertEqual(scopes.map { $0.0 }, ConsoleWidgetScope.allCases.map(\.title))
+    for value in ConsoleWidgetScope.allCases {
+      scope.wrappedValue = AnyHashable(value)
+      XCTAssertEqual(menu().item(id: "widget-scope")?.currentValueTitle, value.title)
+      XCTAssertEqual(menu().focusableIDs, themed.focusableIDs)
+    }
+    style.wrappedValue = AnyHashable(PauseTileStyle.classic)
+    XCTAssertEqual(menu().focusableIDs, classic.focusableIDs)
+    XCTAssertEqual(defaults.string(forKey: ConsoleWidgetScope.defaultsKey), ConsoleWidgetScope.app.rawValue)
   }
 
   func test_touchMenu_styleTileCyclesAndOffersEveryChoice() throws {

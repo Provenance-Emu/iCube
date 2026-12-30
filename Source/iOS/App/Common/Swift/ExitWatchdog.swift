@@ -18,8 +18,10 @@ final class ExitWatchdog {
   /// Longer than a normal Save & Quit, shorter than anyone waits before force-quitting.
   static let timeout: Duration = .seconds(8)
 
+  var isArmed: Bool { pending != nil || alert != nil }
   private var pending: Task<Void, Never>?
   private var alert: UIAlertController?
+  private var saveFinishedAt: TimeInterval?
   private var sessionEndToken: UUID?
 
   /// The user asked to leave the running game. Does nothing when no game session is active.
@@ -27,7 +29,11 @@ final class ExitWatchdog {
     guard EmulationState.shared.isActive else { return }
     if sessionEndToken == nil {
       sessionEndToken = EmulationState.shared.addTransitionHandler { [weak self] active in
-        if !active { self?.disarm() }
+        guard !active, let self else { return }
+        if let saved = self.saveFinishedAt {
+          NSLog("[UserStop] save complete to session end %.0f ms", (ProcessInfo.processInfo.systemUptime - saved) * 1000)
+        }
+        self.disarm()
       }
     }
     pending?.cancel()
@@ -38,8 +44,15 @@ final class ExitWatchdog {
     }
   }
 
+  /// Includes resume-file finalization, host queue wait and core teardown.
+  func didSave(at uptime: TimeInterval) {
+    guard isArmed else { return }
+    saveFinishedAt = uptime
+  }
+
   /// The game ended, or a prompt handed the decision back to the user.
   func disarm() {
+    saveFinishedAt = nil
     pending?.cancel()
     pending = nil
     alert?.dismiss(animated: true)

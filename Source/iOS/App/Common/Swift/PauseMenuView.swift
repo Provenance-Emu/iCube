@@ -69,10 +69,6 @@ internal struct PauseMenuView: View {
 
   @AppStorage(ConsoleWidgetScope.defaultsKey) private var widgetScope = ConsoleWidgetScope.pause
   private var deck: ConsoleStyle? { widgetScope.usesPauseWidgets ? ConsoleStyle(pauseStyle.theme) : nil }
-  private var stylePicker: some View {
-    ConsoleStylePicker(selection: Binding(get: { pauseStyle.rawValue },
-                                          set: { pauseStyle = PauseTileStyle.from(stored: $0) }))
-  }
 
   @Binding var selectedSlot: Int
   @AppStorage("quick_save_mode") private var quickSaveMode: QuickSaveMode = .history
@@ -137,7 +133,8 @@ internal struct PauseMenuView: View {
   @State private var showExitDialog: Bool = false
   @State private var showResetDialog: Bool = false
   @State private var quitSaveFailure: UserQuitSaveFailure?
-  @State private var quitRequestInFlight = false
+  @State private var quitProgress = PauseQuitProgress()
+  private var quitRequestInFlight: Bool { quitProgress.isBusy }
   @State private var quitExpectedGameID = ""
   @State private var quitExpectedSessionIdentifier: UInt64 = 0
   @State private var showShaders: Bool = false
@@ -452,7 +449,7 @@ internal struct PauseMenuView: View {
     }
     .overlay {
       if quitRequestInFlight {
-        ProgressView(L("Saving…"))
+        ProgressView(quitProgress.stopQueued ? L("Quitting…") : L("Saving…"))
           .padding(ICubeDesign.Spacing.l.rawValue)
           .icubePanel()
       }
@@ -557,6 +554,7 @@ internal struct PauseMenuView: View {
     }
     #if os(tvOS)
     .focusSection()
+    .interactiveDismissDisabled(quitRequestInFlight)
     .environment(\.icubePlatformAccent, platformAccent)
     #endif
     .onChange(of: pane) { _, newPane in
@@ -698,15 +696,18 @@ internal struct PauseMenuView: View {
   #if os(tvOS)
   private var tvMainMenu: some View {
     ZStack {
-      TVPauseGridView(model: PauseMenuModelBuilder.primaryLayout(pauseMenuModel), lastFocusID: $tvLastFocusID, onBack: {
-        guard !quitRequestInFlight else { return }
-        guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
-        onClose()
-      }) {
-        VStack {
-          if let deck { ConsoleBelt(deck, name: "iCube") }
-          coverColumn
-          stylePicker
+      // Remove all remote focus targets, including hero controls, until
+      // the coordinator dismisses us, or a failed save returns control.
+      if !quitRequestInFlight {
+        TVPauseGridView(model: PauseMenuModelBuilder.tvMenu(pauseMenuModel, style: $pauseStyle, scope: $widgetScope), lastFocusID: $tvLastFocusID, onBack: {
+          guard !quitRequestInFlight else { return }
+          guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
+          onClose()
+        }) {
+          VStack {
+            if let deck { ConsoleBelt(deck, name: "iCube") }
+            coverColumn
+          }
         }
       }
       EmulationToastOverlay(barHeight: 0, barVisible: false)
@@ -1297,8 +1298,7 @@ internal struct PauseMenuView: View {
   }
 
   private func runQuit(_ operation: UserQuitSaveFailure, expectedGameID: String, expectedSessionIdentifier: UInt64? = nil) {
-    guard !quitRequestInFlight else { return }
-    quitRequestInFlight = true
+    guard quitProgress.begin() else { return }
     ExitWatchdog.shared.arm()
     quitExpectedGameID = expectedGameID
     let session = expectedSessionIdentifier ?? TVEmulationBridge.currentSessionIdentifier()
@@ -1314,10 +1314,8 @@ internal struct PauseMenuView: View {
         outcome = await SaveStateService.stopForUserAsync(savedStatePath: savedPath, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
           ? .stopped : .failed(operation)
       }
-      quitRequestInFlight = false
-      switch outcome {
-      case .stopped: break // The coordinator dismisses the screen after teardown.
-      case .failed(let failure):
+      quitProgress.complete(outcome)
+      if case .failed(let failure) = outcome {
         // The prompt hands the decision back to the user; each of its ways out arms again.
         ExitWatchdog.shared.disarm()
         if session == TVEmulationBridge.currentSessionIdentifier() { quitSaveFailure = failure }
@@ -1326,8 +1324,14 @@ internal struct PauseMenuView: View {
   }
 
   private func quitWithoutSaving() {
+    guard quitProgress.begin() else { return }
     ExitWatchdog.shared.arm()
     let queued = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier)
+    quitProgress.complete(queued ? .stopped : .failed(.finalizing(savedStatePath: nil)))
+    // A wedged current game can refuse the stop. Keep its escape prompt armed.
+    if !queued, quitExpectedSessionIdentifier != TVEmulationBridge.currentSessionIdentifier() {
+      ExitWatchdog.shared.disarm()
+    }
     NSLog("[UserStop] pause menu quit without saving: queued=%d", queued ? 1 : 0)
   }
 
@@ -1491,15 +1495,35 @@ enum PauseMenuModelBuilder {
   }
 
   /// Keep the style control in the controller model. Tap to cycle or hold for the full list.
-  static func touchMenu(_ model: MenuModel, style: Binding<PauseTileStyle>, widgets: Bool = true) -> MenuModel {
+  private static func styleItem(_ style: Binding<PauseTileStyle>) -> MenuItem {
     let selection = Binding<AnyHashable>(get: { AnyHashable(style.wrappedValue) }, set: { value in
       if let choice = value.base as? PauseTileStyle { style.wrappedValue = choice }
     })
     let options = PauseTileStyle.allCases.map { ($0.title, AnyHashable($0)) }
-    let picker = MenuItem(id: "pause-style", title: L("Interface Style"), icon: "paintpalette",
-                          role: .cycle(options: options, selection: selection))
+    return MenuItem(id: "pause-style", title: L("Interface Style"), icon: "paintpalette",
+                    role: .cycle(options: options, selection: selection),
+                    description: L("Styles the library, settings and pause menu. Classic restores the original iCube controls."))
+  }
+
+  /// Keep both IDs stable when the current palette or widget scope changes.
+  static func tvMenu(_ model: MenuModel, style: Binding<PauseTileStyle>, scope: Binding<ConsoleWidgetScope>) -> MenuModel {
+    let selection = Binding<AnyHashable>(get: { AnyHashable(scope.wrappedValue) }, set: { value in
+      if let choice = value.base as? ConsoleWidgetScope { scope.wrappedValue = choice }
+    })
+    let options = ConsoleWidgetScope.allCases.map { ($0.title, AnyHashable($0)) }
+    let scopeItem = MenuItem(id: "widget-scope", title: L("Custom Controls"), icon: "switch.2",
+                             role: .cycle(options: options, selection: selection),
+                             isEnabled: style.wrappedValue != .classic,
+                             description: L("General styling keeps standard controls. Choose custom controls for pause or throughout the app."),
+                             disabledReason: style.wrappedValue == .classic ? L("Choose an interface style other than Classic to customize controls.") : nil)
     var menu = model
-    menu.sections.append(MenuSection(id: "appearance", items: [picker]))
+    menu.sections.insert(MenuSection(id: "appearance", items: [styleItem(style), scopeItem]), at: 0)
+    return primaryLayout(menu)
+  }
+
+  static func touchMenu(_ model: MenuModel, style: Binding<PauseTileStyle>, widgets: Bool = true) -> MenuModel {
+    var menu = model
+    menu.sections.append(MenuSection(id: "appearance", items: [styleItem(style)]))
     return !widgets || style.wrappedValue == .classic ? touchLayout(menu) : consoleLayout(menu)
   }
 
