@@ -832,9 +832,25 @@ struct TVLibraryView: View {
 #endif
   }
 
-  private var initialServerIDs: Set<String> {
-    guard model.receivedLocalScan else { return [] }
-    return Set(nearby.peers.filter { $0.isServer && $0.serverConnected }.map(\.id))
+  private var initialServerID: String? {
+    guard !resolvedInitialServer, model.receivedLocalScan else { return nil }
+    let saved = nearby.peers.filter { $0.isServer && $0.serverConnected }
+    let reachable = saved.compactMap { peer -> String? in
+      guard case .games = nearby.status(for: peer) else { return nil }
+      return peer.id
+    }
+#if os(tvOS)
+    guard tvLibraryDestination == .home else { return nil }
+    let previous: String? = nil
+    let current = tvNearbyPeerID
+#else
+    let previous = lastServerTab
+    let current = librarySourceID
+#endif
+    return PairedLibraryRoute.destination(
+      localIsEmpty: model.allGames.isEmpty, current: current,
+      saved: Set(saved.map(\.id)), reachable: Set(reachable), previous: previous
+    )
   }
 
   private func openConnectedServer(_ id: String) {
@@ -922,18 +938,9 @@ struct TVLibraryView: View {
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("FavoritesChanged"))) { _ in
         favoritesVersion &+= 1
       }
-      .onChange(of: initialServerIDs, initial: true) { _, ids in
-        guard !resolvedInitialServer, !ids.isEmpty else { return }
-        resolvedInitialServer = true
-#if os(tvOS)
-        let current = tvNearbyPeerID
-#else
-        let current = librarySourceID ?? (ids.contains(lastServerTab) ? lastServerTab : nil)
-#endif
-        guard let id = PairedLibraryRoute.destination(
-          localIsEmpty: model.allGames.isEmpty, current: current, connected: ids
-        ) else { return }
-        showLibrarySource(id)
+      .onChange(of: initialServerID, initial: true) { _, id in
+        // Loading, offline or ambiguous choices leave this attempt pending.
+        if let id { showLibrarySource(id) }
       }
       .onChangeCompat(of: model.games.count) { _, _ in
         if !showPlatformFilterBar { platformFilter = .all }
@@ -941,9 +948,9 @@ struct TVLibraryView: View {
 #if !os(tvOS)
       .onChange(of: nearby.peers.map(\.id), initial: true) { _, ids in
         if let id = librarySourceID, !ids.contains(id) { librarySourceID = nil }
-        if librarySourceID == nil, ids.contains(lastServerTab) { librarySourceID = lastServerTab }
       }
       .onChange(of: librarySourceID) { _, id in
+        if id != nil { resolvedInitialServer = true }
         librarySourcePlatform = .all
         lastServerTab = id.flatMap { nearby.peer(withID: $0) }.flatMap { $0.isServer ? $0.id : nil } ?? ""
       }
@@ -1502,6 +1509,7 @@ struct TVLibraryView: View {
       }
     }
     .onChange(of: tvLibraryDestination) { _, destination in
+      if destination != .home { resolvedInitialServer = true }
       if case .nearby = destination, isSelectionMode { exitSelectionMode() }
       applyTVLibraryDestination(destination)
     }
