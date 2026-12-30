@@ -2450,6 +2450,7 @@ struct EmulationScreen: View {
 
   private func refreshOverscanApplicable() {
     overscanApplicable = TVEmulationBridge.isOverscanCompensationApplicable()
+    if showPerfOverlay { performanceControls.refreshDisplay() }
   }
 
   private func applyOverscanFullscreenToggle(_ enabled: Bool) {

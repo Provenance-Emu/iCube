@@ -56,10 +56,14 @@ final class PerformanceControlsTests: XCTestCase {
     controller.apply(.overscanFullscreen(true))
     XCTAssertTrue(writes.isEmpty)
     state.overscanFullscreen = false
-    controller.refresh()
-    let visible = PerformanceControlsModelBuilder.build(state: state, apply: controller.apply)
+    controller.refreshDisplay()
+    let visible = PerformanceControlsModelBuilder.build(state: controller.state, apply: controller.apply)
     XCTAssertNotNil(visible.item(id: "performance-fullscreen"))
     controller.apply(.overscanFullscreen(true))
+    state.overscanFullscreen = nil
+    controller.refreshDisplay()
+    XCTAssertNil(PerformanceControlsModelBuilder.build(state: controller.state, apply: controller.apply).item(id: "performance-fullscreen"))
+    controller.apply(.overscanFullscreen(false))
     XCTAssertEqual(writes, [.overscanFullscreen(true)])
   }
 

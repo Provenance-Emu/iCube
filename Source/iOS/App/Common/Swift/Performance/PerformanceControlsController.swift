@@ -45,6 +45,12 @@ final class PerformanceControlsController: ObservableObject {
     }
   }
 
+  /// Keep clock reconciliation and the panel's original session intact when a display changes.
+  func refreshDisplay() {
+    guard currentSession == sessionIdentifier() else { return }
+    state.overscanFullscreen = read().overscanFullscreen
+  }
+
   /// Close/disappear cancels polling; refresh on the next opening resumes any outstanding clear.
   /// Scheduled work holds only a weak reference, so disposal also stops it automatically.
   func stopRefreshing() {

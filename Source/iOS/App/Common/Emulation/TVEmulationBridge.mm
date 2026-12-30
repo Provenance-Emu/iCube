@@ -310,19 +310,20 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   return ticks > 0 ? static_cast<uint64_t>(ticks) : 0;
 }
 
-+ (void)markCurrentSessionStarted
++ (BOOL)markCurrentSessionStarted
 {
   // Capture once on the emulation host, never from a menu render. A shutdown
   // can arrive while the host is waiting to access the CPU implementation.
   const auto session = CurrentStateSessionIdentifier();
   auto& system = Core::System::GetInstance();
   if (!Core::IsRunning(system))
-    return;
+    return NO;
   const Core::CPUThreadGuard guard(system);
   if (!Core::IsRunning(system) || CurrentStateSessionIdentifier() != session)
-    return;
+    return NO;
   s_startedCPUCore.store(StartedEngine(system.GetPowerPC().GetCPUName()));
   s_startedSessionIdentifier.store(session);
+  return YES;
 }
 
 + (NSInteger)startedCPUCore

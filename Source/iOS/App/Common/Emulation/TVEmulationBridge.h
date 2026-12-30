@@ -70,8 +70,8 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 /// Emulated CPU ticks of the running game. It stands still only while the core itself is frozen or
 /// paused: a loading screen that presents nothing still advances it.
 + (uint64_t)emulatedTicks;
-/// Called when the current boot reaches Running (DOLEmulationDidStartNotification).
-+ (void)markCurrentSessionStarted;
+/// Only announce a start when the same running session survived CPU acquisition.
++ (BOOL)markCurrentSessionStarted;
 /// CPU selected when the current session started. Returns -1 outside a started session.
 + (NSInteger)startedCPUCore NS_SWIFT_NAME(startedCPUCore());
 /// Whether `session`'s boot reached Running. False for a boot still starting or stuck before it.
