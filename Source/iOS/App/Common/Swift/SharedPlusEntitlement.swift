@@ -224,7 +224,7 @@ final class SharedPlusEntitlement: ObservableObject {
     guard transaction.productID == Self.productID, transaction.environment == storeEnvironment else { return false }
     // A refund can refer to an older transaction followed by a new purchase.
     if transaction.revocationDate != nil || transaction.isUpgraded {
-      if !(await refresh()) { applyOwnership(false, environment: transaction.environment) }
+      await refresh()
       await transaction.finish()
       return false
     }
@@ -329,7 +329,14 @@ final class SharedPlusEntitlement: ObservableObject {
     Task { await refresh() }
     #endif
     refreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
-      NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
+      Task { @MainActor in
+        // Retry an inconclusive scan without clearing the last verified record.
+        if SharedPlusEntitlement.shared.verificationUnavailable {
+          await SharedPlusEntitlement.shared.refresh()
+        } else {
+          NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
+        }
+      }
     }
     observation = NotificationCenter.default.addObserver(
       forName: NSNotification.Name("UIApplicationDidBecomeActiveNotification"),
