@@ -111,6 +111,13 @@ final class PauseArbiter {
     tokens.contains { !owned.contains($0) }
   }
 
+  /// A retained screen can still have a token dropped by the outgoing core's teardown.
+  /// Only a retry with a live claim can reuse it.
+  func claimQuitPause(reusing token: Token?) -> Token {
+    if let token, tokens.contains(token) { return token }
+    return claim("quit-save")
+  }
+
   @discardableResult
   func claim(_ reason: String) -> Token {
     claim(reason, pausing: true)

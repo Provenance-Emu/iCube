@@ -2352,7 +2352,7 @@ struct EmulationScreen: View {
     guard let attempt = beginTopBarQuit(session: session) else { return }
     quitExpectedGameID = expected
     quitExpectedSessionIdentifier = session
-    if quitSavePauseToken == nil { quitSavePauseToken = PauseArbiter.shared.claim("quit-save") }
+    quitSavePauseToken = PauseArbiter.shared.claimQuitPause(reusing: quitSavePauseToken)
     let slot = selectedSlot
     Task { @MainActor in
       let outcome: UserQuitAttemptResult

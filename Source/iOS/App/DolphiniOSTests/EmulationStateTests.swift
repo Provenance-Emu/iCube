@@ -291,7 +291,14 @@ final class GameReplacementCoreTests: XCTestCase {
       TVEmulationBridge.pause()
       XCTAssertTrue(TVEmulationBridge.isPaused())
       let session = TVEmulationBridge.currentSessionIdentifier()
+      // The coordinator posts from a worker. XCTest can see the notification
+      // before the main-queue lifecycle observer processes that same post.
       let end = expectation(forNotification: EmulationState.didEndName, object: EmulationCoordinator.shared())
+      let inactive = expectation(description: "Lifecycle processed coordinator end")
+      let observer = EmulationState.shared.addTransitionHandler { active in
+        if !active { inactive.fulfill() }
+      }
+      defer { EmulationState.shared.removeTransitionHandler(observer) }
       if index == 0 {
         let url = try XCTUnwrap(SaveStateService.autoStateURL)
         defaults.set(true, forKey: "resume_where_left_off")
@@ -313,7 +320,7 @@ final class GameReplacementCoreTests: XCTestCase {
         SyncLocalIOGate.shared.beginEmulation()
         admission = SyncLocalIOGate.shared.beginEmulation()
       }
-      await fulfillment(of: [end], timeout: 20)
+      await fulfillment(of: [end, inactive], timeout: 20)
       XCTAssertFalse(EmulationState.shared.topBarQuitBusy)
       XCTAssertFalse(TVEmulationBridge.isRunning())
     }
