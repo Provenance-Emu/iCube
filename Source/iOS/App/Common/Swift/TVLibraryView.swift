@@ -1214,7 +1214,7 @@ struct TVLibraryView: View {
     )
     #if os(iOS)
     .modifier(LocalLibraryDrag(path: Self.localPath(for: item), selecting: isSelectionMode,
-                               revision: model.metadataRevision, rescanning: model.isRescanning))
+                               rescanning: model.isRescanning))
     #endif
   }
 
@@ -4586,35 +4586,60 @@ actor LibraryDragFiles {
   static let shared = LibraryDragFiles()
 
   private struct Folder {
-    let source: DispatchSourceFileSystemObject
+    var source: DispatchSourceFileSystemObject?
+    var watchID: UUID?
     var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
   }
 
   private var folders: [URL: Folder] = [:]
 
+  /// Watch the nearest existing parent while an import is replacing a game directory.
+  private func attach(_ directory: URL) {
+    folders[directory]?.source?.cancel()
+    folders[directory]?.source = nil
+    folders[directory]?.watchID = nil
+    var target = directory
+    var missingChild: URL?
+    var fd = open(target.path, O_EVTONLY | O_DIRECTORY)
+    while fd < 0 {
+      guard errno == ENOENT || errno == ENOTDIR, target.path != "/" else { return }
+      missingChild = target
+      target = target.deletingLastPathComponent()
+      fd = open(target.path, O_EVTONLY | O_DIRECTORY)
+    }
+
+    let id = UUID()
+    let watchingParent = target != directory
+    let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .global(qos: .utility))
+    source.setEventHandler { [weak self] in
+      let reattach = watchingParent || !source.data.isDisjoint(with: [.rename, .delete])
+      Task { await self?.changed(directory, watchID: id, reattach: reattach) }
+    }
+    source.setCancelHandler { [fd] in close(fd) }
+    folders[directory]?.watchID = id
+    folders[directory]?.source = source
+    source.resume()
+
+    // The missing child could have appeared before its parent was armed.
+    if let missingChild {
+      var isFolder: ObjCBool = false
+      if FileManager.default.fileExists(atPath: missingChild.path, isDirectory: &isFolder), isFolder.boolValue {
+        Task { changed(directory, watchID: id, reattach: true) }
+      }
+    }
+  }
+
   func observe(_ file: URL, update: @escaping @MainActor @Sendable (Bool) -> Void) async {
     let directory = file.deletingLastPathComponent()
-    if folders[directory] == nil {
-      let fd = open(directory.path, O_EVTONLY)
-      guard fd >= 0 else {
-        await update(LibraryDragPolicy.available(file))
-        return
-      }
-      let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .global(qos: .utility))
-      source.setEventHandler { [weak self] in
-        Task { await self?.changed(directory) }
-      }
-      source.setCancelHandler { close(fd) }
-      folders[directory] = Folder(source: source)
-      source.resume()
-    }
+    if folders[directory] == nil { folders[directory] = Folder() }
+    if folders[directory]?.source == nil { attach(directory) }
     let id = UUID()
     let (events, listener) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     folders[directory]?.listeners[id] = listener
     defer {
       folders[directory]?.listeners[id] = nil
       if folders[directory]?.listeners.isEmpty == true {
-        folders.removeValue(forKey: directory)?.source.cancel()
+        folders.removeValue(forKey: directory)?.source?.cancel()
       }
     }
     listener.yield()
@@ -4624,8 +4649,9 @@ actor LibraryDragFiles {
     }
   }
 
-  private func changed(_ directory: URL) {
-    guard let folder = folders[directory] else { return }
+  private func changed(_ directory: URL, watchID: UUID, reattach: Bool) {
+    guard let folder = folders[directory], folder.watchID == watchID else { return }
+    if reattach { attach(directory) }
     for listener in folder.listeners.values {
       listener.yield()
     }
@@ -4636,24 +4662,17 @@ actor LibraryDragFiles {
 private struct LocalLibraryDrag: ViewModifier {
   let path: String?
   let selecting: Bool
-  let revision: UInt
   let rescanning: Bool
 
-  private struct DiscCheck: Equatable {
-    let path: String
-    let revision: UInt
-  }
-
   @Environment(\.scenePhase) private var scenePhase
-  @State private var available: DiscCheck?
+  @State private var availablePath: String?
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if let path, !selecting, !rescanning, scenePhase == .active {
       let file = URL(fileURLWithPath: path, isDirectory: false)
-      let check = DiscCheck(path: path, revision: revision)
       Group {
-        if available == check {
+        if availablePath == path {
           content.onDrag {
             // The file or its companions may have changed since the last notification.
             guard LibraryDragPolicy.available(file) else { return NSItemProvider() }
@@ -4663,10 +4682,10 @@ private struct LocalLibraryDrag: ViewModifier {
           content
         }
       }
-      .task(id: check) {
+      .task(id: path) {
         await LibraryDragFiles.shared.observe(file) { eligible in
           guard !Task.isCancelled else { return }
-          available = eligible ? check : nil
+          availablePath = eligible ? path : nil
         }
       }
     } else {

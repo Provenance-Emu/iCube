@@ -93,4 +93,40 @@ final class LibraryDragTests: XCTestCase {
     observation.cancel()
     await observation.value
   }
+
+  @MainActor
+  func testActiveCardFollowsMissingAndReplacedDirectory() async throws {
+    let manager = FileManager.default
+    let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try manager.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? manager.removeItem(at: root) }
+    let folder = root.appendingPathComponent("Game", isDirectory: true)
+    let disc = folder.appendingPathComponent("title.part0.iso")
+    let segment = folder.appendingPathComponent("title.part1.iso")
+    let bytes = Data([1])
+    let watcher = LibraryDragFiles()
+    let steps = ["missing", "created", "moved", "replaced", "split"].map { expectation(description: $0) }
+    let observation = Task {
+      var next = 0
+      await watcher.observe(disc) { available in
+        guard next < steps.count, available == (next % 2 == 1) else { return }
+        steps[next].fulfill()
+        next += 1
+      }
+    }
+    defer { observation.cancel() }
+    await fulfillment(of: [steps[0]], timeout: 5)
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    try bytes.write(to: disc)
+    await fulfillment(of: [steps[1]], timeout: 5)
+    try manager.moveItem(at: folder, to: root.appendingPathComponent("Previous", isDirectory: true))
+    await fulfillment(of: [steps[2]], timeout: 5)
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    try bytes.write(to: disc)
+    await fulfillment(of: [steps[3]], timeout: 5)
+    try bytes.write(to: segment)
+    await fulfillment(of: [steps[4]], timeout: 5)
+    observation.cancel()
+    await observation.value
+  }
 }
