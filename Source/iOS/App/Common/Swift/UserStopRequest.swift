@@ -49,3 +49,28 @@ enum UserQuitAttemptResult: Sendable {
   case stopped
   case failed(UserQuitSaveFailure)
 }
+
+/// A successful stop is queued on the host. Keep input locked until the
+/// coordinator removes the pause view, including the gap after the save.
+enum PauseQuitProgress {
+  case idle, working, stopping
+
+  init() { self = .idle }
+
+  var isBusy: Bool { self != .idle }
+  var stopQueued: Bool { self == .stopping }
+
+  mutating func begin() -> Bool {
+    guard !isBusy else { return false }
+    self = .working
+    return true
+  }
+
+  mutating func complete(_ result: UserQuitAttemptResult) {
+    guard self == .working else { return }
+    switch result {
+    case .stopped: self = .stopping
+    case .failed: self = .idle
+    }
+  }
+}

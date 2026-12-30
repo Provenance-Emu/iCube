@@ -69,6 +69,7 @@ internal struct PauseMenuView: View {
 
   @AppStorage(ConsoleWidgetScope.defaultsKey) private var widgetScope = ConsoleWidgetScope.pause
   private var deck: ConsoleStyle? { widgetScope.usesPauseWidgets ? ConsoleStyle(pauseStyle.theme) : nil }
+
   private var stylePicker: some View {
     ConsoleStylePicker(selection: Binding(get: { pauseStyle.rawValue },
                                           set: { pauseStyle = PauseTileStyle.from(stored: $0) }))
@@ -137,7 +138,8 @@ internal struct PauseMenuView: View {
   @State private var showExitDialog: Bool = false
   @State private var showResetDialog: Bool = false
   @State private var quitSaveFailure: UserQuitSaveFailure?
-  @State private var quitRequestInFlight = false
+  @State private var quitProgress = PauseQuitProgress()
+  private var quitRequestInFlight: Bool { quitProgress.isBusy }
   @State private var quitExpectedGameID = ""
   @State private var quitExpectedSessionIdentifier: UInt64 = 0
   @State private var showShaders: Bool = false
@@ -452,7 +454,7 @@ internal struct PauseMenuView: View {
     }
     .overlay {
       if quitRequestInFlight {
-        ProgressView(L("Saving…"))
+        ProgressView(quitProgress.stopQueued ? L("Quitting…") : L("Saving…"))
           .padding(ICubeDesign.Spacing.l.rawValue)
           .icubePanel()
       }
@@ -557,6 +559,7 @@ internal struct PauseMenuView: View {
     }
     #if os(tvOS)
     .focusSection()
+    .interactiveDismissDisabled(quitRequestInFlight)
     .environment(\.icubePlatformAccent, platformAccent)
     #endif
     .onChange(of: pane) { _, newPane in
@@ -698,15 +701,19 @@ internal struct PauseMenuView: View {
   #if os(tvOS)
   private var tvMainMenu: some View {
     ZStack {
-      TVPauseGridView(model: PauseMenuModelBuilder.primaryLayout(pauseMenuModel), lastFocusID: $tvLastFocusID, onBack: {
-        guard !quitRequestInFlight else { return }
-        guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
-        onClose()
-      }) {
-        VStack {
-          if let deck { ConsoleBelt(deck, name: "iCube") }
-          coverColumn
-          stylePicker
+      // Remove all remote focus targets, including hero controls, until
+      // the coordinator dismisses us, or a failed save returns control.
+      if !quitRequestInFlight {
+        TVPauseGridView(model: PauseMenuModelBuilder.primaryLayout(pauseMenuModel), lastFocusID: $tvLastFocusID, onBack: {
+          guard !quitRequestInFlight else { return }
+          guard BackCoalescer.shouldHonor(openedAt: openedAt, now: Date()) else { return }
+          onClose()
+        }) {
+          VStack {
+            if let deck { ConsoleBelt(deck, name: "iCube") }
+            coverColumn
+            stylePicker
+          }
         }
       }
       EmulationToastOverlay(barHeight: 0, barVisible: false)
@@ -1297,8 +1304,7 @@ internal struct PauseMenuView: View {
   }
 
   private func runQuit(_ operation: UserQuitSaveFailure, expectedGameID: String, expectedSessionIdentifier: UInt64? = nil) {
-    guard !quitRequestInFlight else { return }
-    quitRequestInFlight = true
+    guard quitProgress.begin() else { return }
     ExitWatchdog.shared.arm()
     quitExpectedGameID = expectedGameID
     let session = expectedSessionIdentifier ?? TVEmulationBridge.currentSessionIdentifier()
@@ -1314,10 +1320,8 @@ internal struct PauseMenuView: View {
         outcome = await SaveStateService.stopForUserAsync(savedStatePath: savedPath, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
           ? .stopped : .failed(operation)
       }
-      quitRequestInFlight = false
-      switch outcome {
-      case .stopped: break // The coordinator dismisses the screen after teardown.
-      case .failed(let failure):
+      quitProgress.complete(outcome)
+      if case .failed(let failure) = outcome {
         // The prompt hands the decision back to the user; each of its ways out arms again.
         ExitWatchdog.shared.disarm()
         if session == TVEmulationBridge.currentSessionIdentifier() { quitSaveFailure = failure }
@@ -1326,8 +1330,11 @@ internal struct PauseMenuView: View {
   }
 
   private func quitWithoutSaving() {
+    guard quitProgress.begin() else { return }
     ExitWatchdog.shared.arm()
     let queued = TVEmulationBridge.stopWithoutSavingForUser(expectedSessionIdentifier: quitExpectedSessionIdentifier)
+    quitProgress.complete(queued ? .stopped : .failed(.finalizing(savedStatePath: nil)))
+    if !queued { ExitWatchdog.shared.disarm() }
     NSLog("[UserStop] pause menu quit without saving: queued=%d", queued ? 1 : 0)
   }
 

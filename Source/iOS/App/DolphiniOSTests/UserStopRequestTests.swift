@@ -5,6 +5,23 @@ import XCTest
 @testable import iCube
 
 final class UserStopRequestTests: XCTestCase {
+  func test_pauseQuitBlocksRepeatInputUntilTeardownAndAllowsRetryOnFailure() {
+    var progress = PauseQuitProgress()
+    XCTAssertTrue(progress.begin())
+    XCTAssertFalse(progress.begin())
+    XCTAssertFalse(progress.stopQueued)
+    progress.complete(.failed(.savingState))
+    XCTAssertFalse(progress.isBusy)
+    XCTAssertTrue(progress.begin())
+    progress.complete(.failed(.finalizing(savedStatePath: "committed.s01")))
+    XCTAssertTrue(progress.begin())
+    progress.complete(.stopped)
+    XCTAssertTrue(progress.stopQueued)
+    XCTAssertFalse(progress.begin())
+    progress.complete(.failed(.savingState))
+    XCTAssertTrue(progress.isBusy)
+  }
+
   func test_failedSaveAndQuit_keepsSessionOpenAndReportsFailure() {
     var calls: [String] = []
     UserStopRequest.saveAndQuit(save: { nil }, quit: { calls.append("quit:\($0)") }, failed: { calls.append("failed") })

@@ -1394,7 +1394,10 @@ struct EmulationScreen: View {
     .onExitCommand {
       if showBezelStrip { closeBezelStrip() }
       else if livePerformance.isPresented { _ = livePerformance.handleBack() }
-      else if showPauseMenu { showPauseMenu = false }
+      else if showPauseMenu {
+        // Back can bubble here while the grid has no focus targets.
+        if !ExitWatchdog.shared.isArmed { showPauseMenu = false }
+      }
       else if showQuickMenu { showQuickMenu = false }
     }
     .onPlayPauseCommand {}
