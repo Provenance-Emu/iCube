@@ -313,7 +313,7 @@ static int ICubeReadMacEntitlement(NSString* key)
 - (bool)checkIfMacProcessCanJit:(NSString* _Nullable* _Nullable)reason
 {
   int flags = 0;
-  if (csops(getpid(), CS_OPS_STATUS, &flags, sizeof(flags)) != 0 || (flags & CS_RUNTIME) == 0)
+  if (csops(getpid(), CS_OPS_STATUS, &flags, sizeof(flags)) == 0 && (flags & CS_RUNTIME) == 0)
   {
     // No hardened runtime (a local ad-hoc build): macOS puts no limit on executable memory.
     return true;
@@ -328,9 +328,9 @@ static int ICubeReadMacEntitlement(NSString* key)
 
   if (unsignedMemory == -1)
   {
-    // Can't read entitlements here; trust the build, which ships the key in every configuration.
-    NSLog(@"JIT: could not read Mac entitlements; assuming allow-unsigned-executable-memory");
-    return true;
+    if (reason != NULL)
+      *reason = @"Unable to verify JIT authorization. Games use the Cached Interpreter.";
+    return false;
   }
 
   if (reason != NULL)

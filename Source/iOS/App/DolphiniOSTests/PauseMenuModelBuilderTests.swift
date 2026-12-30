@@ -244,6 +244,9 @@ final class PauseMenuModelBuilderTests: XCTestCase {
                    ["CIR", "CIR-IR"])
     XCTAssertEqual(PauseMenuModelBuilder.engineOptions(jitAcquired: true, including: CpuEngine.jitARM64.rawValue).map(\.0),
                    ["JIT", "CIR", "CIR-IR"])
+    let imported = PauseMenuModelBuilder.engineOptions(jitAcquired: true, including: CpuEngine.jit64.rawValue)
+    XCTAssertEqual(imported.first?.1, CpuEngine.nativeJit.map { AnyHashable($0.rawValue) })
+    XCTAssertEqual(imported.filter { $0.0 == "JIT" }.count, 1)
     let interpreter = PauseMenuModelBuilder.engineOptions(jitAcquired: false, including: CpuEngine.interpreter.rawValue)
     XCTAssertEqual(interpreter.map(\.0), ["INT", "CIR", "CIR-IR"])
     XCTAssertEqual(MenuItemRole.cycled(options: interpreter, current: AnyHashable(CpuEngine.interpreter.rawValue), step: 1),

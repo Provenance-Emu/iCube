@@ -94,16 +94,12 @@ private final class EmuContainerViewController: UIViewController {
       }
     }
 
-    // JIT warning dialog only when JIT is genuinely actionable: the build can
-    // acquire JIT (not App Store / TestFlight), it is not yet acquired, and the
-    // user has the JITARM64 core selected (PowerPC::CPUCore.JITARM64 == 4). The
-    // legacy 3 is accepted for backward compat with builds that wrote the old
-    // (buggy) CpuEngine raw value. Any interpreter core suppresses the prompt;
-    // when JIT is unavailable the core silently falls back to Cached Interpreter.
+    // Re-evaluate the saved CPU request, not a previous launch's temporary fallback.
+    // A synced JIT request can have the other architecture's raw value.
     let manager = JitManager.shared()
     manager.recheckIfJitIsAcquired()
-    let currentCore = DOLConfigBridge.mainCpuCore()
-    let isJitCoreSelected = (currentCore == 4 || currentCore == 3) // JITARM64 (4) + legacy 3
+    let requested = CpuEngine.from(raw: DOLConfigBridge.mainCpuCoreBase())
+    let isJitCoreSelected = CpuEngine.nativeJit != nil && (requested == .jitARM64 || requested == .jit64)
     // iCube: a remote boot (POST /api/debug/boot) pre-answers the prompt with "Use No JIT Mode".
     let skipPrompt = DebugServerManager.skipJITPromptOnce
     DebugServerManager.skipJITPromptOnce = false

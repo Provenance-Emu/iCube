@@ -144,6 +144,11 @@ typedef NS_ENUM(NSInteger, DOLJitType) {
   }
 }
 
+- (bool)jitReady
+{
+  return self.jitSupported && self.acquiredJit && (!self.deviceHasTxm || self.txmAuthorized);
+}
+
 - (bool)shouldAttemptTXMHandshake
 {
   if (!self.deviceHasTxm || !self.acquiredJit)
