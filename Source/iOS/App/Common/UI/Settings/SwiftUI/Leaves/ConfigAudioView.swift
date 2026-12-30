@@ -135,14 +135,14 @@ enum ConfigAudioSync {
 }
 
 extension MenuModel {
-    /// Keep all parameters in the model for search and per-effect pages.
-    func compactAudioControls() -> MenuModel {
-        var result = self
-        #if os(iOS)
-        if let section = result.sections.firstIndex(where: { $0.id == "effects" }) {
-            result.sections[section].items.removeAll { !$0.isEnabled }
-        }
-        #endif
-        return result
+  /// Keep all parameters in the model for search and per-effect pages.
+  func compactAudioControls() -> MenuModel {
+    var result = self
+    #if os(iOS)
+    if let section = result.sections.firstIndex(where: { $0.id == "effects" }) {
+      result.sections[section].items.removeAll { !$0.isEnabled }
     }
+    #endif
+    return result
+  }
 }

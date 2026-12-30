@@ -13,14 +13,15 @@
 #ifndef IPHONEOS
 #define IPHONEOS 1
 #endif
+#include <initializer_list>
 #include "AudioCommon/AVAudioEngineSoundStream.h"
 #include "AudioCommon/AudioCommon.h"
 #include "AudioCommon/CoreAudioSoundStream.h"
 #include "AudioCommon/IOSAudioInput.h"
 #include "AudioCommon/IOSAudioSession.h"
-#include "Core/System.h"
 #include "Common/Config/Config.h"
 #include "Core/Config/iOSSettings.h"
+#include "Core/System.h"
 
 static inline AVAudioEngineSound* ActiveEngine()
 {
@@ -134,8 +135,11 @@ static inline CoreAudioSound* ActiveCoreAudio()
       if ([seen containsObject:ident])
         continue;
       [seen addObject:ident];
-      NSMutableDictionary* row = [@{@"name" : c.name ?: @"Effect", @"identifier" : ident,
-                                     @"manufacturer" : c.manufacturerName ?: @""} mutableCopy];
+      NSMutableDictionary* row = [@{
+        @"name" : c.name ?: @"Effect",
+        @"identifier" : ident,
+        @"manufacturer" : c.manufacturerName ?: @""
+      } mutableCopy];
 #if !TARGET_OS_TV
       if (@available(iOS 16.0, *))
         row[@"icon"] = c.icon;
