@@ -1397,8 +1397,7 @@ struct EmulationScreen: View {
       else if showPauseMenu {
         // Back can bubble here while the grid has no focus targets.
         if !ExitWatchdog.shared.isArmed { showPauseMenu = false }
-      }
-      else if showQuickMenu { showQuickMenu = false }
+      } else if showQuickMenu { showQuickMenu = false }
     }
     .onPlayPauseCommand {}
     .navigationBarBackButtonHidden(true)
