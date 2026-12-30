@@ -4548,16 +4548,9 @@ struct ScreenshotDemoUnavailableView: View {
 }
 
 #if os(iOS)
-/// Only vend an existing local image. Remote catalogue items never start a download on drag.
-private struct LocalLibraryDrag: ViewModifier {
-  let path: String?
-  let selecting: Bool
-
-  @State private var standaloneWBFS: String?
-
-  /// Split WBFS images require all segments. Mod descriptors and playlists
-  /// are not importable game images and cannot be shared on their own.
-  private static func canExport(_ file: URL) -> Bool {
+/// A library drag can provide only one file, so exclude images that require companion segments.
+enum LibraryDragPolicy {
+  static func canExport(_ file: URL, fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
     let ext = file.pathExtension.lowercased()
     guard ImportableFileTypes.softwareExtensions.contains(ext) else { return false }
     let suffix = file.deletingPathExtension().pathExtension.lowercased()
@@ -4567,9 +4560,17 @@ private struct LocalLibraryDrag: ViewModifier {
     // WbfsFileReader changes just the last character of the path.
     let firstSegment = String(file.pathExtension.dropLast()) + "1"
     return ![firstSegment, "wbf1", "WBF1"].contains { suffix in
-      FileManager.default.fileExists(atPath: base.appendingPathExtension(suffix).path)
+      fileExists(base.appendingPathExtension(suffix).path)
     }
   }
+}
+
+/// Only vend an existing local image. Remote catalogue items never start a download on drag.
+private struct LocalLibraryDrag: ViewModifier {
+  let path: String?
+  let selecting: Bool
+
+  @State private var standaloneWBFS: String?
 
   @ViewBuilder
   func body(content: Content) -> some View {
@@ -4578,11 +4579,11 @@ private struct LocalLibraryDrag: ViewModifier {
       let ext = file.pathExtension.lowercased()
       if ext == "wbfs", standaloneWBFS != path {
         content.task(id: path) {
-          if Self.canExport(file) { standaloneWBFS = path }
+          if LibraryDragPolicy.canExport(file) { standaloneWBFS = path }
         }
-      } else if ext == "wbfs" || Self.canExport(file) {
+      } else if ext == "wbfs" || LibraryDragPolicy.canExport(file) {
         content.onDrag {
-          guard Self.canExport(file),
+          guard LibraryDragPolicy.canExport(file),
                 (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
             return NSItemProvider()
           }
