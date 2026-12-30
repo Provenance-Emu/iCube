@@ -43,11 +43,11 @@ struct SourcesView: View {
               addSource = nil
               onServerConnected(server.id)
             }
-              .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                  Button(L("Done")) { addSource = nil }
-                }
+            .toolbar {
+              ToolbarItem(placement: .confirmationAction) {
+                Button(L("Done")) { addSource = nil }
               }
+            }
           }
         case .webDAV:
           AddWebDAVSourceView(store: store)
