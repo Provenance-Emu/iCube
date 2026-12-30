@@ -134,14 +134,20 @@ enum PlusWording {
   /// The footer under the membership status in About.
   static func restoreGuidance(iFlyAvailable: Bool = SharedAppAvailability.iFlyAvailable) -> String {
     iFlyAvailable
-      ? L("One purchase unlocks Provenance, iFly and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. A purchase made in Provenance or iFly is recognized when that app is on this device. Manual library sharing and patches are free.")
-      : L("One purchase unlocks Provenance and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. A purchase made in Provenance is recognized when that app is on this device. Manual library sharing and patches are free.")
+      ? L("One purchase unlocks Provenance, iFly and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. Bought Plus in Provenance or iFly? Update and open the original app on this device, restore there if needed, then reopen iCube. Manual library sharing and patches are free.")
+      : L("One purchase unlocks Provenance and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. Bought Plus in Provenance? Update and open the original app on this device, restore there if needed, then reopen iCube. Manual library sharing and patches are free.")
+  }
+
+  static func emptyRestore(sandbox: Bool) -> String {
+    sandbox
+      ? L("No active test purchase found. TestFlight uses a sandbox. For a real purchase, open the App Store version of the app you bought Plus in and restore there.")
+      : L("No active Plus purchase found here. Use the same Apple Account for Media & Purchases. If you bought Plus in another app, restore there on this device, then reopen iCube.")
   }
 
   /// The purchase sheet's note for people who bought Plus in another app.
   static func alreadyHave(iFlyAvailable: Bool = SharedAppAvailability.iFlyAvailable) -> String {
     iFlyAvailable
-      ? L("A one-time purchase. Already have Provenance Plus from Provenance or iFly? It is recognized here when that app is on this device.")
-      : L("A one-time purchase. Already have Provenance Plus from Provenance? It is recognized here when that app is on this device.")
+      ? L("A one-time purchase. Already bought Plus in Provenance or iFly? Update and open that app on this device, restore there if needed, then reopen iCube.")
+      : L("A one-time purchase. Already bought Plus in Provenance? Update and open that app on this device, restore there if needed, then reopen iCube.")
   }
 }

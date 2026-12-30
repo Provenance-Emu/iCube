@@ -2,14 +2,20 @@ import XCTest
 @testable import iCube
 
 final class SharedPlusEntitlementTests: XCTestCase {
-  func testSandboxRecognizesExistingProductionMembership() {
+  func testTestFlightRestoreGuidance() {
+    XCTAssertTrue(PlusWording.emptyRestore(sandbox: true).contains("TestFlight"))
+    XCTAssertFalse(PlusWording.emptyRestore(sandbox: false).contains("TestFlight"))
+  }
+
+  func testSandboxIgnoresExistingProductionMembership() {
     let mirrors = ["provenance.plus": "active", "ifly.pro": "active"]
-    XCTAssertEqual(SharedPlusMirrorReader.activeSources(sandbox: true) { mirrors[$0] }, ["Provenance", "iFly"])
+    XCTAssertTrue(SharedPlusMirrorReader.activeSources(sandbox: true) { mirrors[$0] }.isEmpty)
+    XCTAssertEqual(SharedPlusMirrorReader.activeSources(sandbox: false) { mirrors[$0] }, ["Provenance", "iFly"])
   }
 
   func testSandboxMirrorCannotUnlockProduction() {
-    let mirrors = ["provenance.plus.sandbox": "active"]
-    XCTAssertEqual(SharedPlusMirrorReader.activeSources(sandbox: true) { mirrors[$0] }, ["Provenance"])
+    let mirrors = ["provenance.plus.sandbox": "active", "ifly.pro.sandbox": "active"]
+    XCTAssertEqual(SharedPlusMirrorReader.activeSources(sandbox: true) { mirrors[$0] }, ["Provenance", "iFly"])
     XCTAssertTrue(SharedPlusMirrorReader.activeSources(sandbox: false) { mirrors[$0] }.isEmpty)
   }
 

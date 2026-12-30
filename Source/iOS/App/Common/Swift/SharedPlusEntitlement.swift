@@ -45,9 +45,9 @@ enum SharedPlusMirrorReader {
       guard let raw = read(account), let mirror = decode(raw) else { return false }
       return grants(mirror, now: now)
     }
-    let hasProvenance = grantsAccess(provenancePlusAccount)
-      || (sandbox && grantsAccess(provenancePlusAccount + ".sandbox"))
-    return [(hasProvenance, "Provenance"), (grantsAccess(iflyProAccount), "iFly")].compactMap { active, name in
+    let suffix = sandbox ? ".sandbox" : ""
+    let hasProvenance = grantsAccess(provenancePlusAccount + suffix)
+    return [(hasProvenance, "Provenance"), (grantsAccess(iflyProAccount + suffix), "iFly")].compactMap { active, name in
       active ? name : nil
     }
   }
@@ -156,38 +156,37 @@ final class SharedPlusEntitlement: ObservableObject {
   @Published private(set) var message: String?
   private var updates: Task<Void, Never>?
   private var revision = 0
-  private var sandbox = false
+  private var storeEnvironment: AppStore.Environment?
+  private var sources: [String] {
+    guard let environment = storeEnvironment, environment == .production || environment == .sandbox else { return [] }
+    return SharedPlusMirrorReader.activeSources(sandbox: environment == .sandbox)
+  }
+
   private init() {}
 
-  func refresh() async {
+  /// An incomplete verification must not overwrite the last verified membership.
+  @discardableResult
+  func refresh() async -> Bool {
     revision += 1
     let requestRevision = revision
-    // Refresh only the mirror for this verified storefront environment.
-    // A sandbox run must never clear or extend production ownership.
-    let environment: AppStore.Environment?
-    if case let .verified(app)? = try? await AppTransaction.shared {
-      environment = app.environment
-    } else {
-      environment = nil
-    }
+    guard case let .verified(app)? = try? await AppTransaction.shared else { return false }
+    let environment = app.environment
     var owned = false
-    var ownsInEnvironment = false
     for await result in Transaction.currentEntitlements {
-      guard case let .verified(transaction) = result,
-            transaction.productID == Self.productID,
-            transaction.revocationDate == nil, !transaction.isUpgraded else { continue }
-      owned = true
-      if transaction.environment == environment { ownsInEnvironment = true }
+      guard result.unsafePayloadValue.productID == Self.productID else { continue }
+      guard case let .verified(transaction) = result, transaction.environment == environment else { return false }
+      if transaction.revocationDate == nil && !transaction.isUpgraded { owned = true }
     }
-    guard requestRevision == revision, !Task.isCancelled else { return }
-    sandbox = environment == .sandbox
+    guard requestRevision == revision, !Task.isCancelled else { return false }
+    storeEnvironment = environment
     ownsLifetime = owned
     settled = true
     if environment == .production || environment == .sandbox {
       let account = environment == .sandbox ? "icube.plus.sandbox" : "icube.plus"
-      SharedPlusMirrorReader.publishLifetime(owned: ownsInEnvironment, account: account)
+      SharedPlusMirrorReader.publishLifetime(owned: owned, account: account)
     }
     NotificationCenter.default.post(name: .sharedPlusEntitlementDidChange, object: nil)
+    return true
   }
 
   func loadProduct() async {
@@ -206,7 +205,10 @@ final class SharedPlusEntitlement: ObservableObject {
           message = "Apple could not verify the purchase."
           return
         }
-        await refresh()
+        guard await refresh(), ownsLifetime else {
+          message = L("Your purchase is being verified. Please try Restore Purchases again before buying.")
+          return
+        }
         await transaction.finish()
       case .pending: message = "Purchase approval is pending."
       case .userCancelled: break
@@ -224,15 +226,18 @@ final class SharedPlusEntitlement: ObservableObject {
     defer { busy = false }
     do {
       try await AppStore.sync()
-      await refresh()
-      message = hasPurchased ? "Provenance Plus is active." : "No Provenance Plus purchase was found."
+      guard await refresh() else {
+        message = L("Couldn’t verify Plus right now. Try Restore Purchases again later.")
+        return
+      }
+      message = hasPurchased ? L("Provenance Plus is active.") : PlusWording.emptyRestore(sandbox: storeEnvironment == .sandbox)
     } catch {
       message = error.localizedDescription
     }
   }
 
   /// Read at the decision boundary so expiry never relies on a launch latch.
-  var hasPurchased: Bool { ownsLifetime || !SharedPlusMirrorReader.activeSources(sandbox: sandbox).isEmpty }
+  var hasPurchased: Bool { ownsLifetime || !sources.isEmpty }
 
   /// What a Plus-only feature may do right now.
   enum Access: Equatable {
@@ -254,8 +259,8 @@ final class SharedPlusEntitlement: ObservableObject {
   }
 
   var statusText: String {
+    if !settled { return L("Checking Provenance Plus…") }
     if ownsLifetime { return "Provenance Plus Lifetime is active." }
-    let sources = SharedPlusMirrorReader.activeSources(sandbox: sandbox)
     return sources.isEmpty ? "Provenance Plus is not recognized on this device" : "Provenance Plus, bought in " + sources.joined(separator: " and ")
   }
 
