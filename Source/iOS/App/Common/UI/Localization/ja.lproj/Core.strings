@@ -6283,3 +6283,17 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Provenance Plus is active." = "Provenance Plus は有効です。";
 "Your purchase is being verified. Please try Restore Purchases again before buying." = "購入を確認中です。再購入する前に「購入を復元」をお試しください。";
 "Plus features are included in this build." = "このビルドには Plus 機能が含まれています。";
+
+/* Audio Unit chain */
+"Audio Unit" = "Audio Unit";
+"Could not save the Audio Unit chain." = "Could not save the Audio Unit chain.";
+"Edit Effect" = "Edit Effect";
+"Move Down" = "Move Down";
+"Move Up" = "Move Up";
+"Plug-in Controls" = "Plug-in Controls";
+"Saved for the next game using AVAudioEngine. Open plug-in controls during gameplay." = "Saved for the next game using AVAudioEngine. Open plug-in controls during gameplay.";
+"The Audio Unit could not join this audio graph. Try a stereo output." = "The Audio Unit could not join this audio graph. Try a stereo output.";
+"The Audio Unit failed to load. Check that the plug-in is installed and authorized." = "The Audio Unit failed to load. Check that the plug-in is installed and authorized.";
+"The audio chain changed. Please try again." = "The audio chain changed. Please try again.";
+"This Audio Unit did not provide an editor." = "This Audio Unit did not provide an editor.";
+"Unavailable Effect" = "Unavailable Effect";

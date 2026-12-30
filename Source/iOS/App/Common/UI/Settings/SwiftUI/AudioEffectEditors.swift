@@ -62,7 +62,7 @@ struct FXChainEditor: View {
       }
       if !live {
         Text(L("Saved for the next game using AVAudioEngine. Open plug-in controls during gameplay."))
-          .font(.footnote).foregroundStyle(.secondary)
+          .foregroundStyle(.secondary)
       } else if effects.isEmpty {
         Text(L("No active effects. Tap Add to insert an Audio Unit effect.")).foregroundStyle(.secondary)
       }
@@ -191,7 +191,7 @@ struct FXChainEditor: View {
               HStack(spacing: 12) {
                 if let icon = item.icon {
                   Image(uiImage: icon).resizable().scaledToFit().frame(width: 38, height: 38)
-                    .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
+                    .accessibilityHidden(true)
                 } else {
                   Image(systemName: "waveform").frame(width: 38, height: 38).accessibilityHidden(true)
                 }
