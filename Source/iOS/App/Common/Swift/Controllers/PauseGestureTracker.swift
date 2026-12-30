@@ -332,6 +332,14 @@ final class PauseGestureTracker {
     #endif
   }
 
+  @MainActor
+  private func canPresentMenu(request: TimeInterval, previous: TimeInterval) -> Bool {
+    guard EmulationState.shared.topBarQuitBusy else { return true }
+    // A blocked press must not suppress a retry after save failure or undo a newer press.
+    if lastPauseRequest == request { lastPauseRequest = previous }
+    return false
+  }
+
   /// The single sink for "the user asked for the quick menu". Same guards as `requestPauseMenu`: emulation
   /// running, outside the controller-connect grace window, coalesced. The panel claims the pause itself.
   func requestQuickMenu(reason: String = "", teachesOptionsHold: Bool? = nil) {
@@ -339,10 +347,11 @@ final class PauseGestureTracker {
     let now = Date().timeIntervalSinceReferenceDate
     guard now - lastControllerConnect >= Self.connectGraceWindow else { return }
     guard now - lastPauseRequest > Self.pauseRequestCoalesceWindow else { return }
+    let previous = lastPauseRequest
     lastPauseRequest = now
     let teaches = teachesOptionsHold ?? requestTeachesOptionsHold(reason: reason)
     DispatchQueue.main.async {
-      guard !EmulationState.shared.topBarQuitBusy else { return }
+      guard self.canPresentMenu(request: now, previous: previous) else { return }
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting quick menu (\(String(describing: reason)))")
       }
@@ -411,11 +420,12 @@ final class PauseGestureTracker {
       if handled { return }
     }
     #endif
+    let previous = lastPauseRequest
     lastPauseRequest = now
-    // The pause menu is always shown once requested.
-    if requestTeachesOptionsHold(reason: reason) { Self.noteOptionsHoldOpenedMenu() }
+    let teaches = requestTeachesOptionsHold(reason: reason)
     DispatchQueue.main.async {
-      guard !EmulationState.shared.topBarQuitBusy else { return }
+      guard self.canPresentMenu(request: now, previous: previous) else { return }
+      if teaches { Self.noteOptionsHoldOpenedMenu() }
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting pause menu (\(String(describing: reason)))")
       }
