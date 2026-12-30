@@ -5527,6 +5527,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Retry the save or choose Quit Without Saving. Unsaved progress will be lost." = "Retry the save or choose Quit Without Saving. Unsaved progress will be lost.";
 "Quit Without Saving" = "Quit Without Saving";
 "Saving…" = "Saving…";
+"Quitting…" = "Quitting…";
 "%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@" = "%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@";
 "All available games have been copied." = "All available games have been copied.";
 "Automatic Game Copying" = "Automatic Game Copying";
