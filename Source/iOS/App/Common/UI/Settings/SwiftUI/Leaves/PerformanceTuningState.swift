@@ -116,9 +116,12 @@ struct PerformanceTuningState: Equatable {
     CpuEngine.resolved(stored: engine, acquiredJit: jitAvailable)
   }
 
-  /// Optimisations apply only to the two Cached Interpreter engines.
-  var showCIROpts: Bool { effectiveEngine == .cachedInterpreter }
-  var showIROpts: Bool { effectiveEngine == .cachedInterpreterIR }
+  /// In game, changes to the engine picker take effect on restart. Keep the current
+  /// engine's controls visible until then. Settings outside gameplay edits the next boot.
+  var runningEngine: CpuEngine?
+  var tuningEngine: CpuEngine { runningEngine ?? effectiveEngine }
+  var showCIROpts: Bool { tuningEngine == .cachedInterpreter }
+  var showIROpts: Bool { tuningEngine == .cachedInterpreterIR }
   var showEngineOpts: Bool { showCIROpts || showIROpts }
 }
 

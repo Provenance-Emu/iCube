@@ -110,6 +110,7 @@ static std::atomic<uint64_t> s_stateSessionIdentifier{1};
 static std::atomic<uint64_t> s_coreTeardownGeneration{0};
 // Session whose boot reached Running (DOLEmulationDidStartNotification); 0 before any did.
 static std::atomic<uint64_t> s_startedSessionIdentifier{0};
+static std::atomic<NSInteger> s_startedCPUCore{-1};
 static uint64_t CurrentStateSessionIdentifier()
 {
   static const auto hook = Core::AddOnStateChangedCallback([](Core::State state) {
@@ -283,7 +284,15 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (void)markCurrentSessionStarted
 {
+  // The engine picker writes Base for the next boot. Capture the resolved value once,
+  // after per-game settings and the authorization fallback have both been applied.
+  s_startedCPUCore.store(static_cast<NSInteger>(Config::Get(Config::MAIN_CPU_CORE)));
   s_startedSessionIdentifier.store(CurrentStateSessionIdentifier());
+}
+
++ (NSInteger)startedCPUCore
+{
+  return [self hasSessionStarted:CurrentStateSessionIdentifier()] ? s_startedCPUCore.load() : -1;
 }
 
 + (BOOL)hasSessionStarted:(uint64_t)session

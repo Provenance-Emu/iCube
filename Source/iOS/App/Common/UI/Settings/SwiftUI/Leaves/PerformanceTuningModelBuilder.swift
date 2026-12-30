@@ -58,11 +58,14 @@ enum PerformanceTuningModelBuilder {
       default: break
       }
       var result = section
+      if section.id == "cpu-options", let engine = state.runningEngine {
+        result.header = L("CPU Options") + " · " + engine.shortName
+      }
       result.items = section.items.compactMap { item in
         switch item.id {
         case "adaptive-clock", "performance-ab": return nil
         case "ci-prefetch" where !state.showCIROpts, "relaxed-idle" where !state.showCIROpts: return nil
-        case "vertex-loader" where state.effectiveEngine == .jitARM64 || state.effectiveEngine == .jit64: return nil
+        case "vertex-loader" where state.tuningEngine == .jitARM64 || state.tuningEngine == .jit64: return nil
         case "show-validation", "pause-on-panic": return item
         default: break
         }

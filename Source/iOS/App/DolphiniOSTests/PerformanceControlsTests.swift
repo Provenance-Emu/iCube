@@ -23,6 +23,19 @@ final class PerformanceControlsTests: XCTestCase {
     }
   }
 
+  func testRestartOnlySelectionDoesNotChangeTheRunningEnginesRows() {
+    var state = PerformanceControlsState()
+    state.tuning.runningEngine = .cachedInterpreter
+    state.tuning.engine = .cachedInterpreterIR
+    let current = PerformanceControlsModelBuilder.build(state: state) { _ in }
+    XCTAssertNotNil(current.item(id: "cir-psq-address-fusion"))
+    XCTAssertNotNil(current.item(id: "ci-prefetch"))
+    state.tuning.runningEngine = .cachedInterpreterIR
+    let restarted = PerformanceControlsModelBuilder.build(state: state) { _ in }
+    XCTAssertNil(restarted.item(id: "cir-psq-address-fusion"))
+    XCTAssertNil(restarted.item(id: "ci-prefetch"))
+  }
+
   func testQuickTuningGuardsSessionAndKeepsValidationLocal() {
     var session: UInt64 = 7
     var writes: [PerformanceControlChange] = []

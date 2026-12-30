@@ -72,6 +72,8 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 + (uint64_t)emulatedTicks;
 /// Called when the current boot reaches Running (DOLEmulationDidStartNotification).
 + (void)markCurrentSessionStarted;
+/// CPU selected when the current session started. Returns -1 outside a started session.
++ (NSInteger)startedCPUCore NS_SWIFT_NAME(startedCPUCore());
 /// Whether `session`'s boot reached Running. False for a boot still starting or stuck before it.
 + (BOOL)hasSessionStarted:(uint64_t)session NS_SWIFT_NAME(hasSessionStarted(_:));
 + (BOOL)isRunning;
