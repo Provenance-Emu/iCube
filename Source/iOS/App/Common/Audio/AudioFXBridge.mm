@@ -5,9 +5,6 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
-#if !TARGET_OS_TV
-#import <CoreAudioKit/CoreAudioKit.h>
-#endif
 
 // The engine headers are guarded on the core's platform define.
 #ifndef IPHONEOS
@@ -182,23 +179,10 @@ static inline CoreAudioSound* ActiveCoreAudio()
     eng->saveEffectChain();
 }
 
-+ (void)requestEffectViewControllerAt:(NSUInteger)index
-                           completion:(void (^)(UIViewController* _Nullable vc))completion
++ (AVAudioUnit*)liveEffectAt:(NSUInteger)index
 {
-  AVAudioEngineSound* eng = ActiveEngine();
-  AVAudioUnit* u = eng ? eng->fxAt(index) : nil;
-  if (!u)
-  {
-    completion(nil);
-    return;
-  }
-#if !TARGET_OS_TV
-  [u.AUAudioUnit requestViewControllerWithCompletionHandler:^(UIViewController* _Nullable vc) {
-    completion(vc);
-  }];
-#else
-  completion(nil);
-#endif
+  AVAudioEngineSound* engine = ActiveEngine();
+  return engine ? engine->fxAt(index) : nil;
 }
 
 // MARK: - Microphone

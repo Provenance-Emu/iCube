@@ -21,6 +21,7 @@ struct AudioEffectsSheet: View {
 
 #if os(iOS)
 import AVFoundation
+import CoreAudioKit
 
 /// Mirrors AVAudioEngineSound::serializeEffectChainLocked. Keep unknown units and opaque state intact.
 struct SavedAudioChain {
@@ -40,7 +41,13 @@ struct SavedAudioChain {
 
 struct FXChainEditor: View {
   @State private var effects: [FXItem] = []
-  @State private var showingAU: UIViewController?
+  @State private var showingAU: Editor?
+
+  private struct Editor: Identifiable {
+    let id = UUID()
+    let unit: AVAudioUnit
+  }
+
   @State private var showAddSheet = false
   @State private var pendingID: String?
   @State private var failure: String?
@@ -89,12 +96,12 @@ struct FXChainEditor: View {
     .alert(L("Audio Unit"), isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
       Button(L("OK")) { failure = nil }
     } message: { Text(failure ?? "") }
-    .sheet(isPresented: Binding(get: { showingAU != nil }, set: { if !$0 { showingAU = nil } }),
-           onDismiss: { AudioFXBridge.saveEffectChain()
-             refresh()
-           }, content: {
-             if let vc = showingAU { UIViewControllerWrapper(controller: vc) }
-           })
+    .sheet(item: $showingAU, onDismiss: {
+      AudioFXBridge.saveEffectChain()
+      refresh()
+    }, content: { editor in
+      AudioUnitEditor(unit: editor.unit)
+    })
     .sheet(isPresented: $showAddSheet, onDismiss: {
       guard let id = pendingID else { return }
       pendingID = nil
@@ -161,17 +168,12 @@ struct FXChainEditor: View {
   }
 
   private func showUI(_ index: Int) {
-    AudioFXBridge.requestEffectViewController(at: UInt(index)) { vc in
-      DispatchQueue.main.async {
-        if let vc { showingAU = vc } else { failure = L("This Audio Unit did not provide an editor.") }
-      }
+    guard let unit = AudioFXBridge.liveEffect(at: UInt(index)) else {
+      failure = L("The audio chain changed. Please try again.")
+      refresh()
+      return
     }
-  }
-
-  private struct UIViewControllerWrapper: UIViewControllerRepresentable {
-    let controller: UIViewController
-    func makeUIViewController(context: Context) -> UIViewController { controller }
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+    showingAU = Editor(unit: unit)
   }
 
   private struct AUAddSheet: View {
@@ -230,6 +232,99 @@ struct FXChainEditor: View {
       let identifier: String
       let manufacturer: String
       let icon: UIImage?
+    }
+  }
+}
+
+/// CoreAudioKit's Apple effect editor can throw while constructing its segmented control
+/// (AUDelay on iOS 27). Never load that view. Third-party extensions keep their custom UI.
+struct AudioUnitEditor: View {
+  let unit: AVAudioUnit
+  @Environment(\.dismiss) private var dismiss
+  @State private var controller: UIViewController?
+  @State private var requested = false
+
+  static func prefersCustomEditor(_ description: AudioComponentDescription) -> Bool {
+    description.componentManufacturer != kAudioUnitManufacturer_Apple
+  }
+
+  static func parameters(for unit: AVAudioUnit) -> [AUParameter] {
+    (unit.auAudioUnit.parameterTree?.allParameters ?? []).filter {
+      $0.flags.contains(.flag_IsWritable) && $0.minValue.isFinite && $0.maxValue.isFinite && $0.minValue < $0.maxValue
+    }
+  }
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        if let controller {
+          PlugInView(controller: controller)
+        } else if Self.prefersCustomEditor(unit.audioComponentDescription), !requested {
+          ProgressView()
+        } else {
+          let parameters = Self.parameters(for: unit)
+          if parameters.isEmpty {
+            Text(L("This Audio Unit did not provide an editor."))
+          } else {
+            List(parameters, id: \.address) { parameter in
+              ParameterRow(parameter: parameter)
+            }
+          }
+        }
+      }
+      .navigationTitle(unit.name)
+      .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L("Close")) { dismiss() } } }
+      .task {
+        guard !requested, Self.prefersCustomEditor(unit.audioComponentDescription) else { return }
+        controller = await unit.auAudioUnit.requestViewController()
+        requested = true
+      }
+    }
+  }
+
+  private struct PlugInView: UIViewControllerRepresentable {
+    let controller: UIViewController
+    func makeUIViewController(context: Context) -> UIViewController { controller }
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+  }
+
+  private struct ParameterRow: View {
+    let parameter: AUParameter
+    @State private var value: AUValue
+
+    init(parameter: AUParameter) {
+      self.parameter = parameter
+      _value = State(initialValue: parameter.value)
+    }
+
+    private var formatted: String {
+      var current = value
+      let text = parameter.string(fromValue: &current)
+      if !text.isEmpty { return text }
+      let number = value.formatted(.number.precision(.fractionLength(0 ... 3)))
+      switch parameter.unit {
+      case .percent: return number + "%"
+      case .seconds: return number + " s"
+      case .hertz: return number + " Hz"
+      case .decibels: return number + " dB"
+      default: return number
+      }
+    }
+
+    var body: some View {
+      VStack(alignment: .leading) {
+        HStack {
+          Text(parameter.displayName)
+          Spacer()
+          Text(formatted).foregroundStyle(.secondary)
+        }
+        Slider(value: Binding(get: { value }, set: { updated in
+          parameter.value = updated
+          value = parameter.value
+        }), in: parameter.minValue ... parameter.maxValue)
+          .accessibilityLabel(parameter.displayName)
+          .accessibilityValue(formatted)
+      }
     }
   }
 }

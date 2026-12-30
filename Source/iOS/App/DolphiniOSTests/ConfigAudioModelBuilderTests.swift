@@ -1,6 +1,8 @@
 // Copyright 2026 DolphiniOS Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import AudioToolbox
+import AVFoundation
 import SwiftUI
 import XCTest
 
@@ -295,3 +297,27 @@ final class ConfigAudioModelBuilderTests: XCTestCase {
     XCTAssertEqual(s.effects.crushDownsample, 1)
   }
 }
+
+#if os(iOS)
+final class AudioUnitEditorTests: XCTestCase {
+  @MainActor
+  func testDelayUsesLiveParametersInsteadOfCoreAudioKit() async throws {
+    let delay = AVAudioUnitDelay()
+    XCTAssertFalse(AudioUnitEditor.prefersCustomEditor(delay.audioComponentDescription))
+    let parameters = AudioUnitEditor.parameters(for: delay)
+    let wet = try XCTUnwrap(parameters.first { $0.address == AUParameterAddress(kDelayParam_WetDryMix) })
+    wet.value = 37
+    XCTAssertEqual(delay.wetDryMix, 37, accuracy: 0.01)
+    let restored = AVAudioUnitDelay()
+    restored.auAudioUnit.fullState = try XCTUnwrap(delay.auAudioUnit.fullState)
+    XCTAssertEqual(restored.wetDryMix, 37, accuracy: 0.01)
+  }
+
+  @MainActor
+  func testThirdPartyUnitsStillRequestTheirCustomEditor() async {
+    var description = AVAudioUnitDelay().audioComponentDescription
+    description.componentManufacturer = 0x5465_7374
+    XCTAssertTrue(AudioUnitEditor.prefersCustomEditor(description))
+  }
+}
+#endif

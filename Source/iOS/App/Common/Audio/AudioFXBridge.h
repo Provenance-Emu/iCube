@@ -4,6 +4,8 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
+@class AVAudioUnit;
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// Live backend state and the AVAudioEngine chain, including saved edits between games.
@@ -31,8 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setEffectAt:(NSUInteger)index bypassed:(BOOL)bypassed;
 /// Persists the chain including each unit's parameters; call when a plug-in's view is dismissed.
 + (void)saveEffectChain;
-+ (void)requestEffectViewControllerAt:(NSUInteger)index
-                           completion:(void (^)(UIViewController* _Nullable vc))completion;
+/// The instance in the running graph. Editing a new instance would leave playback unchanged.
++ (nullable AVAudioUnit*)liveEffectAt:(NSUInteger)index NS_SWIFT_NAME(liveEffect(at:));
 
 // Microphone (iOS only; tvOS reports unsupported).
 + (BOOL)microphoneSupported;
