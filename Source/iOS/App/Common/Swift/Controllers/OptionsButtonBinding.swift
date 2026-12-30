@@ -17,20 +17,39 @@ struct OptionsButtonBinding {
     guard !device.isEmpty else { return false }
     let isDefault = defaultDevice == device
     let qualified = device + ":" + control
-    return expressions.contains { expression in
-      // Backquoted control names are the odd pieces of a split on the backquote.
-      expression.split(separator: "`", omittingEmptySubsequences: false).enumerated().contains { index, piece in
-        if index % 2 == 1 { return piece == qualified || (isDefault && piece == control) }
-        guard isDefault else { return false }
-        // ExpressionParser::FetchWordChars accepts letters, digits and underscores.
-        // Ignore single-quoted literals and keep $variables distinct from controls.
-        return piece.split(separator: "'", omittingEmptySubsequences: false).enumerated().contains { part, text in
-          guard part % 2 == 0 else { return false }
-          return text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" && $0 != "$" })
-            .contains { $0 == control }
-        }
+    return expressions.contains {
+      $0.contains(control) && matches($0, qualified: qualified, isDefault: isDefault)
+    }
+  }
+
+  /// Read tokens in order. Dolphin treats block comments and single-quoted
+  /// literals as opaque, even if they contain a backquoted control name.
+  private func matches(_ expression: String, qualified: String, isDefault: Bool) -> Bool {
+    var rest = expression[...]
+    while let token = rest.first {
+      if rest.hasPrefix("/*") {
+        guard let end = rest.dropFirst(2).firstRange(of: "*/") else { return false }
+        rest = rest[end.upperBound...]
+      } else if token == "'" || token == "`" {
+        rest.removeFirst()
+        guard let end = rest.firstIndex(of: token) else { return false }
+        let name = rest[..<end]
+        if token == "`", name == qualified || (isDefault && name == control) { return true }
+        rest = rest[rest.index(after: end)...]
+      } else if token == "$" || Self.isWordCharacter(token) {
+        if token == "$" { rest.removeFirst() }
+        let word = rest.prefix(while: Self.isWordCharacter)
+        if token != "$", isDefault, word == control { return true }
+        rest = rest[word.endIndex...]
+      } else {
+        rest.removeFirst()
       }
     }
+    return false
+  }
+
+  private static func isWordCharacter(_ character: Character) -> Bool {
+    character.isASCII && (character.isLetter || character.isNumber || character == "_")
   }
 
   @MainActor

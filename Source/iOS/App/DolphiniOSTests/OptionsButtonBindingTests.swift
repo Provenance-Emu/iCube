@@ -53,4 +53,16 @@ final class OptionsButtonBindingTests: XCTestCase {
     XCTAssertFalse(binding.binds(["`Other/\(pad):Touchpad`"], defaultDevice: pad))
     XCTAssertFalse(binding.binds(["`\(other):Touchpad` | $Touchpad | 'Touchpad'"], defaultDevice: pad))
   }
+
+  func testCommentsAndLiteralsDoNotClaimPauseEvenOnAnotherPort() {
+    for input in ["Touchpad", "Options"] {
+      let binding = OptionsButtonBinding(device: pad, control: input)
+      let explicit = "`\(pad):\(input)`"
+      let inactive = ["/* \(input) */ `A`", "`A` /* \(explicit) */", "'\(explicit)'", "/* \(explicit)"]
+      XCTAssertFalse(binding.binds(inactive, defaultDevice: pad))
+      XCTAssertFalse(binding.binds(inactive, defaultDevice: other))
+      XCTAssertTrue(binding.binds(["/* ' ` */ \(explicit)"], defaultDevice: other))
+      XCTAssertTrue(binding.binds(["'\(explicit)' | /* ` */ \(input)"], defaultDevice: pad))
+    }
+  }
 }
