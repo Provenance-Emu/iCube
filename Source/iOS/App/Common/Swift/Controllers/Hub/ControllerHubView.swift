@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import SwiftUI
-#if targetEnvironment(macCatalyst)
+#if os(iOS)
 import GamepadKit
 #endif
 
@@ -78,7 +78,7 @@ struct ControllerHubView: View {
 
   private var menuModel: MenuModel {
     var model = ControllerHubModelBuilder.make(state: viewModel.state, actions: viewModel.actions, platform: .current, page: page)
-    #if targetEnvironment(macCatalyst)
+    #if os(iOS)
     if page == .root {
       let system = viewModel.state.system
       let systems = system == .gamecube ? [false] : system == .wii ? [true] : [system.wiiFirst, !system.wiiFirst]
@@ -86,7 +86,8 @@ struct ControllerHubView: View {
         let layout = DesktopKeyboardLayout(wii: wii)
         let editor = KeyboardMappingEditor(base: layout.base, actions: layout.actions, label: layout.label)
         return MenuItem(id: wii ? "keyboard-wii" : "keyboard-gamecube", title: wii ? L("Wii") : L("GameCube"),
-                        icon: "keyboard", role: .destination(AnyView(editor)))
+                        icon: "keyboard", role: .destination(AnyView(editor)),
+                        description: PointerMode.usesMouse ? nil : L("The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there."))
       }
       model.sections.append(MenuSection(id: "keyboard", header: L("Keyboard"), items: rows))
     }

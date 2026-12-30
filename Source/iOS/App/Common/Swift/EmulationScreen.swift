@@ -10,7 +10,7 @@ private let log = ICubeLog.logger("Emulation")
 private final class EmuContainerViewController: UIViewController {
   private var cancelBootObserver: NSObjectProtocol?
   private weak var emuVC: EmuEventVC?
-  #if targetEnvironment(macCatalyst)
+  #if os(iOS)
   var macRoute: MacPlayInput.Route?
   #endif
   var gameID = ""
@@ -42,7 +42,7 @@ private final class EmuContainerViewController: UIViewController {
     KeepAwake.acquire(.emulation)
     holdsKeepAwake = true
 
-    #if targetEnvironment(macCatalyst)
+    #if os(iOS)
     let vc = MacPlayInput.Events()
     vc.route = macRoute
     #else
@@ -205,13 +205,13 @@ private struct EmulationSurfaceController: UIViewControllerRepresentable {
   #if os(tvOS)
   let syncPauseOverlay: () -> Void
   #endif
-  #if targetEnvironment(macCatalyst)
+  #if os(iOS)
   @Environment(MacPlayInput.Route.self) private var macRoute
   #endif
 
   func makeUIViewController(context: Context) -> EmuContainerViewController {
     let vc = EmuContainerViewController()
-    #if targetEnvironment(macCatalyst)
+    #if os(iOS)
     vc.macRoute = macRoute
     #endif
     vc.sourcePath = sourcePath
@@ -1431,12 +1431,14 @@ struct EmulationScreen: View {
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
-          #if targetEnvironment(macCatalyst)
           .environment(macRoute)
           .overlay {
-            MacPlayInput(route: macRoute, wii: isWiiSystem, enabled: macGameplayInputEnabled)
+            MacPlayInput(route: macRoute, wii: isWiiSystem, enabled: keyboardGameplayEnabled)
+              // Only Catalyst handles mouse buttons on the picture. Keep taps,
+              // IR, skin controls and layout gestures on their existing iPad paths.
+              .allowsHitTesting(PointerMode.usesMouse)
           }
-          #else
+          #if !targetEnvironment(macCatalyst)
           .onTapGesture {
             if skinFrame == nil { toggleTopBar() }
           }
@@ -1600,13 +1602,13 @@ struct EmulationScreen: View {
   }
 
   #if targetEnvironment(macCatalyst)
-  @State private var macRoute = MacPlayInput.Route()
   @State private var mousePicture = CGRect.zero
+  #endif
+  @State private var macRoute = MacPlayInput.Route()
 
-  private var macGameplayInputEnabled: Bool {
+  private var keyboardGameplayEnabled: Bool {
     !isPaused && !isEditingLayout && !bezelSwitcherIsUp && !topBarChildPresented && !showQuickMenu
   }
-  #endif
 
   private var iosCanvas: some View {
     ZStack {
@@ -1638,7 +1640,7 @@ struct EmulationScreen: View {
       #if targetEnvironment(macCatalyst)
       // Observe the whole play area, including the on-screen controls above the render host.
       .onContinuousHover(coordinateSpace: .local) { phase in
-        guard case .active(let point) = phase, isWiiSystem, macGameplayInputEnabled, !renderHostOnExternalDisplay,
+        guard case .active(let point) = phase, isWiiSystem, keyboardGameplayEnabled, !renderHostOnExternalDisplay,
               !showTopBar || point.y > topBarHeight,
               let deviceID = PlayerSourcesLive.mouseControllerID,
               !TVEmulationBridge.isPaused(), !PauseArbiter.shared.isHeld else { return }

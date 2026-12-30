@@ -38,6 +38,19 @@ private func state(
 }
 
 final class AssignmentEngineTests: XCTestCase {
+  #if os(iOS)
+  func testIPadKeyboardKeepsTouchscreenOnPlayerOne() {
+    let keyboard = "MFi/0/Keyboard"
+    let engine = AssignmentEngine(usesDesktopInput: false)
+    let local = state(gc: [touchscreen], wii: [wiiTouchscreen], connected: [keyboard, touchscreen, wiiTouchscreen], isWii: true)
+    XCTAssertEqual(engine.decide(from: local), .none)
+    let pad = state(gc: [touchscreen], connected: [keyboard, touchscreen, padA])
+    XCTAssertEqual(engine.decide(from: pad).assignments, [
+      ControllerAssignment(qualifier: padA, playerZeroBased: 0, system: .gamecube),
+    ])
+  }
+  #endif
+
   func testMacKeyboardDoesNotDisplaceTheLocalPlayer() {
     let keyboard = "MFi/0/Keyboard"
     let engine = AssignmentEngine(usesDesktopInput: true)

@@ -2908,6 +2908,8 @@ This authorization can be revoked at any time through Dolphin's settings.";
 "JIT Recompiler for ARM64 (recommended)" = "JIT Recompiler for ARM64 (recommended)";
 "CPU Options" = "CPU Options";
 "CPU Emulation Engine" = "CPU Emulation Engine";
+"The selected CPU engine takes effect the next time you start a game." = "The selected CPU engine takes effect the next time you start a game.";
+"Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental." = "Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental.";
 "Enables the Memory Management Unit, needed for some games. (ON = Compatible, OFF = Fast)<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>" = "Enables the Memory Management Unit, needed for some games. (ON = Compatible, OFF = Fast)<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>";
 "Pause on Panic" = "Pause on Panic";
 "Pauses the emulation if a Read/Write or Unknown Instruction panic occurs.<br>Enabling will affect performance.<br>The performance impact is the same as having Enable MMU on.<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>" = "Pauses the emulation if a Read/Write or Unknown Instruction panic occurs.<br>Enabling will affect performance.<br>The performance impact is the same as having Enable MMU on.<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>";
@@ -6548,5 +6550,4 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Pause with both center buttons" = "Pause with both center buttons";
 "Press Play/Pause or Back / Menu" = "Press Play/Pause or Back / Menu";
 "Press Share + Options, View + Menu, or − and + together" = "Press Share + Options, View + Menu, or − and + together";
-"The selected CPU engine takes effect the next time you start a game." = "The selected CPU engine takes effect the next time you start a game.";
-"Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental." = "Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental.";
+"The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there." = "The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there.";

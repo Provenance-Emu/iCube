@@ -2930,6 +2930,8 @@ This authorization can be revoked at any time through Dolphin's settings." = "�
 "JIT Recompiler for ARM64 (recommended)" = "JIT Recompiler for ARM64 (推奨)";
 "CPU Options" = "CPU設定";
 "CPU Emulation Engine" = "CPUのエミュレーション方式";
+"The selected CPU engine takes effect the next time you start a game." = "選択した CPU エンジンは、次にゲームを起動したときに適用されます。";
+"Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental." = "ほとんどのゲームではキャッシュインタープリタを推奨します。インタープリタは精度を優先します。キャッシュインタープリタ IR は実験的な機能です。";
 "Enables the Memory Management Unit, needed for some games. (ON = Compatible, OFF = Fast)<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>" = "ゲームによっては必要なメモリ管理ユニットを有効にします。(ON=互換、OFF=高速)<br><br><dolphin_emphasis>よく分からなければ、チェックを入れないでください。</dolphin_emphasis>";
 "Pause on Panic" = "パニック時に一時停止する";
 "Pauses the emulation if a Read/Write or Unknown Instruction panic occurs.<br>Enabling will affect performance.<br>The performance impact is the same as having Enable MMU on.<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>" = "読み取りや書き込みまたは不明な命令によるパニックが発生した場合、エミュレーションを一時停止します。<br>パフォーマンスへの影響は、Enable MMUをオンにした場合と同じです。<br><br><dolphin_emphasis>よく分からなければ、チェックを入れないでください。";
@@ -6307,5 +6309,3 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "基本スタイルでは標準の操作パネルを使います。カスタム操作パネルはポーズメニューのみ、またはアプリ全体に適用できます。";
 
 "Custom Controls" = "カスタム操作パネル";
-"The selected CPU engine takes effect the next time you start a game." = "選択した CPU エンジンは、次にゲームを起動したときに適用されます。";
-"Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental." = "ほとんどのゲームではキャッシュインタープリタを推奨します。インタープリタは精度を優先します。キャッシュインタープリタ IR は実験的な機能です。";
