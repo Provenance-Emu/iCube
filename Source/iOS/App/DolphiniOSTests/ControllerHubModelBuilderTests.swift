@@ -746,7 +746,7 @@ final class ControllerHubModelBuilderTests: XCTestCase {
 
   func test_help_tvOSAddsTheSiriRemote_withTheLongPressDuration() {
     let lines = ControllerHelp.lines(platform: .tvos)
-    XCTAssertEqual(lines.map(\.id), ["pause", "pause-hold", "pause-chord", "fast-forward", "start", "remote-pause", "remote-exit"])
+    XCTAssertEqual(lines.map(\.id), ["pause", "pause-hold", "pause-chord", "fast-forward", "start", "pad-pause", "playstation-pause", "remote-pause", "remote-exit"])
     XCTAssertEqual(lines.last?.how, "Hold Back / Menu for \(Int(DOLMenuLongPressDuration)) s")
   }
 

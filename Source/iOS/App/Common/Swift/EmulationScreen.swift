@@ -21,6 +21,7 @@ private final class EmuContainerViewController: UIViewController {
   var sourcePath: String = ""
   private var holdsKeepAwake = false
   #if os(tvOS)
+  var syncPauseOverlay: (() -> Void)?
   private var pauseShownObserver: NSObjectProtocol?
   private var pauseHiddenObserver: NSObjectProtocol?
   #endif
@@ -37,7 +38,7 @@ private final class EmuContainerViewController: UIViewController {
     // game does not re-arm auto-lock while the debug server still needs the device awake.
     super.viewDidAppear(animated)
     // Returning from a menu must keep the existing render host and its last presented frame.
-    guard emuVC == nil else { return }
+    guard isMounted, emuVC == nil else { return }
     KeepAwake.acquire(.emulation)
     holdsKeepAwake = true
 
@@ -178,6 +179,10 @@ private final class EmuContainerViewController: UIViewController {
         log.debug("[INPUT] EmuContainer restored GC interaction to \(evc.controllerUserInteractionEnabled) after PauseMenu")
       }
     }
+    // SwiftUI can appear before this child is created. Publish the current
+    // state only once both the focus trap and GC observers are listening.
+    syncPauseOverlay?()
+    syncPauseOverlay = nil
     #endif
   }
 
@@ -197,6 +202,9 @@ private struct EmulationSurfaceController: UIViewControllerRepresentable {
   let gameID: String
   let showQuitMenu: () -> Void
   let dismissStaleScreen: () -> Void
+  #if os(tvOS)
+  let syncPauseOverlay: () -> Void
+  #endif
   #if targetEnvironment(macCatalyst)
   @Environment(MacPlayInput.Route.self) private var macRoute
   #endif
@@ -211,6 +219,9 @@ private struct EmulationSurfaceController: UIViewControllerRepresentable {
     vc.gameID = gameID
     vc.showQuitMenu = showQuitMenu
     vc.dismissStaleScreen = dismissStaleScreen
+    #if os(tvOS)
+    vc.syncPauseOverlay = syncPauseOverlay
+    #endif
     return vc
   }
 
@@ -1070,7 +1081,8 @@ struct EmulationScreen: View {
       ZStack {
         Color.black
         if let art = stage?.artwork, art.placement == .behindPicture { bezelArtwork(art) }
-        EmulationSurfaceController(gamePath: launchPath, sourcePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu, dismissStaleScreen: { dismiss() })
+        EmulationSurfaceController(gamePath: launchPath, sourcePath: game.filePath, gameID: game.gameID, showQuitMenu: showControllerQuitMenu,
+                                   dismissStaleScreen: { dismiss() }, syncPauseOverlay: postOverlayVisibility)
           .frame(width: surface.width, height: surface.height)
           .frame(width: picture.width, height: picture.height)
           .clipped()
@@ -1365,6 +1377,12 @@ struct EmulationScreen: View {
     .onChange(of: showQuickMenu) { postOverlayVisibility() }
     .onChange(of: bezelStripToken != nil) { postOverlayVisibility() }
     .onExitCommand {
+      if !showBezelStrip && !livePerformance.isPresented && !showPauseMenu && !showQuickMenu {
+        if !showNoControllerNotice && !showBezelLibrary && bezelStripToken == nil {
+          PauseGestureTracker.shared.handleRemoteCommand(.back)
+        }
+        return
+      }
       if showBezelStrip { closeBezelStrip() }
       else if livePerformance.isPresented { _ = livePerformance.handleBack() }
       else if showPauseMenu {
@@ -1372,7 +1390,11 @@ struct EmulationScreen: View {
         if !ExitWatchdog.shared.isArmed { showPauseMenu = false }
       } else if showQuickMenu { showQuickMenu = false }
     }
-    .onPlayPauseCommand {}
+    .onPlayPauseCommand {
+      guard !showPauseMenu, !showQuickMenu, !showNoControllerNotice, !showBezelLibrary,
+            bezelStripToken == nil else { return }
+      PauseGestureTracker.shared.handleRemoteCommand(.playPause)
+    }
     .navigationBarBackButtonHidden(true)
   }
   #else // os(iOS)

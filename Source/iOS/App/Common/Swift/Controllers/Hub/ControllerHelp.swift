@@ -27,7 +27,11 @@ enum ControllerHelp {
       ControllerHelpLine(id: "start", action: L("Start / +"), how: L("Menu / Options / + button")),
     ]
     if platform == .tvos {
-      lines.append(ControllerHelpLine(id: "remote-pause", action: L("Pause with the Siri Remote"), how: L("Press Back / Menu")))
+      lines.append(ControllerHelpLine(id: "pad-pause", action: L("Pause with both center buttons"),
+                                      how: L("Press Share + Options, View + Menu, or − and + together")))
+      lines.append(ControllerHelpLine(id: "playstation-pause", action: L("Pause on PlayStation pads"),
+                                      how: L("Click the touchpad when it isn’t mapped to the game or Wii pointer")))
+      lines.append(ControllerHelpLine(id: "remote-pause", action: L("Pause with the Siri Remote"), how: L("Press Play/Pause or Back / Menu")))
       lines.append(ControllerHelpLine(
         id: "remote-exit", action: L("Show Quit Options"),
         how: String(format: L("Hold Back / Menu for %d s"), Int(DOLMenuLongPressDuration))))

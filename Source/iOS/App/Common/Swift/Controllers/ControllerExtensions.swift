@@ -172,6 +172,16 @@ func installPauseMenuHandlers(_ c: GCController) {
   // the pause menu, so Start was unreachable. The ungated micro route is for pads that have
   // nothing else: the Siri Remote and bare micro gamepads.
   guard let eg = c.extendedGamepad else {
+    #if os(tvOS)
+    if c.isMenuRemote {
+      // With controller interaction disabled for gameplay, Play/Pause may
+      // only arrive as the remote's micro X. Never claim a gamepad's X.
+      c.microGamepad?.buttonX.pressedChangedHandler = { _, _, pressed in
+        guard pressed, !EmuEventVC.isPauseOverlayVisible() else { return }
+        Task { @MainActor in PauseGestureTracker.shared.handleRemoteCommand(.playPause) }
+      }
+    }
+    #endif
     c.microGamepad?.buttonMenu.pressedChangedHandler = { _, _, pressed in
       let overlayOwned = EmuEventVC.isPauseOverlayVisible()
       Task { @MainActor in
@@ -181,6 +191,29 @@ func installPauseMenuHandlers(_ c: GCController) {
     return
   }
 
+  #if os(tvOS)
+  // Physical-profile wrappers already resolve their own pause trigger.
+  let chord = eg is SynthesizedExtendedGamepad ? nil : TVPauseChord()
+  // Match Provenance's PlayStation shortcut when the game doesn't own the
+  // click. Touch movement and any custom pointer binding stay with Dolphin.
+  let click = (eg as? GCDualShockGamepad)?.touchpadButton ?? (eg as? GCDualSenseGamepad)?.touchpadButton
+  click?.preferredSystemGestureState = .disabled
+  click?.pressedChangedHandler = { [weak c] _, _, pressed in
+    guard pressed, !EmuEventVC.isPauseOverlayVisible() else { return }
+    Task { @MainActor in
+      guard let c, TVEmulationBridge.isRunning(), !EmuEventVC.isPauseOverlayVisible() else { return }
+      // Keep the pre-existing DualShock shoulder shortcut even if the
+      // plain touchpad click belongs to a game control or Wii pointer.
+      if c.extendedGamepad is GCDualShockGamepad, PauseGestureTracker.shared.isAllShouldersHeld {
+        PauseGestureTracker.shared.menuOrStartPressed()
+        return
+      }
+      if TVEmulationBridge.isCurrentSystemWii(), DOLConfigBridge.mainTouchPadIRMode() != 0 { return }
+      guard !OptionsButtonBinding.isBoundInRunningGame(for: c, inputName: "Touchpad") else { return }
+      PauseGestureTracker.shared.requestPauseMenu(reason: "playStation.touchpad")
+    }
+  }
+  #endif
   // Menu maps to the emulated Start/+ (see the profile comment above) — do
   // NOT route a plain press to the pause menu. Only the gated shoulder-chord
   // path is wired here. Every transition is also noted on the tracker so it
@@ -188,8 +221,14 @@ func installPauseMenuHandlers(_ c: GCController) {
   // GCEventViewController bridge — see `PauseGestureTracker.
   // noteExtendedGamepadMenuPress`.
   eg.buttonMenu.pressedChangedHandler = { _, _, pressed in
+    #if os(tvOS)
+    let overlayOwned = EmuEventVC.isPauseOverlayVisible()
+    #endif
     Task { @MainActor in
       PauseGestureTracker.shared.noteExtendedGamepadMenuPress(pressed: pressed)
+      #if os(tvOS)
+      if let chord, PauseGestureTracker.shared.handlePauseChord(chord.update(.menu, pressed: pressed, inOverlay: overlayOwned)) { return }
+      #endif
       if pressed { PauseGestureTracker.shared.menuOrStartPressed() }
     }
   }
@@ -201,6 +240,16 @@ func installPauseMenuHandlers(_ c: GCController) {
     let overlayOwned = EmuEventVC.isPauseOverlayVisible()
     Task { @MainActor in
       let gameOwned = pressed && (c.map { OptionsButtonBinding.isBoundInRunningGame(for: $0) } ?? false)
+      #if os(tvOS)
+      if let chord {
+        let action = chord.update(.options, pressed: pressed, inOverlay: overlayOwned, gameOwned: gameOwned)
+        if PauseGestureTracker.shared.handlePauseChord(action) { return }
+        if !pressed, let press = chord.takeOptionsPress() {
+          PauseGestureTracker.shared.finishOptionsPress(press)
+        }
+        return
+      }
+      #endif
       PauseGestureTracker.shared.optionsButtonChanged(pressed: pressed, overlayOwned: overlayOwned, gameOwned: gameOwned)
       PauseGestureTracker.shared.menuButtonChanged(pressed: pressed, reason: PauseGestureTracker.optionsReason, overlayOwned: overlayOwned)
     }

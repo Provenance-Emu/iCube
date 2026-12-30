@@ -10,7 +10,7 @@ struct AudioEffectsSheet: View {
   @State private var state = ConfigAudioState()
 
   var body: some View {
-    SettingsLeafScreen(model: ConfigAudioModelBuilder.effectsModel(state: state, apply: apply), title: L("Audio Effects"), sync: sync)
+    SettingsLeafScreen(model: ConfigAudioModelBuilder.effectsModel(state: state, apply: apply).compactAudioControls(), title: L("Audio Effects"), sync: sync)
   }
 
   private func sync() { state = ConfigAudioSync.read() }
@@ -22,98 +22,149 @@ struct AudioEffectsSheet: View {
 #if os(iOS)
 import AVFoundation
 
-private let fileLog = ICubeLog.logger("AudioEffectEditors")
+/// Mirrors AVAudioEngineSound::serializeEffectChainLocked. Keep unknown units and opaque state intact.
+struct SavedAudioChain {
+  var entries: [[String]]
+
+  init(_ value: String) {
+    entries = value.split(separator: ";").map { String($0).components(separatedBy: "|") }
+  }
+
+  var serialized: String { entries.map { $0.joined(separator: "|") }.joined(separator: ";") }
+
+  mutating func setBypass(_ bypass: Bool, at index: Int) {
+    if entries[index].count == 1 { entries[index].append("0") }
+    entries[index][1] = bypass ? "1" : "0"
+  }
+}
 
 struct FXChainEditor: View {
   @State private var effects: [FXItem] = []
   @State private var showingAU: UIViewController?
   @State private var showAddSheet = false
-  @State private var availableCount: Int = 0
+  @State private var pendingID: String?
+  @State private var failure: String?
+  @State private var saved = SavedAudioChain("")
+  @State private var live = false
 
-  struct FXItem: Identifiable, Equatable { let id = UUID()
+  struct FXItem: Identifiable {
     let name: String
-    var bypass: Bool
-    let index: Int
+    let bypass: Bool
+    let id: Int
   }
 
   var body: some View {
-    Group {
+    VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Button(action: { refresh() }, label: { Label(L("Refresh Effects"), systemImage: "arrow.clockwise") })
-          .padding(.vertical, 4)
+        Button(action: refresh) { Label(L("Refresh Effects"), systemImage: "arrow.clockwise") }
         Spacer()
-        Button(action: { showAddSheet = true }, label: { Label(L("Add Effect"), systemImage: "plus").padding(.horizontal, 8).padding(.vertical, 6) })
-          .contentShape(Rectangle())
+        Button { showAddSheet = true } label: { Label(L("Add Effect"), systemImage: "plus") }
       }
-      .padding(.top, 4)
-      if effects.isEmpty {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(isEngineActive() ? L("No active effects. Tap Add to insert an Audio Unit effect.") : L("Start a game on the AVAudioEngine backend to edit the chain. A saved chain is restored automatically."))
-            .foregroundStyle(.secondary)
-          Text(String(format: L("Installed: %d"), availableCount)).foregroundStyle(.secondary)
-        }
-      } else {
-        ForEach(effects) { fx in
-          HStack {
-            Text(fx.name)
-            Spacer()
-            Toggle(L("Bypass"), isOn: Binding(get: { fx.bypass }, set: { v in setBypass(fx.index, v) }))
-              .labelsHidden()
-            Button { showUI(fx.index) } label: { Image(systemName: "slider.horizontal.3") }
-              .buttonStyle(.borderless)
+      if !live {
+        Text(L("Saved for the next game using AVAudioEngine. Open plug-in controls during gameplay."))
+          .foregroundStyle(.secondary)
+      } else if effects.isEmpty {
+        Text(L("No active effects. Tap Add to insert an Audio Unit effect.")).foregroundStyle(.secondary)
+      }
+      ForEach(effects) { fx in
+        HStack {
+          Text(fx.name)
+          Spacer()
+          Toggle(L("Bypass"), isOn: Binding(get: { fx.bypass }, set: { setBypass(fx.id, $0) }))
+          if live {
+            Button { showUI(fx.id) } label: { Image(systemName: "slider.horizontal.3") }
+              .accessibilityLabel(L("Plug-in Controls"))
           }
+          Menu {
+            Button(L("Move Up")) { move(fx.id, fx.id - 1) }.disabled(fx.id == 0)
+            Button(L("Move Down")) { move(fx.id, fx.id + 1) }.disabled(fx.id >= effects.count - 1)
+            Button(L("Remove"), role: .destructive) { remove(fx.id) }
+          } label: { Image(systemName: "ellipsis.circle") }
+            .accessibilityLabel(L("Edit Effect"))
         }
-        .onMove(perform: move)
-        .onDelete(perform: remove)
       }
     }
-    .onAppear { refresh() }
+    .buttonStyle(.borderless)
+    .onAppear(perform: refresh)
+    .alert(L("Audio Unit"), isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+      Button(L("OK")) { failure = nil }
+    } message: { Text(failure ?? "") }
     .sheet(isPresented: Binding(get: { showingAU != nil }, set: { if !$0 { showingAU = nil } }),
-           onDismiss: {
-             // The plug-in's own view edited its parameters; keep them with the chain.
-             AudioFXBridge.saveEffectChain()
-           },
-           content: {
+           onDismiss: { AudioFXBridge.saveEffectChain()
+             refresh()
+           }, content: {
              if let vc = showingAU { UIViewControllerWrapper(controller: vc) }
            })
-    .sheet(isPresented: $showAddSheet) { AUAddSheet(onPick: { name in add(name) }).onDisappear { refresh() } }
+    .sheet(isPresented: $showAddSheet, onDismiss: {
+      guard let id = pendingID else { return }
+      pendingID = nil
+      add(id)
+    }, content: { AUAddSheet { pendingID = $0 } })
   }
-
-  private func isEngineActive() -> Bool { AudioFXBridge.isEngineActive() }
 
   private func refresh() {
-    effects = AudioFXBridge.currentEffects().enumerated().map { i, d in
-      FXItem(name: (d["name"] as? String) ?? "Effect", bypass: (d["bypass"] as? Bool) ?? false, index: i)
+    live = AudioFXBridge.isEngineActive()
+    if live {
+      effects = AudioFXBridge.currentEffects().compactMap { d in
+        guard let index = d["index"] as? Int else { return nil }
+        return FXItem(name: d["name"] as? String ?? L("Effect"), bypass: d["bypass"] as? Bool ?? false, id: index)
+      }
+    } else {
+      saved = SavedAudioChain(AudioFXBridge.savedChain())
+      var names: [String: String] = [:]
+      for unit in AudioFXBridge.availableEffects() {
+        if let key = unit["identifier"] as? String { names[key] = unit["name"] as? String }
+      }
+      effects = saved.entries.enumerated().map { index, fields in
+        FXItem(name: names[fields[0]] ?? L("Unavailable Effect"), bypass: fields.dropFirst().first == "1", id: index)
+      }
     }
-    availableCount = AudioFXBridge.availableEffects().count
   }
 
-  private func add(_ name: String) {
-    if !AudioFXBridge.addEffect(withName: name) {
-      fileLog.error("[FX] Add failed for \(String(describing: name)) (engineActive=\(Int32(AudioFXBridge.isEngineActive() ? 1 : 0)))")
+  private func edit(_ change: (inout SavedAudioChain) -> Void, running: () -> Void) {
+    defer { refresh() }
+    guard live == AudioFXBridge.isEngineActive(), live || saved.serialized == AudioFXBridge.savedChain() else {
+      failure = L("The audio chain changed. Please try again.")
+      return
     }
-    refresh()
+    if live {
+      running()
+    } else {
+      var updated = saved
+      change(&updated)
+      if !AudioFXBridge.storeChain(updated.serialized) { failure = L("Could not save the Audio Unit chain.") }
+    }
   }
 
-  private func remove(at offsets: IndexSet) {
-    for o in offsets.sorted(by: >) { AudioFXBridge.removeEffect(at: UInt(o)) }
-    refresh()
+  private func add(_ id: String) {
+    edit({ $0.entries.append([id, "0", ""]) }, running: {
+      let count = AudioFXBridge.currentEffects().count
+      if !AudioFXBridge.addEffect(withName: id) {
+        failure = L("The Audio Unit failed to load. Check that the plug-in is installed and authorized.")
+      } else if AudioFXBridge.currentEffects().count != count + 1 {
+        failure = L("The Audio Unit could not join this audio graph. Try a stereo output.")
+      }
+    })
   }
 
-  private func move(from src: IndexSet, to dst: Int) {
-    guard let from = src.first else { return }
-    let to = dst > from ? dst - 1 : dst
-    AudioFXBridge.moveEffect(from: UInt(from), to: UInt(to))
-    refresh()
+  private func remove(_ index: Int) {
+    edit({ $0.entries.remove(at: index) }, running: { AudioFXBridge.removeEffect(at: UInt(index)) })
   }
 
-  private func setBypass(_ idx: Int, _ v: Bool) { AudioFXBridge.setEffectAt(UInt(idx), bypassed: v)
-    refresh()
+  private func move(_ from: Int, _ to: Int) {
+    guard effects.indices.contains(to) else { return }
+    edit({ $0.entries.swapAt(from, to) }, running: { AudioFXBridge.moveEffect(from: UInt(from), to: UInt(to)) })
   }
 
-  private func showUI(_ idx: Int) {
-    AudioFXBridge.requestEffectViewController(at: UInt(idx)) { vc in
-      if let vc = vc { showingAU = vc }
+  private func setBypass(_ index: Int, _ value: Bool) {
+    edit({ $0.setBypass(value, at: index) }, running: { AudioFXBridge.setEffectAt(UInt(index), bypassed: value) })
+  }
+
+  private func showUI(_ index: Int) {
+    AudioFXBridge.requestEffectViewController(at: UInt(index)) { vc in
+      DispatchQueue.main.async {
+        if let vc { showingAU = vc } else { failure = L("This Audio Unit did not provide an editor.") }
+      }
     }
   }
 
@@ -137,9 +188,19 @@ struct FXChainEditor: View {
             Button(action: { onPick(item.identifier)
               dismiss()
             }, label: {
-              VStack(alignment: .leading) {
-                Text(item.name)
-                Text(item.identifier).font(.footnote).foregroundStyle(.secondary)
+              HStack(spacing: 12) {
+                if let icon = item.icon {
+                  Image(uiImage: icon).resizable().scaledToFit().frame(width: 38, height: 38)
+                    .accessibilityHidden(true)
+                } else {
+                  Image(systemName: "waveform").frame(width: 38, height: 38).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading) {
+                  Text(item.name)
+                  if !item.manufacturer.isEmpty {
+                    Text(item.manufacturer).font(.footnote).foregroundStyle(.secondary)
+                  }
+                }
               }
             })
           }
@@ -153,19 +214,22 @@ struct FXChainEditor: View {
     private func reload() {
       rows = AudioFXBridge.availableEffects().compactMap { dict -> FXRow? in
         guard let name = dict["name"] as? String, let id = dict["identifier"] as? String else { return nil }
-        return FXRow(name: name, identifier: id)
-      }
+        return FXRow(name: name, identifier: id, manufacturer: dict["manufacturer"] as? String ?? "", icon: dict["icon"] as? UIImage)
+      }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private func filtered() -> [FXRow] {
       let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
       if q.isEmpty { return rows }
-      return rows.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.identifier.localizedCaseInsensitiveContains(q) }
+      return rows.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.manufacturer.localizedCaseInsensitiveContains(q) }
     }
 
-    struct FXRow: Identifiable { let id = UUID()
+    struct FXRow: Identifiable {
+      var id: String { identifier }
       let name: String
       let identifier: String
+      let manufacturer: String
+      let icon: UIImage?
     }
   }
 }

@@ -6516,6 +6516,20 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Choose an interface style other than Classic to customize controls." = "Choose an interface style other than Classic to customize controls.";
 "General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "General styling keeps standard controls. Choose custom controls for pause or throughout the app.";
 
+/* Audio Unit chain */
+"Audio Unit" = "Audio Unit";
+"Could not save the Audio Unit chain." = "Could not save the Audio Unit chain.";
+"Edit Effect" = "Edit Effect";
+"Move Down" = "Move Down";
+"Move Up" = "Move Up";
+"Plug-in Controls" = "Plug-in Controls";
+"Saved for the next game using AVAudioEngine. Open plug-in controls during gameplay." = "Saved for the next game using AVAudioEngine. Open plug-in controls during gameplay.";
+"The Audio Unit could not join this audio graph. Try a stereo output." = "The Audio Unit could not join this audio graph. Try a stereo output.";
+"The Audio Unit failed to load. Check that the plug-in is installed and authorized." = "The Audio Unit failed to load. Check that the plug-in is installed and authorized.";
+"The audio chain changed. Please try again." = "The audio chain changed. Please try again.";
+"This Audio Unit did not provide an editor." = "This Audio Unit did not provide an editor.";
+"Unavailable Effect" = "Unavailable Effect";
+
 /* Plus restore and verification */
 "A one-time purchase. Already bought Plus in Provenance or iFly? Update and open that app on this device, restore there if needed, then reopen iCube." = "A one-time purchase. Already bought Plus in Provenance or iFly? Update and open that app on this device, restore there if needed, then reopen iCube.";
 "A one-time purchase. Already bought Plus in Provenance? Update and open that app on this device, restore there if needed, then reopen iCube." = "A one-time purchase. Already bought Plus in Provenance? Update and open that app on this device, restore there if needed, then reopen iCube.";
@@ -6528,5 +6542,11 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Provenance Plus is active." = "Provenance Plus is active.";
 "Your purchase is being verified. Please try Restore Purchases again before buying." = "Your purchase is being verified. Please try Restore Purchases again before buying.";
 "Plus features are included in this build." = "Plus features are included in this build.";
+
+"Click the touchpad when it isn’t mapped to the game or Wii pointer" = "Click the touchpad when it isn’t mapped to the game or Wii pointer";
+"Pause on PlayStation pads" = "Pause on PlayStation pads";
+"Pause with both center buttons" = "Pause with both center buttons";
+"Press Play/Pause or Back / Menu" = "Press Play/Pause or Back / Menu";
+"Press Share + Options, View + Menu, or − and + together" = "Press Share + Options, View + Menu, or − and + together";
 "The selected CPU engine takes effect the next time you start a game." = "The selected CPU engine takes effect the next time you start a game.";
 "Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental." = "Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental.";

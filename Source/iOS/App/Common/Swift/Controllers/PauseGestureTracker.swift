@@ -8,6 +8,7 @@ private let fileLog = ICubeLog.logger("PauseGestureTracker")
 struct MenuPressOwnership {
   private var routes: Set<String> = []
   private var overlayOwned = false
+  var isIdle: Bool { routes.isEmpty }
   mutating func began(route: String, overlayOwned: Bool) {
     if routes.isEmpty { self.overlayOwned = false }
     routes.insert(route)
@@ -75,6 +76,38 @@ final class PauseGestureTracker {
   private static let connectGraceWindow: TimeInterval = 0.75
   private var lastControllerConnect: TimeInterval = 0
 
+  #if os(tvOS)
+  @MainActor
+  func handleRemoteCommand(_ command: TVRemotePauseInput.Command) {
+    guard TVRemotePauseInput.shouldRequest(command, overlay: EmuEventVC.isPauseOverlayVisible(),
+                                           menuInFlight: EmuEventVC.menuPressIsActive() || !remoteOwnership.isIdle,
+                                           padStartDown: extendedGamepadMenuIsDown || GCController.controllers().contains {
+                                             $0.extendedGamepad?.buttonMenu.isPressed == true
+                                           }) else { return }
+    // Back honors the Live Performance preference. Play/Pause is always a way to pause.
+    requestPauseMenu(reason: command == .back ? Self.uipressMenuReason : "remote.playPause")
+  }
+
+  func finishOptionsPress(_ press: TVPauseChord.OptionsPress) {
+    let now = Date.timeIntervalSinceReferenceDate
+    let held = now - press.start
+    if press.gameOwned { noteGameOwnedOptionsRelease(held: held) }
+    guard held < DOLMenuLongPressDuration else { return }
+    if Self.optionsHoldFired(start: press.start, now: now) {
+      requestQuickMenu(reason: Self.optionsHoldReason, teachesOptionsHold: press.gameOwned)
+    } else if !press.gameOwned {
+      requestPauseMenu(reason: Self.optionsReason)
+    }
+  }
+
+  /// Consume both releases after the chord. Other pads keep their Options holds.
+  func handlePauseChord(_ action: TVPauseChord.Action) -> Bool {
+    guard action != .forward else { return false }
+    if action == .pause { requestPauseMenu(reason: "extendedGamepad.selectStart") }
+    return true
+  }
+  #endif
+
   func noteControllerConnected() {
     lastControllerConnect = Date().timeIntervalSinceReferenceDate
   }
@@ -86,7 +119,12 @@ final class PauseGestureTracker {
   private var otherOwnership: [String: MenuPressOwnership] = [:]
   private var menuTransitionObserver: NSObjectProtocol?
   private var menuPressStart: [String: TimeInterval] = [:]
-  var hasMenuPressInProgress: Bool { !menuPressStart.isEmpty }
+  var hasMenuPressInProgress: Bool {
+    #if os(tvOS)
+    if GCController.controllers().contains(where: { $0.extendedGamepad?.buttonOptions?.isPressed == true }) { return true }
+    #endif
+    return !menuPressStart.isEmpty
+  }
 
   /// Reason string of the Siri Remote's micro-gamepad Menu route (`installPauseMenuHandlers`).
   static let siriRemoteMenuReason = "microGamepad.buttonMenu"
@@ -296,13 +334,13 @@ final class PauseGestureTracker {
 
   /// The single sink for "the user asked for the quick menu". Same guards as `requestPauseMenu`: emulation
   /// running, outside the controller-connect grace window, coalesced. The panel claims the pause itself.
-  func requestQuickMenu(reason: String = "") {
+  func requestQuickMenu(reason: String = "", teachesOptionsHold: Bool? = nil) {
     guard TVEmulationBridge.isRunning() else { return }
     let now = Date().timeIntervalSinceReferenceDate
     guard now - lastControllerConnect >= Self.connectGraceWindow else { return }
     guard now - lastPauseRequest > Self.pauseRequestCoalesceWindow else { return }
     lastPauseRequest = now
-    let teaches = requestTeachesOptionsHold(reason: reason)
+    let teaches = teachesOptionsHold ?? requestTeachesOptionsHold(reason: reason)
     DispatchQueue.main.async {
       if UserDefaults.standard.bool(forKey: "input_debug") {
         fileLog.debug("[INPUT] presenting quick menu (\(String(describing: reason)))")

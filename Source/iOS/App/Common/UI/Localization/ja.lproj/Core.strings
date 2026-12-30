@@ -6275,6 +6275,20 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Skip Guest Cache Hints" = "ゲストのキャッシュヒントを省略";
 "Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count." = "処理が空の PowerPC データプリフェッチ命令の呼び出しを省きます。ゲストのサイクル数は維持します。";
 
+/* Audio Unit chain */
+"Audio Unit" = "Audio Unit";
+"Could not save the Audio Unit chain." = "Could not save the Audio Unit chain.";
+"Edit Effect" = "Edit Effect";
+"Move Down" = "Move Down";
+"Move Up" = "Move Up";
+"Plug-in Controls" = "Plug-in Controls";
+"Saved for the next game using AVAudioEngine. Open plug-in controls during gameplay." = "Saved for the next game using AVAudioEngine. Open plug-in controls during gameplay.";
+"The Audio Unit could not join this audio graph. Try a stereo output." = "The Audio Unit could not join this audio graph. Try a stereo output.";
+"The Audio Unit failed to load. Check that the plug-in is installed and authorized." = "The Audio Unit failed to load. Check that the plug-in is installed and authorized.";
+"The audio chain changed. Please try again." = "The audio chain changed. Please try again.";
+"This Audio Unit did not provide an editor." = "This Audio Unit did not provide an editor.";
+"Unavailable Effect" = "Unavailable Effect";
+
 /* Plus restore and verification */
 "A one-time purchase. Already bought Plus in Provenance or iFly? Update and open that app on this device, restore there if needed, then reopen iCube." = "1回限りの購入です。Provenance または iFly で Plus を購入済みの場合は、このデバイスで購入元のアプリを更新して開き、必要に応じて購入を復元してから iCube を開き直してください。";
 "A one-time purchase. Already bought Plus in Provenance? Update and open that app on this device, restore there if needed, then reopen iCube." = "1回限りの購入です。Provenance で Plus を購入済みの場合は、このデバイスで Provenance を更新して開き、必要に応じて購入を復元してから iCube を開き直してください。";

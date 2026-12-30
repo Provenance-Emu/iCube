@@ -6,8 +6,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Live state of the running audio backend and the AVAudioEngine plug-in chain. Settings
-/// themselves go through DOLConfigBridge; this only reads what the stream is doing right now.
+/// Live backend state and the AVAudioEngine chain, including saved edits between games.
 @interface AudioFXBridge : NSObject
 
 /// YES while the AVAudioEngine backend is the running sound stream.
@@ -22,6 +21,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)routeIsHeadphones;
 
 // AVAudioEngine plug-in chain.
++ (NSString*)savedChain;
++ (BOOL)storeChain:(NSString*)chain;
 + (NSArray<NSDictionary*>*)currentEffects;    /// { name, bypass, index }
 + (NSArray<NSDictionary*>*)availableEffects;  /// { name, identifier }
 + (BOOL)addEffectWithName:(NSString*)name;    /// identifier string or name substring
