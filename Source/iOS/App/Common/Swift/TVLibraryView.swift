@@ -187,6 +187,7 @@ final class TVLibraryViewModel: ObservableObject {
   /// Backing collection of games shown in the grid. Without "Show patched versions as separate library items"
   /// it leaves out patched copies and saved mods; `allGames` has them.
   @Published var games: [TVGameItem] = []
+  @Published private(set) var receivedLocalScan = false
   /// Invalidates same-reference cards after a metadata projection changes.
   @Published private(set) var metadataRevision: UInt = 0
   /// Every game the library found, patched copies and saved mods included.
@@ -214,9 +215,11 @@ final class TVLibraryViewModel: ObservableObject {
 
   init() {
     LibraryCoordinator.shared.$games
+      .map { ($0, LibraryCoordinator.shared.hasScannedLocal) }
       .receive(on: RunLoop.main)
-      .sink { [weak self] items in
+      .sink { [weak self] items, scanned in
         self?.groupAndDedup(items: items)
+        if scanned { self?.receivedLocalScan = true }
       }
       .store(in: &cancellables)
     LibraryCoordinator.shared.start()
@@ -829,7 +832,11 @@ struct TVLibraryView: View {
 #endif
   }
 
-  /// Shows another library's games in place: a server that was just connected, or a pill in the filter bar.
+  private var initialServerIDs: Set<String> {
+    guard model.receivedLocalScan else { return [] }
+    return Set(nearby.peers.filter { $0.isServer && $0.serverConnected }.map(\.id))
+  }
+
   private func openConnectedServer(_ id: String) {
     showSources = false
     showLibrarySource(id)
@@ -915,7 +922,7 @@ struct TVLibraryView: View {
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("FavoritesChanged"))) { _ in
         favoritesVersion &+= 1
       }
-      .onChange(of: Set(nearby.peers.filter { $0.isServer && $0.serverConnected }.map(\.id)), initial: true) { _, ids in
+      .onChange(of: initialServerIDs, initial: true) { _, ids in
         guard !resolvedInitialServer, !ids.isEmpty else { return }
         resolvedInitialServer = true
 #if os(tvOS)
@@ -924,7 +931,7 @@ struct TVLibraryView: View {
         let current = librarySourceID ?? (ids.contains(lastServerTab) ? lastServerTab : nil)
 #endif
         guard let id = PairedLibraryRoute.destination(
-          localIsEmpty: model.games.isEmpty, current: current, connected: ids
+          localIsEmpty: model.allGames.isEmpty, current: current, connected: ids
         ) else { return }
         showLibrarySource(id)
       }
