@@ -3,51 +3,60 @@
 
 import GameController
 
-/// Whether a pad's port gives its Options button (Xbox View, PlayStation Share / Create, Switch
-/// "−") to the game. Options is the app's pause button on an extended gamepad; the per-family Wii
-/// profiles bind Wii "−" to it, and then one press must not do both
-/// (`PauseGestureTracker.optionsTapBelongsToGame`).
-enum OptionsButtonBinding {
-  /// The MFi backend's name for the button (`MFiController.mm`).
+/// A game binding takes priority over the app's pause shortcut. A port can mix controls
+/// from multiple pads, even when its default device is a different controller.
+struct OptionsButtonBinding {
   static let inputName = "Options"
 
-  /// Dolphin accepts bare words (Options), quoted controls, and device-qualified names
-  /// (`` `MFi/0/Xbox Wireless Controller:Options` ``).
-  static func binds(_ expressions: [String], inputName: String = OptionsButtonBinding.inputName) -> Bool {
-    expressions.contains { expression in
+  let device: String
+  let control: String
+
+  /// Bare and backquoted control names use the port default. A device-qualified
+  /// control names its own device, regardless of which port contains the expression.
+  func binds(_ expressions: [String], defaultDevice: String) -> Bool {
+    guard !device.isEmpty else { return false }
+    let isDefault = defaultDevice == device
+    let qualified = device + ":" + control
+    return expressions.contains { expression in
       // Backquoted control names are the odd pieces of a split on the backquote.
       expression.split(separator: "`", omittingEmptySubsequences: false).enumerated().contains { index, piece in
-        if index % 2 == 1 { return piece == inputName || piece.hasSuffix(":" + inputName) }
+        if index % 2 == 1 { return piece == qualified || (isDefault && piece == control) }
+        guard isDefault else { return false }
         // ExpressionParser::FetchWordChars accepts letters, digits and underscores.
         // Ignore single-quoted literals and keep $variables distinct from controls.
         return piece.split(separator: "'", omittingEmptySubsequences: false).enumerated().contains { part, text in
           guard part % 2 == 0 else { return false }
           return text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" && $0 != "$" })
-            .contains { $0 == inputName }
+            .contains { $0 == control }
         }
       }
     }
   }
 
-  /// Reads the mapping of every port `controller` is bound to: the GameCube ports always, the Wii
-  /// Remotes in a Wii title. False when nothing is running, so the button pauses as it always did.
   @MainActor
   static func isBoundInRunningGame(for controller: GCController, inputName: String = OptionsButtonBinding.inputName) -> Bool {
     guard TVEmulationBridge.isRunning() else { return false }
     let qualifier = TVControllerMappingBridge.qualifiedName(for: controller) as String
     guard !qualifier.isEmpty else { return false }
+    let binding = OptionsButtonBinding(device: qualifier, control: inputName)
     let io = LivePlayerScreenIO()
-    var expressions: [String] = []
-    for port in 1 ... 4 {
-      if (TVControllerMappingBridge.defaultDevice(forGCPort: port) as String) == qualifier {
-        expressions += RemapGroup.gamecube.flatMap { io.controlRows(owner: $0.owner, group: $0.id, port: port) }.map(\.expression)
-      }
-      if TVEmulationBridge.isCurrentSystemWii(), (TVControllerMappingBridge.defaultDevice(forWiimote: port) as String) == qualifier {
-        let attachment = WiimoteSlotOptions.selectedExtension(forWiimote: port)
-        expressions += RemapGroup.groups(for: .wii, attachment: attachment)
-          .flatMap { io.controlRows(owner: $0.owner, group: $0.id, port: port) }.map(\.expression)
+    func bound(_ groups: [RemapGroup], port: Int, defaultDevice: String) -> Bool {
+      groups.contains { group in
+        let rows = io.controlRows(owner: group.owner, group: group.id, port: port)
+        return binding.binds(rows.map(\.expression), defaultDevice: defaultDevice)
       }
     }
-    return binds(expressions, inputName: inputName)
+
+    let isWii = TVEmulationBridge.isCurrentSystemWii()
+    for port in 1 ... 4 {
+      let pad = TVControllerMappingBridge.defaultDevice(forGCPort: port) as String
+      if bound(RemapGroup.gamecube, port: port, defaultDevice: pad) { return true }
+      if isWii {
+        let remote = TVControllerMappingBridge.defaultDevice(forWiimote: port) as String
+        let attachment = WiimoteSlotOptions.selectedExtension(forWiimote: port)
+        if bound(RemapGroup.groups(for: .wii, attachment: attachment), port: port, defaultDevice: remote) { return true }
+      }
+    }
+    return false
   }
 }
