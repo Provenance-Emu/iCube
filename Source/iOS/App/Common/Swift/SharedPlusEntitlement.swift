@@ -200,8 +200,20 @@ final class SharedPlusEntitlement: ObservableObject {
       guard case let .verified(transaction) = result, transaction.environment == environment else { return false }
       if transaction.revocationDate == nil && !transaction.isUpgraded { owned = true }
     }
+    // StoreKit retains unfinished deliveries across launches. Recover a transaction
+    // received before the app receipt was available, even if the snapshot lags.
+    var deliveries: [Transaction] = []
+    if !settled || verificationUnavailable {
+      for await result in Transaction.unfinished {
+        guard case let .verified(transaction) = result, transaction.productID == Self.productID,
+              transaction.environment == environment else { continue }
+        if transaction.revocationDate == nil && !transaction.isUpgraded { owned = true }
+        deliveries.append(transaction)
+      }
+    }
     guard !Task.isCancelled else { return false }
     applyOwnership(owned, environment: environment)
+    for transaction in deliveries { await transaction.finish() }
     complete = true
     return true
   }
@@ -219,9 +231,20 @@ final class SharedPlusEntitlement: ObservableObject {
   /// A verified lifetime purchase can arrive before currentEntitlements catches up.
   /// Only deliver it into an independently verified, matching app environment.
   private func deliver(_ transaction: Transaction) async -> Bool {
-    if storeEnvironment == nil { await refresh() }
+    guard transaction.productID == Self.productID else { return false }
+    if storeEnvironment == nil {
+      // A successful initial scan delivers matching unfinished transactions.
+      // Otherwise the retry timer will scan again, without consuming another store’s purchase.
+      if let pendingScan {
+        _ = await pendingScan.value
+      } else {
+        await refresh()
+      }
+      guard transaction.environment == storeEnvironment else { return false }
+      if ownsLifetime && transaction.revocationDate == nil && !transaction.isUpgraded { return true }
+    }
     while let pendingScan { _ = await pendingScan.value }
-    guard transaction.productID == Self.productID, transaction.environment == storeEnvironment else { return false }
+    guard transaction.environment == storeEnvironment else { return false }
     // A refund can refer to an older transaction followed by a new purchase.
     if transaction.revocationDate != nil || transaction.isUpgraded {
       await refresh()
