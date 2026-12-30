@@ -1,5 +1,6 @@
 import Combine
 import GameController
+import GamepadKit
 import SkinKitBezelsUI
 import SkinKitWidgets
 import SwiftUI
@@ -452,6 +453,11 @@ struct EmulationScreen: View {
   // Quick performance overlay
   @StateObject private var performanceControls = PerformanceControlsController.live()
   @State private var showPerfOverlay: Bool = false
+  #if os(iOS)
+  // Native UpdateInput keeps the release fence until all buttons and axes return to neutral.
+  @State private var performancePads = PerformancePadLeases<GCController, DOLControllerInputLease>(
+    acquire: { DOLControllerInputLease(controller: $0) }, release: { $0.requestRelease() })
+  #endif
   #if os(tvOS)
   @ObservedObject private var livePerformance = LivePerformanceSession.shared
   @State private var livePerformanceOwner = UUID()
@@ -2125,8 +2131,22 @@ struct EmulationScreen: View {
         let isLandscape = geometry.size.width > geometry.size.height
         performancePanel(size: geometry.size, isLandscape: isLandscape)
       }
+      .onAppear { GCController.controllers().forEach(capturePerformancePad) }
+      .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { note in
+        if let pad = note.object as? GCController { capturePerformancePad(pad) }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { note in
+        if let pad = note.object as? GCController { performancePads.disconnect(pad) }
+      }
+      .onDisappear { performancePads.close() }
       .zIndex(5)
     }
+  }
+
+  private func capturePerformancePad(_ pad: GCController) {
+    // The menu can see a synthesized extended profile, but MFiController binds the real pad.
+    guard pad.extendedGamepad != nil || PhysicalProfileController.isNeeded(for: pad) else { return }
+    performancePads.connect(pad)
   }
 
   private func performancePanel(size: CGSize, isLandscape: Bool) -> some View {
