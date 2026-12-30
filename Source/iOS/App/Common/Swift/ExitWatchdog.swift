@@ -75,7 +75,14 @@ final class ExitWatchdog {
       if !isArmed { Self.menuBlock.withLock { $0 = false } }
     }
     pending = nil
-    guard EmulationState.shared.isActive, alert == nil, let host = Self.topViewController() else { return }
+    guard EmulationState.shared.isActive, alert == nil else { return }
+    // A scene transition can temporarily leave us without a presenter. Keep a
+    // single timer alive so a queued stop cannot strand the user behind the lock.
+    guard let host = Self.topViewController(), host.viewIfLoaded?.window != nil,
+          !host.isBeingDismissed, host.presentedViewController == nil else {
+      arm()
+      return
+    }
     NSLog("[UserStop] the game did not stop within %d s; offering to close iCube",
           Int(Self.timeout.components.seconds))
     let alert = UIAlertController(

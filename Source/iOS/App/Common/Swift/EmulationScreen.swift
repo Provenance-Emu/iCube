@@ -2388,8 +2388,11 @@ struct EmulationScreen: View {
       finishQuitFromTopBar()
       return
     }
-    ExitWatchdog.shared.disarm()
-    if let failure, quitExpectedSessionIdentifier == TVEmulationBridge.currentSessionIdentifier() {
+    let current = quitExpectedSessionIdentifier == TVEmulationBridge.currentSessionIdentifier()
+    // Match the pause menu. A current boot can refuse discard before the core
+    // is running. Keep the escape prompt available if teardown never arrives.
+    if failure != nil || !current { ExitWatchdog.shared.disarm() }
+    if let failure, current {
       quitSaveFailure = failure
     } else {
       cancelTopBarQuitFailure()
@@ -2397,7 +2400,7 @@ struct EmulationScreen: View {
   }
 
   private func cancelTopBarQuitFailure() {
-    guard !quitRequestInFlight else { return }
+    guard !EmulationState.shared.topBarQuitBusy else { return }
     quitSaveFailure = nil
     if let token = quitSavePauseToken {
       PauseArbiter.shared.release(token)
