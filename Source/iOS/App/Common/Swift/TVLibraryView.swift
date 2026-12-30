@@ -4560,6 +4560,8 @@ private struct LocalLibraryDrag: ViewModifier {
   private static func canExport(_ file: URL) -> Bool {
     let ext = file.pathExtension.lowercased()
     guard ImportableFileTypes.softwareExtensions.contains(ext) else { return false }
+    let suffix = file.deletingPathExtension().pathExtension.lowercased()
+    if ext == "iso", suffix.hasPrefix("part"), Int(suffix.dropFirst(4)) != nil { return false }
     guard ext == "wbfs" else { return true }
     let base = file.deletingPathExtension()
     return !["wbf1", "WBF1"].contains { suffix in
@@ -4576,7 +4578,7 @@ private struct LocalLibraryDrag: ViewModifier {
         content.task(id: path) {
           if Self.canExport(file) { standaloneWBFS = path }
         }
-      } else if ImportableFileTypes.softwareExtensions.contains(ext) {
+      } else if ext == "wbfs" || Self.canExport(file) {
         content.onDrag {
           guard Self.canExport(file),
                 (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
