@@ -6545,3 +6545,4 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Pause with both center buttons" = "Pause with both center buttons";
 "Press Play/Pause or Back / Menu" = "Press Play/Pause or Back / Menu";
 "Press Share + Options, View + Menu, or − and + together" = "Press Share + Options, View + Menu, or − and + together";
+"The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there." = "The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there.";
