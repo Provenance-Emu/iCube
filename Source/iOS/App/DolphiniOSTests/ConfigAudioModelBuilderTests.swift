@@ -319,5 +319,25 @@ final class AudioUnitEditorTests: XCTestCase {
     description.componentManufacturer = 0x5465_7374
     XCTAssertTrue(AudioUnitEditor.prefersCustomEditor(description))
   }
+
+  @MainActor
+  func testReplacementRejectsStaleEditorEvenForSameComponent() async {
+    let unit = AVAudioUnitDelay()
+    XCTAssertTrue(AudioUnitEditor.isCurrent(unit, in: unit))
+    XCTAssertFalse(AudioUnitEditor.isCurrent(unit, in: AVAudioUnitDelay()))
+    XCTAssertFalse(AudioUnitEditor.isCurrent(unit, in: nil))
+  }
+
+  @MainActor
+  func testDiscreteParameterWrites() async {
+    func parameter(_ unit: AudioUnitParameterUnit, _ max: Float) -> AUParameter {
+      AUParameterTree.createParameter(withIdentifier: "mode", name: "Mode", address: 0, min: 0, max: max, unit: unit,
+                                      unitName: nil, flags: [.flag_IsWritable], valueStrings: nil, dependentParameters: nil)
+    }
+    XCTAssertEqual(AudioUnitEditor.controlValue(0.4, for: parameter(.boolean, 1)), 0)
+    XCTAssertEqual(AudioUnitEditor.controlValue(0.6, for: parameter(.boolean, 1)), 1)
+    XCTAssertEqual(AudioUnitEditor.controlValue(1.7, for: parameter(.indexed, 3)), 2)
+    XCTAssertEqual(AudioUnitEditor.controlValue(1.7, for: parameter(.generic, 3)), 1.7)
+  }
 }
 #endif

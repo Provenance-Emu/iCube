@@ -45,6 +45,7 @@ struct FXChainEditor: View {
 
   private struct Editor: Identifiable {
     let id = UUID()
+    let index: UInt
     let unit: AVAudioUnit
   }
 
@@ -100,7 +101,7 @@ struct FXChainEditor: View {
       AudioFXBridge.saveEffectChain()
       refresh()
     }, content: { editor in
-      AudioUnitEditor(unit: editor.unit)
+      AudioUnitEditor(unit: editor.unit, currentUnit: { AudioFXBridge.liveEffect(at: editor.index) })
     })
     .sheet(isPresented: $showAddSheet, onDismiss: {
       guard let id = pendingID else { return }
@@ -173,7 +174,7 @@ struct FXChainEditor: View {
       refresh()
       return
     }
-    showingAU = Editor(unit: unit)
+    showingAU = Editor(index: UInt(index), unit: unit)
   }
 
   private struct AUAddSheet: View {
@@ -240,12 +241,30 @@ struct FXChainEditor: View {
 /// (AUDelay on iOS 27). Never load that view. Third-party extensions keep their custom UI.
 struct AudioUnitEditor: View {
   let unit: AVAudioUnit
+  let currentUnit: () -> AVAudioUnit?
   @Environment(\.dismiss) private var dismiss
   @State private var controller: UIViewController?
   @State private var requested = false
 
   static func prefersCustomEditor(_ description: AudioComponentDescription) -> Bool {
     description.componentManufacturer != kAudioUnitManufacturer_Apple
+  }
+
+  /// The core saves and replaces its units during route rebuilds. Even two instances
+  /// of the same component can have different state, so compare by identity.
+  static func isCurrent(_ unit: AVAudioUnit, in graph: AVAudioUnit?) -> Bool {
+    unit === graph
+  }
+
+  static func controlValue(_ value: AUValue, for parameter: AUParameter) -> AUValue {
+    switch parameter.unit {
+    case .boolean:
+      return value >= (parameter.minValue + parameter.maxValue) / 2 ? parameter.maxValue : parameter.minValue
+    case .indexed:
+      return min(parameter.maxValue.rounded(.down), max(parameter.minValue.rounded(.up), value.rounded()))
+    default:
+      return value
+    }
   }
 
   static func parameters(for unit: AVAudioUnit) -> [AUParameter] {
@@ -267,16 +286,28 @@ struct AudioUnitEditor: View {
             Text(L("This Audio Unit did not provide an editor."))
           } else {
             List(parameters, id: \.address) { parameter in
-              ParameterRow(parameter: parameter)
+              ParameterRow(parameter: parameter, isCurrent: { Self.isCurrent(unit, in: currentUnit()) })
             }
           }
         }
       }
       .navigationTitle(unit.name)
       .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L("Close")) { dismiss() } } }
+      // Third-party views can edit their unit without going through ParameterRow.
+      .task {
+        while !Task.isCancelled {
+          guard Self.isCurrent(unit, in: currentUnit()) else {
+            dismiss()
+            return
+          }
+          do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+        }
+      }
       .task {
         guard !requested, Self.prefersCustomEditor(unit.audioComponentDescription) else { return }
-        controller = await unit.auAudioUnit.requestViewController()
+        let view = await unit.auAudioUnit.requestViewController()
+        guard !Task.isCancelled, Self.isCurrent(unit, in: currentUnit()) else { return }
+        controller = view
         requested = true
       }
     }
@@ -290,9 +321,11 @@ struct AudioUnitEditor: View {
 
   private struct ParameterRow: View {
     let parameter: AUParameter
+    let isCurrent: () -> Bool
     @State private var value: AUValue
 
-    init(parameter: AUParameter) {
+    init(parameter: AUParameter, isCurrent: @escaping () -> Bool) {
+      self.isCurrent = isCurrent
       self.parameter = parameter
       _value = State(initialValue: parameter.value)
     }
@@ -311,19 +344,35 @@ struct AudioUnitEditor: View {
       }
     }
 
+    private func write(_ updated: AUValue) {
+      guard isCurrent() else { return }
+      parameter.value = AudioUnitEditor.controlValue(updated, for: parameter)
+      value = parameter.value
+    }
+
     var body: some View {
-      VStack(alignment: .leading) {
-        HStack {
-          Text(parameter.displayName)
-          Spacer()
-          Text(formatted).foregroundStyle(.secondary)
-        }
-        Slider(value: Binding(get: { value }, set: { updated in
-          parameter.value = updated
-          value = parameter.value
-        }), in: parameter.minValue ... parameter.maxValue)
+      let binding = Binding(get: { value }, set: write)
+      if parameter.unit == .boolean {
+        Toggle(parameter.displayName, isOn: Binding(get: { value == parameter.maxValue }, set: {
+          write($0 ? parameter.maxValue : parameter.minValue)
+        }))
+      } else {
+        VStack(alignment: .leading) {
+          HStack {
+            Text(parameter.displayName)
+            Spacer()
+            Text(formatted).foregroundStyle(.secondary)
+          }
+          Group {
+            if parameter.unit == .indexed {
+              Slider(value: binding, in: parameter.minValue ... parameter.maxValue, step: 1)
+            } else {
+              Slider(value: binding, in: parameter.minValue ... parameter.maxValue)
+            }
+          }
           .accessibilityLabel(parameter.displayName)
           .accessibilityValue(formatted)
+        }
       }
     }
   }
