@@ -268,7 +268,7 @@ struct AudioUnitEditor: View {
   }
 
   static func isEditable(_ parameter: AUParameter) -> Bool {
-    parameter.flags.contains(.flag_IsWritable) && !parameter.flags.contains(.flag_ExpertMode)
+    parameter.flags.contains([.flag_IsReadable, .flag_IsWritable]) && !parameter.flags.contains(.flag_ExpertMode)
       && parameter.minValue.isFinite && parameter.maxValue.isFinite && parameter.minValue < parameter.maxValue
   }
 
