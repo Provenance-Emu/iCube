@@ -426,6 +426,7 @@ struct EmulationScreen: View {
   private var quitRequestInFlight: Bool {
     EmulationState.shared.topBarQuitBusy || ExitWatchdog.shared.isArmed
   }
+
   @State private var quitExpectedGameID = ""
   @State private var quitExpectedSessionIdentifier: UInt64 = 0
   @State private var quitSavePauseToken: PauseArbiter.Token?
