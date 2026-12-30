@@ -71,7 +71,7 @@ final class PerformanceControlsTests: XCTestCase {
     var state = PerformanceControlsState()
     state.tuning.runningEngine = .cachedInterpreter
     let model = PerformanceControlsModelBuilder.build(state: state) { _ in }
-    for key in ["accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle"] {
+    for key in ["accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle", "ff-ctr-idle", "neon-texture-decode"] {
       XCTAssertNotNil(model.item(id: key))
       XCTAssertNil(model.item(id: key)?.badge)
     }

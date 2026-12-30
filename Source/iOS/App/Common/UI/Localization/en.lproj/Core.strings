@@ -3716,7 +3716,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "A previous attempt to authorize the JIT region never finished, so iCube is declining to retry on its own. This re-arms it for the next time you open a game with a debugger attached." = "A previous attempt to authorize the JIT region never finished, so iCube is declining to retry on its own. This re-arms it for the next time you open a game with a debugger attached.";
 "A remote source is reachable but returning errors. Retrying…" = "A remote source is reachable but returning errors. Retrying…";
 "API Validation Layer" = "API Validation Layer";
-"ARM64 NEON SIMD texture decoder. ON by default; turning it off falls back to the slower scalar decoder. A/B knob. Applies on next game launch." = "ARM64 NEON SIMD texture decoder. ON by default; turning it off falls back to the slower scalar decoder. A/B knob. Applies on next game launch.";
+"Use NEON for newly decoded textures. Turn this off to use the scalar decoder. Restart the game to compare textures already in the cache." = "Use NEON for newly decoded textures. Turn this off to use the scalar decoder. Restart the game to compare textures already in the cache.";
 "AVAudioEngine is in development and not recommended for general usage yet. Are you sure?" = "AVAudioEngine is in development and not recommended for general usage yet. Are you sure?";
 "About iCube" = "About iCube";
 "Accurate CPU Cache (slower)" = "Accurate CPU Cache (slower)";
@@ -4013,7 +4013,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Fast Texture Sampling" = "Fast Texture Sampling";
 "Fast memory-access path for the CPU emulator. A large speedup where supported; disabled if the device can't provide it." = "Fast memory-access path for the CPU emulator. A large speedup where supported; disabled if the device can't provide it.";
 "Fast-Forward CTR Idle Loops" = "Fast-Forward CTR Idle Loops";
-"Fast-forwards counter-based idle loops instead of emulating every iteration. Can recover CPU headroom; may slightly affect timing-sensitive games. iCube tuning knob." = "Fast-forwards counter-based idle loops instead of emulating every iteration. Can recover CPU headroom; may slightly affect timing-sensitive games. iCube tuning knob.";
+"Fast-forward counter loops in newly analyzed code. This can affect timing. Restart the game to compare loops already in the cache." = "Fast-forward counter loops in newly analyzed code. This can affect timing. Restart the game to compare loops already in the cache.";
 "Fastmem" = "Fastmem";
 "Favorite" = "Favorite";
 "Favorites" = "Favorites";

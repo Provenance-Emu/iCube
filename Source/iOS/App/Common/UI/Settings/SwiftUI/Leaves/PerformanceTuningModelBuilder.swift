@@ -66,6 +66,9 @@ enum PerformanceTuningModelBuilder {
         case "adaptive-clock", "performance-ab", "reset-optimizations": return nil
         case "ci-prefetch" where !state.showCIROpts, "relaxed-idle" where !state.showCIROpts: return nil
         case "vertex-loader" where state.tuningEngine == .jitARM64 || state.tuningEngine == .jit64: return nil
+        // The analyzer and texture decoder consult live config for new work. Their
+        // captions explain when a restart is useful for already cached data.
+        case "neon-texture-decode", "ff-ctr-idle": return item
         case "show-validation", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle": return item
         case "dcbz-hack" where !state.showEngineOpts: return item
         default: break
@@ -135,13 +138,13 @@ enum PerformanceTuningModelBuilder {
         flagRow("ci-prefetch", L("CachedInterpreter Prefetch (Apple Silicon)"), .cachedInterpreterPrefetch, state, apply,
                 L("Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device.")),
         flagRow("neon-texture-decode", L("NEON Texture Decoder"), .neonTextureDecode, state, apply,
-                L("ARM64 NEON SIMD texture decoder. ON by default; turning it off falls back to the slower scalar decoder. A/B knob. Applies on next game launch.")),
+                L("Use NEON for newly decoded textures. Turn this off to use the scalar decoder. Restart the game to compare textures already in the cache.")),
         flagRow("dcbz-hack", L("DCBZ Hack"), .lowDCBZ, state, apply,
                 L("Skips part of the dcbz (data-cache-block-zero) instruction. Can speed up a few games but breaks others (notably some Wii titles). Leave OFF unless you know a game needs it.")),
         flagRow("relaxed-idle", L("Relaxed Idle Loop Detection"), .relaxedIdleDetection, state, apply,
                 L("Fast-forward simple register countdowns in the Cached Interpreter. The final iteration runs normally at each timing boundary. Restart the game to compare.")),
         flagRow("ff-ctr-idle", L("Fast-Forward CTR Idle Loops"), .fastForwardCtrIdle, state, apply,
-                L("Fast-forwards counter-based idle loops instead of emulating every iteration. Can recover CPU headroom; may slightly affect timing-sensitive games. iCube tuning knob.")),
+                L("Fast-forward counter loops in newly analyzed code. This can affect timing. Restart the game to compare loops already in the cache.")),
         flagRow("sync-on-skip-idle", L("Sync on Skip Idle"), .syncOnSkipIdle, state, apply,
                 L("When the CPU fast-forwards through an idle loop, flush the GPU so it stays in sync. ON by default for correctness; turning it off skips the flush for a small CPU win but can cause graphical glitches in some games. A/B knob.")),
       ])
