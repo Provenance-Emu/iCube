@@ -86,7 +86,7 @@ enum PerformanceTuningModelBuilder {
   // MARK: Sections
 
   private static func cpuOptions(_ state: PerformanceTuningState, _ apply: @escaping Apply) -> MenuSection {
-    let engines = state.jitAvailable ? CpuEngine.allCases : [.interpreter, .cachedInterpreter, .cachedInterpreterIR]
+    let engines = CpuEngine.choices(acquiredJit: state.jitAvailable)
     return MenuSection(
       id: "cpu-options", header: L("CPU Options"),
       footer: cpuFooter(state),

@@ -8,6 +8,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface JitManager : NSObject
 
 @property(readonly, assign) bool acquiredJit;
+
+/// Authorization for this process, including the separate TXM region check.
+@property(readonly, nonatomic) bool jitReady;
 @property(nonatomic, nullable) NSString* acquisitionError;
 
 @property(readonly, assign) bool deviceHasTxm;

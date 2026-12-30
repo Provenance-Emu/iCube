@@ -162,10 +162,10 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     #endif
   }
 
-  func test_engineCycle_offersEveryEngine_whenJITIsAvailable() {
+  func test_engineCycle_offersOnlyNativeEngine_whenJITIsAvailable() {
     guard case .cycle(let options, let selection)? = model(jit).item(id: "cpu-engine")?.role else { return XCTFail("cycle") }
-    XCTAssertEqual(options.map { $0.0 }, CpuEngine.allCases.map(\.label))
-    XCTAssertEqual(model(jit).item(id: "cpu-engine")?.currentValueTitle, CpuEngine.jitARM64.label)
+    XCTAssertEqual(options.map { $0.0 }, CpuEngine.choices(acquiredJit: true).map(\.label))
+    XCTAssertEqual(model(jit).item(id: "cpu-engine")?.currentValueTitle, (CpuEngine.nativeJit ?? .cachedInterpreter).label)
     selection.wrappedValue = AnyHashable(CpuEngine.cachedInterpreterIR)
     XCTAssertEqual(changes, [.cpuEngine(.cachedInterpreterIR)])
   }
@@ -176,7 +176,7 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     }.effectiveEngine, .cachedInterpreter)
     XCTAssertEqual(state { $0.jitAvailable = true
       $0.engine = .jit64
-    }.effectiveEngine, .jit64)
+    }.effectiveEngine, CpuEngine.nativeJit ?? .cachedInterpreter)
     XCTAssertEqual(state { $0.jitAvailable = false
       $0.engine = .interpreter
     }.effectiveEngine, .interpreter)

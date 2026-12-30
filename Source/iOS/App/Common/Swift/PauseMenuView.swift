@@ -233,7 +233,7 @@ internal struct PauseMenuView: View {
   /// cheat and backing out updates the count without needing a manual refresh.
   @State private var activeCheatCount: Int = 0
   private func refreshEngineState() {
-    jitAcquired = JitManager.shared().acquiredJit
+    jitAcquired = JitManager.shared().jitReady
     engineShortName = CpuEngine.resolved(stored: CpuEngine.from(raw: DOLConfigBridge.mainCpuCore()), acquiredJit: jitAcquired).shortName
     nextEngine = CpuEngine.resolved(stored: CpuEngine.from(raw: DOLConfigBridge.mainCpuCoreBase()), acquiredJit: jitAcquired).rawValue
   }
@@ -1538,8 +1538,10 @@ enum PauseMenuModelBuilder {
   /// plain Interpreter stays in Settings, one step away from a slow next launch; when it is the stored engine it is
   /// listed so the badge stays honest.
   static func engineOptions(jitAcquired: Bool, including current: Int) -> [(String, AnyHashable)] {
-    let ladder: [CpuEngine] = jitAcquired ? [.jitARM64, .cachedInterpreter, .cachedInterpreterIR] : [.cachedInterpreter, .cachedInterpreterIR]
-    return options(ladder.map { ($0.shortName, AnyHashable($0.rawValue)) }, including: current) { CpuEngine.from(raw: $0).shortName }
+    var ladder: [CpuEngine] = [.cachedInterpreter, .cachedInterpreterIR]
+    if jitAcquired, let native = CpuEngine.nativeJit { ladder.insert(native, at: 0) }
+    let engine = CpuEngine.resolved(stored: CpuEngine.from(raw: current), acquiredJit: jitAcquired)
+    return options(ladder.map { ($0.shortName, AnyHashable($0.rawValue)) }, including: engine.rawValue) { CpuEngine.from(raw: $0).shortName }
   }
 
   static let fastForwardOff: AnyHashable = AnyHashable(-1)

@@ -78,7 +78,7 @@ enum CpuEngine: Int, CaseIterable {
     }
   }
 
-  static func from(raw: Int) -> CpuEngine { CpuEngine(rawValue: raw) ?? .jitARM64 }
+  static func from(raw: Int) -> CpuEngine { CpuEngine(rawValue: raw) ?? nativeJit ?? .cachedInterpreter }
 }
 
 // MARK: - General / Interface / Motion
