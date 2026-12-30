@@ -134,7 +134,13 @@ static inline CoreAudioSound* ActiveCoreAudio()
       if ([seen containsObject:ident])
         continue;
       [seen addObject:ident];
-      [out addObject:@{@"name" : c.name ?: @"Effect", @"identifier" : ident}];
+      NSMutableDictionary* row = [@{@"name" : c.name ?: @"Effect", @"identifier" : ident,
+                                     @"manufacturer" : c.manufacturerName ?: @""} mutableCopy];
+#if !TARGET_OS_TV
+      if (@available(iOS 16.0, *))
+        row[@"icon"] = c.icon;
+#endif
+      [out addObject:row];
     }
   }
   return out;

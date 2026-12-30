@@ -10,7 +10,7 @@ struct ConfigAudioView: View {
   @State private var state = ConfigAudioState()
 
   var body: some View {
-    SettingsLeafScreen(model: ConfigAudioModelBuilder.make(state: state, apply: apply), title: L("Audio"), sync: sync)
+    SettingsLeafScreen(model: ConfigAudioModelBuilder.make(state: state, apply: apply).compactAudioControls(), title: L("Audio"), sync: sync)
       .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in state.live = ConfigAudioSync.live() }
   }
 
@@ -132,4 +132,17 @@ enum ConfigAudioSync {
       DOLConfigBridge.setAudioFXCrushDownsample(v)
     }
   }
+}
+
+extension MenuModel {
+    /// Keep all parameters in the model for search and per-effect pages.
+    func compactAudioControls() -> MenuModel {
+        var result = self
+        #if os(iOS)
+        if let section = result.sections.firstIndex(where: { $0.id == "effects" }) {
+            result.sections[section].items.removeAll { !$0.isEnabled }
+        }
+        #endif
+        return result
+    }
 }

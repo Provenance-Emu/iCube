@@ -10,7 +10,7 @@ struct AudioEffectsSheet: View {
   @State private var state = ConfigAudioState()
 
   var body: some View {
-    SettingsLeafScreen(model: ConfigAudioModelBuilder.effectsModel(state: state, apply: apply), title: L("Audio Effects"), sync: sync)
+    SettingsLeafScreen(model: ConfigAudioModelBuilder.effectsModel(state: state, apply: apply).compactAudioControls(), title: L("Audio Effects"), sync: sync)
   }
 
   private func sync() { state = ConfigAudioSync.read() }
@@ -90,14 +90,14 @@ struct FXChainEditor: View {
             Button(L("OK")) { failure = nil }
         } message: { Text(failure ?? "") }
         .sheet(isPresented: Binding(get: { showingAU != nil }, set: { if !$0 { showingAU = nil } }),
-               onDismiss: { AudioFXBridge.saveEffectChain(); refresh() }) {
+               onDismiss: { AudioFXBridge.saveEffectChain(); refresh() }, content: {
             if let vc = showingAU { UIViewControllerWrapper(controller: vc) }
-        }
+        })
         .sheet(isPresented: $showAddSheet, onDismiss: {
             guard let id = pendingID else { return }
             pendingID = nil
             add(id)
-        }) { AUAddSheet { pendingID = $0 } }
+        }, content: { AUAddSheet { pendingID = $0 } })
     }
 
     private func refresh() {
@@ -135,27 +135,27 @@ struct FXChainEditor: View {
     }
 
     private func add(_ id: String) {
-        edit({ $0.entries.append([id, "0", ""]) }) {
+        edit({ $0.entries.append([id, "0", ""]) }, running: {
             let count = AudioFXBridge.currentEffects().count
             if !AudioFXBridge.addEffect(withName: id) {
                 failure = L("The Audio Unit failed to load. Check that the plug-in is installed and authorized.")
             } else if AudioFXBridge.currentEffects().count != count + 1 {
                 failure = L("The Audio Unit could not join this audio graph. Try a stereo output.")
             }
-        }
+        })
     }
 
     private func remove(_ index: Int) {
-        edit({ $0.entries.remove(at: index) }) { AudioFXBridge.removeEffect(at: UInt(index)) }
+        edit({ $0.entries.remove(at: index) }, running: { AudioFXBridge.removeEffect(at: UInt(index)) })
     }
 
     private func move(_ from: Int, _ to: Int) {
         guard effects.indices.contains(to) else { return }
-        edit({ $0.entries.swapAt(from, to) }) { AudioFXBridge.moveEffect(from: UInt(from), to: UInt(to)) }
+        edit({ $0.entries.swapAt(from, to) }, running: { AudioFXBridge.moveEffect(from: UInt(from), to: UInt(to)) })
     }
 
     private func setBypass(_ index: Int, _ value: Bool) {
-        edit({ $0.setBypass(value, at: index) }) { AudioFXBridge.setEffectAt(UInt(index), bypassed: value) }
+        edit({ $0.setBypass(value, at: index) }, running: { AudioFXBridge.setEffectAt(UInt(index), bypassed: value) })
     }
 
     private func showUI(_ index: Int) {
@@ -186,9 +186,19 @@ struct FXChainEditor: View {
             Button(action: { onPick(item.identifier)
               dismiss()
             }, label: {
-              VStack(alignment: .leading) {
-                Text(item.name)
-                Text(item.identifier).font(.footnote).foregroundStyle(.secondary)
+              HStack(spacing: 12) {
+                if let icon = item.icon {
+                  Image(uiImage: icon).resizable().scaledToFit().frame(width: 38, height: 38)
+                    .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
+                } else {
+                  Image(systemName: "waveform").frame(width: 38, height: 38).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading) {
+                  Text(item.name)
+                  if !item.manufacturer.isEmpty {
+                    Text(item.manufacturer).font(.footnote).foregroundStyle(.secondary)
+                  }
+                }
               }
             })
           }
@@ -202,19 +212,22 @@ struct FXChainEditor: View {
     private func reload() {
       rows = AudioFXBridge.availableEffects().compactMap { dict -> FXRow? in
         guard let name = dict["name"] as? String, let id = dict["identifier"] as? String else { return nil }
-        return FXRow(name: name, identifier: id)
-      }
+        return FXRow(name: name, identifier: id, manufacturer: dict["manufacturer"] as? String ?? "", icon: dict["icon"] as? UIImage)
+      }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private func filtered() -> [FXRow] {
       let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
       if q.isEmpty { return rows }
-      return rows.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.identifier.localizedCaseInsensitiveContains(q) }
+      return rows.filter { $0.name.localizedCaseInsensitiveContains(q) || $0.manufacturer.localizedCaseInsensitiveContains(q) }
     }
 
-    struct FXRow: Identifiable { let id = UUID()
+    struct FXRow: Identifiable {
+      var id: String { identifier }
       let name: String
       let identifier: String
+      let manufacturer: String
+      let icon: UIImage?
     }
   }
 }
