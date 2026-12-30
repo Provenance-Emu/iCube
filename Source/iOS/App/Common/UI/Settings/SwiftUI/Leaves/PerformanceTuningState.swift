@@ -119,6 +119,7 @@ struct PerformanceTuningState: Equatable {
   /// In game, changes to the engine picker take effect on restart. Keep the current
   /// engine's controls visible until then. Settings outside gameplay edits the next boot.
   var runningEngine: CpuEngine?
+  var overriddenFlags: Set<PerformanceTuningFlag> = []
   var tuningEngine: CpuEngine { runningEngine ?? effectiveEngine }
   var showCIROpts: Bool { tuningEngine == .cachedInterpreter }
   var showIROpts: Bool { tuningEngine == .cachedInterpreterIR }
@@ -126,7 +127,7 @@ struct PerformanceTuningState: Equatable {
 }
 
 /// Every Bool setting on the screen, named like the old `@State` var. One case per row keeps `Change` from growing 45 cases.
-enum PerformanceTuningFlag: CaseIterable {
+enum PerformanceTuningFlag: String, CaseIterable {
   case mmu, pauseOnPanic, writeBackCache, disableICache, lowDCBZ
   case cachedInterpreterPrefetch, neonTextureDecode
   case relaxedIdleDetection, fastForwardCtrIdle, syncOnSkipIdle

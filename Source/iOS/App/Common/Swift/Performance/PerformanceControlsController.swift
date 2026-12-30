@@ -104,6 +104,9 @@ final class PerformanceControlsController: ObservableObject {
          .tuning(.flag(.vbiEnabled, _)), .tuning(.flag(.adaptiveClock, _)):
       // These have dedicated live controls with override and reconciliation rules.
       return
+    case .tuning(.flag(let flag, _)):
+      guard !state.tuning.overriddenFlags.contains(flag) else { return }
+      accepted = change
     case .tuning, .viSkipMode, .hudEnabled, .hudStatistic:
       accepted = change
     }

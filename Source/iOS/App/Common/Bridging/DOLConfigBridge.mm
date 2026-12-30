@@ -362,6 +362,71 @@ public:
     Config::Set(Config::LayerType::CurrentRun, Config::MAIN_CPU_CORE, (PowerPC::CPUCore)core);
 }
 
+// SetBaseOrCurrent would write an overridden key to the transient run layer.
+// Match PerformanceTuningFlag.rawValue so the live pane can disable these edits.
+// Live cache and clock changes have separate admission rules.
++ (NSSet<NSString*>*)overriddenTuningFlags
+{
+  NSMutableSet<NSString*>* flags = [NSMutableSet set];
+  if (!Core::IsRunning(Core::System::GetInstance()))
+    return flags;
+  const auto check = [flags](NSString* key, const auto& info) {
+    if (OverrideFor(info) != DOLConfigOverrideNone)
+      [flags addObject:key];
+  };
+  check(@"mmu", Config::MAIN_MMU);
+  check(@"pauseOnPanic", Config::MAIN_PAUSE_ON_PANIC);
+  check(@"lowDCBZ", Config::MAIN_LOW_DCBZ_HACK);
+  check(@"cachedInterpreterPrefetch", Config::MAIN_CACHED_INTERPRETER_PREFETCH);
+  check(@"neonTextureDecode", Config::GFX_HACK_NEON_TEXTURE_DECODE);
+  check(@"relaxedIdleDetection", Config::MAIN_RELAXED_IDLE_DETECTION);
+  check(@"fastForwardCtrIdle", Config::MAIN_FAST_FORWARD_CTR_IDLE);
+  check(@"cirPicLoadStore", Config::MAIN_CIR_PIC_LOADSTORE);
+  check(@"cirSpecializedOps", Config::MAIN_CIR_SPECIALIZED_OPS);
+  check(@"cirSpecializedOpsValidate", Config::MAIN_CIR_SPECIALIZED_OPS_VALIDATE);
+  check(@"cirSpecializedFpLs", Config::MAIN_CIR_SPECIALIZED_FP_LS);
+  check(@"cirSpecializedPsq", Config::MAIN_CIR_SPECIALIZED_PSQ);
+  check(@"cirSpecializedFpArith", Config::MAIN_CIR_SPECIALIZED_FP_ARITH);
+  check(@"cirMicroOpFusion", Config::MAIN_CIR_MICROOP_FUSION);
+  check(@"cirMicroOpFusionValidate", Config::MAIN_CIR_MICROOP_FUSION_VALIDATE);
+  check(@"cirDeadFlagElim", Config::MAIN_CIR_DEAD_FLAG_ELIM);
+  check(@"cirDeadFlagElimValidate", Config::MAIN_CIR_DEAD_FLAG_ELIM_VALIDATE);
+  check(@"cirDeadFprfElim", Config::MAIN_CIR_DEAD_FPRF_ELIM);
+  check(@"cirDeadFprfElimValidate", Config::MAIN_CIR_DEAD_FPRF_ELIM_VALIDATE);
+  check(@"cirPsqFastPath", Config::MAIN_CIR_PSQ_FASTPATH);
+  check(@"cirPsqFastPathValidate", Config::MAIN_CIR_PSQ_FASTPATH_VALIDATE);
+  check(@"cirStoreLoopFF", Config::MAIN_CIR_STORE_LOOP_FF);
+  check(@"cirStoreLoopFFValidate", Config::MAIN_CIR_STORE_LOOP_FF_VALIDATE);
+  check(@"cirQuantizedStores", Config::MAIN_CIR_QUANTIZED_STORES);
+  check(@"cirQuantizedLoads", Config::MAIN_CIR_QUANTIZED_LOADS);
+  check(@"cirLoadCompareFusion", Config::MAIN_CIR_LOAD_COMPARE_FUSION);
+  check(@"cirNarrowLoadFusion", Config::MAIN_CIR_NARROW_LOAD_FUSION);
+  check(@"cirCompareReturnFusion", Config::MAIN_CIR_COMPARE_RETURN_FUSION);
+  check(@"cirUnsignedLoadFusion", Config::MAIN_CIR_UNSIGNED_LOAD_FUSION);
+  check(@"cirIndexedReturnFusion", Config::MAIN_CIR_INDEXED_RETURN_FUSION);
+  check(@"cirOrderedLoadFusion", Config::MAIN_CIR_ORDERED_LOAD_FUSION);
+  check(@"cirSignedRegisterFusion", Config::MAIN_CIR_SIGNED_REGISTER_FUSION);
+  check(@"cirSkipCacheHints", Config::MAIN_CIR_SKIP_CACHE_HINTS);
+  check(@"cirPsqAddressFusion", Config::MAIN_CIR_PSQ_ADDRESS_FUSION);
+  check(@"cirRegisterBursts", Config::MAIN_CIR_REGISTER_BURSTS);
+  check(@"cirCacheLoopFF", Config::MAIN_CIR_CACHE_LOOP_FF);
+  check(@"cirCacheLoopFFValidate", Config::MAIN_CIR_CACHE_LOOP_FF_VALIDATE);
+  check(@"cirIrConstFusion", Config::MAIN_CIR_IR_CONST_FUSION);
+  check(@"cirIrConstFusionValidate", Config::MAIN_CIR_IR_CONST_FUSION_VALIDATE);
+  check(@"cirPsNeon", Config::MAIN_CIR_PS_NEON);
+  check(@"cirPsNeonValidate", Config::MAIN_CIR_PS_NEON_VALIDATE);
+  check(@"cirIrMicroOpFusion", Config::MAIN_CIR_IR_MICROOP_FUSION);
+  check(@"cirIrMicroOpFusionValidate", Config::MAIN_CIR_IR_MICROOP_FUSION_VALIDATE);
+  check(@"cirIrDeadFlagElim", Config::MAIN_CIR_IR_DEAD_FLAG_ELIM);
+  check(@"cirIrDeadFlagElimValidate", Config::MAIN_CIR_IR_DEAD_FLAG_ELIM_VALIDATE);
+  check(@"cirIrPicLoadStoreValidate", Config::MAIN_CIR_IR_PIC_LOADSTORE_VALIDATE);
+  check(@"cirIrSpecializedOpsValidate", Config::MAIN_CIR_IR_SPECIALIZED_OPS_VALIDATE);
+  check(@"cirBlockLinking", Config::MAIN_CIR_BLOCK_LINKING);
+  check(@"cirBlockLinkingValidate", Config::MAIN_CIR_BLOCK_LINKING_VALIDATE);
+  check(@"cirDynLinking", Config::MAIN_CIR_DYN_LINKING);
+  return flags;
+}
+
 + (DOLConfigOverride)efbScaleOverride
 {
   return OverrideFor(Config::GFX_EFB_SCALE);

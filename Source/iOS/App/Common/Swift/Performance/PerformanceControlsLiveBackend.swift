@@ -13,6 +13,7 @@ extension PerformanceControlsController {
   private static func readLiveState() -> PerformanceControlsState {
     var snapshot = PerformanceControlsState()
     snapshot.tuning = PerformanceTuningSettings.read()
+    snapshot.tuning.overriddenFlags = Set(DOLConfigBridge.overriddenTuningFlags().compactMap(PerformanceTuningFlag.init(rawValue:)))
     snapshot.tuning.runningEngine = CpuEngine(rawValue: TVEmulationBridge.startedCPUCore())
     // These three manual controls MUST read Base, never resolved CurrentRun/game values.
     snapshot.cpuEnabled = DOLConfigBridge.mainOverclockEnableBase()

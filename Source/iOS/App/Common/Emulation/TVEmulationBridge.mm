@@ -327,7 +327,11 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 + (NSInteger)startedCPUCore
 {
-  return [self hasSessionStarted:CurrentStateSessionIdentifier()] ? s_startedCPUCore.load() : -1;
+  const auto session = CurrentStateSessionIdentifier();
+  if (![self hasSessionStarted:session])
+    return -1;
+  const auto engine = s_startedCPUCore.load();
+  return CurrentStateSessionIdentifier() == session ? engine : -1;
 }
 
 + (BOOL)hasSessionStarted:(uint64_t)session

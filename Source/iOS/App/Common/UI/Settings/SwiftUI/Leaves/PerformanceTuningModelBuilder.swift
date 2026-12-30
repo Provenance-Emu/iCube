@@ -70,6 +70,7 @@ enum PerformanceTuningModelBuilder {
         case "dcbz-hack" where !state.showEngineOpts: return item
         default: break
         }
+        if !item.isEnabled { return item }
         var row = item
         row.badge = [item.badge, L("Restart Game")].compactMap { $0 }.joined(separator: " · ")
         return row
@@ -310,8 +311,11 @@ enum PerformanceTuningModelBuilder {
   private static func flagRow(_ id: String, _ title: String, _ flag: PerformanceTuningFlag, _ state: PerformanceTuningState,
                               _ apply: @escaping Apply, _ description: String,
                               recommended: Bool = false, enabled: Bool = true, disabledReason: String? = nil) -> MenuItem {
-    SettingsRow.toggle(id, title, state[keyPath: flag.keyPath], description, enabled: enabled,
-                       badge: recommended ? L("Recommended") : nil, disabledReason: disabledReason, set: { apply(.flag(flag, $0)) })
+    let owned = state.overriddenFlags.contains(flag)
+    return SettingsRow.toggle(id, title, state[keyPath: flag.keyPath], description, enabled: enabled && !owned,
+                              badge: owned ? ConfigOverrideBadge.title(for: .game) : (recommended ? L("Recommended") : nil),
+                              disabledReason: owned ? overrideReason(.game) : disabledReason,
+                              set: { apply(.flag(flag, $0)) })
   }
 
   /// A validation toggle, disabled until the optimisation it checks (`parent`) is ON.

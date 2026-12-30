@@ -79,6 +79,28 @@ final class PerformanceControlsTests: XCTestCase {
     XCTAssertTrue(badge?.contains(L("Restart Game")) == true)
   }
 
+  func testGameOwnedBootFlagsCannotWriteTransientOverrides() {
+    var state = PerformanceControlsState()
+    state.tuning.runningEngine = .cachedInterpreter
+    state.tuning.overriddenFlags = [.mmu, .cirPicLoadStore]
+    state.tuning.mmu = true
+    var writes: [PerformanceControlChange] = []
+    let controller = PerformanceControlsController(read: { state }, apply: { writes.append($0) })
+    let model = PerformanceControlsModelBuilder.build(state: state, apply: controller.apply)
+    for id in ["mmu", "pic-load-store"] {
+      XCTAssertEqual(model.item(id: id)?.isEnabled, false)
+      XCTAssertEqual(model.item(id: id)?.disabledReason, L("Controlled by the active game configuration."))
+      XCTAssertEqual(model.item(id: id)?.badge, ConfigOverrideBadge.title(for: .game))
+    }
+    controller.apply(.tuning(.flag(.mmu, false)))
+    controller.apply(.tuning(.flag(.cirPicLoadStore, false)))
+    XCTAssertTrue(writes.isEmpty)
+    state.tuning.overriddenFlags.removeAll()
+    controller.refresh()
+    controller.apply(.tuning(.flag(.mmu, false)))
+    XCTAssertEqual(writes, [.tuning(.flag(.mmu, false))])
+  }
+
   func testQuickTuningGuardsSessionAndKeepsValidationLocal() {
     var session: UInt64 = 7
     var writes: [PerformanceControlChange] = []
