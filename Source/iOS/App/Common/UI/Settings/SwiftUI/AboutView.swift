@@ -181,7 +181,7 @@ struct PlusPurchaseView: View {
         Text("In iCube, Provenance Plus turns on Automatic Game Copying: new games on your paired devices are copied to this one while both apps are open.")
         Text(PlusWording.alreadyHave(iFlyAvailable: iFlyAvailable))
         Text("Manual library sharing and patches remain free.").foregroundStyle(.secondary)
-        if !entitlement.hasPurchased {
+        if entitlement.canOfferPurchase {
           if let product = entitlement.product {
             Button("Buy Lifetime · \(product.displayPrice)") {
               Task { await entitlement.purchase() }
