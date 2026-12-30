@@ -52,6 +52,30 @@ struct OptionsButtonBinding {
     character.isASCII && (character.isLetter || character.isNumber || character == "_")
   }
 
+  /// Disabled ports retain their mappings. Read expressions only for devices
+  /// that consume emulated inputs, even when a binding names a different pad.
+  enum Port: Equatable { case gamecube(Int), wiimote(Int) }
+
+  static func anyActivePort(
+    isWii: Bool,
+    padDevice: (Int) -> Int,
+    remoteSource: (Int) -> Int,
+    matches: (Port) -> Bool
+  ) -> Bool {
+    for port in 1 ... 4 {
+      // Raw SIDevices from SI_Device.h: standard pad, wheel, dance mat,
+      // bongos and baseboard. The USB adapter reads GCAdapter::Input directly.
+      switch padDevice(port) {
+      case 6, 8, 9, 10, 11:
+        if matches(.gamecube(port)) { return true }
+      default:
+        break
+      }
+      if isWii, remoteSource(port) == 1, matches(.wiimote(port)) { return true }
+    }
+    return false
+  }
+
   @MainActor
   static func isBoundInRunningGame(for controller: GCController, inputName: String = OptionsButtonBinding.inputName) -> Bool {
     guard TVEmulationBridge.isRunning() else { return false }
@@ -66,16 +90,21 @@ struct OptionsButtonBinding {
       }
     }
 
-    let isWii = TVEmulationBridge.isCurrentSystemWii()
-    for port in 1 ... 4 {
-      let pad = TVControllerMappingBridge.defaultDevice(forGCPort: port) as String
-      if bound(RemapGroup.gamecube, port: port, defaultDevice: pad) { return true }
-      if isWii {
-        let remote = TVControllerMappingBridge.defaultDevice(forWiimote: port) as String
-        let attachment = WiimoteSlotOptions.selectedExtension(forWiimote: port)
-        if bound(RemapGroup.groups(for: .wii, attachment: attachment), port: port, defaultDevice: remote) { return true }
+    return anyActivePort(
+      isWii: TVEmulationBridge.isCurrentSystemWii(),
+      padDevice: { DOLConfigBridge.gcPortDevice(forPort: $0) },
+      remoteSource: { DOLConfigBridge.wiimoteSource(for: $0) },
+      matches: { slot in
+        switch slot {
+        case let .gamecube(port):
+          let pad = TVControllerMappingBridge.defaultDevice(forGCPort: port) as String
+          return bound(RemapGroup.gamecube, port: port, defaultDevice: pad)
+        case let .wiimote(port):
+          let remote = TVControllerMappingBridge.defaultDevice(forWiimote: port) as String
+          let attachment = WiimoteSlotOptions.selectedExtension(forWiimote: port)
+          return bound(RemapGroup.groups(for: .wii, attachment: attachment), port: port, defaultDevice: remote)
+        }
       }
-    }
-    return false
+    )
   }
 }
