@@ -14,10 +14,34 @@ struct MacPlayInput: UIViewRepresentable {
   /// Its key events and the picture's clicks share one set of held controls.
   @MainActor @Observable final class Route {
     @ObservationIgnored weak var picture: PlayView?
+    @ObservationIgnored weak var events: Events?
   }
 
   final class Events: EmuEventVC {
-    var route: Route?
+    var route: Route? {
+      didSet { route?.events = self }
+    }
+
+    #if !targetEnvironment(macCatalyst)
+    // A page sheet can take keyboard focus without another viewDidAppear.
+    // Wait for UIKit to finish dismissing it before returning keys to gameplay.
+    func restoreGameplayFocus() {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.route?.picture?.gameplayEnabled == true else { return }
+        if let coordinator = self.transitionCoordinator,
+           coordinator.animate(alongsideTransition: nil, completion: { [weak self] _ in
+             self?.focusIfPlaying()
+           }) { return }
+        self.focusIfPlaying()
+      }
+    }
+
+    private func focusIfPlaying() {
+      guard route?.picture?.gameplayEnabled == true, viewIfLoaded?.window?.isKeyWindow == true,
+            presentedViewController == nil, !isFirstResponder else { return }
+      becomeFirstResponder()
+    }
+    #endif
 
     private var acceptsGameplayKeys: Bool {
       #if targetEnvironment(macCatalyst)
@@ -60,6 +84,9 @@ struct MacPlayInput: UIViewRepresentable {
     route.picture = view
     if !enabled || view.wii != wii { view.releaseAll() }
     view.wii = wii
+    #if !targetEnvironment(macCatalyst)
+    if enabled && !view.gameplayEnabled { route.events?.restoreGameplayFocus() }
+    #endif
     view.gameplayEnabled = enabled
     view.isUserInteractionEnabled = enabled && PointerMode.usesMouse
   }
