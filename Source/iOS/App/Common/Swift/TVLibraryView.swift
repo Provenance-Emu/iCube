@@ -4549,16 +4549,86 @@ struct ScreenshotDemoUnavailableView: View {
 }
 
 #if os(iOS)
-/// A library drag can provide only one file, so exclude images that require companion segments.
+/// A library drag can provide only one file, so exclude images that require companion files.
 enum LibraryDragPolicy {
   static func canExport(_ file: URL, fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
     let ext = file.pathExtension.lowercased()
     guard ImportableFileTypes.softwareExtensions.contains(ext) else { return false }
-    let suffix = file.deletingPathExtension().pathExtension.lowercased()
-    if ext == "iso", suffix.hasPrefix("part"), Int(suffix.dropFirst(4)) != nil { return false }
-    guard ext == "wbfs" else { return true }
-    // WbfsFileReader changes only the final character. Let the volume decide case sensitivity.
-    return !fileExists(String(file.path.dropLast()) + "1")
+    let path = file.path
+    if ext == "wbfs" {
+      // WbfsFileReader changes only the last character. The volume decides case sensitivity.
+      return !fileExists(String(path.dropLast()) + "1")
+    }
+    if path.hasSuffix("/sys/main.dol") {
+      return !fileExists(file.deletingLastPathComponent().appendingPathComponent("boot.bin", isDirectory: false).path)
+    }
+    // SplitPlainFileReader starts at the literal .part0.iso and needs at least two parts.
+    if ext == "iso", path.hasSuffix(".iso") {
+      let stem = file.deletingPathExtension()
+      let suffix = stem.pathExtension
+      if suffix.hasPrefix("part"), let index = UInt(suffix.dropFirst(4)), suffix == "part\(index)" {
+        let base = String(path.dropLast(suffix.count + 4))
+        if index == 0 { return !fileExists(base + "part1.iso") }
+        if fileExists(base + "part0.iso") && (index == 1 || fileExists(base + "part1.iso")) { return false }
+      }
+    }
+    return true
+  }
+
+  static func available(_ file: URL) -> Bool {
+    let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+    return attributes?[.type] as? FileAttributeType == .typeRegular && canExport(file)
+  }
+}
+
+/// Observe each visible folder once, even when many cards share it. No polling or directory creation.
+actor LibraryDragFiles {
+  static let shared = LibraryDragFiles()
+
+  private struct Folder {
+    let source: DispatchSourceFileSystemObject
+    var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
+  }
+
+  private var folders: [URL: Folder] = [:]
+
+  func observe(_ file: URL, update: @escaping @MainActor @Sendable (Bool) -> Void) async {
+    let directory = file.deletingLastPathComponent()
+    if folders[directory] == nil {
+      let fd = open(directory.path, O_EVTONLY)
+      guard fd >= 0 else {
+        await update(LibraryDragPolicy.available(file))
+        return
+      }
+      let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .global(qos: .utility))
+      source.setEventHandler { [weak self] in
+        Task { await self?.changed(directory) }
+      }
+      source.setCancelHandler { close(fd) }
+      folders[directory] = Folder(source: source)
+      source.resume()
+    }
+    let id = UUID()
+    let (events, listener) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    folders[directory]?.listeners[id] = listener
+    defer {
+      folders[directory]?.listeners[id] = nil
+      if folders[directory]?.listeners.isEmpty == true {
+        folders.removeValue(forKey: directory)?.source.cancel()
+      }
+    }
+    listener.yield()
+    for await _ in events {
+      if Task.isCancelled { break }
+      await update(LibraryDragPolicy.available(file))
+    }
+  }
+
+  private func changed(_ directory: URL) {
+    guard let folder = folders[directory] else { return }
+    for listener in folder.listeners.values {
+      listener.yield()
+    }
   }
 }
 
@@ -4575,43 +4645,32 @@ private struct LocalLibraryDrag: ViewModifier {
   }
 
   @Environment(\.scenePhase) private var scenePhase
-  @State private var standaloneWBFS: DiscCheck?
+  @State private var available: DiscCheck?
 
   @ViewBuilder
   func body(content: Content) -> some View {
-    if let path, !selecting {
+    if let path, !selecting, !rescanning, scenePhase == .active {
       let file = URL(fileURLWithPath: path, isDirectory: false)
-      if file.pathExtension.lowercased() == "wbfs" {
-        let check = DiscCheck(path: path, revision: revision)
-        let active = scenePhase == .active && !rescanning
-        Group {
-          if active, standaloneWBFS == check {
-            draggable(content, file: file)
-          } else {
-            content
+      let check = DiscCheck(path: path, revision: revision)
+      Group {
+        if available == check {
+          content.onDrag {
+            // The file or its companions may have changed since the last notification.
+            guard LibraryDragPolicy.available(file) else { return NSItemProvider() }
+            return NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
           }
+        } else {
+          content
         }
-        // A rescan or a return from Files can change the segments without changing the game path.
-        .task(id: active ? check : nil) {
-          standaloneWBFS = active && LibraryDragPolicy.canExport(file) ? check : nil
+      }
+      .task(id: check) {
+        await LibraryDragFiles.shared.observe(file) { eligible in
+          guard !Task.isCancelled else { return }
+          available = eligible ? check : nil
         }
-      } else if LibraryDragPolicy.canExport(file) {
-        draggable(content, file: file)
-      } else {
-        content
       }
     } else {
       content
-    }
-  }
-
-  private func draggable(_ content: Content, file: URL) -> some View {
-    content.onDrag {
-      guard LibraryDragPolicy.canExport(file),
-            (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
-        return NSItemProvider()
-      }
-      return NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
     }
   }
 }
