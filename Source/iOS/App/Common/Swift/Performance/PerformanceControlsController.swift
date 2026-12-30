@@ -32,8 +32,12 @@ final class PerformanceControlsController: ObservableObject {
   /// Call on every opening; no refresh is ever allowed to persist values.
   func refresh() {
     stopRefreshing()
-    currentSession = sessionIdentifier()
-    state = Self.manualSnapshot(read())
+    let session = sessionIdentifier()
+    let expanded = session == currentSession && state.showValidation
+    currentSession = session
+    var snapshot = Self.manualSnapshot(read())
+    snapshot.showValidation = expanded
+    state = snapshot
     // A reopened surface may still be waiting for the previous CurrentRun clear.
     if !state.adaptiveClock, state.cpuOverride == .auto || state.viOverride == .auto {
       reconciliationTarget = false
@@ -90,7 +94,14 @@ final class PerformanceControlsController: ObservableObject {
       write(change)
       scheduleReconciliation()
       return
-    case .viSkipMode, .hudEnabled, .hudStatistic:
+    case .tuning(.showValidation(let value)):
+      state.showValidation = value
+      return
+    case .tuning(.cpuClockPercent), .tuning(.vbiPercent), .tuning(.flag(.cpuClockEnabled, _)),
+         .tuning(.flag(.vbiEnabled, _)), .tuning(.flag(.adaptiveClock, _)):
+      // These have dedicated live controls with override and reconciliation rules.
+      return
+    case .tuning, .viSkipMode, .hudEnabled, .hudStatistic:
       accepted = change
     }
     write(accepted)
@@ -108,7 +119,9 @@ final class PerformanceControlsController: ObservableObject {
       // The preference setter is synchronous in the app backend, but retain the immediate UI
       // ownership until both the preference and queued native changes have caught up.
       if snapshot.adaptiveClock == target {
-        self.state = Self.manualSnapshot(snapshot)
+        var refreshed = Self.manualSnapshot(snapshot)
+        refreshed.showValidation = self.state.showValidation
+        self.state = refreshed
         if target || (snapshot.cpuOverride != .auto && snapshot.viOverride != .auto) {
           self.reconciliationTarget = nil
           return

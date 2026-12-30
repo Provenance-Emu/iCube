@@ -42,7 +42,10 @@ enum PerformanceControlsModelBuilder {
       SettingsRow.toggle("performance-hud-\(statistic.rawValue)", L(statistic.title), state.hud[keyPath: statistic.keyPath],
                          L("Show this statistic over the game."), set: { apply(.hudStatistic(statistic, $0)) })
     }
-    return MenuModel(sections: [clocks, graphics, MenuSection(id: "performance-hud", header: L("Display Overlays"), items: hudItems)])
+    let hud = MenuSection(id: "performance-hud", header: L("Display Overlays"), items: hudItems)
+    let tuning = PerformanceTuningModelBuilder.quickSections(state: state.tuning, showValidation: state.showValidation,
+                                                            apply: { apply(.tuning($0)) })
+    return MenuModel(sections: [clocks, graphics, hud] + tuning)
   }
 
   static func resolutionOptions(maxScale: Int) -> [(String, Int)] {

@@ -12,6 +12,7 @@ extension PerformanceControlsController {
 
   private static func readLiveState() -> PerformanceControlsState {
     var snapshot = PerformanceControlsState()
+    snapshot.tuning = PerformanceTuningSettings.read()
     // These three manual controls MUST read Base, never resolved CurrentRun/game values.
     snapshot.cpuEnabled = DOLConfigBridge.mainOverclockEnableBase()
     snapshot.cpuPercent = DOLConfigBridge.mainOverclockPercentBase()
@@ -42,6 +43,7 @@ extension PerformanceControlsController {
 
   private static func applyLiveChange(_ change: PerformanceControlChange) {
     switch change {
+    case .tuning(let edit): PerformanceTuningSettings.write(edit)
     case .cpuEnabled(let value): DOLConfigBridge.setMainOverclockEnable(value)
     case .cpuPercent(let value): DOLConfigBridge.setMainOverclockPercent(value)
     case .viEnabled(let value): DOLConfigBridge.setMainViOverclockEnable(value)

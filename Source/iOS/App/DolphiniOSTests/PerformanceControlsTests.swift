@@ -4,6 +4,42 @@ import XCTest
 #endif
 
 final class PerformanceControlsTests: XCTestCase {
+  func testQuickTuningFollowsTheEngineAndDoesNotDuplicateLiveControls() {
+    for engine in CpuEngine.allCases {
+      var state = PerformanceControlsState()
+      state.tuning.engine = engine
+      state.tuning.jitAvailable = true
+      let model = PerformanceControlsModelBuilder.build(state: state) { _ in }
+      let ids = model.allItems.map(\.id)
+      XCTAssertEqual(ids.count, Set(ids).count)
+      XCTAssertTrue(ids.contains("performance-adaptive-clock"))
+      XCTAssertFalse(ids.contains("adaptive-clock"))
+      XCTAssertFalse(ids.contains("cpu-clock-percent"))
+      XCTAssertFalse(ids.contains("performance-ab"))
+      XCTAssertEqual(ids.contains("cir-psq-address-fusion"), engine == .cachedInterpreter)
+      XCTAssertEqual(ids.contains("pic-load-store"), state.tuning.showEngineOpts)
+      XCTAssertEqual(model.item(id: "cpu-engine")?.badge, L("Restart Game"))
+      XCTAssertNil(model.item(id: "performance-hud-enabled")?.badge)
+    }
+  }
+
+  func testQuickTuningGuardsSessionAndKeepsValidationLocal() {
+    var session: UInt64 = 7
+    var writes: [PerformanceControlChange] = []
+    let controller = PerformanceControlsController(read: { PerformanceControlsState() },
+                                                  apply: { writes.append($0) }, sessionIdentifier: { session })
+    controller.apply(.tuning(.showValidation(true)))
+    controller.apply(.tuning(.flag(.adaptiveClock, true)))
+    XCTAssertTrue(writes.isEmpty)
+    controller.apply(.tuning(.flag(.cirPsqAddressFusion, false)))
+    XCTAssertTrue(controller.state.showValidation)
+    session += 1
+    controller.apply(.tuning(.flag(.cirPsqAddressFusion, true)))
+    XCTAssertEqual(writes, [.tuning(.flag(.cirPsqAddressFusion, false))])
+    controller.refresh()
+    XCTAssertFalse(controller.state.showValidation)
+  }
+
   func testRefreshReadsEveryOpenAndDoesNotWriteBase() {
     var read = PerformanceControlsState()
     var writes: [PerformanceControlChange] = []
@@ -201,9 +237,9 @@ final class PerformanceControlsTests: XCTestCase {
   }
 
   func testMissingGPUReadingsAreNotDisplayedAsFree() {
-    XCTAssertEqual(RenderHUD.milliseconds(0), "—")
-    XCTAssertEqual(RenderHUD.milliseconds(.nan), "—")
-    XCTAssertTrue(RenderHUD.milliseconds(12).hasSuffix(" ms"))
+    XCTAssertEqual(PerformanceHUDState.milliseconds(0), "—")
+    XCTAssertEqual(PerformanceHUDState.milliseconds(.nan), "—")
+    XCTAssertTrue(PerformanceHUDState.milliseconds(12).hasSuffix(" ms"))
   }
 
   func testHUDMasterAndPerStatisticChangesUseTypedWriters() {

@@ -445,30 +445,8 @@ struct EmulationScreen: View {
   @ObservedObject private var livePerformance = LivePerformanceSession.shared
   @State private var livePerformanceOwner = UUID()
   #endif
-  @State private var ocEnabled: Bool = false
-  @State private var ocPercent: Int = 100
-  @State private var vbiEnabledQuick: Bool = false
-  @State private var vbiPercentQuick: Int = 100
-  @State private var showFPSQuick: Bool = false
-  @State private var showVPSQuick: Bool = false
-  @State private var showSpeedQuick: Bool = false
-  @State private var showVBlankQuick: Bool = false
-  @State private var efbScaleQuick: Int = 1
-  @State private var efbMaxScaleQuick: Int = 6
-  @State private var anisotropyQuick: Int = 1
-  @State private var adaptiveClockQuick: Bool = false
-  @State private var viSkipModeQuick: Int = 2 // TriState: 0=Off, 1=On, 2=Auto
-  @State private var showGraphsQuick: Bool = false
   @AppStorage(RenderHUD.key) private var renderDiagnostics = false
-  @State private var overlayStatsQuick: Bool = false
-  @State private var stateCopied: Bool = false
-  // Resolver step #3 badge: set while an auto controller (adaptive clock, on
-  // CurrentRun) or the running game's INI outranks the user's own Base value of the key. Loaded
-  // alongside the other perf state at overlay-open; the manual control is disabled and an "Auto" /
-  // "Game" badge shown while set, so the control can't author a silently-shadowed Base value.
-  @State private var ocOverride: PerformanceControlOverride = .none
-  @State private var vbiOverride: PerformanceControlOverride = .none
-  @State private var efbOverride: PerformanceControlOverride = .none
+  @State private var stateCopied = false
   @AppStorage("gfx_overscan_fullscreen") private var overscanFullscreen = false
   @State private var overscanApplicable = false
 
@@ -980,7 +958,6 @@ struct EmulationScreen: View {
         if reduceOutput != budget.reduced { reduceOutput = budget.reduced }
       }
     }
-    .onReceive(performanceControls.$state) { syncPerformanceMirrors($0) }
     .onChange(of: showPerfOverlay) { _, visible in
       if visible { refreshPerfOverlayState() }
       else { performanceControls.stopRefreshing() }
@@ -2110,7 +2087,6 @@ struct EmulationScreen: View {
 
   #endif
 
-  // Adaptive-clock (auto) live toggle + VI-skip mode picker, shared across all perf-overlay layouts.
   // Resolver step #3: refresh the perf-overlay state from the live config whenever the overlay is
   // opened. The auto controllers (adaptive clock) only write CurrentRun once
   // gameplay is underway — AFTER the one-time onAppear load — so re-reading here is what makes the
@@ -2130,203 +2106,38 @@ struct EmulationScreen: View {
   }
 
   private func performancePanel(size: CGSize, isLandscape: Bool) -> some View {
-    ScrollView {
-      if isLandscape {
-        landscapePerformanceControls
-      } else {
-        portraitPerformanceControls
+    VStack(spacing: 0) {
+      HStack {
+        Text(L("Performance")).font(.headline)
+        Spacer()
+        Button {
+          EmulationCoordinator.copyStateToClipboard()
+          stateCopied = true
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { stateCopied = false }
+        } label: {
+          Label(stateCopied ? L("Copied") : L("Copy State"),
+                systemImage: stateCopied ? "checkmark.circle.fill" : "doc.on.clipboard")
+        }
+        .buttonStyle(.plain)
+        Button { showPerfOverlay = false } label: {
+          Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(L("Close"))
+        .buttonStyle(.plain)
       }
+      .padding(.leading, 16)
+      .padding(.trailing, 6)
+      Divider()
+      MenuScreen(model: PerformanceControlsModelBuilder.build(state: performanceControls.state, apply: performanceControls.apply),
+                 style: .list, onBack: { showPerfOverlay = false })
     }
-    .padding(20)
-    .frame(maxWidth: isLandscape ? min(size.width * 0.9, 720) : 420)
-    .frame(maxHeight: isLandscape ? min(size.height * 0.8, 400) : .infinity)
-    .background(.black.opacity(0.6))
+    .environment(\.colorScheme, .dark)
+    .foregroundStyle(.white)
+    .frame(width: min(size.width * 0.94, isLandscape ? 720 : 520), height: min(size.height * 0.92, 820))
+    .background(.black.opacity(0.88))
     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.15), lineWidth: 1))
     .position(x: size.width / 2, y: size.height / 2)
-  }
-
-  private var landscapePerformanceControls: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Text("Performance Controls").font(.headline).foregroundColor(.white)
-        Spacer()
-        Button { showPerfOverlay = false } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.white).font(.title3) }
-          .buttonStyle(.plain)
-      }
-      Divider().background(.white.opacity(0.2))
-
-      HStack(alignment: .top, spacing: 20) {
-        // Left column
-        landscapePerformanceSettings
-
-        // Right column - Overlay toggles + diagnostics grid
-        landscapePerformanceOverlays
-      }
-    }
-  }
-
-  private var landscapePerformanceSettings: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Toggle("CPU Clock Override", isOn: Binding(get: { ocEnabled }, set: { v in
-          ocEnabled = v
-          performanceControls.apply(.cpuEnabled(v))
-
-        }))
-        .tint(.blue)
-        .foregroundColor(.white)
-        .disabled(ocOverride != .none)
-        autoBadge(ocOverride)
-      }
-      HStack {
-        Slider(value: $ocPercent.onSet { performanceControls.apply(.cpuPercent($0)) }.asDouble, in: 1 ... 400)
-          .disabled(!ocEnabled || ocOverride != .none)
-        Text("\(ocPercent)%").foregroundColor(.white.opacity(0.8)).frame(width: 52, alignment: .trailing)
-      }
-      overrideExplanation(ocOverride)
-
-      HStack {
-        Toggle("VBI Frequency Override", isOn: Binding(get: { vbiEnabledQuick }, set: { v in
-          vbiEnabledQuick = v
-          performanceControls.apply(.viEnabled(v))
-
-        }))
-        .tint(.blue)
-        .foregroundColor(.white)
-        .disabled(vbiOverride != .none)
-        autoBadge(vbiOverride)
-      }
-      HStack {
-        Slider(value: $vbiPercentQuick.onSet { performanceControls.apply(.viPercent($0)) }.asDouble, in: 1 ... 400)
-          .disabled(!vbiEnabledQuick || vbiOverride != .none)
-        Text("\(vbiPercentQuick)%").foregroundColor(.white.opacity(0.8)).frame(width: 52, alignment: .trailing)
-      }
-      overrideExplanation(vbiOverride)
-
-      // Graphics controls
-      HStack {
-        Text(L("Internal Resolution"))
-          .foregroundColor(.white.opacity(0.8))
-          .font(.caption)
-        autoBadge(efbOverride)
-        Spacer()
-        Slider(value: efbScaleQuickBinding.asDouble, in: 0 ... Double(max(1, efbMaxScaleQuick)), step: 1)
-          .disabled(efbOverride != .none)
-        Text(efbScaleQuick == 0 ? "Fit Window" : "\(efbScaleQuick)x").foregroundColor(.white.opacity(0.8)).frame(width: 50, alignment: .trailing)
-      }
-      overrideExplanation(efbOverride)
-      HStack {
-        Text(L("Anisotropic Filtering"))
-          .foregroundColor(.white.opacity(0.8))
-          .font(.caption)
-        Spacer()
-        Slider(value: anisotropySliderBinding, in: 1 ... 16, step: 1)
-        Text("\(anisotropyQuick)x").foregroundColor(.white.opacity(0.8)).frame(width: 50, alignment: .trailing)
-      }
-      if overscanApplicable {
-        Toggle(L("Full Screen Display"), isOn: overscanFullscreenBinding)
-          .tint(.blue)
-          .foregroundColor(.white)
-      }
-
-      // Adaptive clock (auto) + VI-skip mode
-      adaptiveControls()
-    }
-    .frame(maxWidth: .infinity)
-  }
-
-  private var landscapePerformanceOverlays: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("Display Overlays").font(.subheadline).foregroundColor(.white.opacity(0.8))
-      overlayToggleGrid()
-    }
-    .frame(maxWidth: .infinity)
-  }
-
-  private var portraitPerformanceControls: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Text("Performance Controls").font(.headline).foregroundColor(.white)
-        Spacer()
-        Button { showPerfOverlay = false } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.white).font(.title3) }
-          .buttonStyle(.plain)
-      }
-      Divider().background(.white.opacity(0.2))
-      HStack {
-        Toggle("CPU Clock Override", isOn: Binding(get: { ocEnabled }, set: { v in
-          ocEnabled = v
-          performanceControls.apply(.cpuEnabled(v))
-
-        }))
-        .tint(.blue)
-        .foregroundColor(.white)
-        .disabled(ocOverride != .none)
-        autoBadge(ocOverride)
-      }
-      HStack {
-        Slider(value: $ocPercent.onSet { performanceControls.apply(.cpuPercent($0)) }.asDouble, in: 1 ... 400)
-          .disabled(!ocEnabled || ocOverride != .none)
-        Text("\(ocPercent)%").foregroundColor(.white.opacity(0.8)).frame(width: 52, alignment: .trailing)
-      }
-      overrideExplanation(ocOverride)
-      HStack {
-        Toggle("VBI Frequency Override", isOn: Binding(get: { vbiEnabledQuick }, set: { v in
-          vbiEnabledQuick = v
-          performanceControls.apply(.viEnabled(v))
-
-        }))
-        .tint(.blue)
-        .foregroundColor(.white)
-        .disabled(vbiOverride != .none)
-        autoBadge(vbiOverride)
-      }
-      HStack {
-        Slider(value: $vbiPercentQuick.onSet { performanceControls.apply(.viPercent($0)) }.asDouble, in: 1 ... 400)
-          .disabled(!vbiEnabledQuick || vbiOverride != .none)
-        Text("\(vbiPercentQuick)%").foregroundColor(.white.opacity(0.8)).frame(width: 52, alignment: .trailing)
-      }
-      overrideExplanation(vbiOverride)
-
-      // Adaptive clock (auto) + VI-skip mode
-      adaptiveControls()
-
-      Divider().background(.white.opacity(0.2))
-      // Overlays + diagnostics, as a scannable icon grid.
-      overlayToggleGrid()
-
-      // Quick graphics controls
-      HStack {
-        Text(L("Internal Resolution"))
-          .foregroundColor(.white.opacity(0.8))
-        autoBadge(efbOverride)
-        Spacer()
-        Slider(value: efbScaleQuickBinding.asDouble, in: 0 ... Double(max(1, efbMaxScaleQuick)), step: 1)
-          .disabled(efbOverride != .none)
-        Text(efbScaleQuick == 0 ? "Fit Window" : "\(efbScaleQuick)x").foregroundColor(.white.opacity(0.8)).frame(width: 60, alignment: .trailing)
-      }
-      overrideExplanation(efbOverride)
-      portraitAnisotropyControl
-      if overscanApplicable {
-        Toggle(L("Full Screen Display"), isOn: overscanFullscreenBinding)
-          .tint(.blue)
-          .foregroundColor(.white)
-      }
-    }
-  }
-
-  private var anisotropySliderBinding: Binding<Double> {
-    $anisotropyQuick.onSet { performanceControls.apply(.anisotropy($0)) }.asDouble
-  }
-
-  private var portraitAnisotropyControl: some View {
-    HStack {
-      Text(L("Anisotropic Filtering"))
-        .foregroundColor(.white.opacity(0.8))
-      Spacer()
-      Slider(value: anisotropySliderBinding, in: 1 ... 16, step: 1)
-      Text("\(anisotropyQuick)x").foregroundColor(.white.opacity(0.8)).frame(width: 60, alignment: .trailing)
-    }
   }
 
   private var emulationTopBar: some View {
@@ -2597,40 +2408,8 @@ struct EmulationScreen: View {
   }
   #endif
 
-  /// The quick IR control writes the user's Base scale only when the player moves it.
-  private var efbScaleQuickBinding: Binding<Int> {
-    $efbScaleQuick.onSet { newScale in
-      performanceControls.apply(.resolutionScale(newScale))
-    }
-  }
-
-  /// Seeds the quick controls from the user's own values (Base). The adaptive clock writes
-  /// CurrentRun; seeding from the resolved value let those reach Base through the controls' writers.
   private func refreshPerfOverlayState() {
     performanceControls.refresh()
-    syncPerformanceMirrors(performanceControls.state)
-  }
-
-  /// Keep the compact portrait/landscape layout while sharing all backend reads and writes.
-  private func syncPerformanceMirrors(_ state: PerformanceControlsState) {
-    ocEnabled = state.cpuEnabled
-    ocPercent = state.cpuPercent
-    vbiEnabledQuick = state.viEnabled
-    vbiPercentQuick = state.viPercent
-    ocOverride = state.cpuOverride
-    vbiOverride = state.viOverride
-    efbOverride = state.scalingOverride
-    efbMaxScaleQuick = state.maxResolutionScale
-    efbScaleQuick = state.resolutionScale
-    anisotropyQuick = state.anisotropy
-    adaptiveClockQuick = state.adaptiveClock
-    viSkipModeQuick = state.viSkipMode.rawValue
-    showFPSQuick = state.hud.fps
-    showVPSQuick = state.hud.vps
-    showSpeedQuick = state.hud.speed
-    showVBlankQuick = state.hud.vblank
-    showGraphsQuick = state.hud.graphs
-    overlayStatsQuick = state.hud.overlayStats
   }
 
   private func openPerformanceControls() {
@@ -2645,91 +2424,6 @@ struct EmulationScreen: View {
     #endif
   }
 
-  // Resolver step #3: small "Auto" / "Game" pill shown next to a perf control whose key is currently
-  // driven by an auto controller (CurrentRun) or by the running game's INI, either of which outranks
-  // the user's manual Base value. When shown, the corresponding manual control is also disabled: it
-  // shows and edits the user's Base value, which applies again once the override clears.
-  @ViewBuilder
-  private func overrideExplanation(_ source: PerformanceControlOverride) -> some View {
-    if let reason = source.disabledReason {
-      Text(L(reason)).font(.caption2).foregroundColor(.white.opacity(0.75))
-    }
-  }
-
-  @ViewBuilder
-  private func autoBadge(_ override: PerformanceControlOverride) -> some View {
-    if override != .none {
-      Text(override == .game ? L("Game") : L("Auto"))
-        .font(.caption2).bold()
-        .foregroundColor(.white)
-        .padding(.horizontal, 6).padding(.vertical, 2)
-        .background(Color.blue.opacity(0.85))
-        .clipShape(Capsule())
-    }
-  }
-
-  @ViewBuilder
-  private func adaptiveControls() -> some View {
-    Toggle("Adaptive Clock (Auto)", isOn: Binding(get: { adaptiveClockQuick }, set: { v in
-      performanceControls.apply(.adaptiveClock(v))
-    }))
-    .tint(.blue)
-    .foregroundColor(.white)
-    HStack {
-      Text("VI-Skip Mode").foregroundColor(.white.opacity(0.8))
-      Spacer()
-      Picker("VI-Skip Mode", selection: Binding(get: { viSkipModeQuick }, set: { v in
-        viSkipModeQuick = v
-        performanceControls.apply(.viSkipMode(PerformanceVISkipMode(rawValue: v) ?? .off)) // TriState: 0=Off, 1=On, 2=Auto
-      })) {
-        Text("Off").tag(0)
-        Text("On").tag(1)
-        Text("Auto").tag(2)
-      }
-      .pickerStyle(.segmented)
-      .frame(maxWidth: 220)
-    }
-  }
-
-  // MARK: - HUD overlay/diagnostics toggle grid
-
-  //
-  // Replaces the stacked pile of overlay toggles (FPS/VPS/Speed/VBlank + perf graph
-  // + overlay stats) with a scannable icon-over-label grid. Pure layout reorg —
-  // every cell drives the same bindings/bridge calls the old stacked toggles used.
-
-  // One square HUD cell: SF Symbol on top, short label under it; tap toggles `isOn`.
-  @ViewBuilder
-  private func hudToggleCell(_ label: String, systemImage: String, isOn: Binding<Bool>) -> some View {
-    Button {
-      isOn.wrappedValue.toggle()
-    } label: {
-      VStack(spacing: 4) {
-        Image(systemName: systemImage)
-          .font(.system(size: 20))
-          .frame(height: 24)
-        Text(label)
-          .font(.caption2)
-          .lineLimit(1)
-          .minimumScaleFactor(0.7)
-      }
-      .frame(maxWidth: .infinity)
-      .padding(.vertical, 8)
-      .foregroundColor(isOn.wrappedValue ? .white : .white.opacity(0.55))
-      .background(isOn.wrappedValue ? Color.blue.opacity(0.45) : Color.white.opacity(0.08))
-      .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-    .buttonStyle(.plain)
-  }
-
-  // The full overlay/diagnostics toggle grid, shared across all perf-overlay layouts.
-  private var overscanFullscreenBinding: Binding<Bool> {
-    Binding(
-      get: { overscanFullscreen },
-      set: { applyOverscanFullscreenToggle($0) }
-    )
-  }
-
   private func refreshOverscanApplicable() {
     overscanApplicable = TVEmulationBridge.isOverscanCompensationApplicable()
   }
@@ -2738,45 +2432,6 @@ struct EmulationScreen: View {
     overscanFullscreen = enabled
     TVEmulationBridge.setOverscanFullscreenEnabled(enabled)
     TVEmulationBridge.resizeSurfaceNow()
-  }
-
-  @ViewBuilder
-  private func overlayToggleGrid() -> some View {
-    let columns = [GridItem(.adaptive(minimum: 84), spacing: 8)]
-    Toggle(L("Performance HUD"), isOn: Binding(get: { performanceControls.state.hud.isEnabled },
-                                               set: { performanceControls.apply(.hudEnabled($0)) }))
-      .tint(.blue)
-      .foregroundColor(.white)
-    LazyVGrid(columns: columns, spacing: 8) {
-      hudToggleCell("FPS", systemImage: "speedometer",
-                    isOn: Binding(get: { showFPSQuick }, set: { v in performanceControls.apply(.hudStatistic(.fps, v)) }))
-      hudToggleCell("VPS", systemImage: "gauge.with.dots.needle.67percent",
-                    isOn: Binding(get: { showVPSQuick }, set: { v in performanceControls.apply(.hudStatistic(.vps, v)) }))
-      hudToggleCell("Speed", systemImage: "hare",
-                    isOn: Binding(get: { showSpeedQuick }, set: { v in performanceControls.apply(.hudStatistic(.speed, v)) }))
-      hudToggleCell("VBlank", systemImage: "clock",
-                    isOn: Binding(get: { showVBlankQuick }, set: { v in performanceControls.apply(.hudStatistic(.vblank, v)) }))
-      hudToggleCell("Perf Graph", systemImage: "chart.xyaxis.line",
-                    isOn: Binding(get: { showGraphsQuick }, set: { v in performanceControls.apply(.hudStatistic(.graphs, v)) }))
-      hudToggleCell(L("Render Diagnostics"), systemImage: "display",
-                    isOn: Binding(get: { renderDiagnostics }, set: { v in performanceControls.apply(.hudStatistic(.rendering, v)) }))
-      // Dolphin's deep engine HUD (GFX_OVERLAY_STATS / g_ActiveConfig.bOverlayStats).
-      hudToggleCell("Overlay Stats", systemImage: "list.bullet.rectangle",
-                    isOn: Binding(get: { overlayStatsQuick }, set: { v in performanceControls.apply(.hudStatistic(.overlayStats, v)) }))
-    }
-    // Copy State stays a one-shot action button under the grid.
-    Button {
-      EmulationCoordinator.copyStateToClipboard()
-      stateCopied = true
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { stateCopied = false }
-    } label: {
-      HStack {
-        Image(systemName: stateCopied ? "checkmark.circle.fill" : "doc.on.clipboard")
-        Text(stateCopied ? "Copied" : "Copy State")
-      }
-      .foregroundColor(.white)
-    }
-    .buttonStyle(.plain)
   }
 
   private func logCurrentControllers() {

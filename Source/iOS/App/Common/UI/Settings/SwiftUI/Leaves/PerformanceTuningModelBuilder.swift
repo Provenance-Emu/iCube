@@ -48,6 +48,32 @@ enum PerformanceTuningModelBuilder {
     return MenuModel(sections: sections)
   }
 
+  /// Reuse the settings catalog, including the mode-specific CIR and IR rows. Clock writes
+  /// belong to the live controller. Snapshot navigation only exists in the full settings stack.
+  static func quickSections(state: PerformanceTuningState, showValidation: Bool, apply: @escaping Apply) -> [MenuSection] {
+    let catalog = make(state: state, showValidation: showValidation, apply: apply)
+    return catalog.sections.compactMap { section in
+      switch section.id {
+      case "clock-override", "vbi-override", "engine-optimizations-hint": return nil
+      default: break
+      }
+      var result = section
+      result.items = section.items.compactMap { item in
+        switch item.id {
+        case "adaptive-clock", "performance-ab": return nil
+        case "ci-prefetch" where !state.showCIROpts, "relaxed-idle" where !state.showCIROpts: return nil
+        case "vertex-loader" where state.effectiveEngine == .jitARM64 || state.effectiveEngine == .jit64: return nil
+        case "show-validation", "pause-on-panic": return item
+        default: break
+        }
+        var row = item
+        row.badge = L("Restart Game")
+        return row
+      }
+      return result.items.isEmpty ? nil : result
+    }
+  }
+
   // MARK: Copy
 
   // The App Store build without JIT gets copy that does not mention JIT at all (a normal store install never has it).
