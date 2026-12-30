@@ -21,6 +21,7 @@
 #include <cerrno>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #include <sys/stat.h>
 #include "Common/Config/Config.h"
 #include "Common/FileUtil.h"
@@ -40,6 +41,7 @@
 #import "Core/HW/SI/SI_Device.h"
 #import "Core/HW/Wiimote.h"
 #include "Core/Host.h"
+#include "Core/PowerPC/PowerPC.h"
 #include "Core/State.h"
 #include "Core/System.h"
 #include "Core/TimePlayed.h"
@@ -110,6 +112,33 @@ static std::atomic<uint64_t> s_stateSessionIdentifier{1};
 static std::atomic<uint64_t> s_coreTeardownGeneration{0};
 // Session whose boot reached Running (DOLEmulationDidStartNotification); 0 before any did.
 static std::atomic<uint64_t> s_startedSessionIdentifier{0};
+static std::atomic<NSInteger> s_startedCPUCore{-1};
+
+// GetCPUName reports the instantiated backend, including DOLPHIN_FORCE_CI and
+// DOLPHIN_FORCE_CIR_IR. Keep the string conversion at the native boundary.
+static constexpr NSInteger StartedEngine(std::string_view name)
+{
+  using PowerPC::CPUCore;
+  if (name == "Cached Interpreter")
+    return static_cast<NSInteger>(CPUCore::CachedInterpreter);
+  if (name == "Cached Interpreter (IR, experimental)")
+    return static_cast<NSInteger>(CPUCore::CachedInterpreterIR);
+  if (name == "JITARM64")
+    return static_cast<NSInteger>(CPUCore::JITARM64);
+  if (name == "JIT64")
+    return static_cast<NSInteger>(CPUCore::JIT64);
+  if (name == "Interpreter64" || name == "Interpreter32")
+    return static_cast<NSInteger>(CPUCore::Interpreter);
+  return -1;
+}
+
+static_assert(StartedEngine("Cached Interpreter") == 5);
+static_assert(StartedEngine("Cached Interpreter (IR, experimental)") == 6);
+static_assert(StartedEngine("Interpreter64") == 0);
+static_assert(StartedEngine("JITARM64") == 4);
+static_assert(StartedEngine("JIT64") == 1);
+static_assert(StartedEngine("") == -1);
+
 static uint64_t CurrentStateSessionIdentifier()
 {
   static const auto hook = Core::AddOnStateChangedCallback([](Core::State state) {
@@ -281,9 +310,29 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   return ticks > 0 ? static_cast<uint64_t>(ticks) : 0;
 }
 
-+ (void)markCurrentSessionStarted
++ (BOOL)markCurrentSessionStarted
 {
-  s_startedSessionIdentifier.store(CurrentStateSessionIdentifier());
+  // Capture once on the emulation host, never from a menu render. A shutdown
+  // can arrive while the host is waiting to access the CPU implementation.
+  const auto session = CurrentStateSessionIdentifier();
+  auto& system = Core::System::GetInstance();
+  if (!Core::IsRunning(system))
+    return NO;
+  const Core::CPUThreadGuard guard(system);
+  if (!Core::IsRunning(system) || CurrentStateSessionIdentifier() != session)
+    return NO;
+  s_startedCPUCore.store(StartedEngine(system.GetPowerPC().GetCPUName()));
+  s_startedSessionIdentifier.store(session);
+  return YES;
+}
+
++ (NSInteger)startedCPUCore
+{
+  const auto session = CurrentStateSessionIdentifier();
+  if (![self hasSessionStarted:session])
+    return -1;
+  const auto engine = s_startedCPUCore.load();
+  return CurrentStateSessionIdentifier() == session ? engine : -1;
 }
 
 + (BOOL)hasSessionStarted:(uint64_t)session

@@ -48,30 +48,56 @@ enum PerformanceTuningModelBuilder {
     return MenuModel(sections: sections)
   }
 
+  /// Reuse the settings catalog, including the mode-specific CIR and IR rows. Clock writes
+  /// belong to the live controller. Snapshot navigation only exists in the full settings stack.
+  static func quickSections(state: PerformanceTuningState, showValidation: Bool, apply: @escaping Apply) -> [MenuSection] {
+    let catalog = make(state: state, showValidation: showValidation, apply: apply)
+    return catalog.sections.compactMap { section in
+      switch section.id {
+      case "clock-override", "vbi-override", "engine-optimizations-hint": return nil
+      default: break
+      }
+      var result = section
+      if section.id == "cpu-options", let engine = state.runningEngine {
+        result.header = L("CPU Options") + " · " + engine.shortName
+      }
+      result.items = section.items.compactMap { item in
+        switch item.id {
+        case "adaptive-clock", "performance-ab", "reset-optimizations": return nil
+        case "ci-prefetch" where !state.showCIROpts, "relaxed-idle" where !state.showCIROpts: return nil
+        case "vertex-loader" where state.tuningEngine == .jitARM64 || state.tuningEngine == .jit64: return nil
+        // The analyzer and texture decoder consult live config for new work. Their
+        // captions explain when a restart is useful for already cached data.
+        case "neon-texture-decode", "ff-ctr-idle": return item
+        case "show-validation", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle": return item
+        case "dcbz-hack" where !state.showEngineOpts: return item
+        default: break
+        }
+        if !item.isEnabled { return item }
+        var row = item
+        row.badge = [item.badge, L("Restart Game")].compactMap { $0 }.joined(separator: " · ")
+        return row
+      }
+      return result.items.isEmpty ? nil : result
+    }
+  }
+
   // MARK: Copy
 
-  // The App Store build without JIT gets copy that does not mention JIT at all (a normal store install never has it).
+  // Readiness can change at runtime. Describe the available engines without inferring entitlements.
 
   private static func cpuFooter(_ state: PerformanceTuningState) -> String {
     if state.jitAvailable {
       return L("These options control the PowerPC CPU emulation. On iCube the emulated CPU is almost always the performance bottleneck, so the CPU options below matter far more than any graphics setting.")
     }
-    #if APPSTORE
-    return L("Games use the Cached Interpreter. The emulated CPU is the performance bottleneck on iCube — these options matter far more than any graphics setting.")
-    #else
-    return L("This build runs without JIT, so games always use the Cached Interpreter (the JIT engine choices are hidden). The emulated CPU is the performance bottleneck on iCube — these options matter far more than any graphics setting.")
-    #endif
+    return L("The selected CPU engine takes effect the next time you start a game.")
   }
 
   private static func engineCaption(_ state: PerformanceTuningState) -> String {
     if state.jitAvailable {
       return L("Cached Interpreter and the JIT recompilers are faster; the plain Interpreter is the most accurate but far too slow for full-speed play.")
     }
-    #if APPSTORE
-    return L("Cached Interpreter is the recommended (and default) choice; the plain Interpreter is the most accurate but far too slow for full-speed play.")
-    #else
-    return L("This build runs without a JIT entitlement, so only interpreter engines are available. Cached Interpreter is the recommended (and default) choice. Selecting a JIT engine on other builds would silently fall back to Cached Interpreter here.")
-    #endif
+    return L("Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental.")
   }
 
   private static func engineHint(_ state: PerformanceTuningState) -> String {
@@ -112,13 +138,13 @@ enum PerformanceTuningModelBuilder {
         flagRow("ci-prefetch", L("CachedInterpreter Prefetch (Apple Silicon)"), .cachedInterpreterPrefetch, state, apply,
                 L("Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device.")),
         flagRow("neon-texture-decode", L("NEON Texture Decoder"), .neonTextureDecode, state, apply,
-                L("ARM64 NEON SIMD texture decoder. ON by default; turning it off falls back to the slower scalar decoder. A/B knob. Applies on next game launch.")),
+                L("Use NEON for newly decoded textures. Turn this off to use the scalar decoder. Restart the game to compare textures already in the cache.")),
         flagRow("dcbz-hack", L("DCBZ Hack"), .lowDCBZ, state, apply,
                 L("Skips part of the dcbz (data-cache-block-zero) instruction. Can speed up a few games but breaks others (notably some Wii titles). Leave OFF unless you know a game needs it.")),
         flagRow("relaxed-idle", L("Relaxed Idle Loop Detection"), .relaxedIdleDetection, state, apply,
                 L("Fast-forward simple register countdowns in the Cached Interpreter. The final iteration runs normally at each timing boundary. Restart the game to compare.")),
         flagRow("ff-ctr-idle", L("Fast-Forward CTR Idle Loops"), .fastForwardCtrIdle, state, apply,
-                L("Fast-forwards counter-based idle loops instead of emulating every iteration. Can recover CPU headroom; may slightly affect timing-sensitive games. iCube tuning knob.")),
+                L("Fast-forward counter loops in newly analyzed code. This can affect timing. Restart the game to compare loops already in the cache.")),
         flagRow("sync-on-skip-idle", L("Sync on Skip Idle"), .syncOnSkipIdle, state, apply,
                 L("When the CPU fast-forwards through an idle loop, flush the GPU so it stays in sync. ON by default for correctness; turning it off skips the flush for a small CPU win but can cause graphical glitches in some games. A/B knob.")),
       ])
@@ -280,8 +306,11 @@ enum PerformanceTuningModelBuilder {
   private static func flagRow(_ id: String, _ title: String, _ flag: PerformanceTuningFlag, _ state: PerformanceTuningState,
                               _ apply: @escaping Apply, _ description: String,
                               recommended: Bool = false, enabled: Bool = true, disabledReason: String? = nil) -> MenuItem {
-    SettingsRow.toggle(id, title, state[keyPath: flag.keyPath], description, enabled: enabled,
-                       badge: recommended ? L("Recommended") : nil, disabledReason: disabledReason, set: { apply(.flag(flag, $0)) })
+    let owned = state.overriddenFlags.contains(flag)
+    return SettingsRow.toggle(id, title, state[keyPath: flag.keyPath], description, enabled: enabled && !owned,
+                              badge: owned ? ConfigOverrideBadge.title(for: .game) : (recommended ? L("Recommended") : nil),
+                              disabledReason: owned ? overrideReason(.game) : disabledReason,
+                              set: { apply(.flag(flag, $0)) })
   }
 
   /// A validation toggle, disabled until the optimisation it checks (`parent`) is ON.

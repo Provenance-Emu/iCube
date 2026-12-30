@@ -419,6 +419,9 @@ internal struct PauseMenuView: View {
         }
         .frame(maxWidth: 1000)
         .onAppear { performanceControls.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("DOLExternalDisplayDidChangeNotification"))) { _ in
+          performanceControls.refreshDisplay()
+        }
         .onDisappear { performanceControls.stopRefreshing() }
       case .saves:
         savesMenu

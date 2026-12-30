@@ -15,6 +15,22 @@ struct PerformanceTuningView: View {
   }
 
   private func sync() {
+    state = PerformanceTuningSettings.read()
+  }
+
+  private func apply(_ change: PerformanceTuningChange) {
+    switch change {
+    case .showValidation(let value): showValidation = value
+    default:
+      PerformanceTuningSettings.write(change)
+      sync()
+    }
+  }
+}
+
+/// Shared settings storage. The live controls have their own admission checks for clocks.
+enum PerformanceTuningSettings {
+  static func read() -> PerformanceTuningState {
     let defaults = UserDefaults.standard
     var s = PerformanceTuningState()
     s.jitAvailable = JitManager.shared().jitReady
@@ -85,32 +101,23 @@ struct PerformanceTuningView: View {
     // Does the adaptive clock or the running game outrank these clock keys?
     s.cpuClockOverride = DOLConfigBridge.overclockOverride()
     s.vbiOverride = DOLConfigBridge.viOverclockOverride()
-    state = s
+    return s
   }
 
-  private func apply(_ change: PerformanceTuningChange) {
+  static func write(_ change: PerformanceTuningChange) {
     switch change {
-    case .flag(let flag, let value):
-      state[keyPath: flag.keyPath] = value
-      write(flag, value)
-    case .cpuEngine(let v): state.engine = v
-      DOLConfigBridge.setMainCpuCore(v.rawValue)
-    case .vertexLoaderMode(let v): state.vertexLoaderMode = v
-      UserDefaults.standard.set(v, forKey: PerformanceTuningDefaultsKey.vertexLoaderMode)
-    case .cpuClockPercent(let v): state.cpuClockPercent = v
-      DOLConfigBridge.setMainOverclockPercent(v)
-    case .vbiPercent(let v): state.vbiPercent = v
-      DOLConfigBridge.setMainViOverclockPercent(v)
-    case .showValidation(let v): showValidation = v
-    case .resetOptimizationsToRecommended:
-      // Deletes the optimization keys so each follows the compiled default (MainSettings.cpp).
-      DOLConfigBridge.resetCirOptimizationsToDefaults()
-      sync()
+    case .flag(let flag, let value): write(flag, value)
+    case .cpuEngine(let value): DOLConfigBridge.setMainCpuCore(value.rawValue)
+    case .vertexLoaderMode(let value): UserDefaults.standard.set(value, forKey: PerformanceTuningDefaultsKey.vertexLoaderMode)
+    case .cpuClockPercent(let value): DOLConfigBridge.setMainOverclockPercent(value)
+    case .vbiPercent(let value): DOLConfigBridge.setMainViOverclockPercent(value)
+    case .resetOptimizationsToRecommended: DOLConfigBridge.resetCirOptimizationsToDefaults()
+    case .showValidation: break
     }
   }
 
   /// One Bool setting to its Config key or UserDefault.
-  private func write(_ flag: PerformanceTuningFlag, _ v: Bool) {
+  static func write(_ flag: PerformanceTuningFlag, _ v: Bool) {
     switch flag {
     case .mmu: DOLConfigBridge.setMainMMU(v)
     case .pauseOnPanic: DOLConfigBridge.setMainPauseOnPanic(v)
