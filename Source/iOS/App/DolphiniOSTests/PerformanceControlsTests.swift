@@ -79,21 +79,22 @@ final class PerformanceControlsTests: XCTestCase {
     XCTAssertTrue(badge?.contains(L("Restart Game")) == true)
   }
 
-  func testGameOwnedBootFlagsCannotWriteTransientOverrides() {
+  func testGameOwnedBootAndLiveFlagsCannotWriteTransientOverrides() {
     var state = PerformanceControlsState()
     state.tuning.runningEngine = .cachedInterpreter
-    state.tuning.overriddenFlags = [.mmu, .cirPicLoadStore]
+    state.tuning.overriddenFlags = [.mmu, .cirPicLoadStore, .writeBackCache, .disableICache, .syncOnSkipIdle]
     state.tuning.mmu = true
     var writes: [PerformanceControlChange] = []
     let controller = PerformanceControlsController(read: { state }, apply: { writes.append($0) })
     let model = PerformanceControlsModelBuilder.build(state: state, apply: controller.apply)
-    for id in ["mmu", "pic-load-store"] {
+    for id in ["mmu", "pic-load-store", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle"] {
       XCTAssertEqual(model.item(id: id)?.isEnabled, false)
       XCTAssertEqual(model.item(id: id)?.disabledReason, L("Controlled by the active game configuration."))
       XCTAssertEqual(model.item(id: id)?.badge, ConfigOverrideBadge.title(for: .game))
     }
-    controller.apply(.tuning(.flag(.mmu, false)))
-    controller.apply(.tuning(.flag(.cirPicLoadStore, false)))
+    for flag in state.tuning.overriddenFlags {
+      controller.apply(.tuning(.flag(flag, false)))
+    }
     XCTAssertTrue(writes.isEmpty)
     state.tuning.overriddenFlags.removeAll()
     controller.refresh()

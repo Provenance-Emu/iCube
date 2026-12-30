@@ -364,10 +364,11 @@ public:
 
 // SetBaseOrCurrent would write an overridden key to the transient run layer.
 // Match PerformanceTuningFlag.rawValue so the live pane can disable these edits.
-// Live cache and clock changes have separate admission rules.
+// Clock controls check their own override state. Live cache toggles still need this guard.
 + (NSSet<NSString*>*)overriddenTuningFlags
 {
   NSMutableSet<NSString*>* flags = [NSMutableSet set];
+  // Pausing enables CPU stepping. IsRunning stays true while GetState reports Paused.
   if (!Core::IsRunning(Core::System::GetInstance()))
     return flags;
   const auto check = [flags](NSString* key, const auto& info) {
@@ -376,6 +377,9 @@ public:
   };
   check(@"mmu", Config::MAIN_MMU);
   check(@"pauseOnPanic", Config::MAIN_PAUSE_ON_PANIC);
+  check(@"writeBackCache", Config::MAIN_ACCURATE_CPU_CACHE);
+  check(@"disableICache", Config::MAIN_DISABLE_ICACHE);
+  check(@"syncOnSkipIdle", Config::MAIN_SYNC_ON_SKIP_IDLE);
   check(@"lowDCBZ", Config::MAIN_LOW_DCBZ_HACK);
   check(@"cachedInterpreterPrefetch", Config::MAIN_CACHED_INTERPRETER_PREFETCH);
   check(@"neonTextureDecode", Config::GFX_HACK_NEON_TEXTURE_DECODE);
