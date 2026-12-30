@@ -17,11 +17,14 @@ final class LibraryDragTests: XCTestCase {
     }
   }
 
-  func testConventionalCompanionNamesWithMixedCaseImage() {
+  func testOnlyTheReadersCompanionBlocksDragOnCaseSensitiveStorage() {
     let image = URL(fileURLWithPath: "/games/title.Wbfs", isDirectory: false)
-    for segment in ["/games/title.Wbf1", "/games/title.wbf1", "/games/title.WBF1"] {
-      XCTAssertFalse(LibraryDragPolicy.canExport(image, fileExists: { $0 == segment }), segment)
-    }
+    var files: Set<String> = ["/games/title.wbf1", "/games/title.WBF1"]
+    XCTAssertTrue(LibraryDragPolicy.canExport(image, fileExists: files.contains))
+    files.insert("/games/title.Wbf1")
+    XCTAssertFalse(LibraryDragPolicy.canExport(image, fileExists: files.contains))
+    files.remove("/games/title.Wbf1")
+    XCTAssertTrue(LibraryDragPolicy.canExport(image, fileExists: files.contains))
   }
 
   func testStandaloneImagesAndSplitISOs() {

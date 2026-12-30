@@ -1213,7 +1213,8 @@ struct TVLibraryView: View {
       cardSize: libraryArtworkSize(in: cardSize)
     )
     #if os(iOS)
-    .modifier(LocalLibraryDrag(path: Self.localPath(for: item), selecting: isSelectionMode))
+    .modifier(LocalLibraryDrag(path: Self.localPath(for: item), selecting: isSelectionMode,
+                               revision: model.metadataRevision, rescanning: model.isRescanning))
     #endif
   }
 
@@ -4556,12 +4557,8 @@ enum LibraryDragPolicy {
     let suffix = file.deletingPathExtension().pathExtension.lowercased()
     if ext == "iso", suffix.hasPrefix("part"), Int(suffix.dropFirst(4)) != nil { return false }
     guard ext == "wbfs" else { return true }
-    let base = file.deletingPathExtension()
-    // WbfsFileReader changes just the last character of the path.
-    let firstSegment = String(file.pathExtension.dropLast()) + "1"
-    return ![firstSegment, "wbf1", "WBF1"].contains { suffix in
-      fileExists(base.appendingPathExtension(suffix).path)
-    }
+    // WbfsFileReader changes only the final character. Let the volume decide case sensitivity.
+    return !fileExists(String(file.path.dropLast()) + "1")
   }
 }
 
@@ -4569,31 +4566,52 @@ enum LibraryDragPolicy {
 private struct LocalLibraryDrag: ViewModifier {
   let path: String?
   let selecting: Bool
+  let revision: UInt
+  let rescanning: Bool
 
-  @State private var standaloneWBFS: String?
+  private struct DiscCheck: Equatable {
+    let path: String
+    let revision: UInt
+  }
+
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var standaloneWBFS: DiscCheck?
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if let path, !selecting {
       let file = URL(fileURLWithPath: path, isDirectory: false)
-      let ext = file.pathExtension.lowercased()
-      if ext == "wbfs", standaloneWBFS != path {
-        content.task(id: path) {
-          if LibraryDragPolicy.canExport(file) { standaloneWBFS = path }
-        }
-      } else if ext == "wbfs" || LibraryDragPolicy.canExport(file) {
-        content.onDrag {
-          guard LibraryDragPolicy.canExport(file),
-                (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
-            return NSItemProvider()
+      if file.pathExtension.lowercased() == "wbfs" {
+        let check = DiscCheck(path: path, revision: revision)
+        let active = scenePhase == .active && !rescanning
+        Group {
+          if active, standaloneWBFS == check {
+            draggable(content, file: file)
+          } else {
+            content
           }
-          return NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
         }
+        // A rescan or a return from Files can change the segments without changing the game path.
+        .task(id: active ? check : nil) {
+          standaloneWBFS = active && LibraryDragPolicy.canExport(file) ? check : nil
+        }
+      } else if LibraryDragPolicy.canExport(file) {
+        draggable(content, file: file)
       } else {
         content
       }
     } else {
       content
+    }
+  }
+
+  private func draggable(_ content: Content, file: URL) -> some View {
+    content.onDrag {
+      guard LibraryDragPolicy.canExport(file),
+            (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+        return NSItemProvider()
+      }
+      return NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
     }
   }
 }
