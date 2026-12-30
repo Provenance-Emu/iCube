@@ -63,14 +63,15 @@ enum PerformanceTuningModelBuilder {
       }
       result.items = section.items.compactMap { item in
         switch item.id {
-        case "adaptive-clock", "performance-ab": return nil
+        case "adaptive-clock", "performance-ab", "reset-optimizations": return nil
         case "ci-prefetch" where !state.showCIROpts, "relaxed-idle" where !state.showCIROpts: return nil
         case "vertex-loader" where state.tuningEngine == .jitARM64 || state.tuningEngine == .jit64: return nil
-        case "show-validation", "pause-on-panic": return item
+        case "show-validation", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle": return item
+        case "dcbz-hack" where !state.showEngineOpts: return item
         default: break
         }
         var row = item
-        row.badge = L("Restart Game")
+        row.badge = [item.badge, L("Restart Game")].compactMap { $0 }.joined(separator: " · ")
         return row
       }
       return result.items.isEmpty ? nil : result

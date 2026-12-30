@@ -36,7 +36,7 @@ enum PerformanceControlsModelBuilder {
                          L("Choose whether to skip video interrupts. Auto follows the performance controller."),
                          set: { apply(.viSkipMode($0)) }),
     ])
-    let graphics = MenuSection(id: "performance-graphics", header: L("Graphics"), items: [
+    var graphics = MenuSection(id: "performance-graphics", header: L("Graphics"), items: [
       SettingsRow.picker("performance-resolution", L("Internal Resolution"), resolutionOptions(maxScale: state.maxResolutionScale),
                          state.resolutionScale, L("Fit Window chooses a scale for the window. Fixed scales remain unchanged during play."),
                          enabled: state.scalingOverride == .none, badge: state.scalingOverride.badge,
@@ -45,6 +45,11 @@ enum PerformanceControlsModelBuilder {
                          state.anisotropy, L("Sharpens textures viewed at an angle. Higher values use more GPU."),
                          set: { apply(.anisotropy($0)) }),
     ])
+    if let fullscreen = state.overscanFullscreen {
+      graphics.items.append(SettingsRow.toggle("performance-fullscreen", L("Full Screen Display"), fullscreen,
+                                               L("Fill the display when overscan compensation is active."),
+                                               set: { apply(.overscanFullscreen($0)) }))
+    }
     var hudItems = [SettingsRow.toggle("performance-hud-enabled", L("Performance HUD"), state.hud.isEnabled,
                                        L("Show frame rate and speed, or turn off all performance statistics."), set: { apply(.hudEnabled($0)) })]
     hudItems += PerformanceHUDStatistic.allCases.map { statistic in

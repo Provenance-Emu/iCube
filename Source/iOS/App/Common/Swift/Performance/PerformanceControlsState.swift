@@ -79,6 +79,8 @@ struct PerformanceControlsState: Equatable {
   var maxResolutionScale = 1
   var scalingOverride: PerformanceControlOverride = .none
   var anisotropy = 1
+  /// Nil for displays where the system is not compensating for overscan.
+  var overscanFullscreen: Bool?
   var adaptiveClock = false
   var viSkipMode: PerformanceVISkipMode = .off
   var hud = PerformanceHUDState()
@@ -95,6 +97,7 @@ enum PerformanceControlChange: Equatable {
   case cpuEnabled(Bool), cpuPercent(Int)
   case viEnabled(Bool), viPercent(Int)
   case resolutionScale(Int), anisotropy(Int)
+  case overscanFullscreen(Bool)
   case adaptiveClock(Bool), viSkipMode(PerformanceVISkipMode)
   case hudEnabled(Bool), hudStatistic(PerformanceHUDStatistic, Bool)
 }

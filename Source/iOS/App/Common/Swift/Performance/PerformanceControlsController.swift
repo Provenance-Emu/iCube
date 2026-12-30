@@ -79,6 +79,9 @@ final class PerformanceControlsController: ObservableObject {
     case .resolutionScale(let value):
       guard state.scalingOverride == .none else { return }
       accepted = .resolutionScale(min(max(1, state.maxResolutionScale), max(0, value)))
+    case .overscanFullscreen:
+      guard state.overscanFullscreen != nil else { return }
+      accepted = change
     case .anisotropy(let value):
       accepted = .anisotropy(min(16, max(1, value)))
     case .adaptiveClock(let value):

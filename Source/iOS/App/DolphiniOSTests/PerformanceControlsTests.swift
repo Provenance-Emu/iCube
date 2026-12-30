@@ -47,6 +47,38 @@ final class PerformanceControlsTests: XCTestCase {
     XCTAssertNil(restarted.item(id: "ci-prefetch"))
   }
 
+  func testOverscanControlIsOfferedOnlyOnApplicableDisplays() {
+    var state = PerformanceControlsState()
+    var writes: [PerformanceControlChange] = []
+    let controller = PerformanceControlsController(read: { state }, apply: { writes.append($0) })
+    let hidden = PerformanceControlsModelBuilder.build(state: state, apply: controller.apply)
+    XCTAssertNil(hidden.item(id: "performance-fullscreen"))
+    controller.apply(.overscanFullscreen(true))
+    XCTAssertTrue(writes.isEmpty)
+    state.overscanFullscreen = false
+    controller.refresh()
+    let visible = PerformanceControlsModelBuilder.build(state: state, apply: controller.apply)
+    XCTAssertNotNil(visible.item(id: "performance-fullscreen"))
+    controller.apply(.overscanFullscreen(true))
+    XCTAssertEqual(writes, [.overscanFullscreen(true)])
+  }
+
+  func testQuickSettingsPreserveRecommendationsAndDistinguishLiveCacheChanges() {
+    var state = PerformanceControlsState()
+    state.tuning.runningEngine = .cachedInterpreter
+    let model = PerformanceControlsModelBuilder.build(state: state) { _ in }
+    for key in ["accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle"] {
+      XCTAssertNotNil(model.item(id: key))
+      XCTAssertNil(model.item(id: key)?.badge)
+    }
+    XCTAssertNil(model.item(id: "reset-optimizations"))
+    XCTAssertEqual(model.item(id: "pause-on-panic")?.badge, L("Restart Game"))
+    XCTAssertEqual(model.item(id: "dcbz-hack")?.badge, L("Restart Game"))
+    let badge = model.item(id: "pic-load-store")?.badge
+    XCTAssertTrue(badge?.contains(L("Recommended")) == true)
+    XCTAssertTrue(badge?.contains(L("Restart Game")) == true)
+  }
+
   func testQuickTuningGuardsSessionAndKeepsValidationLocal() {
     var session: UInt64 = 7
     var writes: [PerformanceControlChange] = []

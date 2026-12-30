@@ -3874,6 +3874,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Controls the emulated Wii's idle dimming only. No effect on this device's battery or performance." = "Controls the emulated Wii's idle dimming only. No effect on this device's battery or performance.";
 "Controls the rendering resolution.\n\nA high resolution greatly improves visual quality, but also greatly increases GPU load and can cause issues in certain games. Generally speaking, the lower the internal resolution, the better performance will be.\n\niOS note: this is a GPU cost. iCube is usually CPU-bound (the jitless interpreter), so raising resolution often costs little until the GPU becomes the limit; lower it first if a GPU-heavy scene drops frames.\n\nIf unsure, select Native (1x)." = "Controls the rendering resolution.\n\nA high resolution greatly improves visual quality, but also greatly increases GPU load and can cause issues in certain games. Generally speaking, the lower the internal resolution, the better performance will be.\n\niOS note: this is a GPU cost. iCube is usually CPU-bound (the jitless interpreter), so raising resolution often costs little until the GPU becomes the limit; lower it first if a GPU-heavy scene drops frames.\n\nIf unsure, select Native (1x).";
 "Copied" = "Copied";
+"Copy State" = "Copy State";
 "Copies any game without asking." = "Copies any game without asking.";
 "Copies the framebuffer at the higher internal resolution rather than native. Keeps upscaled detail; recommended on." = "Copies the framebuffer at the higher internal resolution rather than native. Keeps upscaled detail; recommended on.";
 "Copy EFB Scaled" = "Copy EFB Scaled";
@@ -4044,6 +4045,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Full" = "Full";
 "Full Motion Mapping" = "Full Motion Mapping";
 "Full Screen Display" = "Full Screen Display";
+"Fill the display when overscan compensation is active." = "Fill the display when overscan compensation is active.";
 "Full screen (disable overscan compensation)" = "Full screen (disable overscan compensation)";
 "GPU EFB Peek Resolve" = "GPU EFB Peek Resolve";
 "Game & system options" = "Game & system options";
@@ -4339,6 +4341,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Recent Activity" = "Recent Activity";
 "Recently Used" = "Recently Used";
 "Recommended" = "Recommended";
+"Restart Game" = "Restart Game";
 "Recommended optimizations on — relaunch the game." = "Recommended optimizations on — relaunch the game.";
 "Records the hottest interpreter blocks for the running game. Turn ON, relaunch the game, play the slow scene, then tap Copy State in the perf HUD — the dump ends with a CIR HOT BLOCKS section showing where CPU time goes. Diagnostic only (no perf cost when OFF). Applies on next game launch." = "Records the hottest interpreter blocks for the running game. Turn ON, relaunch the game, play the slow scene, then tap Copy State in the perf HUD — the dump ends with a CIR HOT BLOCKS section showing where CPU time goes. Diagnostic only (no perf cost when OFF). Applies on next game launch.";
 "Refresh Effects" = "Refresh Effects";
