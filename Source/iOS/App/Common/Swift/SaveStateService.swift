@@ -199,8 +199,10 @@ public enum SaveStateService {
                                       expectedSessionIdentifier: UInt64? = nil) async -> UserQuitAttemptResult {
     let session = expectedSessionIdentifier ?? TVEmulationBridge.currentSessionIdentifier()
     let effectiveMode = QuickSaveActions.effectiveMode(mode, modded: ModdedBoot.isCurrentBootModded)
+    let requested = ProcessInfo.processInfo.systemUptime
     return await withCheckedContinuation { continuation in
       saveQueue.async {
+        let started = ProcessInfo.processInfo.systemUptime
         var outcome = UserQuitAttemptResult.failed(.savingState)
         var sidecarFailed = false
         UserStopRequest.saveAndQuit(save: {
@@ -215,8 +217,13 @@ public enum SaveStateService {
             return saved?.filePath
           })
         }, quit: { path in
+          let saved = ProcessInfo.processInfo.systemUptime
+          DispatchQueue.main.async { ExitWatchdog.shared.didSave(at: saved) }
           outcome = TVEmulationBridge.stopForUser(savedStatePath: path, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
             ? .stopped : .failed(.finalizing(savedStatePath: path))
+          NSLog("[UserStop] queue %.0f ms, save %.0f ms, finalize and enqueue %.0f ms",
+                (started - requested) * 1000, (saved - started) * 1000,
+                (ProcessInfo.processInfo.systemUptime - saved) * 1000)
         }, failed: {})
         let result = outcome, warn = sidecarFailed
         DispatchQueue.main.async {

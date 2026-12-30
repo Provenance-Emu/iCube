@@ -5544,6 +5544,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Retry the save or choose Quit Without Saving. Unsaved progress will be lost." = "Retry the save or choose Quit Without Saving. Unsaved progress will be lost.";
 "Quit Without Saving" = "Quit Without Saving";
 "Saving…" = "Saving…";
+"Quitting…" = "終了中…";
 "%@ wants to pair with this device. Read this code out to confirm it's them:\n\n%@\n\n%@" = "%@ がこのデバイスとのペアリングを要求しています。相手を確認するため、このコードを読み上げてください：\n\n%@\n\n%@";
 "All available games have been copied." = "利用可能なゲームをすべてコピーしました。";
 "Automatic Game Copying" = "ゲームの自動コピー";
@@ -6271,19 +6272,6 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Skip Guest Cache Hints" = "ゲストのキャッシュヒントを省略";
 "Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count." = "処理が空の PowerPC データプリフェッチ命令の呼び出しを省きます。ゲストのサイクル数は維持します。";
 
-/* Plus restore and verification */
-"A one-time purchase. Already bought Plus in Provenance or iFly? Update and open that app on this device, restore there if needed, then reopen iCube." = "1回限りの購入です。Provenance または iFly で Plus を購入済みの場合は、このデバイスで購入元のアプリを更新して開き、必要に応じて購入を復元してから iCube を開き直してください。";
-"A one-time purchase. Already bought Plus in Provenance? Update and open that app on this device, restore there if needed, then reopen iCube." = "1回限りの購入です。Provenance で Plus を購入済みの場合は、このデバイスで Provenance を更新して開き、必要に応じて購入を復元してから iCube を開き直してください。";
-"Checking Provenance Plus…" = "Provenance Plus を確認中…";
-"Couldn’t verify Plus right now. Try Restore Purchases again later." = "現在 Plus を確認できません。後でもう一度「購入を復元」をお試しください。";
-"No active Plus purchase found here. Use the same Apple Account for Media & Purchases. If you bought Plus in another app, restore there on this device, then reopen iCube." = "このアプリでは有効な Plus の購入が見つかりませんでした。「メディアと購入」で購入時と同じ Apple Account を使用してください。別のアプリで購入した場合は、このデバイスで購入元のアプリから復元し、iCube を開き直してください。";
-"No active test purchase found. TestFlight uses a sandbox. For a real purchase, open the App Store version of the app you bought Plus in and restore there." = "有効なテスト購入が見つかりませんでした。TestFlight はサンドボックスを使用します。実際の購入は、購入元のアプリの App Store 版で復元してください。";
-"One purchase unlocks Provenance and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. Bought Plus in Provenance? Update and open the original app on this device, restore there if needed, then reopen iCube. Manual library sharing and patches are free." = "1回の購入で Provenance と iCube の両方で使えます。iCube ではゲームの自動コピーが有効になります。Provenance で購入済みの場合は、このデバイスで Provenance を更新して開き、必要に応じて購入を復元してから iCube を開き直してください。手動のライブラリ共有とパッチは無料です。";
-"One purchase unlocks Provenance, iFly and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. Bought Plus in Provenance or iFly? Update and open the original app on this device, restore there if needed, then reopen iCube. Manual library sharing and patches are free." = "1回の購入で Provenance、iFly、iCube で使えます。iCube ではゲームの自動コピーが有効になります。Provenance または iFly で購入済みの場合は、このデバイスで購入元のアプリを更新して開き、必要に応じて購入を復元してから iCube を開き直してください。手動のライブラリ共有とパッチは無料です。";
-"Provenance Plus is active." = "Provenance Plus は有効です。";
-"Your purchase is being verified. Please try Restore Purchases again before buying." = "購入を確認中です。再購入する前に「購入を復元」をお試しください。";
-"Plus features are included in this build." = "このビルドには Plus 機能が含まれています。";
-
 /* Audio Unit chain */
 "Audio Unit" = "Audio Unit";
 "Could not save the Audio Unit chain." = "Could not save the Audio Unit chain.";
@@ -6297,3 +6285,22 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "The audio chain changed. Please try again." = "The audio chain changed. Please try again.";
 "This Audio Unit did not provide an editor." = "This Audio Unit did not provide an editor.";
 "Unavailable Effect" = "Unavailable Effect";
+
+/* Plus restore and verification */
+"A one-time purchase. Already bought Plus in Provenance or iFly? Update and open that app on this device, restore there if needed, then reopen iCube." = "1回限りの購入です。Provenance または iFly で Plus を購入済みの場合は、このデバイスで購入元のアプリを更新して開き、必要に応じて購入を復元してから iCube を開き直してください。";
+"A one-time purchase. Already bought Plus in Provenance? Update and open that app on this device, restore there if needed, then reopen iCube." = "1回限りの購入です。Provenance で Plus を購入済みの場合は、このデバイスで Provenance を更新して開き、必要に応じて購入を復元してから iCube を開き直してください。";
+"Checking Provenance Plus…" = "Provenance Plus を確認中…";
+"Couldn’t verify Plus right now. Try Restore Purchases again later." = "現在 Plus を確認できません。後でもう一度「購入を復元」をお試しください。";
+"No active Plus purchase found here. Use the same Apple Account for Media & Purchases. If you bought Plus in another app, restore there on this device, then reopen iCube." = "このアプリでは有効な Plus の購入が見つかりませんでした。「メディアと購入」で購入時と同じ Apple Account を使用してください。別のアプリで購入した場合は、このデバイスで購入元のアプリから復元し、iCube を開き直してください。";
+"No active test purchase found. TestFlight uses a sandbox. For a real purchase, open the App Store version of the app you bought Plus in and restore there." = "有効なテスト購入が見つかりませんでした。TestFlight はサンドボックスを使用します。実際の購入は、購入元のアプリの App Store 版で復元してください。";
+"One purchase unlocks Provenance and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. Bought Plus in Provenance? Update and open the original app on this device, restore there if needed, then reopen iCube. Manual library sharing and patches are free." = "1回の購入で Provenance と iCube の両方で使えます。iCube ではゲームの自動コピーが有効になります。Provenance で購入済みの場合は、このデバイスで Provenance を更新して開き、必要に応じて購入を復元してから iCube を開き直してください。手動のライブラリ共有とパッチは無料です。";
+"One purchase unlocks Provenance, iFly and iCube. In iCube, Provenance Plus turns on Automatic Game Copying. Bought Plus in Provenance or iFly? Update and open the original app on this device, restore there if needed, then reopen iCube. Manual library sharing and patches are free." = "1回の購入で Provenance、iFly、iCube で使えます。iCube ではゲームの自動コピーが有効になります。Provenance または iFly で購入済みの場合は、このデバイスで購入元のアプリを更新して開き、必要に応じて購入を復元してから iCube を開き直してください。手動のライブラリ共有とパッチは無料です。";
+"Provenance Plus is active." = "Provenance Plus は有効です。";
+"Your purchase is being verified. Please try Restore Purchases again before buying." = "購入を確認中です。再購入する前に「購入を復元」をお試しください。";
+"Plus features are included in this build." = "このビルドには Plus 機能が含まれています。";
+
+"Choose an interface style other than Classic to customize controls." = "操作パネルをカスタマイズするには、クラシック以外のスタイルを選んでください。";
+
+"General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "基本スタイルでは標準の操作パネルを使います。カスタム操作パネルはポーズメニューのみ、またはアプリ全体に適用できます。";
+
+"Custom Controls" = "カスタム操作パネル";

@@ -40,7 +40,7 @@ enum VertexLoaderMode: Int, CaseIterable {
 /// Snapshot of Config and UserDefaults for the Performance Tuning screen. Defaults match the old view's `@State` defaults.
 /// `showValidation` is deliberately not here: it is host state, so a Config resync cannot collapse the section.
 struct PerformanceTuningState: Equatable {
-  var engine = CpuEngine.jitARM64
+  var engine = CpuEngine.nativeJit ?? .cachedInterpreter
   /// True when the runtime acquired a JIT entitlement. On a jitless build the JIT engines are hidden and the core
   /// silently runs the Cached Interpreter.
   var jitAvailable = false
@@ -113,8 +113,7 @@ struct PerformanceTuningState: Equatable {
   /// The engine that ACTUALLY runs. A stored JIT core runs as the Cached Interpreter on a jitless build, so the engine
   /// row and the optimisation sections follow that truth.
   var effectiveEngine: CpuEngine {
-    if !jitAvailable && (engine == .jit64 || engine == .jitARM64) { return .cachedInterpreter }
-    return engine
+    CpuEngine.resolved(stored: engine, acquiredJit: jitAvailable)
   }
 
   /// Optimisations apply only to the two Cached Interpreter engines.

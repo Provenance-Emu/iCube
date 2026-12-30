@@ -17,7 +17,7 @@ struct PerformanceTuningView: View {
   private func sync() {
     let defaults = UserDefaults.standard
     var s = PerformanceTuningState()
-    s.jitAvailable = JitManager.shared().acquiredJit
+    s.jitAvailable = JitManager.shared().jitReady
     // The user's own engine (Base), not the CurrentRun fallback a jitless boot holds while a game is loaded.
     s.engine = CpuEngine.from(raw: DOLConfigBridge.mainCpuCoreBase())
     s.mmu = DOLConfigBridge.mainMMU()

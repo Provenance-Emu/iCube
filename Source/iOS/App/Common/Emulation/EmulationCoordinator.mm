@@ -2572,17 +2572,19 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
       Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_CPU_CORE);
     }
 
-    // Enforce CPU-core fallback when JIT is not available for this run.
-    // Covers: (a) no debugger attached, (b) iOS 26 TXM device under Xcode.
+    // A foreign JIT value can arrive through a synced Dolphin.ini. Let the linked
+    // core select the native backend. An authorization failure is per launch, so
+    // the next boot can recover without replacing the user's stored choice.
+    const auto requested = Config::Get(Config::MAIN_CPU_CORE);
+    if (requested != PowerPC::CPUCore::Interpreter &&
+        requested != PowerPC::CPUCore::CachedInterpreter &&
+        requested != PowerPC::CPUCore::CachedInterpreterIR)
     {
-      const PowerPC::CPUCore current_core = Config::Get(Config::MAIN_CPU_CORE);
-      const bool is_interpreter_core = current_core == PowerPC::CPUCore::Interpreter ||
-                                       current_core == PowerPC::CPUCore::CachedInterpreter ||
-                                       current_core == PowerPC::CPUCore::CachedInterpreterIR;
-      if ((!jitManager.acquiredJit || txmInterpreterFallback) && !is_interpreter_core)
-      {
-        Config::SetCurrent(Config::MAIN_CPU_CORE, PowerPC::CPUCore::CachedInterpreter);
-      }
+      const auto effective = jitManager.jitReady && !txmInterpreterFallback ?
+                                 PowerPC::DefaultCPUCore() :
+                                 PowerPC::CPUCore::CachedInterpreter;
+      if (effective != requested)
+        Config::SetCurrent(Config::MAIN_CPU_CORE, effective);
     }
 
 #if DEBUG && TARGET_OS_IOS

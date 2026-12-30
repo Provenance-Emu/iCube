@@ -5,11 +5,29 @@
 import Foundation
 
 extension CpuEngine {
-  /// The engine that actually runs. A stored JIT engine runs as the Cached Interpreter when JIT was not acquired
-  /// (mirrors `PerformanceTuningState.effectiveEngine`).
-  static func resolved(stored: CpuEngine, acquiredJit: Bool) -> CpuEngine {
-    if !acquiredJit && (stored == .jit64 || stored == .jitARM64) { return .cachedInterpreter }
-    return stored
+  /// The native recompiler follows the running binary's architecture, including under translation.
+  static var nativeJit: CpuEngine? {
+    #if arch(arm64)
+    return .jitARM64
+    #elseif arch(x86_64)
+    return .jit64
+    #else
+    return nil
+    #endif
+  }
+
+  static func choices(acquiredJit: Bool, native: CpuEngine? = nativeJit) -> [CpuEngine] {
+    var engines: [CpuEngine] = [.interpreter, .cachedInterpreter, .cachedInterpreterIR]
+    if acquiredJit, let native { engines.append(native) }
+    return engines
+  }
+
+  /// Resolve imported preferences for this process only. Never rewrite an explicit interpreter.
+  static func resolved(stored: CpuEngine, acquiredJit: Bool, native: CpuEngine? = nativeJit) -> CpuEngine {
+    switch stored {
+    case .jitARM64, .jit64: return acquiredJit ? (native ?? .cachedInterpreter) : .cachedInterpreter
+    case .interpreter, .cachedInterpreter, .cachedInterpreterIR: return stored
+    }
   }
 
   /// Compact label for pause-menu badges.
