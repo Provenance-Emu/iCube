@@ -21,10 +21,6 @@ struct RenderHUD: View {
     }
   }
 
-  nonisolated static func milliseconds(_ value: Double) -> String {
-    value.isFinite && value > 0 ? String(format: "%.2f ms", value) : "—"
-  }
-
   private func report() -> String {
     let perf = DOLPerfBridge.snapshot()
     let settings = DOLPerfBridge.settingsSnapshot()
@@ -32,8 +28,8 @@ struct RenderHUD: View {
     let size = host.renderDrawableSize
     let resolution = settings["efb_scale"] ?? "?"
     let scale = resolution == "0" ? "Auto" : resolution + "×"
-    let gpu = Self.milliseconds(perf["gpuFrameMs"]?.doubleValue ?? 0)
-    let fx = settings["metalfx"] == "on" ? Self.milliseconds(perf["gpuUpscaleMs"]?.doubleValue ?? 0) : "Off"
+    let gpu = PerformanceHUDState.milliseconds(perf["gpuFrameMs"]?.doubleValue ?? 0)
+    let fx = settings["metalfx"] == "on" ? PerformanceHUDState.milliseconds(perf["gpuUpscaleMs"]?.doubleValue ?? 0) : "Off"
     let speed = (perf["speed"]?.doubleValue ?? 0) * 100
     let fps = perf["fps"]?.doubleValue ?? 0
     let rate = fps > 0 ? String(format: "%.1f FPS", fps) : "— FPS"

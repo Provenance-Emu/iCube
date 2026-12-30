@@ -82,6 +82,16 @@ final class AssignmentEngine {
     self.usesDesktopInput = usesDesktopInput
   }
 
+  // iPad shares the local pad with touch input. Desktop-only mouse and
+  // phone routing still use usesDesktopInput independently.
+  private var keyboardUsesLocalPad: Bool {
+    #if os(iOS)
+    true
+    #else
+    usesDesktopInput
+    #endif
+  }
+
   static let firstGCPortOneBased = 1
 
   /// Wii Remote 1 belongs to the on-screen controls only while they are actually using it
@@ -294,9 +304,9 @@ final class AssignmentEngine {
   func playable(_ state: ControllerStateStore.State) -> [String] {
     let remotes = Set(state.menuRemoteQualifiers)
     return state.connectedQualifiers.filter { qualifier in
-      // The Mac keyboard drives the local virtual pad. Giving it a physical pad
+      // The keyboard drives the local virtual pad. Giving it a physical pad
       // profile binds nonexistent "Button A" inputs and displaces that pad.
-      if usesDesktopInput, qualifier.hasPrefix("MFi/"), qualifier.hasSuffix("/Keyboard") { return false }
+      if keyboardUsesLocalPad, qualifier.hasPrefix("MFi/"), qualifier.hasSuffix("/Keyboard") { return false }
       return !remotes.contains(qualifier)
     }
   }

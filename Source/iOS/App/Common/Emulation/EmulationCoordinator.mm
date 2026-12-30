@@ -2721,16 +2721,17 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     signal->changed.WaitFor(std::chrono::milliseconds(500));
   }
 
-  // IsRunning reads the raw state, which remains Running while CPU stepping reports Paused.
-  if (bootAccepted && !signal->ended.load() && Core::IsRunning(Core::System::GetInstance()) &&
-      [ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
+  // The core can stop while we wait for the CPU. Only publish a recorded start
+  // and arm its timers. A rejected start still takes the normal teardown path.
+  if (bootAccepted && !signal->ended.load() &&
+      [ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration] &&
+      [TVEmulationBridge markCurrentSessionStarted])
   {
     // A volume edit after PostInitSoundStream's initial gain read was deferred
     // while Starting. Replay the latest Config once ready; the helper looks up
     // the live stream on the host queue and safely ignores shutdown/null streams.
     ICubeUpdateAudioVolumeAsync();
 
-    [TVEmulationBridge markCurrentSessionStarted];
     [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidStartNotification
                                                         object:self
                                                       userInfo:bootInfo];

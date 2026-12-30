@@ -50,6 +50,7 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (DOLConfigOverride)efbScaleOverride;
 + (DOLConfigOverride)overclockOverride;
 + (DOLConfigOverride)viOverclockOverride;
++ (NSSet<NSString*>*)overriddenTuningFlags NS_SWIFT_NAME(overriddenTuningFlags());
 // Tests only: stand in for a running game's LocalGame INI (a layer with no file behind it) that
 // sets the EFB scale and enables the CPU overclock, and take it away again. Outside emulation
 // there is no game layer, so these never touch a real game's settings.

@@ -75,6 +75,14 @@ final class EmulationStateTests: XCTestCase {
     XCTAssertTrue(pending.destination(outgoingScreenPresented: false) === item)
   }
 
+  func testStoppedCoreRejectsStartPublication() {
+    XCTAssertFalse(TVEmulationBridge.isRunning())
+    let session = TVEmulationBridge.currentSessionIdentifier()
+    XCTAssertFalse(TVEmulationBridge.markCurrentSessionStarted())
+    XCTAssertFalse(TVEmulationBridge.hasSessionStarted(session))
+    XCTAssertEqual(TVEmulationBridge.startedCPUCore(), -1)
+  }
+
   func test_startsInactive() {
     XCTAssertFalse(state.isActive)
   }

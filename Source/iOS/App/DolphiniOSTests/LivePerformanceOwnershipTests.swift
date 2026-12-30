@@ -5,6 +5,31 @@ import XCTest
 #endif
 
 final class LivePerformanceOwnershipTests: XCTestCase {
+  func testPanelLeasesEachPadOnceAndReleasesOnDisconnectOrDismissal() {
+    let first = NSObject()
+    let second = NSObject()
+    var acquired: [ObjectIdentifier] = []
+    var released: [ObjectIdentifier] = []
+    let leases = PerformancePadLeases<NSObject, NSObject>(acquire: { pad in
+      acquired.append(ObjectIdentifier(pad))
+      return pad
+    }, release: { released.append(ObjectIdentifier($0)) })
+    leases.connect(first)
+    leases.connect(first)
+    leases.connect(second)
+    XCTAssertEqual(acquired, [ObjectIdentifier(first), ObjectIdentifier(second)])
+    leases.disconnect(first)
+    leases.disconnect(first)
+    XCTAssertEqual(released, [ObjectIdentifier(first)])
+    leases.close()
+    leases.close()
+    XCTAssertEqual(released, acquired)
+    leases.connect(first)
+    leases.close()
+    XCTAssertEqual(acquired.count, 3)
+    XCTAssertEqual(released, acquired)
+  }
+
   func testOpeningAndClosingDoNotRequestPauseAndPreserveUnrelatedHold() {
     let state = LivePerformanceOwnership()
     var unrelatedPause = true

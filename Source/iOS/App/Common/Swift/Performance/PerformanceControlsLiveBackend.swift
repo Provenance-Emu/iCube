@@ -12,6 +12,9 @@ extension PerformanceControlsController {
 
   private static func readLiveState() -> PerformanceControlsState {
     var snapshot = PerformanceControlsState()
+    snapshot.tuning = PerformanceTuningSettings.read()
+    snapshot.tuning.overriddenFlags = Set(DOLConfigBridge.overriddenTuningFlags().compactMap(PerformanceTuningFlag.init(rawValue:)))
+    snapshot.tuning.runningEngine = CpuEngine(rawValue: TVEmulationBridge.startedCPUCore())
     // These three manual controls MUST read Base, never resolved CurrentRun/game values.
     snapshot.cpuEnabled = DOLConfigBridge.mainOverclockEnableBase()
     snapshot.cpuPercent = DOLConfigBridge.mainOverclockPercentBase()
@@ -23,6 +26,9 @@ extension PerformanceControlsController {
     snapshot.scalingOverride = provenance(DOLConfigBridge.efbScaleOverride())
     snapshot.maxResolutionScale = max(1, DOLConfigBridge.gfxEfbMaxScale())
     snapshot.anisotropy = DOLConfigBridge.gfxEnhanceAnisotropySamples()
+    if TVEmulationBridge.isOverscanCompensationApplicable() {
+      snapshot.overscanFullscreen = UserDefaults.standard.bool(forKey: "gfx_overscan_fullscreen")
+    }
     snapshot.adaptiveClock = UserDefaults.standard.bool(forKey: "adaptive_clock_enable")
     snapshot.viSkipMode = PerformanceVISkipMode(rawValue: DOLConfigBridge.gfxHackViSkipMode()) ?? .off
     snapshot.hud = PerformanceHUDState(
@@ -42,11 +48,17 @@ extension PerformanceControlsController {
 
   private static func applyLiveChange(_ change: PerformanceControlChange) {
     switch change {
+    case .tuning(let edit): PerformanceTuningSettings.write(edit)
     case .cpuEnabled(let value): DOLConfigBridge.setMainOverclockEnable(value)
     case .cpuPercent(let value): DOLConfigBridge.setMainOverclockPercent(value)
     case .viEnabled(let value): DOLConfigBridge.setMainViOverclockEnable(value)
     case .viPercent(let value): DOLConfigBridge.setMainViOverclockPercent(value)
     case .resolutionScale(let value): DOLConfigBridge.setGfxEfbScale(value)
+    case .overscanFullscreen(let value):
+      guard TVEmulationBridge.isOverscanCompensationApplicable() else { return }
+      UserDefaults.standard.set(value, forKey: "gfx_overscan_fullscreen")
+      TVEmulationBridge.setOverscanFullscreenEnabled(value)
+      TVEmulationBridge.resizeSurfaceNow()
     case .anisotropy(let value): DOLConfigBridge.setGfxEnhanceAnisotropySamples(value)
     case .adaptiveClock(let value): EmulationCoordinator.shared().setAdaptiveClockEnabled(value)
     case .viSkipMode(let value): DOLConfigBridge.setGfxHackViSkipMode(value.rawValue)

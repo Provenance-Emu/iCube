@@ -6,6 +6,15 @@ import SwiftUI
 /// One set of live controls shared by the paused pane and remote overlay.
 enum PerformanceControlsModelBuilder {
   static func build(state: PerformanceControlsState, apply: @escaping (PerformanceControlChange) -> Void) -> MenuModel {
+    let live = liveControls(state: state, apply: apply)
+    let tuning = PerformanceTuningModelBuilder.quickSections(state: state.tuning, showValidation: state.showValidation,
+                                                             apply: { apply(.tuning($0)) })
+    return MenuModel(sections: live.sections + tuning)
+  }
+
+  /// The Siri Remote HUD stays open during gameplay and only offers immediate controls.
+  /// The paused pane and the top bar also expose changes for the next boot.
+  static func liveControls(state: PerformanceControlsState, apply: @escaping (PerformanceControlChange) -> Void) -> MenuModel {
     let cpuOwner: PerformanceControlOverride = state.adaptiveClock ? .auto : state.cpuOverride
     let viOwner: PerformanceControlOverride = state.adaptiveClock ? .auto : state.viOverride
     let clocks = MenuSection(id: "performance-clocks", header: L("Clock Tuning"), items: [
@@ -27,7 +36,7 @@ enum PerformanceControlsModelBuilder {
                          L("Choose whether to skip video interrupts. Auto follows the performance controller."),
                          set: { apply(.viSkipMode($0)) }),
     ])
-    let graphics = MenuSection(id: "performance-graphics", header: L("Graphics"), items: [
+    var graphics = MenuSection(id: "performance-graphics", header: L("Graphics"), items: [
       SettingsRow.picker("performance-resolution", L("Internal Resolution"), resolutionOptions(maxScale: state.maxResolutionScale),
                          state.resolutionScale, L("Fit Window chooses a scale for the window. Fixed scales remain unchanged during play."),
                          enabled: state.scalingOverride == .none, badge: state.scalingOverride.badge,
@@ -36,13 +45,19 @@ enum PerformanceControlsModelBuilder {
                          state.anisotropy, L("Sharpens textures viewed at an angle. Higher values use more GPU."),
                          set: { apply(.anisotropy($0)) }),
     ])
+    if let fullscreen = state.overscanFullscreen {
+      graphics.items.append(SettingsRow.toggle("performance-fullscreen", L("Full Screen Display"), fullscreen,
+                                               L("Fill the display when overscan compensation is active."),
+                                               set: { apply(.overscanFullscreen($0)) }))
+    }
     var hudItems = [SettingsRow.toggle("performance-hud-enabled", L("Performance HUD"), state.hud.isEnabled,
                                        L("Show frame rate and speed, or turn off all performance statistics."), set: { apply(.hudEnabled($0)) })]
     hudItems += PerformanceHUDStatistic.allCases.map { statistic in
       SettingsRow.toggle("performance-hud-\(statistic.rawValue)", L(statistic.title), state.hud[keyPath: statistic.keyPath],
                          L("Show this statistic over the game."), set: { apply(.hudStatistic(statistic, $0)) })
     }
-    return MenuModel(sections: [clocks, graphics, MenuSection(id: "performance-hud", header: L("Display Overlays"), items: hudItems)])
+    let hud = MenuSection(id: "performance-hud", header: L("Display Overlays"), items: hudItems)
+    return MenuModel(sections: [clocks, graphics, hud])
   }
 
   static func resolutionOptions(maxScale: Int) -> [(String, Int)] {

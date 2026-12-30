@@ -2908,6 +2908,8 @@ This authorization can be revoked at any time through Dolphin's settings.";
 "JIT Recompiler for ARM64 (recommended)" = "JIT Recompiler for ARM64 (recommended)";
 "CPU Options" = "CPU Options";
 "CPU Emulation Engine" = "CPU Emulation Engine";
+"The selected CPU engine takes effect the next time you start a game." = "The selected CPU engine takes effect the next time you start a game.";
+"Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental." = "Cached Interpreter is recommended for most games. Interpreter favors accuracy. Cached Interpreter IR is experimental.";
 "Enables the Memory Management Unit, needed for some games. (ON = Compatible, OFF = Fast)<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>" = "Enables the Memory Management Unit, needed for some games. (ON = Compatible, OFF = Fast)<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>";
 "Pause on Panic" = "Pause on Panic";
 "Pauses the emulation if a Read/Write or Unknown Instruction panic occurs.<br>Enabling will affect performance.<br>The performance impact is the same as having Enable MMU on.<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>" = "Pauses the emulation if a Read/Write or Unknown Instruction panic occurs.<br>Enabling will affect performance.<br>The performance impact is the same as having Enable MMU on.<br><br><dolphin_emphasis>If unsure, leave this unchecked.</dolphin_emphasis>";
@@ -3714,7 +3716,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "A previous attempt to authorize the JIT region never finished, so iCube is declining to retry on its own. This re-arms it for the next time you open a game with a debugger attached." = "A previous attempt to authorize the JIT region never finished, so iCube is declining to retry on its own. This re-arms it for the next time you open a game with a debugger attached.";
 "A remote source is reachable but returning errors. Retrying…" = "A remote source is reachable but returning errors. Retrying…";
 "API Validation Layer" = "API Validation Layer";
-"ARM64 NEON SIMD texture decoder. ON by default; turning it off falls back to the slower scalar decoder. A/B knob. Applies on next game launch." = "ARM64 NEON SIMD texture decoder. ON by default; turning it off falls back to the slower scalar decoder. A/B knob. Applies on next game launch.";
+"Use NEON for newly decoded textures. Turn this off to use the scalar decoder. Restart the game to compare textures already in the cache." = "Use NEON for newly decoded textures. Turn this off to use the scalar decoder. Restart the game to compare textures already in the cache.";
 "AVAudioEngine is in development and not recommended for general usage yet. Are you sure?" = "AVAudioEngine is in development and not recommended for general usage yet. Are you sure?";
 "About iCube" = "About iCube";
 "Accurate CPU Cache (slower)" = "Accurate CPU Cache (slower)";
@@ -3874,6 +3876,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Controls the emulated Wii's idle dimming only. No effect on this device's battery or performance." = "Controls the emulated Wii's idle dimming only. No effect on this device's battery or performance.";
 "Controls the rendering resolution.\n\nA high resolution greatly improves visual quality, but also greatly increases GPU load and can cause issues in certain games. Generally speaking, the lower the internal resolution, the better performance will be.\n\niOS note: this is a GPU cost. iCube is usually CPU-bound (the jitless interpreter), so raising resolution often costs little until the GPU becomes the limit; lower it first if a GPU-heavy scene drops frames.\n\nIf unsure, select Native (1x)." = "Controls the rendering resolution.\n\nA high resolution greatly improves visual quality, but also greatly increases GPU load and can cause issues in certain games. Generally speaking, the lower the internal resolution, the better performance will be.\n\niOS note: this is a GPU cost. iCube is usually CPU-bound (the jitless interpreter), so raising resolution often costs little until the GPU becomes the limit; lower it first if a GPU-heavy scene drops frames.\n\nIf unsure, select Native (1x).";
 "Copied" = "Copied";
+"Copy State" = "Copy State";
 "Copies any game without asking." = "Copies any game without asking.";
 "Copies the framebuffer at the higher internal resolution rather than native. Keeps upscaled detail; recommended on." = "Copies the framebuffer at the higher internal resolution rather than native. Keeps upscaled detail; recommended on.";
 "Copy EFB Scaled" = "Copy EFB Scaled";
@@ -4010,7 +4013,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Fast Texture Sampling" = "Fast Texture Sampling";
 "Fast memory-access path for the CPU emulator. A large speedup where supported; disabled if the device can't provide it." = "Fast memory-access path for the CPU emulator. A large speedup where supported; disabled if the device can't provide it.";
 "Fast-Forward CTR Idle Loops" = "Fast-Forward CTR Idle Loops";
-"Fast-forwards counter-based idle loops instead of emulating every iteration. Can recover CPU headroom; may slightly affect timing-sensitive games. iCube tuning knob." = "Fast-forwards counter-based idle loops instead of emulating every iteration. Can recover CPU headroom; may slightly affect timing-sensitive games. iCube tuning knob.";
+"Fast-forward counter loops in newly analyzed code. This can affect timing. Restart the game to compare loops already in the cache." = "Fast-forward counter loops in newly analyzed code. This can affect timing. Restart the game to compare loops already in the cache.";
 "Fastmem" = "Fastmem";
 "Favorite" = "Favorite";
 "Favorites" = "Favorites";
@@ -4044,6 +4047,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Full" = "Full";
 "Full Motion Mapping" = "Full Motion Mapping";
 "Full Screen Display" = "Full Screen Display";
+"Fill the display when overscan compensation is active." = "Fill the display when overscan compensation is active.";
 "Full screen (disable overscan compensation)" = "Full screen (disable overscan compensation)";
 "GPU EFB Peek Resolve" = "GPU EFB Peek Resolve";
 "Game & system options" = "Game & system options";
@@ -4339,6 +4343,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Recent Activity" = "Recent Activity";
 "Recently Used" = "Recently Used";
 "Recommended" = "Recommended";
+"Restart Game" = "Restart Game";
 "Recommended optimizations on — relaunch the game." = "Recommended optimizations on — relaunch the game.";
 "Records the hottest interpreter blocks for the running game. Turn ON, relaunch the game, play the slow scene, then tap Copy State in the perf HUD — the dump ends with a CIR HOT BLOCKS section showing where CPU time goes. Diagnostic only (no perf cost when OFF). Applies on next game launch." = "Records the hottest interpreter blocks for the running game. Turn ON, relaunch the game, play the slow scene, then tap Copy State in the perf HUD — the dump ends with a CIR HOT BLOCKS section showing where CPU time goes. Diagnostic only (no perf cost when OFF). Applies on next game launch.";
 "Refresh Effects" = "Refresh Effects";
@@ -6545,3 +6550,4 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Pause with both center buttons" = "Pause with both center buttons";
 "Press Play/Pause or Back / Menu" = "Press Play/Pause or Back / Menu";
 "Press Share + Options, View + Menu, or − and + together" = "Press Share + Options, View + Menu, or − and + together";
+"The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there." = "The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there.";

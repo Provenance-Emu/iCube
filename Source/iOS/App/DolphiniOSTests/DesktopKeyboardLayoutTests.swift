@@ -1,10 +1,20 @@
 #if os(iOS)
 import GameController
 import GamepadKit
+import UIKit
 import XCTest
 @testable import iCube
 
 final class DesktopKeyboardLayoutTests: XCTestCase {
+  @MainActor
+  func testKeyboardShortcutsStayWithUIKit() {
+    XCTAssertTrue(MacPlayInput.PlayView.isGameplayKey([]))
+    XCTAssertTrue(MacPlayInput.PlayView.isGameplayKey(.shift))
+    for modifier in [UIKeyModifierFlags.command, .alternate, .control] {
+      XCTAssertFalse(MacPlayInput.PlayView.isGameplayKey([modifier, .shift]))
+    }
+  }
+
   func testExistingDesktopBindings() throws {
     let suite = UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

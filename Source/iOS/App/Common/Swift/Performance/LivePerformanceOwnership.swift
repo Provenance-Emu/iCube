@@ -83,3 +83,30 @@ final class LivePerformanceReleaseFence<Controller: AnyObject> {
     }
   }
 }
+
+/// MenuScreen polls every extended pad. Keep one native lease per physical identity,
+/// including pads attached after the live panel opened.
+final class PerformancePadLeases<Pad: AnyObject, Lease> {
+  private var active: [ObjectIdentifier: Lease] = [:]
+  private let acquire: (Pad) -> Lease
+  private let release: (Lease) -> Void
+
+  init(acquire: @escaping (Pad) -> Lease, release: @escaping (Lease) -> Void) {
+    self.acquire = acquire
+    self.release = release
+  }
+
+  func connect(_ pad: Pad) {
+    let id = ObjectIdentifier(pad)
+    if active[id] == nil { active[id] = acquire(pad) }
+  }
+
+  func disconnect(_ pad: Pad) {
+    if let lease = active.removeValue(forKey: ObjectIdentifier(pad)) { release(lease) }
+  }
+
+  func close() {
+    active.values.forEach(release)
+    active.removeAll()
+  }
+}

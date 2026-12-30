@@ -4,6 +4,125 @@ import XCTest
 #endif
 
 final class PerformanceControlsTests: XCTestCase {
+  func testQuickTuningFollowsTheEngineAndDoesNotDuplicateLiveControls() {
+    for engine in CpuEngine.allCases {
+      var state = PerformanceControlsState()
+      state.tuning.engine = engine
+      state.tuning.jitAvailable = true
+      let model = PerformanceControlsModelBuilder.build(state: state) { _ in }
+      let ids = model.allItems.map(\.id)
+      XCTAssertEqual(ids.count, Set(ids).count)
+      XCTAssertTrue(ids.contains("performance-adaptive-clock"))
+      XCTAssertFalse(ids.contains("adaptive-clock"))
+      XCTAssertFalse(ids.contains("cpu-clock-percent"))
+      XCTAssertFalse(ids.contains("performance-ab"))
+      XCTAssertEqual(ids.contains("cir-psq-address-fusion"), engine == .cachedInterpreter)
+      XCTAssertEqual(ids.contains("pic-load-store"), state.tuning.showEngineOpts)
+      XCTAssertEqual(model.item(id: "cpu-engine")?.badge, L("Restart Game"))
+      XCTAssertNil(model.item(id: "performance-hud-enabled")?.badge)
+    }
+  }
+
+  func testRemoteHUDContainsOnlyImmediateControlsEvenWithValidationExpanded() {
+    var state = PerformanceControlsState()
+    state.tuning.runningEngine = .cachedInterpreter
+    state.showValidation = true
+    let hud = PerformanceControlsModelBuilder.liveControls(state: state) { _ in }
+    XCTAssertEqual(hud.sections.map(\.id), ["performance-clocks", "performance-graphics", "performance-hud"])
+    XCTAssertNotNil(hud.item(id: "performance-adaptive-clock"))
+    XCTAssertNil(hud.item(id: "cpu-engine"))
+    XCTAssertNil(hud.item(id: "cir-psq-address-fusion"))
+  }
+
+  func testRestartOnlySelectionDoesNotChangeTheRunningEnginesRows() {
+    var state = PerformanceControlsState()
+    state.tuning.runningEngine = .cachedInterpreter
+    state.tuning.engine = .cachedInterpreterIR
+    let current = PerformanceControlsModelBuilder.build(state: state) { _ in }
+    XCTAssertNotNil(current.item(id: "cir-psq-address-fusion"))
+    XCTAssertNotNil(current.item(id: "ci-prefetch"))
+    state.tuning.runningEngine = .cachedInterpreterIR
+    let restarted = PerformanceControlsModelBuilder.build(state: state) { _ in }
+    XCTAssertNil(restarted.item(id: "cir-psq-address-fusion"))
+    XCTAssertNil(restarted.item(id: "ci-prefetch"))
+  }
+
+  func testOverscanControlIsOfferedOnlyOnApplicableDisplays() {
+    var state = PerformanceControlsState()
+    var writes: [PerformanceControlChange] = []
+    let controller = PerformanceControlsController(read: { state }, apply: { writes.append($0) })
+    let hidden = PerformanceControlsModelBuilder.build(state: state, apply: controller.apply)
+    XCTAssertNil(hidden.item(id: "performance-fullscreen"))
+    controller.apply(.overscanFullscreen(true))
+    XCTAssertTrue(writes.isEmpty)
+    state.overscanFullscreen = false
+    controller.refreshDisplay()
+    let visible = PerformanceControlsModelBuilder.build(state: controller.state, apply: controller.apply)
+    XCTAssertNotNil(visible.item(id: "performance-fullscreen"))
+    controller.apply(.overscanFullscreen(true))
+    state.overscanFullscreen = nil
+    controller.refreshDisplay()
+    XCTAssertNil(PerformanceControlsModelBuilder.build(state: controller.state, apply: controller.apply).item(id: "performance-fullscreen"))
+    controller.apply(.overscanFullscreen(false))
+    XCTAssertEqual(writes, [.overscanFullscreen(true)])
+  }
+
+  func testQuickSettingsPreserveRecommendationsAndDistinguishLiveCacheChanges() {
+    var state = PerformanceControlsState()
+    state.tuning.runningEngine = .cachedInterpreter
+    let model = PerformanceControlsModelBuilder.build(state: state) { _ in }
+    for key in ["accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle", "ff-ctr-idle", "neon-texture-decode"] {
+      XCTAssertNotNil(model.item(id: key))
+      XCTAssertNil(model.item(id: key)?.badge)
+    }
+    XCTAssertNil(model.item(id: "reset-optimizations"))
+    XCTAssertEqual(model.item(id: "pause-on-panic")?.badge, L("Restart Game"))
+    XCTAssertEqual(model.item(id: "dcbz-hack")?.badge, L("Restart Game"))
+    let badge = model.item(id: "pic-load-store")?.badge
+    XCTAssertTrue(badge?.contains(L("Recommended")) == true)
+    XCTAssertTrue(badge?.contains(L("Restart Game")) == true)
+  }
+
+  func testGameOwnedBootAndLiveFlagsCannotWriteTransientOverrides() {
+    var state = PerformanceControlsState()
+    state.tuning.runningEngine = .cachedInterpreter
+    state.tuning.overriddenFlags = [.mmu, .cirPicLoadStore, .writeBackCache, .disableICache, .syncOnSkipIdle]
+    state.tuning.mmu = true
+    var writes: [PerformanceControlChange] = []
+    let controller = PerformanceControlsController(read: { state }, apply: { writes.append($0) })
+    let model = PerformanceControlsModelBuilder.build(state: state, apply: controller.apply)
+    for id in ["mmu", "pic-load-store", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle"] {
+      XCTAssertEqual(model.item(id: id)?.isEnabled, false)
+      XCTAssertEqual(model.item(id: id)?.disabledReason, L("Controlled by the active game configuration."))
+      XCTAssertEqual(model.item(id: id)?.badge, ConfigOverrideBadge.title(for: .game))
+    }
+    for flag in state.tuning.overriddenFlags {
+      controller.apply(.tuning(.flag(flag, false)))
+    }
+    XCTAssertTrue(writes.isEmpty)
+    state.tuning.overriddenFlags.removeAll()
+    controller.refresh()
+    controller.apply(.tuning(.flag(.mmu, false)))
+    XCTAssertEqual(writes, [.tuning(.flag(.mmu, false))])
+  }
+
+  func testQuickTuningGuardsSessionAndKeepsValidationLocal() {
+    var session: UInt64 = 7
+    var writes: [PerformanceControlChange] = []
+    let controller = PerformanceControlsController(read: { PerformanceControlsState() },
+                                                   apply: { writes.append($0) }, sessionIdentifier: { session })
+    controller.apply(.tuning(.showValidation(true)))
+    controller.apply(.tuning(.flag(.adaptiveClock, true)))
+    XCTAssertTrue(writes.isEmpty)
+    controller.apply(.tuning(.flag(.cirPsqAddressFusion, false)))
+    XCTAssertTrue(controller.state.showValidation)
+    session += 1
+    controller.apply(.tuning(.flag(.cirPsqAddressFusion, true)))
+    XCTAssertEqual(writes, [.tuning(.flag(.cirPsqAddressFusion, false))])
+    controller.refresh()
+    XCTAssertFalse(controller.state.showValidation)
+  }
+
   func testRefreshReadsEveryOpenAndDoesNotWriteBase() {
     var read = PerformanceControlsState()
     var writes: [PerformanceControlChange] = []
@@ -201,9 +320,9 @@ final class PerformanceControlsTests: XCTestCase {
   }
 
   func testMissingGPUReadingsAreNotDisplayedAsFree() {
-    XCTAssertEqual(RenderHUD.milliseconds(0), "—")
-    XCTAssertEqual(RenderHUD.milliseconds(.nan), "—")
-    XCTAssertTrue(RenderHUD.milliseconds(12).hasSuffix(" ms"))
+    XCTAssertEqual(PerformanceHUDState.milliseconds(0), "—")
+    XCTAssertEqual(PerformanceHUDState.milliseconds(.nan), "—")
+    XCTAssertTrue(PerformanceHUDState.milliseconds(12).hasSuffix(" ms"))
   }
 
   func testHUDMasterAndPerStatisticChangesUseTypedWriters() {
