@@ -62,6 +62,7 @@ enum PerfAB {
     Flag(key: "signedRegisterFusion", get: { DOLConfigBridge.cirSignedRegisterFusion() }, set: { DOLConfigBridge.setCirSignedRegisterFusion($0) }),
     Flag(key: "skipCacheHints", get: { DOLConfigBridge.cirSkipCacheHints() }, set: { DOLConfigBridge.setCirSkipCacheHints($0) }),
     Flag(key: "psqAddressFusion", get: { DOLConfigBridge.cirPsqAddressFusion() }, set: { DOLConfigBridge.setCirPsqAddressFusion($0) }),
+    Flag(key: "matrixLoads", get: { DOLConfigBridge.cirMatrixLoads() }, set: { DOLConfigBridge.setCirMatrixLoads($0) }),
     Flag(key: "registerBursts", get: { DOLConfigBridge.cirRegisterBursts() }, set: { DOLConfigBridge.setCirRegisterBursts($0) }),
   ]
 

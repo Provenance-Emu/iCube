@@ -491,6 +491,7 @@ extern const Info<bool> MAIN_CIR_ORDERED_LOAD_FUSION;
 extern const Info<bool> MAIN_CIR_SIGNED_REGISTER_FUSION;
 extern const Info<bool> MAIN_CIR_SKIP_CACHE_HINTS;
 extern const Info<bool> MAIN_CIR_PSQ_ADDRESS_FUSION;
+extern const Info<bool> MAIN_CIR_MATRIX_LOADS;
 extern const Info<bool> MAIN_CIR_REGISTER_BURSTS;
 extern const Info<bool> MAIN_CIR_MICRO_PAIRS;
 extern const Info<bool> MAIN_CIR_DYN_TARGET_CACHE;

@@ -1059,6 +1059,17 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::MAIN_CIR_PSQ_ADDRESS_FUSION),
         MakeResetBlock(Config::MAIN_CIR_PSQ_ADDRESS_FUSION.GetLocation()));
 
+    t[@"cirMatrixLoads"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirMatrixLoads]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirMatrixLoads:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_MATRIX_LOADS),
+        MakeResetBlock(Config::MAIN_CIR_MATRIX_LOADS.GetLocation()));
+
     t[@"cirRegisterBursts"] = mk(
         DOLSettingTypeBool, NO,
         ^id {

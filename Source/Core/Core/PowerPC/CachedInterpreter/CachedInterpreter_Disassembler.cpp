@@ -97,6 +97,12 @@ s32 CachedInterpreter::FastForwardGprCountdown(std::ostream& stream,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+s32 CachedInterpreter::LoadPsqMatrix(std::ostream& stream, const LoadPsqMatrixOperands& operands)
+{
+  fmt::println(stream, "LoadPsqMatrix(pc={:#010x})", operands.pc);
+  return sizeof(AnyCallback) + sizeof(operands);
+}
+
 s32 CachedInterpreter::FastForwardCtrIdle(std::ostream& stream, const CheckCtrIdleOperands& operands)
 {
   const auto& [ticks, idle_pc, fallthrough_pc] = operands;
@@ -173,6 +179,7 @@ std::size_t CachedInterpreter::Disassemble(const JitBlock& block, std::ostream& 
       LOOKUP_KV(CachedInterpreter::CheckIdle),
       LOOKUP_KV(CachedInterpreter::FastForwardGprCountdown),
       LOOKUP_KV(CachedInterpreter::FastForwardCtrIdle),
+      LOOKUP_KV(CachedInterpreter::LoadPsqMatrix),
   });
 
 #undef LOOKUP_KV

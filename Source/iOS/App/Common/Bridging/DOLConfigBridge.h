@@ -268,6 +268,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setCirSkipCacheHints:(BOOL)enabled;
 + (BOOL)cirPsqAddressFusion;
 + (void)setCirPsqAddressFusion:(BOOL)enabled;
++ (BOOL)cirMatrixLoads;
++ (void)setCirMatrixLoads:(BOOL)enabled;
 + (BOOL)cirRegisterBursts;
 + (void)setCirRegisterBursts:(BOOL)enabled;
 + (BOOL)cirMicroPairs;  // two adjacent micro-ops fused into one record (default ON)
