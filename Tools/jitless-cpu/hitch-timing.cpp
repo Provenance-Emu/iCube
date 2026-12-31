@@ -34,6 +34,13 @@ void Test() {
       assert(s_frame_timing.load() == (stalls && frames));
     }
   SetTimingGates(true, false);
+  const bool first = s_frame_timing.load();
+  SetTimingGates(true, true);
+  assert(*TimingAnnotation(Site::DrawableAcquire, first) != 0);
+  assert(*TimingAnnotation(Site::GpuFlushWait, first) == 0);
+  const bool second = s_frame_timing.load();
+  SetTimingGates(true, false);
+  assert(*TimingAnnotation(Site::ControllerPoll, second) == 0);
   {
     FrameWorkTimer<TestClock> timer(Site::ControllerPoll);
     s_frame_timing = true;

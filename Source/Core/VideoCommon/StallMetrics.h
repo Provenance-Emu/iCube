@@ -72,6 +72,11 @@ inline void SetTimingGates(bool stalls, bool frames)
 }
 void BeginSession();
 
+constexpr const char* TimingAnnotation(Site site, bool sampled)
+{
+  return site >= Site::ControllerPoll && !sampled ? " (timing off)" : "";
+}
+
 template <typename Clock = std::chrono::steady_clock>
 class FrameWorkTimer
 {

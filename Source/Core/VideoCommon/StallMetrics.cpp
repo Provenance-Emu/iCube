@@ -74,6 +74,7 @@ struct Window
   u64 throttle_sleep_ns = 0;
   std::array<SiteSnapshot, kNumSites> sites{};
   double speed = 0.0;
+  bool frame_timing = false;
   double max_speed = 0.0;
   PerformanceMetrics::Bound bound = PerformanceMetrics::Bound::Unknown;
   u64 audio_underrun_delta = 0;
@@ -205,7 +206,7 @@ void BeginSession()
 
 void OnWindowBoundary(u64 window_wall_ns, u64 throttle_sleep_ns)
 {
-  RefreshTimingGates();
+  const bool frame_timing = s_frame_timing.load(std::memory_order_relaxed);
 
   // Exchange the live accumulators out regardless, so a disable->enable transition starts clean.
   std::array<SiteSnapshot, kNumSites> sites{};
@@ -215,6 +216,9 @@ void OnWindowBoundary(u64 window_wall_ns, u64 throttle_sleep_ns)
     sites[i].total_ns = s_accum[i].total_ns.exchange(0, std::memory_order_relaxed);
     sites[i].max_ns = s_accum[i].max_ns.exchange(0, std::memory_order_relaxed);
   }
+
+  // The completed interval belongs to the old setting, even on a toggle.
+  RefreshTimingGates();
 
   // Audio-underrun delta across the window (the counter is monotonic since boot).
   static u64 s_last_audio_underrun = 0;
@@ -226,6 +230,7 @@ void OnWindowBoundary(u64 window_wall_ns, u64 throttle_sleep_ns)
   s_window.window_wall_ns = window_wall_ns;
   s_window.throttle_sleep_ns = throttle_sleep_ns;
   s_window.sites = sites;
+  s_window.frame_timing = frame_timing;
   s_window.speed = Core::System::GetInstance().GetPerfMetrics().GetSpeed();
   s_window.max_speed = Core::System::GetInstance().GetPerfMetrics().GetMaxSpeed();
   s_window.bound = PerformanceMetrics::GetBound();
@@ -346,13 +351,10 @@ std::string FormatReport()
   for (std::size_t i = 0; i < kNumSites; ++i)
   {
     const auto& s = w.sites[i];
-    if (i >= static_cast<std::size_t>(Site::ControllerPoll) &&
-        !s_frame_timing.load(std::memory_order_relaxed))
-      continue;
     const double total_ms = s.total_ns / 1.0e6;
     const double max_us = s.max_ns / 1.0e3;
     const double pct = 100.0 * static_cast<double>(s.total_ns) / wall_ns_d;
-    const char* annot = "";
+    const char* annot = TimingAnnotation(static_cast<Site>(i), w.frame_timing);
     // GPU-thread waits only exist in dual-core; annotate so a single-core capture's zeros aren't
     // mistaken for "fixed".
     if (i == static_cast<std::size_t>(Site::GpuFlushWait) ||
@@ -362,7 +364,7 @@ std::string FormatReport()
     {
       annot = " (dual-core only)";
     }
-    std::snprintf(line, sizeof(line), "%-15s n=%-6llu total_ms=%8.2f max_us=%9.1f %5.1f%%%s\n",
+    std::snprintf(line, sizeof(line), "%-16s n=%-6llu total_ms=%8.2f max_us=%9.1f %5.1f%%%s\n",
                   kSiteName[i], static_cast<unsigned long long>(s.count), total_ms, max_us, pct,
                   annot);
     out += line;
