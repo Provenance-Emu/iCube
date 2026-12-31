@@ -901,7 +901,7 @@ static void LoadFileStateData(const std::string& filename, Common::UniqueBuffer<
   ret_data.swap(buffer);
 }
 
-static bool LoadAsFromCore(Core::System& system, std::string filename)
+static bool LoadAsFromCore(Core::System& system, std::string filename, bool resume_state = false)
 {
   if (!CanDoStateFromHere(system, "load"))
     return false;
@@ -911,6 +911,7 @@ static bool LoadAsFromCore(Core::System& system, std::string filename)
 
   // Save temp buffer for undo load state
   auto& movie = system.GetMovie();
+  const bool rollback_only = resume_state && !movie.IsMovieActive();
   if (!movie.IsJustStartingRecordingInputFromSaveState())
   {
     SaveToBuffer(system, s_undo_load_buffer);
@@ -940,10 +941,17 @@ static bool LoadAsFromCore(Core::System& system, std::string filename)
   {
     if (loaded_successfully)
     {
+      // iCube uses the pre-resume snapshot only for rollback, never for user undo.
+      // Keep the snapshot through deserialization for failure recovery, but don't
+      // retain another full state throughout play and the next background save.
+      const bool has_movie = File::Exists(filename + ".dtm");
+      if (rollback_only && !has_movie)
+        s_undo_load_buffer.reset();
+
       const std::filesystem::path temp_filename(StringToPath(filename));
       Core::DisplayMessage(
           fmt::format("Loaded State from {}", PathToString(temp_filename.filename())), 2000);
-      if (File::Exists(filename + ".dtm"))
+      if (has_movie)
       {
         movie.LoadInput(filename + ".dtm");
       }
@@ -982,7 +990,9 @@ bool LoadAsAndWait(Core::System& system, std::string filename)
   const Core::CPUThreadGuard guard(system);
   if (!CheckIfStateLoadIsAllowed(system))
     return false;
-  return LoadAsFromCore(system, std::move(filename));
+  // The iCube bridge uses a dedicated .auto file for Resume Where I Left Off.
+  const bool resume_state = filename.ends_with(".auto");
+  return LoadAsFromCore(system, std::move(filename), resume_state);
 }
 
 void SetOnAfterLoadCallback(AfterLoadCallbackFunc callback)
