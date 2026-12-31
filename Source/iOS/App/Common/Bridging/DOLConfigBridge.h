@@ -83,6 +83,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setGfxShaderCompilationMode:(NSInteger)mode;
 + (BOOL)gfxWaitForShadersBeforeStarting;
 + (void)setGfxWaitForShadersBeforeStarting:(BOOL)enabled;
++ (BOOL)gfxEFBPrewarm;
++ (void)setGfxEFBPrewarm:(BOOL)enabled;
 
 // Controllers (single page)
 + (BOOL)mainBackgroundInput;

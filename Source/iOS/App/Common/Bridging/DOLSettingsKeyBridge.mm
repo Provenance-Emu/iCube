@@ -525,6 +525,17 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING),
         MakeResetBlock(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING.GetLocation()));
 
+    t[@"gfxEFBPrewarm"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge gfxEFBPrewarm]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setGfxEFBPrewarm:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::GFX_EFB_PREWARM),
+        MakeResetBlock(Config::GFX_EFB_PREWARM.GetLocation()));
+
     // ---- Hot-swappable (hotSwappable = YES) ----
     t[@"gfxVSync"] = mk(
         DOLSettingTypeBool, YES,

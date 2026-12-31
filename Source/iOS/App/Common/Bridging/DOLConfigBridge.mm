@@ -500,6 +500,14 @@ public:
 {
   Config::SetBaseOrCurrent(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, (bool)enabled);
 }
++ (BOOL)gfxEFBPrewarm
+{
+  return Config::Get(Config::GFX_EFB_PREWARM);
+}
++ (void)setGfxEFBPrewarm:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::GFX_EFB_PREWARM, (bool)enabled);
+}
 
 // Controllers
 + (BOOL)mainBackgroundInput
@@ -2667,6 +2675,7 @@ static bool IsGameOverride(const Config::Location& location)
   del(Config::GFX_ASYNC_PRESENT);
   del(Config::GFX_SHADER_COMPILATION_MODE);
   del(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING);
+  del(Config::GFX_EFB_PREWARM);
   del(Config::GFX_SHADER_COMPILER_THREADS);
   del(Config::GFX_SHADER_PRECOMPILER_THREADS);
   del(Config::GFX_CROP_TO_ASPECT_RATIO);

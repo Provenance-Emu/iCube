@@ -21,6 +21,7 @@
 #include "VideoCommon/AbstractPipeline.h"
 #include "VideoCommon/AbstractShader.h"
 #include "VideoCommon/AsyncShaderCompiler.h"
+#include "VideoCommon/EFBCopyHistory.h"
 #include "VideoCommon/GXPipelineTypes.h"
 #include "VideoCommon/GeometryShaderGen.h"
 #include "VideoCommon/PixelShaderGen.h"
@@ -134,6 +135,8 @@ private:
   void LoadPipelineUIDCache();
   void ClosePipelineUIDCache();
   void CompileMissingPipelines();
+  void PrewarmEFBCopies();
+  void SaveEFBCopies();
   void QueueUberShaderPipelines();
   bool CompileSharedPipelines();
 
@@ -205,6 +208,9 @@ private:
 
   // Configuration bits.
   APIType m_api_type;
+  EFBCopyHistory m_efb_history;
+  std::string m_efb_history_path;
+  std::string m_efb_history_original;
   ShaderHostConfig m_host_config = {};
   std::unique_ptr<AsyncShaderCompiler> m_async_shader_compiler;
 

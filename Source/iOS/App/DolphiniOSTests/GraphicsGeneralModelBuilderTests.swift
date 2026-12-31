@@ -23,7 +23,7 @@ final class GraphicsGeneralModelBuilderTests: XCTestCase {
     "backend", "aspect-ratio", "vsync", "triple-buffering", "force-scale-one", "overscan-fullscreen",
     "async-present", "frame-cap",
     "instant-replay", "save-clips-photos", "save-only-photos", "clip-length",
-    "shader-compile-type", "compile-before-start",
+    "shader-compile-type", "compile-before-start", "efb-prewarm",
   ]
 
   func test_rowOrder_isIOS() {
@@ -36,6 +36,13 @@ final class GraphicsGeneralModelBuilderTests: XCTestCase {
     XCTAssertEqual(m.allItems.map(\.id), allRows.filter { !iosOnlyRows.contains($0) })
     XCTAssertEqual(m.sections.map(\.header), [nil, "Shader Compilation"])
     XCTAssertEqual(m.sections.map(\.id), ["general", "shader-compilation"])
+  }
+
+  func test_efbPrewarm_defaultsOnAndCanBeDisabled() {
+    XCTAssertTrue(GraphicsGeneralState().efbPrewarm)
+    let disabled = model(state { $0.efbPrewarm = false })
+    guard case .toggle(let binding)? = disabled.item(id: "efb-prewarm")?.role else { return XCTFail("toggle") }
+    XCTAssertFalse(binding.wrappedValue)
   }
 
   func test_everyRow_hasADescription() {
@@ -132,6 +139,7 @@ final class GraphicsGeneralModelBuilderTests: XCTestCase {
       ("async-present", { .asyncPresent($0) }), ("instant-replay", { .instantReplay($0) }),
       ("save-clips-photos", { .saveClipsToPhotos($0) }), ("save-only-photos", { .saveOnlyToPhotos($0) }),
       ("compile-before-start", { .compileBeforeStart($0) }),
+      ("efb-prewarm", { .efbPrewarm($0) }),
     ]
     let m = model()
     for (id, change) in expected {

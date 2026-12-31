@@ -24,6 +24,7 @@ struct GraphicsGeneralView: View {
     s.asyncPresent = DOLConfigBridge.gfxAsyncPresent()
     s.shaderType = ShaderCompileType.from(raw: DOLConfigBridge.gfxShaderCompilationMode())
     s.compileBeforeStart = DOLConfigBridge.gfxWaitForShadersBeforeStarting()
+    s.efbPrewarm = DOLConfigBridge.gfxEFBPrewarm()
     s.tripleBuffering = defaults.object(forKey: GraphicsGeneralDefaultsKey.tripleBuffering) as? Bool ?? true
     s.forceScaleOneNonProMotion = defaults.bool(forKey: GraphicsGeneralDefaultsKey.forceScaleOne)
     s.overscanFullscreen = defaults.bool(forKey: GraphicsGeneralDefaultsKey.overscanFullscreen)
@@ -69,6 +70,8 @@ struct GraphicsGeneralView: View {
       DOLConfigBridge.setGfxShaderCompilationMode(v.modeRaw)
     case .compileBeforeStart(let v): state.compileBeforeStart = v
       DOLConfigBridge.setGfxWaitForShadersBeforeStarting(v)
+    case .efbPrewarm(let v): state.efbPrewarm = v
+      DOLConfigBridge.setGfxEFBPrewarm(v)
     }
   }
 }
