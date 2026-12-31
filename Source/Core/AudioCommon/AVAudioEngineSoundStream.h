@@ -66,8 +66,11 @@ public:
   Mode GetMode() const { return m_mode.load(); }
   AudioCommon::AudioDSPChain& GetDSPChain() { return m_dsp; }
 
-  // Audio Unit plug-in chain. Main thread. `identifier` is "type:%u sub:%u manu:%u" or a name.
+  // Synchronous entry point for Provenance. Call off the main queue for AUv3 extensions.
   bool addEffectWithIdentifier(const char* identifier);
+  // Only attach a completed asynchronous load to its original graph.
+  AVAudioEngine* effectEngine() const;
+  bool attachEffect(AVAudioUnit* unit, AVAudioEngine* expected_engine);
   void removeEffectAt(size_t index);
   void moveEffect(size_t from, size_t to);
   void setEffectBypass(size_t index, bool bypassed);
@@ -102,7 +105,7 @@ private:
 
   bool instantiateEffect(const std::string& identifier, AVAudioUnit** out_unit);
   std::string serializeEffectChainLocked() const;
-  void restoreEffectChainLocked();
+  std::vector<AVAudioUnit*> restoreEffectChainLocked();
 
   void registerObservers();
   void unregisterObservers();
@@ -117,6 +120,8 @@ private:
   AVAudioFormat* m_chain_format = nullptr;
   CMHeadphoneMotionManager* m_headphone_motion = nullptr;
   std::vector<AVAudioUnit*> m_fx_units;
+  // Original serialized slots, cleared where a live node supplies the current state.
+  std::vector<std::string> m_unavailable_fx;
 
   std::atomic<Mode> m_mode{Mode::Stereo};
   /// chooseMode()'s answer when the graph was built. Compared against a fresh chooseMode() so a

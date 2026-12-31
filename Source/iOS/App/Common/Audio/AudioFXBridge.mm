@@ -135,6 +135,7 @@ static inline CoreAudioSound* ActiveCoreAudio()
       NSMutableDictionary* row = [@{
         @"name" : c.name ?: @"Effect",
         @"identifier" : ident,
+        @"component" : c,
         @"manufacturer" : c.manufacturerName ?: @""
       } mutableCopy];
 #if !TARGET_OS_TV
@@ -147,12 +148,16 @@ static inline CoreAudioSound* ActiveCoreAudio()
   return out;
 }
 
-+ (BOOL)addEffectWithName:(NSString*)name
++ (AVAudioEngine*)effectEngine
 {
   AVAudioEngineSound* eng = ActiveEngine();
-  if (!eng)
-    return NO;
-  return eng->addEffectWithIdentifier(name.UTF8String) ? YES : NO;
+  return eng ? eng->effectEngine() : nil;
+}
+
++ (BOOL)attachEffect:(AVAudioUnit*)unit toEngine:(AVAudioEngine*)engine
+{
+  AVAudioEngineSound* eng = ActiveEngine();
+  return eng && eng->attachEffect(unit, engine);
 }
 
 + (void)removeEffectAt:(NSUInteger)index

@@ -124,6 +124,27 @@ struct SkinOverlayInput {
     }
   }
 
+  // Only single-purpose L/R controls. Preserve macros and menu actions.
+  private func triggerAxis(at index: Int) -> Int? {
+    guard padKind == .gameCube,
+          case .buttons(let kinds, let actions)? = controls[index], actions.isEmpty,
+          kinds.count == 1, case .axisButton(let axis) = kinds[0],
+          GameCubeTriggerTarget.isTrigger(axis) else { return nil }
+    return axis
+  }
+
+  var triggerTargets: [GameCubeTriggerTarget] {
+    controls.indices.compactMap { index in
+      guard let axis = triggerAxis(at: index) else { return nil }
+      let hit = items[index].hitFrame
+      let art = items[index].drawFrame.offsetBy(dx: -hit.minX, dy: -hit.minY)
+      return GameCubeTriggerTarget(id: String(index), axis: axis, frame: hit, artwork: art) { local in
+        let point = CGPoint(x: local.x + hit.minX, y: local.y + hit.minY)
+        return topItem(at: point) == index
+      }
+    }
+  }
+
   // MARK: Pointer
 
   /// The Wii IR pointer's touch surface: where it sits on the skin, and the regions inside it that belong to skin items.
@@ -192,8 +213,11 @@ struct SkinOverlayInput {
   /// the finger wins, then the one with the nearest centre. Sticks have their own surface.
   /// Items that only trigger app actions (menu, quick save/load) never appear here: a finger sliding
   /// onto them presses nothing. They are found by `actionItem(at:)`, for touch-down only.
-  func hits(at point: CGPoint, previous: Set<Hit>) -> Set<Hit> {
+  func hits(at point: CGPoint, previous: Set<Hit>, excludingTriggers: Bool = false) -> Set<Hit> {
     guard let index = topItem(at: point) else { return [] }
+    // A touch beginning outside a shoulder stays with the cluster for its
+    // lifetime. Sliding across a custom trigger must not create a digital click.
+    if excludingTriggers, triggerAxis(at: index) != nil { return [] }
     switch controls[index] {
     case .buttons(let kinds, _)?:
       return kinds.isEmpty ? [] : [.item(index)]

@@ -32,21 +32,31 @@ struct TouchOverlaySurface: UIViewRepresentable {
   let onTouches: (Phase, [Touch]) -> Void
   var gameplayHitTest: (CGPoint) -> Bool = { _ in true }
 
+  var acceptsPoint: ((CGPoint) -> Bool)?
+
   func makeUIView(context: Context) -> SurfaceView {
     let view = SurfaceView()
     view.onTouches = onTouches
     view.gameplayHitTest = gameplayHitTest
+    view.acceptsPoint = acceptsPoint
     return view
   }
 
   func updateUIView(_ uiView: SurfaceView, context: Context) {
     uiView.onTouches = onTouches
     uiView.gameplayHitTest = gameplayHitTest
+    uiView.acceptsPoint = acceptsPoint
   }
 
   final class SurfaceView: UIView {
     var onTouches: ((Phase, [Touch]) -> Void)?
     var gameplayHitTest: (CGPoint) -> Bool = { _ in true }
+
+    var acceptsPoint: ((CGPoint) -> Bool)?
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+      super.point(inside: point, with: event) && (acceptsPoint?(point) ?? true)
+    }
 
     override init(frame: CGRect) {
       super.init(frame: frame)
