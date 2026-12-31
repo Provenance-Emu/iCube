@@ -69,6 +69,7 @@ enum PerformanceTuningModelBuilder {
         // The analyzer and texture decoder consult live config for new work. Their
         // captions explain when a restart is useful for already cached data.
         case "neon-texture-decode", "ff-ctr-idle": return item
+        case "stall-metrics", "frame-hitch-timing": return item
         case "show-validation", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle": return item
         case "dcbz-hack" where !state.showEngineOpts: return item
         default: break
@@ -129,6 +130,13 @@ enum PerformanceTuningModelBuilder {
         SettingsRow.cycle("vertex-loader", L("Vertex Loader"), VertexLoaderMode.allCases.map { ($0.label, $0.rawValue) }, state.vertexLoaderMode,
                           L("How vertex data is decoded on the CPU. NEON SIMD is the fast default on Apple Silicon; Software is the slow reference path; Compare runs both and asserts they match (debug only — slowest). Leave on NEON SIMD. Applies on next game launch."),
                           set: { apply(.vertexLoaderMode($0)) }),
+        // TestFlight uses the restricted AppStore Debug leaf. Keep the two timing
+        // controls together here and in the shared pause and top-bar performance menu.
+        flagRow("stall-metrics", L("Stall Metrics"), .stallMetrics, state, apply,
+                L("Include CPU waits and timing samples in the performance panel’s Copy State report.")),
+        flagRow("frame-hitch-timing", L("Frame Hitch Timing"), .frameHitchTiming, state, apply,
+                L("Show controller polling, first-use shader work and Metal drawable waits separately in Stall Metrics. Requires Stall Metrics. Changes take effect in the next sample window."),
+                enabled: state.stallMetrics, disabledReason: L("Enable Stall Metrics to measure frame hitches.")),
         flagRow("pause-on-panic", L("Pause on Panic"), .pauseOnPanic, state, apply,
                 L("Pauses emulation and shows a dialog when the core hits an internal error. Useful for debugging; leave OFF for normal play.")),
         flagRow("accurate-cpu-cache", L("Accurate CPU Cache (slower)"), .writeBackCache, state, apply,
@@ -156,6 +164,8 @@ enum PerformanceTuningModelBuilder {
               L("Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path.")),
       flagRow("cir-quantized-loads", L("PSQ Integer Loads"), .cirQuantizedLoads, state, apply,
               L("Read signed and unsigned 8-bit and 16-bit pairs directly from eligible RAM using the current quantization scale.")),
+      flagRow("cir-poll-counters", L("Poll Counter Fusion"), .cirPollCounters, state, apply,
+              L("Combine stack counter updates in polling loops without skipping reads, calls or timeouts. Requires Fast Integer Load/Store. Restart the game to compare.")),
       flagRow("cir-load-compare-fusion", L("Word Load and Branch Fusion"), .cirLoadCompareFusion, state, apply,
               L("Combine a word load, an immediate comparison and an equality branch when Micro-Op Fusion is active.")),
       flagRow("cir-narrow-load-fusion", L("Byte and Halfword Branch Fusion"), .cirNarrowLoadFusion, state, apply,
@@ -174,6 +184,8 @@ enum PerformanceTuningModelBuilder {
               L("Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count.")),
       flagRow("cir-psq-address-fusion", L("PSQ Address Fusion"), .cirPsqAddressFusion, state, apply,
               L("Combine an address calculation and a paired-single load. Requires Fast Integer Load/Store and Micro-Op Fusion.")),
+      flagRow("cir-matrix-loads", L("NEON Matrix Loads"), .cirMatrixLoads, state, apply,
+              L("Batch contiguous float pairs after the first FPU check. Requires Fast Integer Load/Store and Micro-op Fusion on ARM64. Restart the game to compare.")),
       flagRow("cir-register-bursts", L("Vector Register Transfers"), .cirRegisterBursts, state, apply,
               L("Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64.")),
     ]

@@ -1093,6 +1093,7 @@ const Info<bool> MAIN_CIR_MICRO_PAIRS{{System::Main, "Core", "CIRMicroPairs"}, t
 // Sampled once per cached interpreter startup. Disable one at a time for same-build comparisons.
 const Info<bool> MAIN_CIR_QUANTIZED_STORES{{System::Main, "Core", "CIRQuantizedStores"}, true};
 const Info<bool> MAIN_CIR_QUANTIZED_LOADS{{System::Main, "Core", "CIRQuantizedLoads"}, true};
+const Info<bool> MAIN_CIR_POLL_COUNTERS{{System::Main, "Core", "CIRPollCounters"}, true};
 const Info<bool> MAIN_CIR_LOAD_COMPARE_FUSION{{System::Main, "Core", "CIRLoadCompareFusion"}, true};
 const Info<bool> MAIN_CIR_NARROW_LOAD_FUSION{{System::Main, "Core", "CIRNarrowLoadFusion"}, true};
 const Info<bool> MAIN_CIR_COMPARE_RETURN_FUSION{{System::Main, "Core", "CIRCompareReturnFusion"}, true};
@@ -1103,6 +1104,7 @@ const Info<bool> MAIN_CIR_SIGNED_REGISTER_FUSION{{System::Main, "Core", "CIRSign
                                                  true};
 const Info<bool> MAIN_CIR_SKIP_CACHE_HINTS{{System::Main, "Core", "CIRSkipCacheHints"}, true};
 const Info<bool> MAIN_CIR_PSQ_ADDRESS_FUSION{{System::Main, "Core", "CIRPsqAddressFusion"}, true};
+const Info<bool> MAIN_CIR_MATRIX_LOADS{{System::Main, "Core", "CIRMatrixLoads"}, true};
 const Info<bool> MAIN_CIR_REGISTER_BURSTS{{System::Main, "Core", "CIRRegisterBursts"}, true};
 // iCube: gather-pipe copy fusion. GX command streams are emitted by the games as long runs of
 // `lbz rD,k(rA) ; stb rD,d(rB)` pairs with a CONSTANT store displacement — every store hits the one
@@ -1417,5 +1419,6 @@ const Info<bool> MAIN_CIR_PS_NEON_VALIDATE{{System::Main, "Core", "CIRPsNeonVali
 // CPU-thread wait when on, and the data drives the "CPU under-utilized, where's the wasted time"
 // investigation, so it ships enabled and is only flipped off for a clean A/B against the overhead.
 const Info<bool> MAIN_STALL_METRICS{{System::Main, "Core", "StallMetrics"}, true};
+const Info<bool> MAIN_FRAME_HITCH_TIMING{{System::Main, "Core", "FrameHitchTiming"}, true};
 
 }  // namespace Config

@@ -49,6 +49,8 @@ struct PerformanceTuningState: Equatable {
   var adaptiveClockFrameFeedback = true
   var vertexLoaderMode = VertexLoaderMode.default.rawValue
   var pauseOnPanic = false
+  var stallMetrics = true
+  var frameHitchTiming = true
   var writeBackCache = false
   var disableICache = false
   var lowDCBZ = false
@@ -72,6 +74,7 @@ struct PerformanceTuningState: Equatable {
   var cirStoreLoopFFValidate = false
   var cirQuantizedStores = true
   var cirQuantizedLoads = true
+  var cirPollCounters = true
   var cirLoadCompareFusion = true
   var cirNarrowLoadFusion = true
   var cirCompareReturnFusion = true
@@ -81,6 +84,7 @@ struct PerformanceTuningState: Equatable {
   var cirSignedRegisterFusion = true
   var cirSkipCacheHints = true
   var cirPsqAddressFusion = true
+  var cirMatrixLoads = true
   var cirRegisterBursts = true
   var cirCacheLoopFF = false
   var cirCacheLoopFFValidate = false
@@ -129,6 +133,7 @@ struct PerformanceTuningState: Equatable {
 /// Every Bool setting on the screen, named like the old `@State` var. One case per row keeps `Change` from growing 45 cases.
 enum PerformanceTuningFlag: String, CaseIterable {
   case mmu, pauseOnPanic, writeBackCache, disableICache, lowDCBZ
+  case stallMetrics, frameHitchTiming
   case cachedInterpreterPrefetch, neonTextureDecode
   case relaxedIdleDetection, fastForwardCtrIdle, syncOnSkipIdle
   case adaptiveClock, adaptiveClockFrameFeedback, cpuClockEnabled, vbiEnabled, cirProfile
@@ -141,6 +146,7 @@ enum PerformanceTuningFlag: String, CaseIterable {
   case cirStoreLoopFF, cirStoreLoopFFValidate
   case cirQuantizedStores
   case cirQuantizedLoads
+  case cirPollCounters
   case cirLoadCompareFusion
   case cirNarrowLoadFusion
   case cirCompareReturnFusion
@@ -150,6 +156,7 @@ enum PerformanceTuningFlag: String, CaseIterable {
   case cirSignedRegisterFusion
   case cirSkipCacheHints
   case cirPsqAddressFusion
+  case cirMatrixLoads
   case cirRegisterBursts
   case cirCacheLoopFF, cirCacheLoopFFValidate
   case cirIrConstFusion, cirIrConstFusionValidate
@@ -163,6 +170,8 @@ enum PerformanceTuningFlag: String, CaseIterable {
     switch self {
     case .mmu: return \.mmu
     case .pauseOnPanic: return \.pauseOnPanic
+    case .stallMetrics: return \.stallMetrics
+    case .frameHitchTiming: return \.frameHitchTiming
     case .writeBackCache: return \.writeBackCache
     case .disableICache: return \.disableICache
     case .lowDCBZ: return \.lowDCBZ
@@ -194,6 +203,7 @@ enum PerformanceTuningFlag: String, CaseIterable {
     case .cirStoreLoopFFValidate: return \.cirStoreLoopFFValidate
     case .cirQuantizedStores: return \.cirQuantizedStores
     case .cirQuantizedLoads: return \.cirQuantizedLoads
+    case .cirPollCounters: return \.cirPollCounters
     case .cirLoadCompareFusion: return \.cirLoadCompareFusion
     case .cirNarrowLoadFusion: return \.cirNarrowLoadFusion
     case .cirCompareReturnFusion: return \.cirCompareReturnFusion
@@ -203,6 +213,7 @@ enum PerformanceTuningFlag: String, CaseIterable {
     case .cirSignedRegisterFusion: return \.cirSignedRegisterFusion
     case .cirSkipCacheHints: return \.cirSkipCacheHints
     case .cirPsqAddressFusion: return \.cirPsqAddressFusion
+    case .cirMatrixLoads: return \.cirMatrixLoads
     case .cirRegisterBursts: return \.cirRegisterBursts
     case .cirCacheLoopFF: return \.cirCacheLoopFF
     case .cirCacheLoopFFValidate: return \.cirCacheLoopFFValidate

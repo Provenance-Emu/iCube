@@ -384,6 +384,8 @@ public:
   check(@"writeBackCache", Config::MAIN_ACCURATE_CPU_CACHE);
   check(@"disableICache", Config::MAIN_DISABLE_ICACHE);
   check(@"syncOnSkipIdle", Config::MAIN_SYNC_ON_SKIP_IDLE);
+  check(@"stallMetrics", Config::MAIN_STALL_METRICS);
+  check(@"frameHitchTiming", Config::MAIN_FRAME_HITCH_TIMING);
   check(@"lowDCBZ", Config::MAIN_LOW_DCBZ_HACK);
   check(@"cachedInterpreterPrefetch", Config::MAIN_CACHED_INTERPRETER_PREFETCH);
   check(@"neonTextureDecode", Config::GFX_HACK_NEON_TEXTURE_DECODE);
@@ -407,6 +409,7 @@ public:
   check(@"cirStoreLoopFFValidate", Config::MAIN_CIR_STORE_LOOP_FF_VALIDATE);
   check(@"cirQuantizedStores", Config::MAIN_CIR_QUANTIZED_STORES);
   check(@"cirQuantizedLoads", Config::MAIN_CIR_QUANTIZED_LOADS);
+  check(@"cirPollCounters", Config::MAIN_CIR_POLL_COUNTERS);
   check(@"cirLoadCompareFusion", Config::MAIN_CIR_LOAD_COMPARE_FUSION);
   check(@"cirNarrowLoadFusion", Config::MAIN_CIR_NARROW_LOAD_FUSION);
   check(@"cirCompareReturnFusion", Config::MAIN_CIR_COMPARE_RETURN_FUSION);
@@ -416,6 +419,7 @@ public:
   check(@"cirSignedRegisterFusion", Config::MAIN_CIR_SIGNED_REGISTER_FUSION);
   check(@"cirSkipCacheHints", Config::MAIN_CIR_SKIP_CACHE_HINTS);
   check(@"cirPsqAddressFusion", Config::MAIN_CIR_PSQ_ADDRESS_FUSION);
+  check(@"cirMatrixLoads", Config::MAIN_CIR_MATRIX_LOADS);
   check(@"cirRegisterBursts", Config::MAIN_CIR_REGISTER_BURSTS);
   check(@"cirCacheLoopFF", Config::MAIN_CIR_CACHE_LOOP_FF);
   check(@"cirCacheLoopFFValidate", Config::MAIN_CIR_CACHE_LOOP_FF_VALIDATE);
@@ -1177,6 +1181,14 @@ static bool IsGameOverride(const Config::Location& location)
 {
   Config::SetBaseOrCurrent(Config::MAIN_CIR_QUANTIZED_LOADS, (bool)enabled);
 }
++ (BOOL)cirPollCounters
+{
+  return Config::Get(Config::MAIN_CIR_POLL_COUNTERS);
+}
++ (void)setCirPollCounters:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_CIR_POLL_COUNTERS, (bool)enabled);
+}
 + (BOOL)cirLoadCompareFusion
 {
   return Config::Get(Config::MAIN_CIR_LOAD_COMPARE_FUSION);
@@ -1249,6 +1261,14 @@ static bool IsGameOverride(const Config::Location& location)
 {
   Config::SetBaseOrCurrent(Config::MAIN_CIR_PSQ_ADDRESS_FUSION, (bool)enabled);
 }
++ (BOOL)cirMatrixLoads
+{
+  return Config::Get(Config::MAIN_CIR_MATRIX_LOADS);
+}
++ (void)setCirMatrixLoads:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_CIR_MATRIX_LOADS, (bool)enabled);
+}
 + (BOOL)cirRegisterBursts
 {
   return Config::Get(Config::MAIN_CIR_REGISTER_BURSTS);
@@ -1288,7 +1308,15 @@ static bool IsGameOverride(const Config::Location& location)
 }
 + (void)setStallMetrics:(BOOL)enabled
 {
-  Config::SetBaseOrCurrent(Config::MAIN_STALL_METRICS, (bool)enabled);
+  SetPlayerChoice(Config::MAIN_STALL_METRICS, (bool)enabled);
+}
++ (BOOL)frameHitchTiming
+{
+  return Config::Get(Config::MAIN_FRAME_HITCH_TIMING);
+}
++ (void)setFrameHitchTiming:(BOOL)enabled
+{
+  SetPlayerChoice(Config::MAIN_FRAME_HITCH_TIMING, (bool)enabled);
 }
 // MANUAL CPU/VI clock setters: write the Base layer (resolver step #3 layer discipline). The
 // adaptive clock controller writes these same keys on the CurrentRun layer directly via
@@ -2611,6 +2639,7 @@ static bool IsGameOverride(const Config::Location& location)
   del(Config::MAIN_SYNC_GPU);
   del(Config::MAIN_ACCURATE_NANS);
   del(Config::MAIN_STALL_METRICS);
+  del(Config::MAIN_FRAME_HITCH_TIMING);
   // Every Cached Interpreter knob (optimizations, their Validate twins, the IR engine's, tape and
   // profiler knobs). A hand-kept list here missed the ones added after it (dynamic linking, micro
   // pairs, ...), so Reset left them pinned.
@@ -2927,6 +2956,7 @@ static NSString* BaseLayerKeyName(const Config::Location& location)
     @"adaptive_clock_sweep_step",
     @"icube_vertex_loader_mode",
     @"gfx_triple_buffering",
+    @"gfx_managed_drawables",
     @"gfx_force_scale_one_non_promo",
     @"icube.presentationQuality",
     @"ui_frame_cap",

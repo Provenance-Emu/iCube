@@ -90,10 +90,24 @@ s32 CachedInterpreter::CheckIdle(std::ostream& stream, const CheckIdleOperands& 
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+s32 CachedInterpreter::UpdatePollCounter(std::ostream& stream, const void* payload)
+{
+  const auto& operands = *static_cast<const UpdatePollCounterOperands*>(payload);
+  fmt::println(stream, "UpdatePollCounter(pc={:#010x})", operands.pc);
+  return sizeof(AnyCallback) + sizeof(operands);
+}
+
 s32 CachedInterpreter::FastForwardGprCountdown(std::ostream& stream,
                                                const GprCountdownOperands& operands)
 {
   fmt::println(stream, "FastForwardGprCountdown(r{}, ticks={})", operands.reg, operands.ticks);
+  return sizeof(AnyCallback) + sizeof(operands);
+}
+
+s32 CachedInterpreter::LoadPsqMatrix(std::ostream& stream, const void* payload)
+{
+  const auto& operands = *static_cast<const LoadPsqMatrixOperands*>(payload);
+  fmt::println(stream, "LoadPsqMatrix(pc={:#010x})", operands.pc);
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
@@ -203,8 +217,14 @@ std::size_t CachedInterpreter::Disassemble(const JitBlock& block, std::ostream& 
         add(pick(true), static_cast<ErasedDisassemble>(CachedInterpreter::LoadStoreFastChecked));
       }
     }
+#if defined(__aarch64__)
+    add(AnyCallback{LoadPsqMatrix<false>}, static_cast<ErasedDisassemble>(LoadPsqMatrix));
+    add(AnyCallback{LoadPsqMatrix<true>}, static_cast<ErasedDisassemble>(LoadPsqMatrix));
+#endif
     add(PsqAddressCallback<false>(), static_cast<ErasedDisassemble>(PsqAddressLoad));
     add(PsqAddressCallback<true>(), static_cast<ErasedDisassemble>(PsqAddressLoad));
+    add(AnyCallback{UpdatePollCounter<false>}, static_cast<ErasedDisassemble>(UpdatePollCounter));
+    add(AnyCallback{UpdatePollCounter<true>}, static_cast<ErasedDisassemble>(UpdatePollCounter));
     for (const AnyCallback handler : GetMicroOpCallbacks())
       add(handler, static_cast<ErasedDisassemble>(MicroOpRecord));
     for (const AnyCallback pair : GetMicroOpPairCallbacks())

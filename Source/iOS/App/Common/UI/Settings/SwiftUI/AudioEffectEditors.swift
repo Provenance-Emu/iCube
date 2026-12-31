@@ -50,7 +50,8 @@ struct FXChainEditor: View {
   }
 
   @State private var showAddSheet = false
-  @State private var pendingID: String?
+  @State private var pending: AUAddSheet.FXRow?
+  @State private var loading: AUAddSheet.FXRow?
   @State private var failure: String?
   @State private var saved = SavedAudioChain("")
   @State private var live = false
@@ -92,6 +93,12 @@ struct FXChainEditor: View {
         }
       }
     }
+    .disabled(loading != nil)
+    .overlay { if loading != nil { ProgressView() } }
+    .task(id: loading?.id) {
+      if let loading { await insert(loading) }
+    }
+    .onDisappear { loading = nil }
     .buttonStyle(.borderless)
     .onAppear(perform: refresh)
     .alert(L("Audio Unit"), isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
@@ -104,10 +111,10 @@ struct FXChainEditor: View {
       AudioUnitEditor(unit: editor.unit, currentUnit: { AudioFXBridge.liveEffect(at: editor.index) })
     })
     .sheet(isPresented: $showAddSheet, onDismiss: {
-      guard let id = pendingID else { return }
-      pendingID = nil
-      add(id)
-    }, content: { AUAddSheet { pendingID = $0 } })
+      guard let selection = pending else { return }
+      pending = nil
+      edit({ $0.entries.append([selection.id, "0", ""]) }, running: { loading = selection })
+    }, content: { AUAddSheet { pending = $0 } })
   }
 
   private func refresh() {
@@ -144,15 +151,36 @@ struct FXChainEditor: View {
     }
   }
 
-  private func add(_ id: String) {
-    edit({ $0.entries.append([id, "0", ""]) }, running: {
-      let count = AudioFXBridge.currentEffects().count
-      if !AudioFXBridge.addEffect(withName: id) {
-        failure = L("The Audio Unit failed to load. Check that the plug-in is installed and authorized.")
-      } else if AudioFXBridge.currentEffects().count != count + 1 {
+  // AUv3 may finish instantiating on the main queue. Never block it waiting for the plug-in.
+  @MainActor
+  private func insert(_ selection: AUAddSheet.FXRow) async {
+    defer {
+      if !Task.isCancelled {
+        loading = nil
+        refresh()
+      }
+    }
+    guard let engine = AudioFXBridge.effectEngine() else {
+      failure = L("The audio chain changed. Please try again.")
+      return
+    }
+    let chain = AudioFXBridge.savedChain()
+    let count = AudioFXBridge.currentEffects().count
+    do {
+      let unit = try await AVAudioUnit.instantiate(with: selection.component.audioComponentDescription, options: [])
+      guard !Task.isCancelled else { return }
+      guard chain == AudioFXBridge.savedChain(), count == AudioFXBridge.currentEffects().count,
+            AudioFXBridge.attachEffect(unit, to: engine) else {
+        failure = L("The audio chain changed. Please try again.")
+        return
+      }
+      if AudioFXBridge.currentEffects().count != count + 1 {
         failure = L("The Audio Unit could not join this audio graph. Try a stereo output.")
       }
-    })
+    } catch {
+      guard !Task.isCancelled else { return }
+      failure = L("The Audio Unit failed to load. Check that the plug-in is installed and authorized.") + "\n" + error.localizedDescription
+    }
   }
 
   private func remove(_ index: Int) {
@@ -181,14 +209,14 @@ struct FXChainEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search: String = ""
     @State private var rows: [FXRow] = []
-    let onPick: (String) -> Void
+    let onPick: (FXRow) -> Void
     var body: some View {
       NavigationStack {
         VStack(spacing: 0) {
           HStack { TextField(L("Search Effects"), text: $search).textFieldStyle(.roundedBorder) }
             .padding()
           List(filtered()) { item in
-            Button(action: { onPick(item.identifier)
+            Button(action: { onPick(item)
               dismiss()
             }, label: {
               HStack(spacing: 12) {
@@ -216,8 +244,9 @@ struct FXChainEditor: View {
 
     private func reload() {
       rows = AudioFXBridge.availableEffects().compactMap { dict -> FXRow? in
-        guard let name = dict["name"] as? String, let id = dict["identifier"] as? String else { return nil }
-        return FXRow(name: name, identifier: id, manufacturer: dict["manufacturer"] as? String ?? "", icon: dict["icon"] as? UIImage)
+        guard let name = dict["name"] as? String, let id = dict["identifier"] as? String,
+              let component = dict["component"] as? AVAudioUnitComponent else { return nil }
+        return FXRow(name: name, identifier: id, component: component, manufacturer: dict["manufacturer"] as? String ?? "", icon: dict["icon"] as? UIImage)
       }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -231,6 +260,7 @@ struct FXChainEditor: View {
       var id: String { identifier }
       let name: String
       let identifier: String
+      let component: AVAudioUnitComponent
       let manufacturer: String
       let icon: UIImage?
     }

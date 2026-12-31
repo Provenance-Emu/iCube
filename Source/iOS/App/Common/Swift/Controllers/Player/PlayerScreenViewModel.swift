@@ -591,6 +591,9 @@ final class PlayerScreenViewModel {
 
   func setNumericSetting(_ setting: NumericSettingState, value: Double) {
     io.setNumericSetting(setting, value: value, port: slot.port)
+    if setting.owner == .gcPad, setting.groupId == 4 {
+      NotificationCenter.default.post(name: DualSenseTriggers.changed, object: nil)
+    }
     memory.markEdited(slot.playerID, qualifier: state.player.deviceQualifier)
     reload()
   }

@@ -231,6 +231,7 @@ final class ControllerManager: NSObject, ObservableObject {
   func startObserving() {
     guard !isObserving else { return }
     isObserving = true
+    MainActor.assumeIsolated { DualSenseTriggers.shared.start() }
 
     #if !os(tvOS)
     // iOS 27 keeps the Home button for the Game Overlay until the user adds the app to
@@ -385,6 +386,7 @@ final class ControllerManager: NSObject, ObservableObject {
   func stopObserving() {
     guard isObserving else { return }
     isObserving = false
+    MainActor.assumeIsolated { DualSenseTriggers.shared.stop() }
     observers.forEach { NotificationCenter.default.removeObserver($0) }
     observers.removeAll()
     cancellables.removeAll()

@@ -24,6 +24,7 @@
 #include "AudioCommon/Enums.h"
 #include "AudioCommon/IOSAudioSession.h"
 #include "AudioCommon/Mixer.h"
+#include "AudioCommon/SavedEffects.h"
 #include "Common/Logging/Log.h"
 #include "Common/StringUtil.h"
 #include "Common/Thread.h"
@@ -239,7 +240,7 @@ bool AVAudioEngineSound::buildGraphLocked()
   m_dsp.Configure(m_mixer->GetSampleRate(), mode == Mode::Stereo ? 2 : kSurroundChannels);
   m_mode.store(mode);
 
-  restoreEffectChainLocked();
+  const auto restored = restoreEffectChainLocked();
   reconnectGraphLocked();
   m_engine.mainMixerNode.outputVolume = m_volume_percent / 100.0f;
   applyHeadTrackingLocked();
@@ -250,6 +251,14 @@ bool AVAudioEngineSound::buildGraphLocked()
 
   if (!startEngineLocked())
     return false;
+  // Only retire an archived slot once its exact instance has survived format negotiation
+  // and engine startup. A timeout, missing extension or incompatible route is temporary.
+  for (size_t i = 0; i < restored.size(); ++i)
+  {
+    if (restored[i] &&
+        std::find(m_fx_units.begin(), m_fx_units.end(), restored[i]) != m_fx_units.end())
+      m_unavailable_fx[i].clear();
+  }
   s_active = this;
   return true;
 }
@@ -304,6 +313,7 @@ void AVAudioEngineSound::teardownGraphLocked()
     [m_players removeAllObjects];
     [m_buffer_pools removeAllObjects];
     m_fx_units.clear();
+    m_unavailable_fx.clear();
     m_environment = nil;
     m_player_format = nil;
     m_chain_format = nil;
@@ -754,27 +764,24 @@ bool AVAudioEngineSound::instantiateEffect(const std::string& identifier, AVAudi
                                    new_unit = unit;
                                    dispatch_semaphore_signal(sem);
                                  }];
-  dispatch_semaphore_wait(
-      sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kInstantiateTimeoutSeconds * NSEC_PER_SEC)));
-  if (!new_unit)
+  if (dispatch_semaphore_wait(
+          sem, dispatch_time(DISPATCH_TIME_NOW,
+                             (int64_t)(kInstantiateTimeoutSeconds * NSEC_PER_SEC))) != 0)
   {
     WARN_LOG_FMT(AUDIO, "AVAudioEngine: instantiating '{}' timed out", identifier);
     return false;
   }
   *out_unit = new_unit;
-  return true;
+  return new_unit != nil;
 }
 
 std::string AVAudioEngineSound::serializeEffectChainLocked() const
 {
-  std::ostringstream out;
-  bool first = true;
+  std::vector<std::string> entries;
   for (AVAudioUnit* unit : m_fx_units)
   {
+    std::ostringstream out;
     const AudioComponentDescription d = unit.audioComponentDescription;
-    if (!first)
-      out << ';';
-    first = false;
     out << "type:" << (unsigned)d.componentType << " sub:" << (unsigned)d.componentSubType
         << " manu:" << (unsigned)d.componentManufacturer << '|' << (unit.AUAudioUnit.shouldBypassEffect ? 1 : 0)
         << '|';
@@ -788,17 +795,21 @@ std::string AVAudioEngineSound::serializeEffectChainLocked() const
       if (data && !err)
         out << Base64(data).UTF8String;
     }
+    entries.push_back(out.str());
   }
-  return out.str();
+  return AudioCommon::MergeSavedEffects(std::move(entries), m_unavailable_fx);
 }
 
-void AVAudioEngineSound::restoreEffectChainLocked()
+std::vector<AVAudioUnit*> AVAudioEngineSound::restoreEffectChainLocked()
 {
   const std::string stored = Config::Get(Config::MAIN_AUDIO_AU_CHAIN);
   if (stored.empty() || !m_engine)
-    return;
-  for (const std::string& entry : SplitString(stored, ';'))
+    return {};
+  m_unavailable_fx = SplitString(stored, ';');
+  std::vector<AVAudioUnit*> restored(m_unavailable_fx.size());
+  for (size_t i = 0; i < m_unavailable_fx.size(); ++i)
   {
+    const auto& entry = m_unavailable_fx[i];
     const std::vector<std::string> fields = SplitString(entry, '|');
     if (fields.empty() || fields[0].empty())
       continue;
@@ -830,7 +841,9 @@ void AVAudioEngineSound::restoreEffectChainLocked()
       }
     }
     m_fx_units.push_back(unit);
+    restored[i] = unit;
   }
+  return restored;
 }
 
 void AVAudioEngineSound::saveEffectChainLocked()
@@ -848,14 +861,22 @@ void AVAudioEngineSound::saveEffectChain()
 
 bool AVAudioEngineSound::addEffectWithIdentifier(const char* identifier)
 {
-  if (!identifier)
-    return false;
+  AVAudioEngine* engine = effectEngine();
   AVAudioUnit* unit = nil;
-  if (!instantiateEffect(identifier, &unit))
-    return false;
+  return identifier && engine && instantiateEffect(identifier, &unit) && attachEffect(unit, engine);
+}
+
+AVAudioEngine* AVAudioEngineSound::effectEngine() const
+{
+  std::lock_guard lock(m_guard->mutex);
+  return m_engine;
+}
+
+bool AVAudioEngineSound::attachEffect(AVAudioUnit* unit, AVAudioEngine* expected_engine)
+{
   {
     std::lock_guard lock(m_guard->mutex);
-    if (!m_engine)
+    if (!unit || !m_engine || m_engine != expected_engine)
       return false;
     [m_engine attachNode:unit];
     m_fx_units.push_back(unit);

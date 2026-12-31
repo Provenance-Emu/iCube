@@ -323,6 +323,7 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
   /// Toggle rows by id, each paired with the flag it must read and write.
   private let toggleRows: [(String, PerformanceTuningFlag)] = [
     ("mmu", .mmu), ("adaptive-clock", .adaptiveClock),
+    ("stall-metrics", .stallMetrics), ("frame-hitch-timing", .frameHitchTiming),
     ("adaptive-clock-feedback", .adaptiveClockFrameFeedback), ("pause-on-panic", .pauseOnPanic), ("accurate-cpu-cache", .writeBackCache),
     ("bypass-icache", .disableICache), ("ci-prefetch", .cachedInterpreterPrefetch), ("neon-texture-decode", .neonTextureDecode),
     ("dcbz-hack", .lowDCBZ), ("relaxed-idle", .relaxedIdleDetection), ("ff-ctr-idle", .fastForwardCtrIdle),
@@ -336,6 +337,7 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     ("cir-paired-single-float-fast-path", .cirPsqFastPath), ("cir-store-loop-memset-fast-path", .cirStoreLoopFF),
     ("cir-quantized-stores", .cirQuantizedStores),
     ("cir-quantized-loads", .cirQuantizedLoads),
+    ("cir-poll-counters", .cirPollCounters),
     ("cir-load-compare-fusion", .cirLoadCompareFusion),
     ("cir-narrow-load-fusion", .cirNarrowLoadFusion),
     ("cir-compare-return-fusion", .cirCompareReturnFusion),
@@ -345,6 +347,7 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     ("cir-signed-register-fusion", .cirSignedRegisterFusion),
     ("cir-skip-cache-hints", .cirSkipCacheHints),
     ("cir-psq-address-fusion", .cirPsqAddressFusion),
+    ("cir-matrix-loads", .cirMatrixLoads),
     ("cir-register-bursts", .cirRegisterBursts),
     ("cir-cache-management-loop-fast-forward", .cirCacheLoopFF),
     ("ir-constant-address-fusion", .cirIrConstFusion), ("ir-micro-op-fusion", .cirIrMicroOpFusion), ("ir-dead-cr-flag-elimination", .cirIrDeadFlagElim),
@@ -363,10 +366,13 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
       $0.engine = .cachedInterpreter
     })
     let rows = defaults.sections.first { $0.id == "interpreter-experiments" }?.items ?? []
-    XCTAssertEqual(rows.count, 12)
+    XCTAssertGreaterThanOrEqual(rows.count, 12)
+    XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
     for row in rows { XCTAssertEqual(isOn(row), true, row.id) }
     let experimentKeys = PerfAB.experiments.map(\.key)
+    XCTAssertTrue(experimentKeys.contains("matrixLoads"))
     XCTAssertEqual(experimentKeys.count, rows.count)
+    XCTAssertTrue(experimentKeys.contains("pollCounters"))
     let keys = PerfAB.flags.map(\.key)
     for key in ["cachedInterpreterPrefetch", "relaxedIdleDetection", "fastForwardCtrIdle"] {
       XCTAssertEqual(keys.filter { $0 == key }.count, 1, key)
@@ -437,6 +443,17 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
       binding.wrappedValue = true
       XCTAssertEqual(changes, [.flag(flag, true)], id)
     }
+  }
+
+  func testTimingRequiresStallMetricsAndPreservesThePlayerChoice() {
+    var settings = PerformanceTuningState()
+    XCTAssertTrue(settings.frameHitchTiming)
+    settings.stallMetrics = false
+    let timing = model(settings).item(id: "frame-hitch-timing")
+    XCTAssertEqual(timing?.isEnabled, false)
+    XCTAssertEqual(isOn(timing), true)
+    settings.stallMetrics = true
+    XCTAssertEqual(model(settings).item(id: "frame-hitch-timing")?.isEnabled, true)
   }
 
   func test_flagKeyPaths_areDistinct() {

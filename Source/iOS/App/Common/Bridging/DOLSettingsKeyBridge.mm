@@ -971,6 +971,17 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::MAIN_CIR_QUANTIZED_LOADS),
         MakeResetBlock(Config::MAIN_CIR_QUANTIZED_LOADS.GetLocation()));
 
+    t[@"cirPollCounters"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirPollCounters]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirPollCounters:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_POLL_COUNTERS),
+        MakeResetBlock(Config::MAIN_CIR_POLL_COUNTERS.GetLocation()));
+
     t[@"cirLoadCompareFusion"] = mk(
         DOLSettingTypeBool, NO,
         ^id {
@@ -1069,6 +1080,17 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         },
         MakeLayerGetter(Config::MAIN_CIR_PSQ_ADDRESS_FUSION),
         MakeResetBlock(Config::MAIN_CIR_PSQ_ADDRESS_FUSION.GetLocation()));
+
+    t[@"cirMatrixLoads"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirMatrixLoads]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirMatrixLoads:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_MATRIX_LOADS),
+        MakeResetBlock(Config::MAIN_CIR_MATRIX_LOADS.GetLocation()));
 
     t[@"cirRegisterBursts"] = mk(
         DOLSettingTypeBool, NO,

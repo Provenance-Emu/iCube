@@ -4540,6 +4540,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Speed Colors" = "Speed Colors";
 "Speed used while the fast-forward button is held. Unlimited runs as fast as possible; the CPU-bound interpreter may not reach high multiples." = "Speed used while the fast-forward button is held. Unlimited runs as fast as possible; the CPU-bound interpreter may not reach high multiples.";
 "Speeds up quantized paired-single load/stores (psq_l/psq_st) for the common plain-float, no-scale case (the hot path in titles like Chibi-Robo). The live quantization register is checked each execution, so other cases fall back unchanged. Experimental. Measured 2026-09-26 on Wind Waker: within noise (±2 %); written for Chibi-Robo-class titles, unmeasured there. Applies on next game launch." = "Speeds up quantized paired-single load/stores (psq_l/psq_st) for the common plain-float, no-scale case (the hot path in titles like Chibi-Robo). The live quantization register is checked each execution, so other cases fall back unchanged. Experimental. Measured 2026-09-26 on Wind Waker: within noise (±2 %); written for Chibi-Robo-class titles, unmeasured there. Applies on next game launch.";
+"Include CPU waits and timing samples in the performance panel’s Copy State report." = "Include CPU waits and timing samples in the performance panel’s Copy State report.";
+
+"Enable Stall Metrics to measure frame hitches." = "Enable Stall Metrics to measure frame hitches.";
+
+"Frame Hitch Timing" = "Frame Hitch Timing";
+"Show controller polling, first-use shader work and Metal drawable waits separately in Stall Metrics. Requires Stall Metrics. Changes take effect in the next sample window." = "Show controller polling, first-use shader work and Metal drawable waits separately in Stall Metrics. Requires Stall Metrics. Changes take effect in the next sample window.";
+
 "Stall Metrics" = "Stall Metrics";
 "Start DSU Controller" = "Start DSU Controller";
 "Start Fresh (Skip Resume)" = "Start Fresh (Skip Resume)";
@@ -4619,6 +4626,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Transferred. Starting where the other device left off." = "Transferred. Starting where the other device left off.";
 "Transient status overlays drawn over the game (save-state notices, performance toggles)." = "Transient status overlays drawn over the game (save-state notices, performance toggles).";
 "Transparency of the on-screen touch controls." = "Transparency of the on-screen touch controls.";
+"Metal Drawable Management" = "Metal Drawable Management";
+"Applies Triple Buffering when setting up the display and allows drawable waits to time out. Off restores per-frame requests for three buffers. Restart the game to compare." = "Applies Triple Buffering when setting up the display and allows drawable waits to time out. Off restores per-frame requests for three buffers. Restart the game to compare.";
+
 "Triple Buffering" = "Triple Buffering";
 "Try Again" = "Try Again";
 "Turn Off" = "Turn Off";
@@ -6511,8 +6521,14 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "Combine an address calculation and a paired-single load. Requires Fast Integer Load/Store and Micro-Op Fusion." = "Combine an address calculation and a paired-single load. Requires Fast Integer Load/Store and Micro-Op Fusion.";
 "Fast-forward simple register countdowns in the Cached Interpreter. The final iteration runs normally at each timing boundary. Restart the game to compare." = "Fast-forward simple register countdowns in the Cached Interpreter. The final iteration runs normally at each timing boundary. Restart the game to compare.";
+"NEON Matrix Loads" = "NEON Matrix Loads";
+"Batch contiguous float pairs after the first FPU check. Requires Fast Integer Load/Store and Micro-op Fusion on ARM64. Restart the game to compare." = "Batch contiguous float pairs after the first FPU check. Requires Fast Integer Load/Store and Micro-op Fusion on ARM64. Restart the game to compare.";
+
 "PSQ Address Fusion" = "PSQ Address Fusion";
 "Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device." = "Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device.";
+"Poll Counter Fusion" = "Poll Counter Fusion";
+"Combine stack counter updates in polling loops without skipping reads, calls or timeouts. Requires Fast Integer Load/Store. Restart the game to compare." = "Combine stack counter updates in polling loops without skipping reads, calls or timeouts. Requires Fast Integer Load/Store. Restart the game to compare.";
+
 "Skip Guest Cache Hints" = "Skip Guest Cache Hints";
 "Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count." = "Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count.";
 
@@ -6554,3 +6570,33 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Press Play/Pause or Back / Menu" = "Press Play/Pause or Back / Menu";
 "Press Share + Options, View + Menu, or − and + together" = "Press Share + Options, View + Menu, or − and + together";
 "The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there." = "The keyboard shares the Touchscreen player. Select Touchscreen for Player 1 to use it there.";
+"Bind Missing Clicks to Analog Triggers" = "Bind Missing Clicks to Analog Triggers";
+"GameCube Triggers…" = "GameCube Triggers…";
+"Click threshold" = "Click threshold";
+"On-screen triggers · All layouts" = "On-screen triggers · All layouts";
+"Touch mode" = "Touch mode";
+"Normal" = "Normal";
+"Slide" = "Slide";
+"Split buttons" = "Split buttons";
+"Hold for a soft press. Slide down to click and back up to soften." = "Hold for a soft press. Slide down to click and back up to soften.";
+"Hold ½ for a soft press or the letter for a click. Slide between them." = "Hold ½ for a soft press or the letter for a click. Slide between them.";
+"Soft pressure" = "Soft pressure";
+"Slide distance" = "Slide distance";
+"Soft zone width" = "Soft zone width";
+"Soft pressure stays below the click threshold. These modes bypass stick gain and smoothing." = "Soft pressure stays below the click threshold. These modes bypass stick gain and smoothing.";
+"DualSense · All GameCube players" = "DualSense · All GameCube players";
+"Trigger resistance" = "Trigger resistance";
+"During play, L2 and R2 resist just before the click and release as you press through." = "During play, L2 and R2 resist just before the click and release as you press through.";
+"Test triggers" = "Test triggers";
+"Click" = "Click";
+"GameCube Triggers" = "GameCube Triggers";
+"Click at %d%% travel including the dead zone." = "Click at %d%% travel including the dead zone.";
+"Add games" = "Add games";
+"Find libraries on your local network. Sharing lets paired devices browse and copy your games." = "Find libraries on your local network. Sharing lets paired devices browse and copy your games.";
+"Keep your saves" = "Keep your saves";
+"Return to the library to add a remote source or upload games over Wi-Fi." = "Return to the library to add a remote source or upload games over Wi-Fi.";
+"Review saves and nearby sharing." = "Review saves and nearby sharing.";
+"Set up saves and nearby libraries, then add your first game." = "Set up saves and nearby libraries, then add your first game.";
+"Setup Guide" = "Setup Guide";
+"Start with the default graphics settings. If a game runs slowly, try lowering the internal resolution before changing other options." = "Start with the default graphics settings. If a game runs slowly, try lowering the internal resolution before changing other options.";
+"Your devices" = "Your devices";

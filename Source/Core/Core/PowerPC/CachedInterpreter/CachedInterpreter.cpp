@@ -3,8 +3,9 @@
 
 #include "Core/PowerPC/CachedInterpreter/CachedInterpreter.h"
 
-#include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
 #include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
+#include "Core/PowerPC/CachedInterpreter/CIRPollCounter.h"
+#include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
 
 #include <algorithm>
 #include <array>
@@ -36,6 +37,7 @@
 #include "Core/HW/GPFifo.h"
 #include "Core/HW/Memmap.h"
 #include "Core/Host.h"
+#include "Core/PowerPC/CachedInterpreter/CIRMatrix.h"
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/Interpreter/Interpreter.h"
 #include "Core/PowerPC/Interpreter/Interpreter_FPUtils.h"
@@ -75,6 +77,7 @@ static bool s_long_blocks = true;
 // Each experiment can be isolated without disabling the rest of the memory/branch dispatcher.
 static bool s_quantized_stores = true;
 static bool s_quantized_loads = true;
+static bool s_poll_counters = true;
 struct CI_LoadFusionOptions
 {
   bool words = false;
@@ -89,6 +92,7 @@ static bool s_compare_return_fusion = true;
 static bool s_gpr_countdowns = true;
 static bool s_skip_cache_hints = true;
 static bool s_psq_address_fusion = true;
+static bool s_matrix_loads = true;
 static bool s_register_bursts = true;
 // MAIN_CIR_MICRO_PAIRS: fused micro-op pairs (see MicroOpHandlers::GetPair).
 static bool s_micro_pairs = true;
@@ -1803,6 +1807,7 @@ void CachedInterpreter::Init()
   s_long_blocks = Config::Get(Config::MAIN_CIR_LONG_BLOCKS);
   s_quantized_stores = Config::Get(Config::MAIN_CIR_QUANTIZED_STORES);
   s_quantized_loads = Config::Get(Config::MAIN_CIR_QUANTIZED_LOADS);
+  s_poll_counters = Config::Get(Config::MAIN_CIR_POLL_COUNTERS);
   s_load_fusion.words = Config::Get(Config::MAIN_CIR_LOAD_COMPARE_FUSION);
   s_load_fusion.narrow = Config::Get(Config::MAIN_CIR_NARROW_LOAD_FUSION);
   s_compare_return_fusion = Config::Get(Config::MAIN_CIR_COMPARE_RETURN_FUSION);
@@ -1813,6 +1818,7 @@ void CachedInterpreter::Init()
   s_gpr_countdowns = Config::Get(Config::MAIN_RELAXED_IDLE_DETECTION);
   s_skip_cache_hints = Config::Get(Config::MAIN_CIR_SKIP_CACHE_HINTS);
   s_psq_address_fusion = Config::Get(Config::MAIN_CIR_PSQ_ADDRESS_FUSION);
+  s_matrix_loads = Config::Get(Config::MAIN_CIR_MATRIX_LOADS);
   s_register_bursts = Config::Get(Config::MAIN_CIR_REGISTER_BURSTS);
   s_micro_pairs = Config::Get(Config::MAIN_CIR_MICRO_PAIRS);
   s_gp_copy_fusion = Config::Get(Config::MAIN_CIR_GP_COPY_FUSION);
@@ -5385,12 +5391,63 @@ s32 CachedInterpreter::CheckIdle(PowerPC::PowerPCState& ppc_state,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+template <bool chain>
+s32 CachedInterpreter::UpdatePollCounter(PowerPC::PowerPCState& ppc_state, const void* payload)
+{
+  const auto& operands = *static_cast<const UpdatePollCounterOperands*>(payload);
+  const u32 ea = ppc_state.gpr[1] + s32{operands.load.inst.SIMM_16};
+  u32& reg = ppc_state.gpr[operands.reg];
+  if (ppc_state.msr.LE || ppc_state.Exceptions || CI_IsWriteInhibitedPage(ppc_state, ea) ||
+      !CIR::IncrementPollCounter(CI_PagePtr(ppc_state, ea), ea & CI_PAGE_OFFSET_MASK, reg))
+  {
+    // Preserve the ordinary unchecked handlers, including any MMIO and cold paths.
+    LoadStoreFast<CIMemKind::LWZ, false, false, false, false>(ppc_state, &operands.load);
+    ++reg;
+    LoadStoreFast<CIMemKind::STW, false, false, false, false>(ppc_state, &operands.store);
+  }
+  CI_CHAIN_EXIT(chain, payload, sizeof(operands));
+}
+
 s32 CachedInterpreter::FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
                                                const GprCountdownOperands& operands)
 {
   if (!PowerPC::PerformanceMonitorActive(ppc_state))
     CIR::AdvanceGprCountdown(ppc_state.gpr[operands.reg], ppc_state.downcount, operands.ticks);
   return sizeof(AnyCallback) + sizeof(operands);
+}
+
+template <bool chain>
+s32 CachedInterpreter::LoadPsqMatrix(PowerPC::PowerPCState& ppc_state, const void* payload)
+{
+  const auto& operands = *static_cast<const LoadPsqMatrixOperands*>(payload);
+  const UGeckoInstruction first{operands.loads[0]};
+  const u32 base = ppc_state.gpr[first.RA];
+#if defined(__aarch64__)
+  const u8* page = CI_PagePtr(ppc_state, base);
+  const u32 offset = base & CI_PAGE_OFFSET_MASK;
+  if (page && CIR::MatrixSpan(offset, PowerPC::BAT_PAGE_SIZE, ppc_state.spr[SPR_GQR0],
+                              HID2(ppc_state).LSQE && !ppc_state.msr.LE && !ppc_state.Exceptions))
+  {
+    CIR::LoadMatrix(
+        page + offset, [&](u32 i, u64 a, u64 b) { ppc_state.ps[first.FD + i].SetBoth(a, b); },
+        ConvertToDouble);
+    for (u32 i = 1; i < 8; ++i)
+      ppc_state.gpr[UGeckoInstruction{operands.loads[i]}.RA] = base + i * 8;
+    CI_CHAIN_EXIT(chain, payload, sizeof(operands));
+  }
+#endif
+  // The span can cross into another mapping or change GQR after compilation.
+  // Reproduce the original unchecked sequence, including each address write.
+  for (u32 i = 0; i < 8; ++i)
+  {
+    const UGeckoInstruction inst{operands.loads[i]};
+    if (i)
+      ppc_state.gpr[inst.RA] = base + i * 8;
+    // A synthetic record on the stack has no tape-relative successor. Invoke the
+    // ordinary load directly and advance the chain once, from the matrix record.
+    Interpreter::GetInterpreterOp(inst)(operands.interpreter, inst);
+  }
+  CI_CHAIN_EXIT(chain, payload, sizeof(operands));
 }
 
 // Fast-forward CTR-only tight idle loops: when at the loop branch PC, charge only complete iterations within the current slice.
@@ -6115,6 +6172,34 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
       }
       else
       {
+        // The NFS retrace and draw-done loops have live stack counters. Coalesce one update
+        // only. Still execute every getter, synchronization, retry limit and branch.
+        if (s_poll_counters && load_store_fast && !observable && op.inst.OPCD == 32 &&
+            !op.canEndBlock && i + 2 < code_block.m_num_instructions)
+        {
+          const auto& add = m_code_buffer[i + 1];
+          const auto& store = m_code_buffer[i + 2];
+          if (!add.skip && !store.skip && !add.canEndBlock && !store.canEndBlock &&
+              add.address == op.address + 4 && store.address == op.address + 8 &&
+              CIR::IsPollCounter(op.inst.hex, add.inst.hex, store.inst.hex) &&
+              !HLE::TryReplaceFunction(m_ppc_symbol_db, add.address, PowerPC::CoreMode::JIT) &&
+              !HLE::TryReplaceFunction(m_ppc_symbol_db, store.address, PowerPC::CoreMode::JIT))
+          {
+            const UpdatePollCounterOperands counter{
+                op.address, op.inst.RD,
+                {interpreter, Interpreter::GetInterpreterOp(op.inst), op.address, op.inst},
+                {interpreter, Interpreter::GetInterpreterOp(store.inst), store.address, store.inst}};
+            static_assert(sizeof(counter) % alignof(AnyCallback) == 0);
+            WriteChainable(AnyCallback{UpdatePollCounter<false>}, AnyCallback{UpdatePollCounter<true>},
+                           &counter, sizeof(counter));
+            js.downcountAmount += add.opinfo->num_cycles + store.opinfo->num_cycles;
+            ++js.numLoadStoreInst;
+            last_micro_record = nullptr;
+            i += 2;
+            continue;
+          }
+        }
+
         // iCube WIN#2: micro-op fusion + CONST32 folding (MAIN_CIR_MICROOP_FUSION). Tried FIRST, gated
         // entirely on the flag — when OFF this whole block is skipped and DoJit is byte-identical to
         // upstream. Recognizes (a) the addis/ori CONST32 idiom and (b) runs of fusable pure-register
@@ -6129,6 +6214,44 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
         // loops' explicit `+=`), so the slice downcount matches the unfused path op-for-op.
         if (s_microop_fusion && !op.canEndBlock)
         {
+#if defined(__aarch64__)
+          // The normal first-FP guard was emitted above. Leave it in place even when
+          // this load starts the run. Do not absorb hooks, observers or block exits.
+          if (s_matrix_loads && load_store_fast && !observable && js.firstFPInstructionFound &&
+              i + 14 < code_block.m_num_instructions && CIR::MatrixStart(op.inst.hex))
+          {
+            LoadPsqMatrixOperands matrix{interpreter, op.address, {op.inst.hex}};
+            u32 extra_cycles = 0;
+            u32 k = 1;
+            for (; k < 8; ++k)
+            {
+              auto& add = m_code_buffer[i + 2 * k - 1];
+              auto& load = m_code_buffer[i + 2 * k];
+              if (add.skip || load.skip || add.canEndBlock || load.canEndBlock ||
+                  add.address != op.address + k * 8 - 4 || load.address != op.address + k * 8 ||
+                  !CIR::MatrixStep(op.inst.hex, k, add.inst.hex, load.inst.hex) ||
+                  ShouldHandleFPExceptionForInstruction(&load) ||
+                  HLE::TryReplaceFunction(m_ppc_symbol_db, add.address, PowerPC::CoreMode::JIT) ||
+                  HLE::TryReplaceFunction(m_ppc_symbol_db, load.address, PowerPC::CoreMode::JIT))
+                break;
+              matrix.loads[k] = load.inst.hex;
+              extra_cycles += add.opinfo->num_cycles + load.opinfo->num_cycles;
+            }
+            if (k == 8)
+            {
+              static_assert(sizeof(matrix) % alignof(AnyCallback) == 0);
+              WriteChainable(AnyCallback{LoadPsqMatrix<false>}, AnyCallback{LoadPsqMatrix<true>},
+                             &matrix, sizeof(matrix));
+              js.downcountAmount += extra_cycles;
+              js.numLoadStoreInst += 7;
+              js.numFloatingPointInst += 7;
+              last_micro_record = nullptr;
+              i += 14;
+              continue;
+            }
+          }
+#endif
+
           // The first FP operation must retain its normal FPU check. Only fuse subsequent
           // accesses in the unchecked RAM path, and never consume a hook or a block boundary.
           if (s_psq_address_fusion && load_store_fast && !observable && js.firstFPInstructionFound &&

@@ -53,6 +53,7 @@ enum PerfAB {
   static let experiments: [Flag] = [
     Flag(key: "quantizedStores", get: { DOLConfigBridge.cirQuantizedStores() }, set: { DOLConfigBridge.setCirQuantizedStores($0) }),
     Flag(key: "quantizedLoads", get: { DOLConfigBridge.cirQuantizedLoads() }, set: { DOLConfigBridge.setCirQuantizedLoads($0) }),
+    Flag(key: "pollCounters", get: { DOLConfigBridge.cirPollCounters() }, set: { DOLConfigBridge.setCirPollCounters($0) }),
     Flag(key: "loadCompareFusion", get: { DOLConfigBridge.cirLoadCompareFusion() }, set: { DOLConfigBridge.setCirLoadCompareFusion($0) }),
     Flag(key: "narrowLoadFusion", get: { DOLConfigBridge.cirNarrowLoadFusion() }, set: { DOLConfigBridge.setCirNarrowLoadFusion($0) }),
     Flag(key: "compareReturnFusion", get: { DOLConfigBridge.cirCompareReturnFusion() }, set: { DOLConfigBridge.setCirCompareReturnFusion($0) }),
@@ -62,6 +63,7 @@ enum PerfAB {
     Flag(key: "signedRegisterFusion", get: { DOLConfigBridge.cirSignedRegisterFusion() }, set: { DOLConfigBridge.setCirSignedRegisterFusion($0) }),
     Flag(key: "skipCacheHints", get: { DOLConfigBridge.cirSkipCacheHints() }, set: { DOLConfigBridge.setCirSkipCacheHints($0) }),
     Flag(key: "psqAddressFusion", get: { DOLConfigBridge.cirPsqAddressFusion() }, set: { DOLConfigBridge.setCirPsqAddressFusion($0) }),
+    Flag(key: "matrixLoads", get: { DOLConfigBridge.cirMatrixLoads() }, set: { DOLConfigBridge.setCirMatrixLoads($0) }),
     Flag(key: "registerBursts", get: { DOLConfigBridge.cirRegisterBursts() }, set: { DOLConfigBridge.setCirRegisterBursts($0) }),
   ]
 

@@ -253,6 +253,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setCirQuantizedStores:(BOOL)enabled;
 + (BOOL)cirQuantizedLoads;
 + (void)setCirQuantizedLoads:(BOOL)enabled;
++ (BOOL)cirPollCounters;
++ (void)setCirPollCounters:(BOOL)enabled;
 + (BOOL)cirLoadCompareFusion;
 + (void)setCirLoadCompareFusion:(BOOL)enabled;
 + (BOOL)cirNarrowLoadFusion;
@@ -271,6 +273,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setCirSkipCacheHints:(BOOL)enabled;
 + (BOOL)cirPsqAddressFusion;
 + (void)setCirPsqAddressFusion:(BOOL)enabled;
++ (BOOL)cirMatrixLoads;
++ (void)setCirMatrixLoads:(BOOL)enabled;
 + (BOOL)cirRegisterBursts;
 + (void)setCirRegisterBursts:(BOOL)enabled;
 + (BOOL)cirMicroPairs;  // two adjacent micro-ops fused into one record (default ON)
@@ -282,6 +286,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setCirGatherPipeCopyFusion:(BOOL)enabled;
 + (BOOL)stallMetrics;  // CPU-thread stall instrumentation (default ON, <0.5% overhead)
 + (void)setStallMetrics:(BOOL)enabled;
++ (BOOL)frameHitchTiming;
++ (void)setFrameHitchTiming:(BOOL)enabled;
 + (BOOL)mainOverclockEnable;
 + (void)setMainOverclockEnable:(BOOL)enabled;
 + (NSInteger)mainOverclockPercent;

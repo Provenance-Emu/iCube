@@ -4504,7 +4504,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Share" = "Share";
 "Share Again" = "Share Again";
 "Share Game?" = "Share Game?";
-"Share My Library" = "Share My Library";
+"Share My Library" = "ライブラリを共有";
 "Share This Library" = "Share This Library";
 "Share With Nearby Devices" = "Share With Nearby Devices";
 "Sharing its library" = "Sharing its library";
@@ -4560,6 +4560,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Speed Colors" = "Speed Colors";
 "Speed used while the fast-forward button is held. Unlimited runs as fast as possible; the CPU-bound interpreter may not reach high multiples." = "Speed used while the fast-forward button is held. Unlimited runs as fast as possible; the CPU-bound interpreter may not reach high multiples.";
 "Speeds up quantized paired-single load/stores (psq_l/psq_st) for the common plain-float, no-scale case (the hot path in titles like Chibi-Robo). The live quantization register is checked each execution, so other cases fall back unchanged. Experimental. Measured 2026-09-26 on Wind Waker: within noise (±2 %); written for Chibi-Robo-class titles, unmeasured there. Applies on next game launch." = "Speeds up quantized paired-single load/stores (psq_l/psq_st) for the common plain-float, no-scale case (the hot path in titles like Chibi-Robo). The live quantization register is checked each execution, so other cases fall back unchanged. Experimental. Measured 2026-09-26 on Wind Waker: within noise (±2 %); written for Chibi-Robo-class titles, unmeasured there. Applies on next game launch.";
+"Include CPU waits and timing samples in the performance panel’s Copy State report." = "パフォーマンスパネルの「状態をコピー」レポートに CPU 待機とタイミングのサンプルを含めます。";
+
+"Enable Stall Metrics to measure frame hitches." = "フレームの引っかかりを計測するには、ストール計測を有効にしてください。";
+
+"Frame Hitch Timing" = "フレームの引っかかりの計測";
+"Show controller polling, first-use shader work and Metal drawable waits separately in Stall Metrics. Requires Stall Metrics. Changes take effect in the next sample window." = "コントローラ入力、シェーダの初回処理、Metal の描画バッファ待ちを個別に計測します。ストール計測が必要です。次の計測区間から反映されます。";
+
 "Stall Metrics" = "Stall Metrics";
 "Start DSU Controller" = "Start DSU Controller";
 "Start Fresh (Skip Resume)" = "Start Fresh (Skip Resume)";
@@ -4637,6 +4644,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Transferred. Starting where the other device left off." = "Transferred. Starting where the other device left off.";
 "Transient status overlays drawn over the game (save-state notices, performance toggles)." = "Transient status overlays drawn over the game (save-state notices, performance toggles).";
 "Transparency of the on-screen touch controls." = "Transparency of the on-screen touch controls.";
+"Metal Drawable Management" = "Metal の描画バッファ管理";
+"Applies Triple Buffering when setting up the display and allows drawable waits to time out. Off restores per-frame requests for three buffers. Restart the game to compare." = "画面の設定時にトリプルバッファリングを適用し、描画バッファの待ち時間に上限を設けます。オフにすると毎フレーム 3 枚を要求します。ゲームを再起動して比較してください。";
+
 "Triple Buffering" = "Triple Buffering";
 "Try Again" = "Try Again";
 "Turn Off" = "Turn Off";
@@ -4668,7 +4678,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Waiting for client…" = "Waiting for client…";
 "Waiting for receiver…" = "Waiting for receiver…";
 "Web UI" = "Web UI";
-"Welcome to iCube" = "Welcome to iCube";
+"Welcome to iCube" = "iCube へようこそ";
 "What Is Synced" = "What Is Synced";
 "What JIT does, why iOS 26 needs a debugger to switch it on, and what to expect without it." = "What JIT does, why iOS 26 needs a debugger to switch it on, and what to expect without it.";
 "When This Device Asks" = "When This Device Asks";
@@ -4694,7 +4704,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "codes" = "codes";
 "found" = "found";
 "iCloud" = "iCloud";
-"iCloud Sync" = "iCloud Sync";
+"iCloud Sync" = "iCloud 同期";
 "iCube is a fork of DolphiniOS, based on the Dolphin emulator." = "iCube is a fork of DolphiniOS, based on the Dolphin emulator.";
 "iCube is a fork of OatmealDome's DolphiniOS, based on the Dolphin emulator." = "iCube is a fork of OatmealDome's DolphiniOS, based on the Dolphin emulator.";
 "new" = "new";
@@ -4857,7 +4867,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Couldn't save to Slot %d" = "Couldn't save to Slot %d";
 "Game isn't ready to load yet" = "Game isn't ready to load yet";
 "Pause Menu" = "Pause Menu";
-"Performance" = "Performance";
+"Performance" = "パフォーマンス";
 "Quick Load" = "Quick Load";
 "Quick Save" = "Quick Save";
 "Resume" = "Resume";
@@ -5039,7 +5049,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "RetroAchievements sign-in and hardcore mode." = "RetroAchievements sign-in and hardcore mode.";
 "Speed-for-accuracy trade-offs in the GPU pipeline." = "Speed-for-accuracy trade-offs in the GPU pipeline.";
 "Sync & Network" = "Sync & Network";
-"Sync saves, states and settings across your devices." = "Sync saves, states and settings across your devices.";
+"Sync saves, states and settings across your devices." = "セーブデータ、ステートセーブ、設定をデバイス間で同期します。";
 "System language, aspect, SD card and Wii-only options." = "System language, aspect, SD card and Wii-only options.";
 "Version, core, blog, help and Reset All Settings." = "Version, core, blog, help and Reset All Settings.";
 "Volume, DSP engine, stretching and effects." = "Volume, DSP engine, stretching and effects.";
@@ -6275,8 +6285,14 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 
 "Combine an address calculation and a paired-single load. Requires Fast Integer Load/Store and Micro-Op Fusion." = "アドレスの計算とペア単精度の読み込みをまとめます。高速整数ロード・ストアとマイクロ命令の融合が必要です。";
 "Fast-forward simple register countdowns in the Cached Interpreter. The final iteration runs normally at each timing boundary. Restart the game to compare." = "キャッシュインタプリタで単純なレジスタのカウントダウンを早送りします。各タイミング境界の最後の反復は通常どおり実行します。ゲームを再起動して比較してください。";
+"NEON Matrix Loads" = "NEON による行列の読み込み";
+"Batch contiguous float pairs after the first FPU check. Requires Fast Integer Load/Store and Micro-op Fusion on ARM64. Restart the game to compare." = "初回の FPU チェック後に連続した浮動小数点数のペアをまとめて読み込みます。ARM64 で高速整数ロード・ストアとマイクロ命令の融合が必要です。ゲームを再起動して比較してください。";
+
 "PSQ Address Fusion" = "PSQ アドレス計算の融合";
 "Prefetch the CPU register arrays when entering the interpreter. Off by default. Restart the game to compare on this device." = "インタプリタの実行開始時に CPU レジスタ配列をプリフェッチします。初期設定はオフです。ゲームを再起動してこの端末で比較してください。";
+"Poll Counter Fusion" = "ポーリングカウンタの更新を融合";
+"Combine stack counter updates in polling loops without skipping reads, calls or timeouts. Requires Fast Integer Load/Store. Restart the game to compare." = "読み込み、関数呼び出し、タイムアウトを省略せず、ポーリング中のスタック上のカウンタ更新をまとめます。高速整数ロード・ストアが必要です。ゲームを再起動して比較してください。";
+
 "Skip Guest Cache Hints" = "ゲストのキャッシュヒントを省略";
 "Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count." = "処理が空の PowerPC データプリフェッチ命令の呼び出しを省きます。ゲストのサイクル数は維持します。";
 
@@ -6312,3 +6328,33 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "基本スタイルでは標準の操作パネルを使います。カスタム操作パネルはポーズメニューのみ、またはアプリ全体に適用できます。";
 
 "Custom Controls" = "カスタム操作パネル";
+"Bind Missing Clicks to Analog Triggers" = "未割り当てのクリックをアナログトリガーに割り当てる";
+"GameCube Triggers…" = "ゲームキューブのトリガー…";
+"Click threshold" = "クリックのしきい値";
+"On-screen triggers · All layouts" = "画面上のトリガー（全レイアウト）";
+"Touch mode" = "タッチ操作";
+"Normal" = "通常";
+"Slide" = "スライド";
+"Split buttons" = "ボタンを分割";
+"Hold for a soft press. Slide down to click and back up to soften." = "長押しで半押しします。下にスライドすると全押しになり、上に戻すと半押しになります。";
+"Hold ½ for a soft press or the letter for a click. Slide between them." = "「½」で半押し、文字の部分で全押しになります。スライドして切り替えられます。";
+"Soft pressure" = "半押しの強さ";
+"Slide distance" = "スライド距離";
+"Soft zone width" = "半押し領域の幅";
+"Soft pressure stays below the click threshold. These modes bypass stick gain and smoothing." = "半押しはクリックのしきい値を超えません。スティックのゲインと平滑化は適用されません。";
+"DualSense · All GameCube players" = "DualSense（ゲームキューブの全プレイヤー）";
+"Trigger resistance" = "トリガーの抵抗";
+"During play, L2 and R2 resist just before the click and release as you press through." = "プレイ中、L2とR2はクリックの直前に抵抗が強くなり、押し込むと軽くなります。";
+"Test triggers" = "トリガーのテスト";
+"Click" = "全押し";
+"GameCube Triggers" = "ゲームキューブのトリガー";
+"Click at %d%% travel including the dead zone." = "デッドゾーンを含め、%d%% 押し込むとクリックします。";
+"Add games" = "ゲームを追加";
+"Find libraries on your local network. Sharing lets paired devices browse and copy your games." = "ローカルネットワーク上のライブラリを検索します。共有をオンにすると、ペアリング済みのデバイスでゲームを閲覧、コピーできます。";
+"Keep your saves" = "セーブデータを保護";
+"Return to the library to add a remote source or upload games over Wi-Fi." = "ライブラリに戻ってリモートソースを追加するか、Wi-Fi 経由でゲームをアップロードしてください。";
+"Review saves and nearby sharing." = "セーブデータと近くのデバイスとの共有設定を確認します。";
+"Set up saves and nearby libraries, then add your first game." = "セーブデータと近くのライブラリを設定して、最初のゲームを追加しましょう。";
+"Setup Guide" = "セットアップガイド";
+"Start with the default graphics settings. If a game runs slowly, try lowering the internal resolution before changing other options." = "まずは標準のグラフィック設定を使用してください。ゲームの動作が遅い場合は、他の設定を変更する前に内部解像度を下げてみてください。";
+"Your devices" = "お使いのデバイス";

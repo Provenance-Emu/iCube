@@ -482,6 +482,7 @@ extern const Info<bool> MAIN_CIR_RECORD_CHAINING;
 extern const Info<bool> MAIN_CIR_LONG_BLOCKS;
 extern const Info<bool> MAIN_CIR_QUANTIZED_STORES;
 extern const Info<bool> MAIN_CIR_QUANTIZED_LOADS;
+extern const Info<bool> MAIN_CIR_POLL_COUNTERS;
 extern const Info<bool> MAIN_CIR_LOAD_COMPARE_FUSION;
 extern const Info<bool> MAIN_CIR_NARROW_LOAD_FUSION;
 extern const Info<bool> MAIN_CIR_COMPARE_RETURN_FUSION;
@@ -491,6 +492,7 @@ extern const Info<bool> MAIN_CIR_ORDERED_LOAD_FUSION;
 extern const Info<bool> MAIN_CIR_SIGNED_REGISTER_FUSION;
 extern const Info<bool> MAIN_CIR_SKIP_CACHE_HINTS;
 extern const Info<bool> MAIN_CIR_PSQ_ADDRESS_FUSION;
+extern const Info<bool> MAIN_CIR_MATRIX_LOADS;
 extern const Info<bool> MAIN_CIR_REGISTER_BURSTS;
 extern const Info<bool> MAIN_CIR_MICRO_PAIRS;
 extern const Info<bool> MAIN_CIR_DYN_TARGET_CACHE;
@@ -537,5 +539,6 @@ extern const Info<bool> MAIN_CIR_PS_NEON_VALIDATE;
 // CPU-thread wait when on, and the data drives the "CPU under-utilized, where's the wasted time"
 // investigation, so it ships enabled and is only flipped off for a clean A/B against the overhead.
 extern const Info<bool> MAIN_STALL_METRICS;
+extern const Info<bool> MAIN_FRAME_HITCH_TIMING;
 
 }  // namespace Config
