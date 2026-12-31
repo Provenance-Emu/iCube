@@ -51,6 +51,7 @@ private struct SkinOverlayContent: View {
   let previewDevice: SkinDevice?
   let onAction: (SkinAction) -> Void
 
+  @AppStorage(GameCubeTriggers.modeKey) private var triggerMode = TriggerTouchMode.normal
   @StateObject private var infoBox: SkinInfoBox
   @Environment(\.displayScale) private var displayScale
   /// Read so a change to the NES/SNES remap rebuilds the input below; `SkinVirtualConsoleRemap` decodes the value.
@@ -86,15 +87,12 @@ private struct SkinOverlayContent: View {
                        displayScale: displayScale, controlOpacity: opacity)
             .allowsHitTesting(false)
           SkinTouchLayer(input: input, remapJSON: remapJSON, directory: skin.directory, deviceId: deviceId, displayScale: displayScale,
-                         controlOpacity: opacity, onAction: onAction)
+                         controlOpacity: opacity, onAction: onAction,
+                         customTriggers: previewDevice == nil && padKind == .gameCube && triggerMode != .normal)
             // A new layout (rotation, resize) starts with nothing pressed; the old layer releases what it held.
             .id(LayoutIdentity(canvas: canvas, orientation: orientation, skinID: skin.id, padKind: padKind))
-          if previewDevice == nil, padKind == .gameCube {
-            GameCubeTriggerLayer(deviceId: deviceId) { input.triggerTargets }
-              .frame(width: canvas.width, height: canvas.height)
-              .opacity(opacity)
-              .id(deviceId)
-          }
+            .id(deviceId)
+            .id(padKind == .gameCube ? triggerMode : .normal)
           // Only a real game has a pointer: a preview (the gallery, the picker's thumbnails) never mounts it, nor does a
           // pointer mode of "none" (the gyro pointer drives the axes itself).
           if previewDevice == nil, pointerMode != .gyro, let pointer = input.pointerSurface() {
@@ -180,6 +178,8 @@ private struct SkinTouchLayer: View {
   let controlOpacity: Double
   let onAction: (SkinAction) -> Void
 
+  let customTriggers: Bool
+  @State private var pressure = TriggerPressure()
   @State private var pressed: Set<SkinOverlayInput.Hit> = []
   /// The hits last applied (for press edges), and the pad ids actually held down (so any teardown or
   /// layout change releases exactly those).
@@ -211,6 +211,10 @@ private struct SkinTouchLayer: View {
           !input.writes(now: [hit], previous: []).isEmpty && input.actions(ofItem: hit.itemIndex).isEmpty
         }
       )
+      if customTriggers {
+        GameCubeTriggerLayer(deviceId: deviceId, sharedPressure: pressure) { input.triggerTargets }
+          .opacity(controlOpacity)
+      }
       ForEach(input.sticks, id: \.itemIndex) { stick in
         // Equatable: a button press re-renders this layer (it owns `pressed`), and without this every
         // stick re-ran its body, which resolves and stats its knob file on the main thread.
@@ -234,6 +238,8 @@ private struct SkinTouchLayer: View {
     for write in writes {
       switch write.channel {
       case .button: TCManagerInterface.setButtonStateFor(write.id, controller: deviceId, state: write.pressed)
+      case .axis where customTriggers && GameCubeTriggerTarget.isTrigger(write.id):
+        pressure.send(Double(write.axisValue), from: .cluster, axis: write.id, device: deviceId)
       case .axis: TCManagerInterface.setAxisValueFor(write.id, controller: deviceId, value: write.axisValue)
       }
     }

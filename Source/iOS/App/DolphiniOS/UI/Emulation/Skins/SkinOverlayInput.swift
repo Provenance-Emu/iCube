@@ -131,7 +131,12 @@ struct SkinOverlayInput {
       guard case .buttons(let kinds, let actions)? = controls[index], actions.isEmpty,
             kinds.count == 1, case .axisButton(let axis) = kinds[0],
             GameCubeTriggerTarget.isTrigger(axis) else { return nil }
-      return GameCubeTriggerTarget(id: String(index), axis: axis, frame: items[index].drawFrame)
+      let hit = items[index].hitFrame
+      let art = items[index].drawFrame.offsetBy(dx: -hit.minX, dy: -hit.minY)
+      return GameCubeTriggerTarget(id: String(index), axis: axis, frame: hit, artwork: art) { local in
+        let point = CGPoint(x: local.x + hit.minX, y: local.y + hit.minY)
+        return topItem(at: point) == index
+      }
     }
   }
 

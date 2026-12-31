@@ -9,6 +9,8 @@ struct GameCubeTriggerTarget: Identifiable {
   let id: String
   let axis: Int
   let frame: CGRect
+  var artwork: CGRect?
+  var acceptsPoint: ((CGPoint) -> Bool)?
 
   static func isTrigger(_ axis: Int) -> Bool {
     axis == TouchOverlayButtonID.gcTriggerL || axis == TouchOverlayButtonID.gcTriggerR
@@ -25,10 +27,30 @@ struct GameCubeTriggerTarget: Identifiable {
   }
 }
 
+/// A skin can bind the same trigger to multiple buttons, including combos.
+/// The cluster already combines digital holds, so it contributes one source.
+final class TriggerPressure {
+  enum Source: Hashable {
+    case cluster
+    case surface(String)
+  }
+
+  private var holds: [Int: [Source: Double]] = [:]
+
+  func send(_ value: Double, from source: Source, axis: Int, device: Int) {
+    holds[axis, default: [:]][source] = value > 0 ? value : nil
+    let travel = holds[axis]?.values.max() ?? 0
+    // Bypass stick gain and smoothing to keep partial travel and releases exact.
+    TCManagerInterface.setAxisValueFor(axis, controller: device, value: Float(travel), digital: true)
+  }
+}
+
 /// The same zones sit over resolved controls in edited default layouts and imported skins.
 /// Leave the native multi-touch path (including pressure-sensitive hardware) alone in Normal.
 struct GameCubeTriggerLayer: View {
   let deviceId: Int
+  var sharedPressure: TriggerPressure?
+  @State private var localPressure = TriggerPressure()
   let targets: () -> [GameCubeTriggerTarget]
   @AppStorage(GameCubeTriggers.modeKey) private var mode = TriggerTouchMode.normal
   @State private var calibration = GameCubeTriggers()
@@ -37,10 +59,9 @@ struct GameCubeTriggerLayer: View {
     if mode != .normal {
       ForEach(targets()) { target in
         GameCubeTriggerSurface(label: target.axis == TouchOverlayButtonID.gcTriggerL ? "L" : "R",
-                               mode: mode, calibration: calibration) { value in
-          // Already calibrated for MixedTriggers. Bypass the stick gain and EMA,
-          // which could turn a soft press into a click or leave a release nonzero.
-          TCManagerInterface.setAxisValueFor(target.axis, controller: deviceId, value: Float(value), digital: true)
+                               mode: mode, calibration: calibration, artwork: target.artwork,
+                               acceptsPoint: target.acceptsPoint) { value in
+          (sharedPressure ?? localPressure).send(value, from: .surface(target.id), axis: target.axis, device: deviceId)
         }
         .frame(width: target.frame.width, height: target.frame.height)
         .position(x: target.frame.midX, y: target.frame.midY)
@@ -64,6 +85,8 @@ struct GameCubeTriggerSurface: View {
   let mode: TriggerTouchMode
   let calibration: GameCubeTriggers
   var isGameplay = true
+  var artwork: CGRect?
+  var acceptsPoint: ((CGPoint) -> Bool)?
   let write: (Double) -> Void
   @AppStorage(GameCubeTriggers.softKey) private var soft = 55.0
   @AppStorage(GameCubeTriggers.zoneKey) private var zone = 50.0
@@ -72,7 +95,8 @@ struct GameCubeTriggerSurface: View {
 
   var body: some View {
     GeometryReader { geo in
-      let width = max(1, geo.size.width)
+      let art = artwork ?? CGRect(origin: .zero, size: geo.size)
+      let width = max(1, art.width)
       ZStack(alignment: .leading) {
         Capsule().fill(.black.opacity(0.62))
         Capsule().fill(pressure >= calibration.click ? Color.orange : Color.cyan)
@@ -87,16 +111,15 @@ struct GameCubeTriggerSurface: View {
           Text(mode == .slide ? label + " ↓" : label).frame(maxWidth: .infinity)
         }
       }
-      .frame(width: geo.size.width, height: geo.size.height)
+      .frame(width: art.width, height: art.height)
       .font(.headline.bold()).foregroundStyle(.white)
       .clipShape(Capsule())
-      .contentShape(Rectangle())
-      .overlay {
-        TouchOverlaySurface(onTouches: { phase, touches in
-          update(contacts.apply(phase, touches: touches, size: geo.size, mode: mode,
-                                calibration: calibration, soft: soft, zone: zone))
-        }, gameplayHitTest: { _ in isGameplay })
-      }
+      .position(x: art.midX, y: art.midY)
+      .allowsHitTesting(false)
+      TouchOverlaySurface(onTouches: { phase, touches in
+        update(contacts.apply(phase, touches: touches, size: art.size, mode: mode,
+                              calibration: calibration, soft: soft, zone: zone, originX: art.minX))
+      }, gameplayHitTest: { _ in isGameplay }, acceptsPoint: acceptsPoint)
     }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in release() }
     .onChange(of: mode) { _, _ in release() }
@@ -125,7 +148,7 @@ struct TriggerContacts {
 
   mutating func apply(_ phase: TouchOverlaySurface.Phase, touches: [TouchOverlaySurface.Touch],
                       size: CGSize, mode: TriggerTouchMode, calibration: GameCubeTriggers,
-                      soft: Double, zone: Double) -> Double {
+                      soft: Double, zone: Double, originX: CGFloat = 0) -> Double {
     for touch in touches {
       switch phase {
       case .ended, .cancelled:
@@ -134,7 +157,7 @@ struct TriggerContacts {
         guard phase == .began || held[touch.id] != nil else { continue }
         let start = held[touch.id]?.startY ?? touch.location.y
         let travel = calibration.travel(mode: mode, softPercent: soft, zone: zone,
-                                        position: touch.location.x / max(1, size.width),
+                                        position: (touch.location.x - originX) / max(1, size.width),
                                         inwardDrag: (touch.location.y - start) / max(1, size.height))
         held[touch.id] = (start, travel)
       }

@@ -133,7 +133,8 @@ final class TouchOverlayRenderCountTests: XCTestCase {
       "representations": {"iphone": {"edgeToEdge": {"portrait": {
         "assets": {}, "mappingSize": {"width": 390, "height": 844},
         "items": [
-          {"inputs": ["l"], "frame": {"x": 20, "y": 400, "width": 100, "height": 50}},
+          {"inputs": ["l"], "extendedEdges": {"left": 15}, "frame": {"x": 20, "y": 400, "width": 100, "height": 50}},
+          {"inputs": ["l", "a"], "frame": {"x": 150, "y": 400, "width": 90, "height": 50}},
           {"inputs": ["r"], "frame": {"x": 270, "y": 400, "width": 100, "height": 50}}
         ]
       }}}}
@@ -142,10 +143,10 @@ final class TouchOverlayRenderCountTests: XCTestCase {
     try Data(json.utf8).write(to: folder.appendingPathComponent("info.json"))
     let info = try SkinInfo.load(directory: folder)
     let skin = InstalledSkin(id: info.identifier, name: info.name, gameType: info.gameType, directory: folder)
-    try checkTriggerTravel(SkinOverlayView(skin: skin, padKind: .gameCube, deviceId: deviceId, onAction: { _ in }))
+    try checkTriggerTravel(SkinOverlayView(skin: skin, padKind: .gameCube, deviceId: deviceId, onAction: { _ in }), imported: true)
   }
 
-  private func checkTriggerTravel(_ overlay: some View) throws {
+  private func checkTriggerTravel(_ overlay: some View, imported: Bool = false) throws {
     let suite = UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -157,7 +158,7 @@ final class TouchOverlayRenderCountTests: XCTestCase {
       }
       XCTAssertEqual(triggers.count, 2, mode.rawValue)
       for (axis, surface) in zip([20, 21], triggers) {
-        let soft = CGPoint(x: surface.bounds.width * 0.25, y: surface.bounds.height * 0.2)
+        let soft = CGPoint(x: imported && axis == 20 ? 1 : surface.bounds.width * 0.25, y: surface.bounds.height * 0.2)
         let hard = CGPoint(x: surface.bounds.width * 0.8, y: surface.bounds.height * 0.85)
         let hostWindow = try XCTUnwrap(window)
         XCTAssertTrue(hostWindow.hitTest(surface.convert(soft, to: hostWindow), with: nil) === surface)
@@ -167,6 +168,15 @@ final class TouchOverlayRenderCountTests: XCTestCase {
         XCTAssertGreaterThan(partial, 0)
         XCTAssertLessThan(partial, 1)
         XCTAssertEqual(value(axis == 20 ? 21 : 20), 0)
+        if imported, axis == 20 {
+          // Hold the left extended edge while a second finger taps L+A.
+          let cluster = try XCTUnwrap(views.max { $0.bounds.width < $1.bounds.width })
+          let combo = surface.convert(CGPoint(x: surface.bounds.width * 190 / 115, y: surface.bounds.midY), to: cluster)
+          send(cluster, .began, combo)
+          XCTAssertEqual(value(axis), 1)
+          send(cluster, .ended, combo)
+          XCTAssertEqual(value(axis), partial)
+        }
         send(surface, .moved, hard)
         XCTAssertEqual(value(axis), 1)
         send(surface, .moved, soft)
