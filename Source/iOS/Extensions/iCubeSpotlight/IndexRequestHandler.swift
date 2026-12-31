@@ -1,0 +1,31 @@
+@preconcurrency import CoreSpotlight
+import Foundation
+import PVLibrarySnapshot
+
+final class IndexRequestHandler: CSIndexExtensionRequestHandler {
+  override func searchableIndex(_ index: CSSearchableIndex, reindexAllSearchableItemsWithAcknowledgementHandler done: @escaping () -> Void) {
+    rebuild(index, ids: nil, done: done)
+  }
+
+  override func searchableIndex(_ index: CSSearchableIndex, reindexSearchableItemsWithIdentifiers identifiers: [String], acknowledgementHandler done: @escaping () -> Void) {
+    rebuild(index, ids: Set(identifiers), done: done)
+  }
+
+  private func rebuild(_ index: CSSearchableIndex, ids: Set<String>?, done: @escaping () -> Void) {
+    let games = LibrarySnapshotStore().loadWithOutcome().0.byGameID.values
+    let rows = games.filter { ids?.contains("dios.game.\($0.id)") ?? true }
+    // Limit in-flight metadata and artwork while rebuilding a large library.
+    Task {
+      defer { done() }
+      for start in stride(from: 0, to: rows.count, by: 32) {
+        let end = min(start + 32, rows.count)
+        let items = rows[start ..< end].map { SpotlightSnapshotIndexer.item(for: $0) }
+        do {
+          try await index.indexSearchableItems(items)
+        } catch {
+          return
+        }
+      }
+    }
+  }
+}

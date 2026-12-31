@@ -11,12 +11,11 @@ import SwiftUI
 /// the PVWidgets package (github.com/Provenance-Emu/PVWidgets), shared with Provenance and iFly.
 /// The Continue list (games with a save state) is iCube's own App Group key, `ContinuesList`.
 struct ICubeWidgetDataSource: WidgetDataSource {
-  private let telemetry = ExtensionTelemetry(.widget)
-
   var feeds: [WidgetFeed] { [Self.recentlyPlayed, Self.continues, Self.favorites, Self.recentlyAdded] }
 
   func items(for feed: WidgetFeed.ID, limit: Int) -> [WidgetItem] {
-    telemetry.measure(.widgetEntry) {
+    let telemetry = ExtensionTelemetry(.widget)
+    return telemetry.measure(.widgetEntry) {
       let (snapshot, outcome) = LibrarySnapshotStore().loadWithOutcome()
       telemetry.record(outcome)
       switch feed {
