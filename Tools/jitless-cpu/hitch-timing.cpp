@@ -54,6 +54,11 @@ void Test() {
     assert(totals[static_cast<size_t>(site)] == 17000);
   }
   assert(TestClock::reads == 10);
+  {
+    FrameWorkTimer<TestClock> timer(Site::ControllerPoll);
+    SetTimingGates(true, false);
+  }
+  assert(totals[static_cast<size_t>(Site::ControllerPoll)] == 17000);
   assert(totals[static_cast<size_t>(Site::GpuFlushWait)] == 0);
 }
 

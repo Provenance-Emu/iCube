@@ -1313,9 +1313,9 @@ ShaderCache::GetEFBCopyToVRAMPipeline(const TextureConversionShaderGen::TCShader
   auto iter = m_efb_copy_to_vram_pipelines.find(uid);
   if (iter != m_efb_copy_to_vram_pipelines.end())
     return iter->second.get();
+  StallMetrics::FrameWorkTimer<> timer(StallMetrics::Site::EFBCopyPipeline);
 
   auto shader_code = TextureConversionShaderGen::GeneratePixelShader(m_api_type, uid.GetUidData());
-  StallMetrics::FrameWorkTimer<> timer(StallMetrics::Site::EFBCopyPipeline);
   auto shader = g_gfx->CreateShaderFromSource(
       ShaderStage::Pixel, shader_code.GetBuffer(), nullptr,
       fmt::format("EFB copy to VRAM pixel shader: {}", *uid.GetUidData()));

@@ -380,6 +380,8 @@ public:
   check(@"writeBackCache", Config::MAIN_ACCURATE_CPU_CACHE);
   check(@"disableICache", Config::MAIN_DISABLE_ICACHE);
   check(@"syncOnSkipIdle", Config::MAIN_SYNC_ON_SKIP_IDLE);
+  check(@"stallMetrics", Config::MAIN_STALL_METRICS);
+  check(@"frameHitchTiming", Config::MAIN_FRAME_HITCH_TIMING);
   check(@"lowDCBZ", Config::MAIN_LOW_DCBZ_HACK);
   check(@"cachedInterpreterPrefetch", Config::MAIN_CACHED_INTERPRETER_PREFETCH);
   check(@"neonTextureDecode", Config::GFX_HACK_NEON_TEXTURE_DECODE);
@@ -1276,7 +1278,7 @@ static bool IsGameOverride(const Config::Location& location)
 }
 + (void)setStallMetrics:(BOOL)enabled
 {
-  Config::SetBaseOrCurrent(Config::MAIN_STALL_METRICS, (bool)enabled);
+  SetPlayerChoice(Config::MAIN_STALL_METRICS, (bool)enabled);
 }
 + (BOOL)frameHitchTiming
 {
@@ -1284,7 +1286,7 @@ static bool IsGameOverride(const Config::Location& location)
 }
 + (void)setFrameHitchTiming:(BOOL)enabled
 {
-  Config::SetBaseOrCurrent(Config::MAIN_FRAME_HITCH_TIMING, (bool)enabled);
+  SetPlayerChoice(Config::MAIN_FRAME_HITCH_TIMING, (bool)enabled);
 }
 // MANUAL CPU/VI clock setters: write the Base layer (resolver step #3 layer discipline). The
 // adaptive clock controller writes these same keys on the CurrentRun layer directly via

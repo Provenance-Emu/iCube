@@ -90,7 +90,8 @@ public:
 
   ~FrameWorkTimer()
   {
-    if (!m_active)
+    // A sample crossing a disable boundary must not land in the disabled interval.
+    if (!m_active || !s_frame_timing.load(std::memory_order_relaxed))
       return;
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - m_start);
