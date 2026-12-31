@@ -846,6 +846,13 @@ void AVAudioEngineSound::saveEffectChain()
   saveEffectChainLocked();
 }
 
+bool AVAudioEngineSound::addEffectWithIdentifier(const char* identifier)
+{
+  AVAudioEngine* engine = effectEngine();
+  AVAudioUnit* unit = nil;
+  return identifier && engine && instantiateEffect(identifier, &unit) && attachEffect(unit, engine);
+}
+
 AVAudioEngine* AVAudioEngineSound::effectEngine() const
 {
   std::lock_guard lock(m_guard->mutex);

@@ -66,7 +66,9 @@ public:
   Mode GetMode() const { return m_mode.load(); }
   AudioCommon::AudioDSPChain& GetDSPChain() { return m_dsp; }
 
-  // Main thread. Only attach a completed asynchronous load to its original graph.
+  // Synchronous entry point for Provenance. Call off the main queue for AUv3 extensions.
+  bool addEffectWithIdentifier(const char* identifier);
+  // Only attach a completed asynchronous load to its original graph.
   AVAudioEngine* effectEngine() const;
   bool attachEffect(AVAudioUnit* unit, AVAudioEngine* expected_engine);
   void removeEffectAt(size_t index);
