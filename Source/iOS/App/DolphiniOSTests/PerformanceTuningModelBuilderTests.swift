@@ -323,6 +323,7 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
   /// Toggle rows by id, each paired with the flag it must read and write.
   private let toggleRows: [(String, PerformanceTuningFlag)] = [
     ("mmu", .mmu), ("adaptive-clock", .adaptiveClock),
+    ("stall-metrics", .stallMetrics), ("frame-hitch-timing", .frameHitchTiming),
     ("adaptive-clock-feedback", .adaptiveClockFrameFeedback), ("pause-on-panic", .pauseOnPanic), ("accurate-cpu-cache", .writeBackCache),
     ("bypass-icache", .disableICache), ("ci-prefetch", .cachedInterpreterPrefetch), ("neon-texture-decode", .neonTextureDecode),
     ("dcbz-hack", .lowDCBZ), ("relaxed-idle", .relaxedIdleDetection), ("ff-ctr-idle", .fastForwardCtrIdle),

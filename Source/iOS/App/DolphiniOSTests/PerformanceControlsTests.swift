@@ -76,6 +76,10 @@ final class PerformanceControlsTests: XCTestCase {
       XCTAssertNil(model.item(id: key)?.badge)
     }
     XCTAssertNil(model.item(id: "reset-optimizations"))
+    for id in ["stall-metrics", "frame-hitch-timing"] {
+      XCTAssertNotNil(model.item(id: id))
+      XCTAssertNil(model.item(id: id)?.badge)
+    }
     XCTAssertEqual(model.item(id: "pause-on-panic")?.badge, L("Restart Game"))
     XCTAssertEqual(model.item(id: "dcbz-hack")?.badge, L("Restart Game"))
     let badge = model.item(id: "pic-load-store")?.badge
