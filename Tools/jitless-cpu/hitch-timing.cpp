@@ -11,6 +11,7 @@
 
 namespace StallMetrics {
 std::atomic<bool> s_frame_timing{false};
+std::atomic<bool> s_enabled{false};
 static std::array<std::atomic<u64>, static_cast<size_t>(Site::COUNT)> totals{};
 void Record(Site site, u64 ns) {
   totals[static_cast<size_t>(site)].fetch_add(ns, std::memory_order_relaxed);
@@ -25,6 +26,14 @@ struct TestClock {
 };
 
 void Test() {
+  for (bool stalls : {false, true})
+    for (bool frames : {false, true})
+    {
+      SetTimingGates(stalls, frames);
+      assert(s_enabled.load() == stalls);
+      assert(s_frame_timing.load() == (stalls && frames));
+    }
+  SetTimingGates(true, false);
   {
     FrameWorkTimer<TestClock> timer(Site::ControllerPoll);
     s_frame_timing = true;

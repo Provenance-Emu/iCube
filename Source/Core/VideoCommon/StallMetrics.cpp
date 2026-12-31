@@ -182,14 +182,30 @@ void RegisterThread([[maybe_unused]] const char* role)
 #endif
 }
 
+static void RefreshTimingGates()
+{
+  SetTimingGates(Config::Get(Config::MAIN_STALL_METRICS),
+                 Config::Get(Config::MAIN_FRAME_HITCH_TIMING));
+}
+
+void BeginSession()
+{
+  // Drop the previous game's partial interval and any backend initialization
+  // time before collecting the first gameplay window.
+  for (auto& site : s_accum)
+  {
+    site.count.store(0, std::memory_order_relaxed);
+    site.total_ns.store(0, std::memory_order_relaxed);
+    site.max_ns.store(0, std::memory_order_relaxed);
+  }
+  RefreshTimingGates();
+  SpinGuard guard;
+  s_window = {};
+}
+
 void OnWindowBoundary(u64 window_wall_ns, u64 throttle_sleep_ns)
 {
-  // Refresh the hot-path gate from Config once per window (cold path is the right place to touch
-  // Config; the hot path only sees the cached atomic).
-  const bool enabled = Config::Get(Config::MAIN_STALL_METRICS);
-  s_enabled.store(enabled, std::memory_order_relaxed);
-  s_frame_timing.store(enabled && Config::Get(Config::MAIN_FRAME_HITCH_TIMING),
-                       std::memory_order_relaxed);
+  RefreshTimingGates();
 
   // Exchange the live accumulators out regardless, so a disable->enable transition starts clean.
   std::array<SiteSnapshot, kNumSites> sites{};

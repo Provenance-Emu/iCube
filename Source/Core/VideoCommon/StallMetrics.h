@@ -64,6 +64,14 @@ void Record(Site site, u64 ns);
 // CPU-blocked total. One relaxed check and no clock reads when opted out.
 extern std::atomic<bool> s_frame_timing;
 
+// Seed before the first controller poll, then refresh at the normal window boundary.
+inline void SetTimingGates(bool stalls, bool frames)
+{
+  s_enabled.store(stalls, std::memory_order_relaxed);
+  s_frame_timing.store(stalls && frames, std::memory_order_relaxed);
+}
+void BeginSession();
+
 template <typename Clock = std::chrono::steady_clock>
 class FrameWorkTimer
 {
