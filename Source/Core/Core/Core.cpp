@@ -401,6 +401,7 @@ static void CpuThread(Core::System& system, const std::optional<std::string>& sa
 
   // Clear performance data collected from previous threads.
   system.GetPerfMetrics().Reset();
+  StallMetrics::BeginSession();
 
   // The JIT need to be able to intercept faults, both for fastmem and for the BLR optimization.
   const bool exception_handler = EMM::IsExceptionHandlerSupported();
@@ -491,6 +492,9 @@ static void FifoPlayerThread(Core::System& system, const std::optional<std::stri
     Common::SetCurrentThreadName("FIFO player thread");
   else
     Common::SetCurrentThreadName("FIFO-GPU thread");
+
+  system.GetPerfMetrics().Reset();
+  StallMetrics::BeginSession();
 
   // Enter CPU run loop. When we leave it - we are done.
   if (auto cpu_core = system.GetFifoPlayer().GetCPUCore())

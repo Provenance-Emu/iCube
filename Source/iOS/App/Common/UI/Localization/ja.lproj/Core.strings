@@ -4557,6 +4557,13 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Speed Colors" = "Speed Colors";
 "Speed used while the fast-forward button is held. Unlimited runs as fast as possible; the CPU-bound interpreter may not reach high multiples." = "Speed used while the fast-forward button is held. Unlimited runs as fast as possible; the CPU-bound interpreter may not reach high multiples.";
 "Speeds up quantized paired-single load/stores (psq_l/psq_st) for the common plain-float, no-scale case (the hot path in titles like Chibi-Robo). The live quantization register is checked each execution, so other cases fall back unchanged. Experimental. Measured 2026-09-26 on Wind Waker: within noise (±2 %); written for Chibi-Robo-class titles, unmeasured there. Applies on next game launch." = "Speeds up quantized paired-single load/stores (psq_l/psq_st) for the common plain-float, no-scale case (the hot path in titles like Chibi-Robo). The live quantization register is checked each execution, so other cases fall back unchanged. Experimental. Measured 2026-09-26 on Wind Waker: within noise (±2 %); written for Chibi-Robo-class titles, unmeasured there. Applies on next game launch.";
+"Include CPU waits and timing samples in the performance panel’s Copy State report." = "パフォーマンスパネルの「状態をコピー」レポートに CPU 待機とタイミングのサンプルを含めます。";
+
+"Enable Stall Metrics to measure frame hitches." = "フレームの引っかかりを計測するには、ストール計測を有効にしてください。";
+
+"Frame Hitch Timing" = "フレームの引っかかりの計測";
+"Show controller polling, first-use shader work and Metal drawable waits separately in Stall Metrics. Requires Stall Metrics. Changes take effect in the next sample window." = "コントローラ入力、シェーダの初回処理、Metal の描画バッファ待ちを個別に計測します。ストール計測が必要です。次の計測区間から反映されます。";
+
 "Stall Metrics" = "Stall Metrics";
 "Start DSU Controller" = "Start DSU Controller";
 "Start Fresh (Skip Resume)" = "Start Fresh (Skip Resume)";

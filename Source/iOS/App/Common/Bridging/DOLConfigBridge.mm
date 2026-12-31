@@ -380,6 +380,8 @@ public:
   check(@"writeBackCache", Config::MAIN_ACCURATE_CPU_CACHE);
   check(@"disableICache", Config::MAIN_DISABLE_ICACHE);
   check(@"syncOnSkipIdle", Config::MAIN_SYNC_ON_SKIP_IDLE);
+  check(@"stallMetrics", Config::MAIN_STALL_METRICS);
+  check(@"frameHitchTiming", Config::MAIN_FRAME_HITCH_TIMING);
   check(@"lowDCBZ", Config::MAIN_LOW_DCBZ_HACK);
   check(@"cachedInterpreterPrefetch", Config::MAIN_CACHED_INTERPRETER_PREFETCH);
   check(@"neonTextureDecode", Config::GFX_HACK_NEON_TEXTURE_DECODE);
@@ -1294,7 +1296,15 @@ static bool IsGameOverride(const Config::Location& location)
 }
 + (void)setStallMetrics:(BOOL)enabled
 {
-  Config::SetBaseOrCurrent(Config::MAIN_STALL_METRICS, (bool)enabled);
+  SetPlayerChoice(Config::MAIN_STALL_METRICS, (bool)enabled);
+}
++ (BOOL)frameHitchTiming
+{
+  return Config::Get(Config::MAIN_FRAME_HITCH_TIMING);
+}
++ (void)setFrameHitchTiming:(BOOL)enabled
+{
+  SetPlayerChoice(Config::MAIN_FRAME_HITCH_TIMING, (bool)enabled);
 }
 // MANUAL CPU/VI clock setters: write the Base layer (resolver step #3 layer discipline). The
 // adaptive clock controller writes these same keys on the CurrentRun layer directly via
@@ -2617,6 +2627,7 @@ static bool IsGameOverride(const Config::Location& location)
   del(Config::MAIN_SYNC_GPU);
   del(Config::MAIN_ACCURATE_NANS);
   del(Config::MAIN_STALL_METRICS);
+  del(Config::MAIN_FRAME_HITCH_TIMING);
   // Every Cached Interpreter knob (optimizations, their Validate twins, the IR engine's, tape and
   // profiler knobs). A hand-kept list here missed the ones added after it (dynamic linking, micro
   // pairs, ...), so Reset left them pinned.

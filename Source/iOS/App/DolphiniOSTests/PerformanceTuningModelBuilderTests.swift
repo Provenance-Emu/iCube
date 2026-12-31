@@ -323,6 +323,7 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
   /// Toggle rows by id, each paired with the flag it must read and write.
   private let toggleRows: [(String, PerformanceTuningFlag)] = [
     ("mmu", .mmu), ("adaptive-clock", .adaptiveClock),
+    ("stall-metrics", .stallMetrics), ("frame-hitch-timing", .frameHitchTiming),
     ("adaptive-clock-feedback", .adaptiveClockFrameFeedback), ("pause-on-panic", .pauseOnPanic), ("accurate-cpu-cache", .writeBackCache),
     ("bypass-icache", .disableICache), ("ci-prefetch", .cachedInterpreterPrefetch), ("neon-texture-decode", .neonTextureDecode),
     ("dcbz-hack", .lowDCBZ), ("relaxed-idle", .relaxedIdleDetection), ("ff-ctr-idle", .fastForwardCtrIdle),
@@ -442,6 +443,17 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
       binding.wrappedValue = true
       XCTAssertEqual(changes, [.flag(flag, true)], id)
     }
+  }
+
+  func testTimingRequiresStallMetricsAndPreservesThePlayerChoice() {
+    var settings = PerformanceTuningState()
+    XCTAssertTrue(settings.frameHitchTiming)
+    settings.stallMetrics = false
+    let timing = model(settings).item(id: "frame-hitch-timing")
+    XCTAssertEqual(timing?.isEnabled, false)
+    XCTAssertEqual(isOn(timing), true)
+    settings.stallMetrics = true
+    XCTAssertEqual(model(settings).item(id: "frame-hitch-timing")?.isEnabled, true)
   }
 
   func test_flagKeyPaths_areDistinct() {

@@ -76,6 +76,10 @@ final class PerformanceControlsTests: XCTestCase {
       XCTAssertNil(model.item(id: key)?.badge)
     }
     XCTAssertNil(model.item(id: "reset-optimizations"))
+    for id in ["stall-metrics", "frame-hitch-timing"] {
+      XCTAssertNotNil(model.item(id: id))
+      XCTAssertNil(model.item(id: id)?.badge)
+    }
     XCTAssertEqual(model.item(id: "pause-on-panic")?.badge, L("Restart Game"))
     XCTAssertEqual(model.item(id: "dcbz-hack")?.badge, L("Restart Game"))
     let badge = model.item(id: "pic-load-store")?.badge
@@ -86,12 +90,12 @@ final class PerformanceControlsTests: XCTestCase {
   func testGameOwnedBootAndLiveFlagsCannotWriteTransientOverrides() {
     var state = PerformanceControlsState()
     state.tuning.runningEngine = .cachedInterpreter
-    state.tuning.overriddenFlags = [.mmu, .cirPicLoadStore, .writeBackCache, .disableICache, .syncOnSkipIdle]
+    state.tuning.overriddenFlags = [.mmu, .cirPicLoadStore, .writeBackCache, .disableICache, .syncOnSkipIdle, .stallMetrics, .frameHitchTiming]
     state.tuning.mmu = true
     var writes: [PerformanceControlChange] = []
     let controller = PerformanceControlsController(read: { state }, apply: { writes.append($0) })
     let model = PerformanceControlsModelBuilder.build(state: state, apply: controller.apply)
-    for id in ["mmu", "pic-load-store", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle"] {
+    for id in ["mmu", "pic-load-store", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle", "stall-metrics", "frame-hitch-timing"] {
       XCTAssertEqual(model.item(id: id)?.isEnabled, false)
       XCTAssertEqual(model.item(id: id)?.disabledReason, L("Controlled by the active game configuration."))
       XCTAssertEqual(model.item(id: id)?.badge, ConfigOverrideBadge.title(for: .game))

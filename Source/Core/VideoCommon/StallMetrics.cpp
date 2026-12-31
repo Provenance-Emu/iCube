@@ -21,6 +21,7 @@
 namespace StallMetrics
 {
 std::atomic<bool> s_enabled{true};
+std::atomic<bool> s_frame_timing{false};
 
 namespace
 {
@@ -73,6 +74,7 @@ struct Window
   u64 throttle_sleep_ns = 0;
   std::array<SiteSnapshot, kNumSites> sites{};
   double speed = 0.0;
+  bool frame_timing = false;
   double max_speed = 0.0;
   PerformanceMetrics::Bound bound = PerformanceMetrics::Bound::Unknown;
   u64 audio_underrun_delta = 0;
@@ -181,12 +183,30 @@ void RegisterThread([[maybe_unused]] const char* role)
 #endif
 }
 
+static void RefreshTimingGates()
+{
+  SetTimingGates(Config::Get(Config::MAIN_STALL_METRICS),
+                 Config::Get(Config::MAIN_FRAME_HITCH_TIMING));
+}
+
+void BeginSession()
+{
+  // Drop the previous game's partial interval and any backend initialization
+  // time before collecting the first gameplay window.
+  for (auto& site : s_accum)
+  {
+    site.count.store(0, std::memory_order_relaxed);
+    site.total_ns.store(0, std::memory_order_relaxed);
+    site.max_ns.store(0, std::memory_order_relaxed);
+  }
+  RefreshTimingGates();
+  SpinGuard guard;
+  s_window = {};
+}
+
 void OnWindowBoundary(u64 window_wall_ns, u64 throttle_sleep_ns)
 {
-  // Refresh the hot-path gate from Config once per window (cold path is the right place to touch
-  // Config; the hot path only sees the cached atomic).
-  const bool enabled = Config::Get(Config::MAIN_STALL_METRICS);
-  s_enabled.store(enabled, std::memory_order_relaxed);
+  const bool frame_timing = s_frame_timing.load(std::memory_order_relaxed);
 
   // Exchange the live accumulators out regardless, so a disable->enable transition starts clean.
   std::array<SiteSnapshot, kNumSites> sites{};
@@ -196,6 +216,9 @@ void OnWindowBoundary(u64 window_wall_ns, u64 throttle_sleep_ns)
     sites[i].total_ns = s_accum[i].total_ns.exchange(0, std::memory_order_relaxed);
     sites[i].max_ns = s_accum[i].max_ns.exchange(0, std::memory_order_relaxed);
   }
+
+  // The completed interval belongs to the old setting, even on a toggle.
+  RefreshTimingGates();
 
   // Audio-underrun delta across the window (the counter is monotonic since boot).
   static u64 s_last_audio_underrun = 0;
@@ -207,6 +230,7 @@ void OnWindowBoundary(u64 window_wall_ns, u64 throttle_sleep_ns)
   s_window.window_wall_ns = window_wall_ns;
   s_window.throttle_sleep_ns = throttle_sleep_ns;
   s_window.sites = sites;
+  s_window.frame_timing = frame_timing;
   s_window.speed = Core::System::GetInstance().GetPerfMetrics().GetSpeed();
   s_window.max_speed = Core::System::GetInstance().GetPerfMetrics().GetMaxSpeed();
   s_window.bound = PerformanceMetrics::GetBound();
@@ -264,8 +288,9 @@ std::string FormatReport()
 
   // Per-site label table, indexed by Site. Fixed width so captures diff row-for-row.
   static constexpr const char* kSiteName[kNumSites] = {
-      "gpu.flush.wait", "gpu.sync.wait", "gpu.det.wait",
-      "video.blocking", "bbox.flush",    "thread.sleep",
+      "gpu.flush.wait",   "gpu.sync.wait",   "gpu.det.wait",   "video.blocking",
+      "bbox.flush",       "thread.sleep",    "si.poll",        "shader.gx.sync",
+      "shader.uber.sync", "shader.efb.sync", "metal.drawable",
   };
   // Sites that count toward the CPU-thread blocked headline (the dual-core CPU-thread waits +
   // the single-core bbox inline wait). ThreadSleep (peripheral IO) and throttle (intentional
@@ -277,6 +302,11 @@ std::string FormatReport()
       true,   // BlockingEvent
       true,   // BBoxFlushWait
       false,  // ThreadSleep
+      false,  // ControllerPoll
+      false,  // GXPipeline
+      false,  // UberPipeline
+      false,  // EFBCopyPipeline
+      false,  // DrawableAcquire
   };
 
   const char* bound_str = "unknown";
@@ -324,7 +354,7 @@ std::string FormatReport()
     const double total_ms = s.total_ns / 1.0e6;
     const double max_us = s.max_ns / 1.0e3;
     const double pct = 100.0 * static_cast<double>(s.total_ns) / wall_ns_d;
-    const char* annot = "";
+    const char* annot = TimingAnnotation(static_cast<Site>(i), w.frame_timing);
     // GPU-thread waits only exist in dual-core; annotate so a single-core capture's zeros aren't
     // mistaken for "fixed".
     if (i == static_cast<std::size_t>(Site::GpuFlushWait) ||
@@ -334,7 +364,7 @@ std::string FormatReport()
     {
       annot = " (dual-core only)";
     }
-    std::snprintf(line, sizeof(line), "%-15s n=%-6llu total_ms=%8.2f max_us=%9.1f %5.1f%%%s\n",
+    std::snprintf(line, sizeof(line), "%-16s n=%-6llu total_ms=%8.2f max_us=%9.1f %5.1f%%%s\n",
                   kSiteName[i], static_cast<unsigned long long>(s.count), total_ms, max_us, pct,
                   annot);
     out += line;

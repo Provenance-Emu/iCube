@@ -41,6 +41,8 @@ enum PerformanceTuningSettings {
     s.adaptiveClockFrameFeedback = defaults.object(forKey: PerformanceTuningDefaultsKey.adaptiveClockFrameFeedback) as? Bool ?? true
     s.vertexLoaderMode = VertexLoaderMode.storedRawValue(defaults.object(forKey: PerformanceTuningDefaultsKey.vertexLoaderMode) as? Int)
     s.pauseOnPanic = DOLConfigBridge.mainPauseOnPanic()
+    s.stallMetrics = DOLConfigBridge.stallMetrics()
+    s.frameHitchTiming = DOLConfigBridge.frameHitchTiming()
     s.writeBackCache = DOLConfigBridge.mainAccurateCpuCache()
     s.disableICache = DOLConfigBridge.mainDisableICache()
     s.lowDCBZ = DOLConfigBridge.mainLowDCBZHack()
@@ -123,6 +125,8 @@ enum PerformanceTuningSettings {
     switch flag {
     case .mmu: DOLConfigBridge.setMainMMU(v)
     case .pauseOnPanic: DOLConfigBridge.setMainPauseOnPanic(v)
+    case .stallMetrics: DOLConfigBridge.setStallMetrics(v)
+    case .frameHitchTiming: DOLConfigBridge.setFrameHitchTiming(v)
     case .writeBackCache: DOLConfigBridge.setMainAccurateCpuCache(v)
     case .disableICache: DOLConfigBridge.setMainDisableICache(v)
     case .lowDCBZ: DOLConfigBridge.setMainLowDCBZHack(v)

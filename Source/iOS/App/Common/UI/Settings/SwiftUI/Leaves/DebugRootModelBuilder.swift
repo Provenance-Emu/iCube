@@ -138,6 +138,10 @@ enum DebugRootModelBuilder {
     items.append(SettingsRow.toggle("stall-metrics", L("Stall Metrics"), state.stallMetrics,
                                     L("Measures where the CPU thread waits during emulation. Adds the data to Copy State as a STALL REPORT section. <0.5% overhead."),
                                     set: { apply(.stallMetrics($0)) }))
+    items.append(SettingsRow.toggle("frame-hitch-timing", L("Frame Hitch Timing"), state.frameHitchTiming,
+                                    L("Show controller polling, first-use shader work and Metal drawable waits separately in Stall Metrics. Requires Stall Metrics. Changes take effect in the next sample window."),
+                                    enabled: state.stallMetrics, disabledReason: L("Enable Stall Metrics to measure frame hitches."),
+                                    set: { apply(.frameHitchTiming($0)) }))
     if state.isIOS {
       items.append(SettingsRow.toggle("show-test-skins", L("Show Test Skins"), state.showTestSkins,
                                       L("Shows the catalog's sample-tagged test skins in the Skin Store."),

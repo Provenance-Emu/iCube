@@ -69,6 +69,7 @@ enum PerformanceTuningModelBuilder {
         // The analyzer and texture decoder consult live config for new work. Their
         // captions explain when a restart is useful for already cached data.
         case "neon-texture-decode", "ff-ctr-idle": return item
+        case "stall-metrics", "frame-hitch-timing": return item
         case "show-validation", "accurate-cpu-cache", "bypass-icache", "sync-on-skip-idle": return item
         case "dcbz-hack" where !state.showEngineOpts: return item
         default: break
@@ -129,6 +130,13 @@ enum PerformanceTuningModelBuilder {
         SettingsRow.cycle("vertex-loader", L("Vertex Loader"), VertexLoaderMode.allCases.map { ($0.label, $0.rawValue) }, state.vertexLoaderMode,
                           L("How vertex data is decoded on the CPU. NEON SIMD is the fast default on Apple Silicon; Software is the slow reference path; Compare runs both and asserts they match (debug only — slowest). Leave on NEON SIMD. Applies on next game launch."),
                           set: { apply(.vertexLoaderMode($0)) }),
+        // TestFlight uses the restricted AppStore Debug leaf. Keep the two timing
+        // controls together here and in the shared pause and top-bar performance menu.
+        flagRow("stall-metrics", L("Stall Metrics"), .stallMetrics, state, apply,
+                L("Include CPU waits and timing samples in the performance panel’s Copy State report.")),
+        flagRow("frame-hitch-timing", L("Frame Hitch Timing"), .frameHitchTiming, state, apply,
+                L("Show controller polling, first-use shader work and Metal drawable waits separately in Stall Metrics. Requires Stall Metrics. Changes take effect in the next sample window."),
+                enabled: state.stallMetrics, disabledReason: L("Enable Stall Metrics to measure frame hitches.")),
         flagRow("pause-on-panic", L("Pause on Panic"), .pauseOnPanic, state, apply,
                 L("Pauses emulation and shows a dialog when the core hits an internal error. Useful for debugging; leave OFF for normal play.")),
         flagRow("accurate-cpu-cache", L("Accurate CPU Cache (slower)"), .writeBackCache, state, apply,

@@ -539,5 +539,6 @@ extern const Info<bool> MAIN_CIR_PS_NEON_VALIDATE;
 // CPU-thread wait when on, and the data drives the "CPU under-utilized, where's the wasted time"
 // investigation, so it ships enabled and is only flipped off for a clean A/B against the overhead.
 extern const Info<bool> MAIN_STALL_METRICS;
+extern const Info<bool> MAIN_FRAME_HITCH_TIMING;
 
 }  // namespace Config

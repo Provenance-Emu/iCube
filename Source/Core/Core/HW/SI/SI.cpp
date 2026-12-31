@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Core/HW/SI/SI.h"
+#include "VideoCommon/StallMetrics.h"
 
 #include <array>
 #include <cstring>
@@ -504,6 +505,8 @@ void SerialInterfaceManager::ChangeDeviceDeterministic(SIDevices device, int cha
 
 void SerialInterfaceManager::UpdateDevices()
 {
+  // Keep device changes, the real SI interval and all four channels intact.
+  StallMetrics::FrameWorkTimer<> poll_time(StallMetrics::Site::ControllerPoll);
   // Check for device change requests:
   for (int i = 0; i != MAX_SI_CHANNELS; ++i)
   {

@@ -19,6 +19,7 @@
 #include "VideoCommon/FramebufferShaderGen.h"
 #include "VideoCommon/PipelineUtils.h"
 #include "VideoCommon/Present.h"
+#include "VideoCommon/StallMetrics.h"
 #include "VideoCommon/Statistics.h"
 #include "VideoCommon/VertexLoaderManager.h"
 #include "VideoCommon/VertexManagerBase.h"
@@ -161,6 +162,7 @@ const AbstractPipeline* ShaderCache::GetPipelineForUid(const GXPipelineUid& uid)
   if (it != m_gx_pipeline_cache.end() && !it->second.second)
     return it->second.first.get();
 
+  StallMetrics::FrameWorkTimer<> timer(StallMetrics::Site::GXPipeline);
   const bool exists_in_cache = it != m_gx_pipeline_cache.end();
   std::unique_ptr<AbstractPipeline> pipeline;
   std::optional<AbstractPipelineConfig> pipeline_config = GetGXPipelineConfig(uid);
@@ -194,6 +196,7 @@ const AbstractPipeline* ShaderCache::GetUberPipelineForUid(const GXUberPipelineU
   if (it != m_gx_uber_pipeline_cache.end() && !it->second.second)
     return it->second.first.get();
 
+  StallMetrics::FrameWorkTimer<> timer(StallMetrics::Site::UberPipeline);
   std::unique_ptr<AbstractPipeline> pipeline;
   std::optional<AbstractPipelineConfig> pipeline_config = GetGXPipelineConfig(uid);
   if (pipeline_config)
@@ -1310,6 +1313,7 @@ ShaderCache::GetEFBCopyToVRAMPipeline(const TextureConversionShaderGen::TCShader
   auto iter = m_efb_copy_to_vram_pipelines.find(uid);
   if (iter != m_efb_copy_to_vram_pipelines.end())
     return iter->second.get();
+  StallMetrics::FrameWorkTimer<> timer(StallMetrics::Site::EFBCopyPipeline);
 
   auto shader_code = TextureConversionShaderGen::GeneratePixelShader(m_api_type, uid.GetUidData());
   auto shader = g_gfx->CreateShaderFromSource(
