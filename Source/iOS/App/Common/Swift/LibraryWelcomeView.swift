@@ -1,9 +1,9 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import SkinKitWidgets
 import PVOnboarding
 import PVOnboardingCore
+import SkinKitWidgets
 import SwiftUI
 
 /// The first thing a new user sees: the animated room, the About screen's moving logo and the three ways forward
@@ -244,7 +244,6 @@ struct LibraryEmptyHeader: View {
   }
 }
 
-
 struct ICubeSetup: View {
   let session: FlowCoordinator
   let discover: () -> Void
@@ -284,7 +283,9 @@ struct ICubeSetup: View {
                  detail: L("Find libraries on your local network. Sharing lets paired devices browse and copy your games."),
                  onContinue: {
                    let selection = share
-                   if selection { flow.allowLocalNetwork(); discover() }
+                   if selection { flow.allowLocalNetwork()
+                     discover()
+                   }
                    if selection != ContinuityManager.shared.sharesLibrary {
                      Task { await ContinuityManager.shared.setSharesLibrary(selection) }
                    }
@@ -304,8 +305,12 @@ struct ICubeSetup: View {
         FlowPage(flow, symbol: "plus.circle", title: L("Add games"),
                  detail: L("Return to the library to add a remote source or upload games over Wi-Fi."), primary: L("Done"))
       default:
-        LibraryWelcomeView(onImport: { onImport(); flow.next() },
-                           onAddSource: { onSource(); flow.next() }, onDismiss: { flow.next() })
+        LibraryWelcomeView(onImport: { onImport()
+                             flow.next()
+                           },
+                           onAddSource: { onSource()
+                             flow.next()
+                           }, onDismiss: { flow.next() })
           .onAppear(perform: discover)
       }
     }
