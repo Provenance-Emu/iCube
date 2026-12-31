@@ -412,6 +412,7 @@ public:
   check(@"cirSignedRegisterFusion", Config::MAIN_CIR_SIGNED_REGISTER_FUSION);
   check(@"cirSkipCacheHints", Config::MAIN_CIR_SKIP_CACHE_HINTS);
   check(@"cirPsqAddressFusion", Config::MAIN_CIR_PSQ_ADDRESS_FUSION);
+  check(@"cirMatrixLoads", Config::MAIN_CIR_MATRIX_LOADS);
   check(@"cirRegisterBursts", Config::MAIN_CIR_REGISTER_BURSTS);
   check(@"cirCacheLoopFF", Config::MAIN_CIR_CACHE_LOOP_FF);
   check(@"cirCacheLoopFFValidate", Config::MAIN_CIR_CACHE_LOOP_FF_VALIDATE);
@@ -1236,6 +1237,14 @@ static bool IsGameOverride(const Config::Location& location)
 + (void)setCirPsqAddressFusion:(BOOL)enabled
 {
   Config::SetBaseOrCurrent(Config::MAIN_CIR_PSQ_ADDRESS_FUSION, (bool)enabled);
+}
++ (BOOL)cirMatrixLoads
+{
+  return Config::Get(Config::MAIN_CIR_MATRIX_LOADS);
+}
++ (void)setCirMatrixLoads:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_CIR_MATRIX_LOADS, (bool)enabled);
 }
 + (BOOL)cirRegisterBursts
 {

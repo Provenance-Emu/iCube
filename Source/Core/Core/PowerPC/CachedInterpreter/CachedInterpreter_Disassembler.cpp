@@ -97,6 +97,13 @@ s32 CachedInterpreter::FastForwardGprCountdown(std::ostream& stream,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+s32 CachedInterpreter::LoadPsqMatrix(std::ostream& stream, const void* payload)
+{
+  const auto& operands = *static_cast<const LoadPsqMatrixOperands*>(payload);
+  fmt::println(stream, "LoadPsqMatrix(pc={:#010x})", operands.pc);
+  return sizeof(AnyCallback) + sizeof(operands);
+}
+
 s32 CachedInterpreter::FastForwardCtrIdle(std::ostream& stream, const CheckCtrIdleOperands& operands)
 {
   const auto& [ticks, idle_pc, fallthrough_pc] = operands;
@@ -203,6 +210,10 @@ std::size_t CachedInterpreter::Disassemble(const JitBlock& block, std::ostream& 
         add(pick(true), static_cast<ErasedDisassemble>(CachedInterpreter::LoadStoreFastChecked));
       }
     }
+#if defined(__aarch64__)
+    add(AnyCallback{LoadPsqMatrix<false>}, static_cast<ErasedDisassemble>(LoadPsqMatrix));
+    add(AnyCallback{LoadPsqMatrix<true>}, static_cast<ErasedDisassemble>(LoadPsqMatrix));
+#endif
     add(PsqAddressCallback<false>(), static_cast<ErasedDisassemble>(PsqAddressLoad));
     add(PsqAddressCallback<true>(), static_cast<ErasedDisassemble>(PsqAddressLoad));
     for (const AnyCallback handler : GetMicroOpCallbacks())

@@ -360,6 +360,7 @@ private:
   struct CheckHaltOperands;
   struct CheckIdleOperands;
   struct CheckCtrIdleOperands;
+  struct LoadPsqMatrixOperands;
   struct GprCountdownOperands;
 
   static s32 StartProfiledBlock(PowerPC::PowerPCState& ppc_state,
@@ -650,6 +651,9 @@ private:
   static s32 FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
                                      const GprCountdownOperands& operands);
   static s32 FastForwardGprCountdown(std::ostream& stream, const GprCountdownOperands& operands);
+  template <bool chain>
+  static s32 LoadPsqMatrix(PowerPC::PowerPCState& ppc_state, const void* payload);
+  static s32 LoadPsqMatrix(std::ostream& stream, const void* payload);
   static s32 FastForwardCtrIdle(PowerPC::PowerPCState& ppc_state,
                                 const CheckCtrIdleOperands& operands);
   static s32 FastForwardCtrIdle(std::ostream& stream, const CheckCtrIdleOperands& operands);
@@ -950,6 +954,13 @@ struct CachedInterpreter::GprCountdownOperands
 {
   u32 reg;
   u32 ticks;
+};
+
+struct CachedInterpreter::LoadPsqMatrixOperands
+{
+  Interpreter& interpreter;
+  u32 pc;
+  u32 loads[8];
 };
 
 struct CachedInterpreter::CheckCtrIdleOperands

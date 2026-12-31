@@ -444,6 +444,7 @@ final class SettingsWriteBackTests: XCTestCase {
     XCTAssertFalse(DOLConfigBridge.mainCachedInterpreterPrefetch())
     XCTAssertTrue(DOLConfigBridge.cirSkipCacheHints())
     XCTAssertTrue(DOLConfigBridge.cirPsqAddressFusion())
+    XCTAssertTrue(DOLConfigBridge.cirMatrixLoads())
     XCTAssertTrue(DOLConfigBridge.cirDynLinking())
     XCTAssertTrue(DOLConfigBridge.cirPsNeon())
     XCTAssertFalse(DOLConfigBridge.cirSpecializedOpsValidate())

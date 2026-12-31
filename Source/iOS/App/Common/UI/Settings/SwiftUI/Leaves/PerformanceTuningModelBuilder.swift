@@ -174,6 +174,8 @@ enum PerformanceTuningModelBuilder {
               L("Skip dispatch for PowerPC data prefetch hints with empty handlers. Guest cycles still count.")),
       flagRow("cir-psq-address-fusion", L("PSQ Address Fusion"), .cirPsqAddressFusion, state, apply,
               L("Combine an address calculation and a paired-single load. Requires Fast Integer Load/Store and Micro-Op Fusion.")),
+      flagRow("cir-matrix-loads", L("NEON Matrix Loads"), .cirMatrixLoads, state, apply,
+              L("Batch contiguous float pairs after the first FPU check. Requires Fast Integer Load/Store and Micro-op Fusion on ARM64. Restart the game to compare.")),
       flagRow("cir-register-bursts", L("Vector Register Transfers"), .cirRegisterBursts, state, apply,
               L("Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64.")),
     ]
