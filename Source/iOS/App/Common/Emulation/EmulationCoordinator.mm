@@ -267,9 +267,22 @@ static void _ICubeDumpPerfSettings(const char* phase)
 @end
 
 @interface SafeMainThreadMetalLayer : CAMetalLayer
+@property(atomic, assign) BOOL ownsDrawablePolicy;
+- (void)configureDrawables:(BOOL)triple managed:(BOOL)managed;
 @end
 
 @implementation SafeMainThreadMetalLayer
+// The backend also sends these two setters on every bind. Publish ownership before applying
+// preferences, and recheck queued legacy updates in case ownership changed in the meantime.
+- (void)configureDrawables:(BOOL)triple managed:(BOOL)managed
+{
+  NSAssert([NSThread isMainThread], @"Configure the layer on main");
+  self.ownsDrawablePolicy = managed;
+  // YES permits nextDrawable to time out. It can still wait for a drawable.
+  [super setAllowsNextDrawableTimeout:managed];
+  [super setMaximumDrawableCount:triple ? 3 : 2];
+}
+
 - (void)setContentsScale:(CGFloat)contentsScale
 {
   if ([NSThread isMainThread])
@@ -298,6 +311,8 @@ static void _ICubeDumpPerfSettings(const char* phase)
 }
 - (void)setMaximumDrawableCount:(NSUInteger)maximumDrawableCount
 {
+  if (self.ownsDrawablePolicy)
+    return;
   if ([NSThread isMainThread])
   {
     if ([self respondsToSelector:@selector(setMaximumDrawableCount:)])
@@ -306,13 +321,15 @@ static void _ICubeDumpPerfSettings(const char* phase)
   else
   {
     dispatch_async(dispatch_get_main_queue(), ^{
-      if ([self respondsToSelector:@selector(setMaximumDrawableCount:)])
+      if (!self.ownsDrawablePolicy)
         [super setMaximumDrawableCount:maximumDrawableCount];
     });
   }
 }
 - (void)setAllowsNextDrawableTimeout:(BOOL)allowsNextDrawableTimeout
 {
+  if (self.ownsDrawablePolicy)
+    return;
   if ([NSThread isMainThread])
   {
     if ([self respondsToSelector:@selector(setAllowsNextDrawableTimeout:)])
@@ -321,7 +338,7 @@ static void _ICubeDumpPerfSettings(const char* phase)
   else
   {
     dispatch_async(dispatch_get_main_queue(), ^{
-      if ([self respondsToSelector:@selector(setAllowsNextDrawableTimeout:)])
+      if (!self.ownsDrawablePolicy)
         [super setAllowsNextDrawableTimeout:allowsNextDrawableTimeout];
     });
   }
@@ -668,14 +685,9 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   if (_metalLayer)
   {
     _metalLayer.framebufferOnly = YES;
-    if ([_metalLayer respondsToSelector:@selector(setAllowsNextDrawableTimeout:)])
-    {
-      _metalLayer.allowsNextDrawableTimeout = NO;
-    }
-    if ([_metalLayer respondsToSelector:@selector(setMaximumDrawableCount:)])
-    {
-      _metalLayer.maximumDrawableCount = tripleBuffering ? 3 : 2;
-    }
+    BOOL managed = [defaults objectForKey:@"gfx_managed_drawables"] == nil ||
+                   [defaults boolForKey:@"gfx_managed_drawables"];
+    [_metalLayer configureDrawables:tripleBuffering managed:managed];
     _metalLayer.contentsScale = [self currentRenderSurfaceScale];
     _metalLayer.pixelFormat = edrEnabled ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm;
   }

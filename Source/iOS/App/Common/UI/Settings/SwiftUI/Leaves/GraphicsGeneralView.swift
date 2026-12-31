@@ -25,6 +25,7 @@ struct GraphicsGeneralView: View {
     s.shaderType = ShaderCompileType.from(raw: DOLConfigBridge.gfxShaderCompilationMode())
     s.compileBeforeStart = DOLConfigBridge.gfxWaitForShadersBeforeStarting()
     s.tripleBuffering = defaults.object(forKey: GraphicsGeneralDefaultsKey.tripleBuffering) as? Bool ?? true
+    s.managedDrawables = defaults.object(forKey: GraphicsGeneralDefaultsKey.managedDrawables) as? Bool ?? true
     s.forceScaleOneNonProMotion = defaults.bool(forKey: GraphicsGeneralDefaultsKey.forceScaleOne)
     s.overscanFullscreen = defaults.bool(forKey: GraphicsGeneralDefaultsKey.overscanFullscreen)
     s.frameCap = defaults.integer(forKey: GraphicsGeneralDefaultsKey.frameCap)
@@ -48,6 +49,8 @@ struct GraphicsGeneralView: View {
       DOLConfigBridge.setGfxVSync(v)
     case .tripleBuffering(let v): state.tripleBuffering = v
       defaults.set(v, forKey: GraphicsGeneralDefaultsKey.tripleBuffering)
+    case .managedDrawables(let v): state.managedDrawables = v
+      defaults.set(v, forKey: GraphicsGeneralDefaultsKey.managedDrawables)
     case .forceScaleOneNonProMotion(let v): state.forceScaleOneNonProMotion = v
       defaults.set(v, forKey: GraphicsGeneralDefaultsKey.forceScaleOne)
     case .overscanFullscreen(let v): state.overscanFullscreen = v

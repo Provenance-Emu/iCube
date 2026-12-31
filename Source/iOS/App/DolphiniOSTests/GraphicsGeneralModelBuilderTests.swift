@@ -20,7 +20,7 @@ final class GraphicsGeneralModelBuilderTests: XCTestCase {
 
   private let iosOnlyRows = ["frame-cap", "instant-replay", "save-clips-photos", "save-only-photos", "clip-length"]
   private let allRows = [
-    "backend", "aspect-ratio", "vsync", "triple-buffering", "force-scale-one", "overscan-fullscreen",
+    "backend", "aspect-ratio", "vsync", "triple-buffering", "managed-drawables", "force-scale-one", "overscan-fullscreen",
     "async-present", "frame-cap",
     "instant-replay", "save-clips-photos", "save-only-photos", "clip-length",
     "shader-compile-type", "compile-before-start",
@@ -71,6 +71,13 @@ final class GraphicsGeneralModelBuilderTests: XCTestCase {
     XCTAssertEqual(cap.map { $0.1 }, [0, 30, 60, 90, 120].map { AnyHashable($0) })
     XCTAssertEqual(clip.map { $0.0 }, ["5s", "10s", "15s", "30s"])
     XCTAssertEqual(clip.map { $0.1 }, [5, 10, 15, 30].map { AnyHashable($0) })
+  }
+
+  func test_drawableManagement_defaultsOnAndCanBeDisabled() {
+    XCTAssertTrue(GraphicsGeneralState().managedDrawables)
+    let disabled = model(state { $0.managedDrawables = false })
+    guard case .toggle(let binding)? = disabled.item(id: "managed-drawables")?.role else { return XCTFail("toggle") }
+    XCTAssertFalse(binding.wrappedValue)
   }
 
   func test_tripleBuffering_defaultsOn() {
@@ -128,6 +135,7 @@ final class GraphicsGeneralModelBuilderTests: XCTestCase {
   func test_everyToggleRow_emitsItsOwnChange() {
     let expected: [(String, (Bool) -> GraphicsGeneralChange)] = [
       ("vsync", { .vSync($0) }), ("triple-buffering", { .tripleBuffering($0) }),
+      ("managed-drawables", { .managedDrawables($0) }),
       ("force-scale-one", { .forceScaleOneNonProMotion($0) }), ("overscan-fullscreen", { .overscanFullscreen($0) }),
       ("async-present", { .asyncPresent($0) }), ("instant-replay", { .instantReplay($0) }),
       ("save-clips-photos", { .saveClipsToPhotos($0) }), ("save-only-photos", { .saveOnlyToPhotos($0) }),
