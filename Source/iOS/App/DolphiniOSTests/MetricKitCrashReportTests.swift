@@ -63,33 +63,79 @@ final class MetricKitCrashReportTests: XCTestCase {
   // Reduced ICUBE-19N stack. The same binary faults and enters UIKit from LiveContainer.
   private func hostedReport(
     guest: String = "OtherGuest", host: String = "LiveContainerShared",
-    extraThread: String = "libsystem_pthread.dylib", attributed: Bool = true, otherAttributed: Bool = false,
-    entryUUID: String = "0D388A00-F125-3217-9604-6AA682B79B1A"
+    backgroundRoot: [String: Any] = ["binaryName": "libsystem_pthread.dylib"],
+    attributed: Bool = true, otherAttributed: Bool = false,
+    entryUUID: String = "0D388A00-F125-3217-9604-6AA682B79B1A", fault: String? = nil,
+    emptyThread: Bool = false
   ) throws -> MetricKitCrashReport {
     let uuid = "0D388A00-F125-3217-9604-6AA682B79B1A"
     var callers: [[String: Any]] = []
-    let names = ["dyld", host, host, guest, "UIKitCore", "CoreFoundation", "UIKitCore", guest]
+    let names = ["dyld", host, host, guest, "UIKitCore", "CoreFoundation", "UIKitCore", fault ?? guest]
+    let uiKitUUID = UUID().uuidString
     for (index, name) in names.enumerated() {
       let image = index == 3 ? entryUUID : (name == guest ? uuid : UUID().uuidString)
-      callers = [["binaryName": name, "binaryUUID": image, "subFrames": callers]]
+      callers = [["binaryName": name, "binaryUUID": name == "UIKitCore" ? uiKitUUID : image, "subFrames": callers]]
     }
-    let stacks: [[String: Any]] = [
+    var stacks: [[String: Any]] = [
       ["threadAttributed": attributed, "callStackRootFrames": callers],
-      ["threadAttributed": otherAttributed, "callStackRootFrames": [["binaryName": extraThread]]],
+      ["threadAttributed": otherAttributed, "callStackRootFrames": [backgroundRoot]],
     ]
+    if emptyThread {
+      stacks.insert(["threadAttributed": false, "callStackRootFrames": []], at: 1)
+    }
     return report(json: try JSONSerialization.data(withJSONObject: ["callStacks": stacks]), build: "3.8.0")
+  }
+
+  // ICUBE-15M: UIKitCore faults above the guest that entered UIKit from LiveContainer.
+  func testUIKitFaultRequiresVerifiedForeignGuestImage() throws {
+    for (guest, uuid) in [
+      ("ActionKart", "4C4C4416-5555-3144-A1A2-E1A4BA31C5EF"),
+      ("YouTube", "01297087-97C4-33A2-B32B-C885E422F430"),
+    ] {
+      let verified = try hostedReport(guest: guest, entryUUID: uuid, fault: "UIKitCore", emptyThread: true)
+      XCTAssertTrue(verified.isUnrelatedLiveContainerCrash, guest)
+      XCTAssertFalse(try hostedReport(guest: guest, fault: "UIKitCore").isUnrelatedLiveContainerCrash)
+      XCTAssertFalse(try hostedReport(entryUUID: uuid, fault: "UIKitCore").isUnrelatedLiveContainerCrash)
+      XCTAssertFalse(try hostedReport(guest: guest, entryUUID: uuid, fault: "iCube").isUnrelatedLiveContainerCrash)
+      for name in ["iCube", "PVlibDolphin-ios", "SkinKit", "??"] {
+        let crash = try hostedReport(
+          guest: guest, backgroundRoot: ["binaryName": name], entryUUID: uuid, fault: "UIKitCore", emptyThread: true)
+        XCTAssertFalse(crash.isUnrelatedLiveContainerCrash, name)
+      }
+    }
+  }
+
+  func testKeepsActionKartUIKitFaultWithUnnamedZeroUUIDFrame() throws {
+    // ICUBE-15M: this background root has no binaryName key, even though its caller is known.
+    let unnamed: [String: Any] = [
+      "binaryUUID": "00000000-0000-0000-0000-000000000000",
+      "address": 6_758_696_656,
+      "offsetIntoBinaryTextSegment": 6_758_696_656,
+      "sampleCount": 1,
+      "subFrames": [[
+        "binaryName": "AXCoreUtilities",
+        "binaryUUID": "B9F0A80C-4867-3175-BD7B-C7C0302D49D4",
+        "offsetIntoBinaryTextSegment": 187_132,
+      ]],
+    ]
+    let crash = try hostedReport(
+      guest: "ActionKart", backgroundRoot: unnamed, entryUUID: "4C4C4416-5555-3144-A1A2-E1A4BA31C5EF",
+      fault: "UIKitCore", emptyThread: true)
+    XCTAssertNil(crash.parseError)
+    XCTAssertFalse(crash.isUnrelatedLiveContainerCrash)
   }
 
   func testOnlyDropsAnIdentifiedForeignGuest() throws {
     XCTAssertTrue(try hostedReport(guest: "KisakBlack").isUnrelatedLiveContainerCrash)
     XCTAssertTrue(try hostedReport().isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(guest: "UIKitCore").isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(emptyThread: true).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(otherAttributed: true).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(host: "OtherFramework").isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(entryUUID: UUID().uuidString).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(entryUUID: "").isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(attributed: false).isUnrelatedLiveContainerCrash)
-    XCTAssertFalse(try hostedReport(extraThread: "??").isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(backgroundRoot: ["binaryName": "??"]).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(report(json: Data()).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(report(build: "3.8.0").isUnrelatedLiveContainerCrash)
   }
@@ -97,7 +143,7 @@ final class MetricKitCrashReportTests: XCTestCase {
   func testKeepsAppAndCoreEvidenceOnAnyThreadUnderLiveContainer() throws {
     for name in ["iCube", "custom-iCube", "PVlibDolphin-ios", "Dolphin", "libDolphin", "SkinKit"] {
       XCTAssertFalse(try hostedReport(guest: name).isUnrelatedLiveContainerCrash, name)
-      XCTAssertFalse(try hostedReport(extraThread: name).isUnrelatedLiveContainerCrash, name)
+      XCTAssertFalse(try hostedReport(backgroundRoot: ["binaryName": name]).isUnrelatedLiveContainerCrash, name)
     }
   }
 
