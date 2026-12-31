@@ -927,7 +927,7 @@ let project = Project(
         .remote(url: "https://github.com/Provenance-Emu/ContinuityKit.git", requirement: .exact("2.0.3")),
         .remote(url: "https://github.com/Provenance-Emu/PVContinuity.git", requirement: .upToNextMajor(from: "1.0.4")),
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
-        .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.7")),
+        .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.8")),
         .remote(url: "https://github.com/Provenance-Emu/PVSyncRules.git", requirement: .exact("1.0.7")),
         .remote(url: "https://github.com/Provenance-Emu/PVHelp.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; iCube's choices are in
