@@ -5,6 +5,17 @@ import XCTest
 @testable import iCube
 
 final class SpotlightSnapshotIndexingTests: XCTestCase {
+  func testTargetedReindexRemovesOnlyMissingGameIdentifiers() {
+    let game = LibrarySnapshotGame(
+      id: "GALE01", title: "Melee", filePath: "/tmp/GALE01.iso", platform: .gamecube,
+      gametdbID: "GALE01", region: "USA", lastPlayed: nil, isFavorite: false, coverFilename: nil
+    )
+    let snapshot = LibrarySnapshot(updatedAt: Date(), recentlyPlayed: [], favorites: [], byGameID: [game.id: game])
+    let requested: Set<String> = ["dios.game.GALE01", "dios.game.GONE", "dios.game.", "unrelated"]
+    XCTAssertEqual(SpotlightSnapshotIndexer.removedIdentifiers(requested: requested, in: snapshot), ["dios.game.GONE"])
+    XCTAssertTrue(SpotlightSnapshotIndexer.removedIdentifiers(requested: nil, in: snapshot).isEmpty)
+  }
+
   func testSearchableItemsUseTheGameIdIdentifierAndRichDescription() {
     let game = LibrarySnapshotGame(
       id: "GALE01", title: "Melee", filePath: "/tmp/GALE01.iso", platform: .gamecube,

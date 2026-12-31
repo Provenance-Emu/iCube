@@ -24,6 +24,16 @@ enum SpotlightSnapshotIndexer {
   }
 
   #if !os(tvOS)
+  /// Only reconcile this app’s game identifiers against a successfully loaded snapshot.
+  static func removedIdentifiers(requested: Set<String>?, in snapshot: LibrarySnapshot) -> [String] {
+    guard let requested else { return [] }
+    let prefix = "dios.game."
+    return requested.compactMap { identifier in
+      guard identifier.hasPrefix(prefix), identifier.count > prefix.count else { return nil }
+      return snapshot.byGameID[String(identifier.dropFirst(prefix.count))] == nil ? identifier : nil
+    }
+  }
+
   /// Pure item construction, split out for unit testing.
   static func searchableItems(from snapshot: LibrarySnapshot) -> [CSSearchableItem] {
     let discType = UTType("me.oatmealdome.dolphinios.generic-software") ?? .data
