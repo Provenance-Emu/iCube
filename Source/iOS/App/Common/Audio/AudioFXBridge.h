@@ -4,7 +4,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
-@class AVAudioUnit;
+@class AVAudioUnit, AVAudioEngine;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -26,8 +26,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString*)savedChain;
 + (BOOL)storeChain:(NSString*)chain;
 + (NSArray<NSDictionary*>*)currentEffects;    /// { name, bypass, index }
-+ (NSArray<NSDictionary*>*)availableEffects;  /// { name, identifier }
-+ (BOOL)addEffectWithName:(NSString*)name;    /// identifier string or name substring
++ (NSArray<NSDictionary*>*)availableEffects;  /// { name, identifier, component, ... }
++ (nullable AVAudioEngine*)effectEngine;
++ (BOOL)attachEffect:(AVAudioUnit*)unit
+            toEngine:(AVAudioEngine*)engine NS_SWIFT_NAME(attachEffect(_:to:));
 + (void)removeEffectAt:(NSUInteger)index;
 + (void)moveEffectFrom:(NSUInteger)from to:(NSUInteger)to;
 + (void)setEffectAt:(NSUInteger)index bypassed:(BOOL)bypassed;

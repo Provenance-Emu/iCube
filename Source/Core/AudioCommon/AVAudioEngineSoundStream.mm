@@ -754,15 +754,15 @@ bool AVAudioEngineSound::instantiateEffect(const std::string& identifier, AVAudi
                                    new_unit = unit;
                                    dispatch_semaphore_signal(sem);
                                  }];
-  dispatch_semaphore_wait(
-      sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kInstantiateTimeoutSeconds * NSEC_PER_SEC)));
-  if (!new_unit)
+  if (dispatch_semaphore_wait(
+          sem, dispatch_time(DISPATCH_TIME_NOW,
+                             (int64_t)(kInstantiateTimeoutSeconds * NSEC_PER_SEC))) != 0)
   {
     WARN_LOG_FMT(AUDIO, "AVAudioEngine: instantiating '{}' timed out", identifier);
     return false;
   }
   *out_unit = new_unit;
-  return true;
+  return new_unit != nil;
 }
 
 std::string AVAudioEngineSound::serializeEffectChainLocked() const
@@ -846,16 +846,17 @@ void AVAudioEngineSound::saveEffectChain()
   saveEffectChainLocked();
 }
 
-bool AVAudioEngineSound::addEffectWithIdentifier(const char* identifier)
+AVAudioEngine* AVAudioEngineSound::effectEngine() const
 {
-  if (!identifier)
-    return false;
-  AVAudioUnit* unit = nil;
-  if (!instantiateEffect(identifier, &unit))
-    return false;
+  std::lock_guard lock(m_guard->mutex);
+  return m_engine;
+}
+
+bool AVAudioEngineSound::attachEffect(AVAudioUnit* unit, AVAudioEngine* expected_engine)
+{
   {
     std::lock_guard lock(m_guard->mutex);
-    if (!m_engine)
+    if (!unit || !m_engine || m_engine != expected_engine)
       return false;
     [m_engine attachNode:unit];
     m_fx_units.push_back(unit);
