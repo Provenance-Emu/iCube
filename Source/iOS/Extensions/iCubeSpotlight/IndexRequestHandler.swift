@@ -13,7 +13,12 @@ final class IndexRequestHandler: CSIndexExtensionRequestHandler {
   }
 
   private func rebuild(_ index: CSSearchableIndex, ids: Set<String>?, done: @escaping () -> Void) {
-    let games = LibrarySnapshotStore().loadWithOutcome().0.byGameID.values
+    let load = LibrarySnapshotStore().loadWithOutcome()
+    guard !load.outcome.isFailure else {
+      Logger().error("Spotlight snapshot unavailable: \(String(describing: load.outcome), privacy: .public)")
+      return done()
+    }
+    let games = load.snapshot.byGameID.values
     let rows = games.filter { ids?.contains("dios.game.\($0.id)") ?? true }
     // Limit in-flight metadata and artwork while rebuilding a large library.
     Task {
