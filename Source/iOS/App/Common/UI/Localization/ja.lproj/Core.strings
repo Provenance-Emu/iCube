@@ -6309,5 +6309,24 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "基本スタイルでは標準の操作パネルを使います。カスタム操作パネルはポーズメニューのみ、またはアプリ全体に適用できます。";
 
 "Custom Controls" = "カスタム操作パネル";
-"Bind Missing Clicks to Analog Triggers" = "Bind Missing Clicks to Analog Triggers";
-"GameCube Triggers…" = "GameCube Triggers…";
+"Bind Missing Clicks to Analog Triggers" = "未割り当てのクリックをアナログトリガーに割り当てる";
+"GameCube Triggers…" = "ゲームキューブのトリガー…";
+"Click threshold" = "クリックのしきい値";
+"On-screen triggers · All layouts" = "画面上のトリガー（全レイアウト）";
+"Touch mode" = "タッチ操作";
+"Normal" = "通常";
+"Slide" = "スライド";
+"Split buttons" = "ボタンを分割";
+"Hold for a soft press. Slide down to click and back up to soften." = "長押しで半押しします。下にスライドすると全押しになり、上に戻すと半押しになります。";
+"Hold ½ for a soft press or the letter for a click. Slide between them." = "「½」で半押し、文字の部分で全押しになります。スライドして切り替えられます。";
+"Soft pressure" = "半押しの強さ";
+"Slide distance" = "スライド距離";
+"Soft zone width" = "半押し領域の幅";
+"Soft pressure stays below the click threshold. These modes bypass stick gain and smoothing." = "半押しはクリックのしきい値を超えません。スティックのゲインと平滑化は適用されません。";
+"DualSense · All GameCube players" = "DualSense（ゲームキューブの全プレイヤー）";
+"Trigger resistance" = "トリガーの抵抗";
+"During play, L2 and R2 resist just before the click and release as you press through." = "プレイ中、L2とR2はクリックの直前に抵抗が強くなり、押し込むと軽くなります。";
+"Test triggers" = "トリガーのテスト";
+"Click" = "全押し";
+"GameCube Triggers" = "ゲームキューブのトリガー";
+"Click at %d%% travel including the dead zone." = "デッドゾーンを含め、%d%% 押し込むとクリックします。";

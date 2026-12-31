@@ -20,9 +20,9 @@ struct GameCubeTriggerSettings: View {
 
   var body: some View {
     Form {
-      Section("Player \(player.port)") {
+      Section(String(format: L("Player %d"), player.port)) {
         if let threshold = settings.first(where: { $0.coreName == "Threshold" }) {
-          Picker("Click threshold", selection: Binding(get: { calibration.threshold }, set: {
+          Picker(L("Click threshold"), selection: Binding(get: { calibration.threshold }, set: {
             calibration.threshold = $0
             setValue(threshold, $0)
           })) {
@@ -31,36 +31,36 @@ struct GameCubeTriggerSettings: View {
             }
           }.disabled(threshold.isExpression)
         }
-        Text("Click at \(Int((calibration.click * 100).rounded()))% travel including the dead zone.")
+        Text(String(format: L("Click at %d%% travel including the dead zone."), Int((calibration.click * 100).rounded())))
           .icubeText(.detail).foregroundStyle(.secondary)
       }
       #if os(iOS)
-      Section("On-screen triggers · All layouts") {
-        Picker("Touch mode", selection: $mode) {
-          Text("Normal").tag(TriggerTouchMode.normal)
-          Text("Slide").tag(TriggerTouchMode.slide)
-          Text("Split buttons").tag(TriggerTouchMode.split)
+      Section(L("On-screen triggers · All layouts")) {
+        Picker(L("Touch mode"), selection: $mode) {
+          Text(L("Normal")).tag(TriggerTouchMode.normal)
+          Text(L("Slide")).tag(TriggerTouchMode.slide)
+          Text(L("Split buttons")).tag(TriggerTouchMode.split)
         }
         if mode != .normal {
           Text(mode == .slide
-            ? "Hold for a soft press. Slide down to click and back up to soften."
-            : "Hold ½ for a soft press or the letter for a click. Slide between them.")
-          percentPicker("Soft pressure", value: $soft, range: 10 ... 95)
-          percentPicker(mode == .slide ? "Slide distance" : "Soft zone width", value: $zone, range: 30 ... 75)
-          Text("Soft pressure stays below the click threshold. These modes bypass stick gain and smoothing.")
+            ? L("Hold for a soft press. Slide down to click and back up to soften.")
+            : L("Hold ½ for a soft press or the letter for a click. Slide between them."))
+          percentPicker(L("Soft pressure"), value: $soft, range: 10 ... 95)
+          percentPicker(mode == .slide ? L("Slide distance") : L("Soft zone width"), value: $zone, range: 30 ... 75)
+          Text(L("Soft pressure stays below the click threshold. These modes bypass stick gain and smoothing."))
             .icubeText(.detail).foregroundStyle(.secondary)
         }
       }
       #endif
-      Section("DualSense · All GameCube players") {
-        Picker("Trigger resistance", selection: $resistance) {
-          Text("Off").tag(0)
+      Section(L("DualSense · All GameCube players")) {
+        Picker(L("Trigger resistance"), selection: $resistance) {
+          Text(L("Off")).tag(0)
           ForEach(1 ... 10, id: \.self) { step in Text("\(step * 10)%").tag(step * 10) }
         }
-        Text("During play, L2 and R2 resist just before the click and release as you press through.")
+        Text(L("During play, L2 and R2 resist just before the click and release as you press through."))
           .icubeText(.detail).foregroundStyle(.secondary)
       }
-      Section("Test triggers") {
+      Section(L("Test triggers")) {
         #if os(iOS)
         if ControllerManager.touchscreenDeviceId(fromQualifier: player.deviceQualifier) != nil {
           HStack(spacing: 30) {
@@ -73,7 +73,7 @@ struct GameCubeTriggerSettings: View {
         meter("R", right)
       }
     }
-    .navigationTitle("GameCube Triggers")
+    .navigationTitle(L("GameCube Triggers"))
     .onAppear { calibration = .read(port: player.port) }
     .onChange(of: resistance) { _, _ in NotificationCenter.default.post(name: DualSenseTriggers.changed, object: nil) }
     .task(id: player.deviceQualifier) {
@@ -95,14 +95,14 @@ struct GameCubeTriggerSettings: View {
         Text(label)
         Spacer()
         Text("\(Int((value * 100).rounded()))%").monospacedDigit()
-        if value >= calibration.click { Text("Click").foregroundStyle(.orange) }
+        if value >= calibration.click { Text(L("Click")).foregroundStyle(.orange) }
       }
       ProgressView(value: value).tint(value >= calibration.click ? .orange : .cyan)
     }
   }
 
   #if os(iOS)
-  private func percentPicker(_ title: LocalizedStringKey, value: Binding<Double>, range: ClosedRange<Int>) -> some View {
+  private func percentPicker(_ title: String, value: Binding<Double>, range: ClosedRange<Int>) -> some View {
     Picker(title, selection: value) {
       ForEach(Array(stride(from: range.lowerBound, through: range.upperBound, by: 5)), id: \.self) {
         Text("\($0)%").tag(Double($0))
