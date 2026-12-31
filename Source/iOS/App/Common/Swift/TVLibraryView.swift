@@ -745,20 +745,17 @@ struct TVLibraryView: View {
       }
 #endif
       .modifier(iOS16NavigationStyleModifier())
-      .navigationDestination(isPresented: Binding(
-        get: { navigateTo != nil },
-        set: { if !$0 { navigateTo = nil } }
-      )) {
-        if let item = navigateTo {
-          // Screenshot mode's demo entries have no backing GameFile and no file
-          // on disk — booting one would fail (or worse). Show a placeholder so a
-          // stray tap during a capture run cannot break the pass.
-          if item.isDemoItem {
-            ScreenshotDemoUnavailableView(title: item.title)
-          } else {
-            EmulationScreen(game: item)
-              .onAppear { fileLog.debug("[INPUT] NavigationDestination -> EmulationScreen for game: \(String(describing: item.title))") }
-          }
+      // Bind the game directly. A computed isPresented binding repeatedly invalidated
+      // EmulationScreen during the navigation push on iOS 27.
+      .navigationDestination(item: $navigateTo) { item in
+        // Screenshot mode's demo entries have no backing GameFile and no file
+        // on disk — booting one would fail (or worse). Show a placeholder so a
+        // stray tap during a capture run cannot break the pass.
+        if item.isDemoItem {
+          ScreenshotDemoUnavailableView(title: item.title)
+        } else {
+          EmulationScreen(game: item)
+            .onAppear { fileLog.debug("[INPUT] NavigationDestination -> EmulationScreen for game: \(String(describing: item.title))") }
         }
       }
       .onChange(of: navigateTo?.filePath) { previous, current in
