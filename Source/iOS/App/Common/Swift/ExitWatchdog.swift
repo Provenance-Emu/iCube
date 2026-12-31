@@ -52,6 +52,7 @@ final class ExitWatchdog {
       guard !Task.isCancelled else { return }
       self?.offerToClose()
     }
+    DOLSentryTelemetryBridge.recordExitStage(.watchdogArmed)
   }
 
   /// Includes resume-file finalization, host queue wait and core teardown.
@@ -90,17 +91,19 @@ final class ExitWatchdog {
       message: L("The game didn't stop. Close iCube to get back to your library. Nothing more will be saved."),
       preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: L("Keep Waiting"), style: .cancel) { [weak self] _ in
+      DOLSentryTelemetryBridge.recordExitStage(.keepWaiting)
       self?.alert = nil
       self?.arm()
     })
     alert.addAction(UIAlertAction(title: L("Close iCube"), style: .destructive) { _ in
+      DOLSentryTelemetryBridge.recordExitStage(.closeSelected)
       NSLog("[UserStop] closing iCube: the game never stopped")
       // exit() runs ExitWithoutStaticDestructors (DolphinCoreService), which gives the final writes a
       // deadline and then _exits, so a wedged core cannot hold the process open.
       exit(0)
     })
     alert.applyConsoleTint(ConsoleStyle(preference: UserDefaults.standard.string(forKey: PauseTileStyle.key) ?? ""))
-    host.present(alert, animated: true)
+    host.present(alert, animated: true) { DOLSentryTelemetryBridge.recordExitStage(.timeoutPresented) }
     self.alert = alert
   }
 

@@ -27,6 +27,20 @@ final class EmulationStateTests: XCTestCase {
     wait(for: [drained], timeout: 2)
   }
 
+  func testQuitBeforeDidStartCanRecoverAndRetryAfterBoot() throws {
+    center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "A"])
+    let early = try XCTUnwrap(state.beginTopBarQuit())
+    XCTAssertNil(state.beginTopBarQuit())
+    XCTAssertTrue(state.completeTopBarQuit(early, queued: false))
+    center.post(name: Notification.Name("DOLEmulationDidStartNotification"), object: coordinator)
+    let retry = try XCTUnwrap(state.beginTopBarQuit())
+    XCTAssertTrue(state.completeTopBarQuit(retry, queued: true))
+    XCTAssertFalse(state.completeTopBarQuit(early, queued: false))
+    XCTAssertTrue(state.topBarStopQueued)
+    center.post(name: EmulationState.didEndName, object: coordinator, userInfo: ["bootID": "A"])
+    XCTAssertFalse(state.topBarQuitBusy)
+  }
+
   func testTopBarQuitBlocksRepeatsUntilMatchingCoordinatorEnd() throws {
     XCTAssertNil(state.beginTopBarQuit())
     center.post(name: EmulationState.willStartName, object: coordinator, userInfo: ["bootID": "first"])
@@ -335,8 +349,12 @@ final class GameReplacementCoreTests: XCTestCase {
     }
     TVEmulationBridge.launchGame(atPath: folder.appendingPathComponent("ICubeFixtureA.dol").path)
     XCTAssertTrue(EmulationState.shared.isActive)
+    // Exercise the UIKit warning path while the replacement quit is pending.
+    // This is a notification, not a real jetsam or an allocation stress test.
     GameLaunchRequest.launch(gameID: "superseded-link")
     GameLaunchRequest.launch(gameID: nextID)
+    NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification,
+                                    object: UIApplication.shared)
     await fulfillment(of: [endedDuringBoot, playLink], timeout: 25, enforceOrder: true)
     XCTAssertFalse(TVEmulationBridge.isRunning())
     let original = try XCTUnwrap(savedResume)

@@ -2777,6 +2777,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     signal->changed.Wait();
   }
 
+  [DOLSentryTelemetryBridge recordExitStage:DOLExitStageTeardownStarted];
   _ICubeDumpPerfSettings("EXIT");
   NSLog(@"[UserStop] emulation ended (boot accepted: %d)", bootAccepted);
 
@@ -2802,6 +2803,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   }
 
   _mainDisplayView = nil;
+  [DOLSentryTelemetryBridge recordExitStage:DOLExitStageTeardownFinished];
   NSMutableDictionary* endInfo = [bootInfo mutableCopy];
   endInfo[@"bootAccepted"] = @(bootAccepted);
   [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification

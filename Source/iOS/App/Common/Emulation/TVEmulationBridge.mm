@@ -279,12 +279,20 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   // admits raw Running (which includes paused). Dispatch the session-checked job directly.
   // Another launch may already have requested admission while the outgoing core is live.
   Core::QueueHostJob([generation](Core::System& running_system) {
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageHostJobRunning];
     const bool current = generation == s_coreTeardownGeneration.load();
     NSLog(@"[UserStop] stop job ran: core state %d, %s",
           static_cast<int>(Core::GetState(running_system)),
           current ? "stopping" : "skipped (generation moved on)");
     if (current)
+    {
       Core::Stop(running_system);
+      [DOLSentryTelemetryBridge recordExitStage:DOLExitStageHostStopReturned];
+    }
+    else
+    {
+      [DOLSentryTelemetryBridge recordExitStage:DOLExitStageHostJobSuperseded];
+    }
   });
   return YES;
 }
@@ -295,7 +303,11 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   // limit. A game wedged mid-boot never lets it through, so leaving would hang the app. The session
   // check is atomic and the queued stop re-checks its teardown generation.
   NSLog(@"[UserStop] quit without saving: session %llu", session);
-  return [self requestStopForSession:session];
+  [DOLSentryTelemetryBridge recordExitStage:DOLExitStageDiscardRequested];
+  const BOOL accepted = [self requestStopForSession:session];
+  [DOLSentryTelemetryBridge
+      recordExitStage:accepted ? DOLExitStageStopAccepted : DOLExitStageStopRefused];
+  return accepted;
 }
 
 + (uint64_t)presentedFrameCount
@@ -407,6 +419,7 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   // would need the CPU thread a stuck boot never releases.
   if (savedStatePath.length == 0 && ![self hasSessionStarted:session])
   {
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageResumeSkippedDuringBoot];
     NSLog(@"[UserStop] quit before the game started: skipping the resume save");
     return [self requestStopForSession:session];
   }
@@ -437,7 +450,10 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
   // nothing is kept, so a failed resume save is logged and the game still quits.
   if (completion.valid())
   {
-    if (completion.get())
+    const bool saved = completion.get();
+    [DOLSentryTelemetryBridge
+        recordExitStage:saved ? DOLExitStageResumeSaved : DOLExitStageResumeFailed];
+    if (saved)
       [DOLResumeStateRecorder recordStateFile:autoPath
                                        gameID:autoGameID
                                  discRevision:autoRevision
