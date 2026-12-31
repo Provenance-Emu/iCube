@@ -985,14 +985,22 @@ void LoadAs(Core::System& system, std::string filename)
   });
 }
 
-bool LoadAsAndWait(Core::System& system, std::string filename)
+static bool LoadCheckedAndWait(Core::System& system, std::string filename, bool resume_state)
 {
   const Core::CPUThreadGuard guard(system);
   if (!CheckIfStateLoadIsAllowed(system))
     return false;
-  // The iCube bridge uses a dedicated .auto file for Resume Where I Left Off.
-  const bool resume_state = filename.ends_with(".auto");
   return LoadAsFromCore(system, std::move(filename), resume_state);
+}
+
+bool LoadAsAndWait(Core::System& system, std::string filename)
+{
+  return LoadCheckedAndWait(system, std::move(filename), false);
+}
+
+bool LoadBootResumeAndWait(Core::System& system, std::string filename)
+{
+  return LoadCheckedAndWait(system, std::move(filename), true);
 }
 
 void SetOnAfterLoadCallback(AfterLoadCallbackFunc callback)
