@@ -81,6 +81,12 @@ final class GameCubeTriggerTests: XCTestCase {
       let targets = GameCubeTriggerTarget.targets(in: Skin2Resolver.resolve(doc, in: environment))
       XCTAssertEqual(targets.map(\.axis).sorted(), [20, 21])
       XCTAssertTrue(targets.allSatisfy { !$0.frame.isEmpty })
+      let canvas = GameCubeTriggerTarget.canvasWithoutTriggers(doc)
+      let remaining = Skin2Resolver.resolve(canvas, in: environment)
+      XCTAssertTrue(GameCubeTriggerTarget.targets(in: remaining).isEmpty)
+      let other = Skin2Resolver.resolve(doc, in: environment).controls.filter { $0.node.kind != .trigger }
+      XCTAssertEqual(remaining.controls.map(\.pointer), other.map(\.pointer))
+      XCTAssertEqual(remaining.controls.map(\.hitFrame), other.map(\.hitFrame))
     }
   }
 

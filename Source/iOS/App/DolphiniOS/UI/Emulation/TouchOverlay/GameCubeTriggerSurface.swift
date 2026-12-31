@@ -16,11 +16,33 @@ struct GameCubeTriggerTarget: Identifiable {
     axis == TouchOverlayButtonID.gcTriggerL || axis == TouchOverlayButtonID.gcTriggerR
   }
 
+  private static func axis(for node: Skin2Node) -> Int? {
+    guard node.type == .control, node.kind == .trigger,
+          case .control(.axisButton(let axis))? = SkinInputMap.action(for: node.inputNames, padKind: .gameCube),
+          isTrigger(axis) else { return nil }
+    return axis
+  }
+
+  /// SkinKit's full-canvas UIKit hit tester must not claim a shoulder handled
+  /// by our pressure surface. Keep the layout nodes so neighboring controls
+  /// and saved edits resolve in the same positions.
+  static func canvasWithoutTriggers(_ document: Skin2Document) -> Skin2Document {
+    func replace(in node: inout Skin2Node) {
+      if axis(for: node) != nil {
+        node.type = .group
+        node.children = []
+        return
+      }
+      for index in node.children.indices { replace(in: &node.children[index]) }
+    }
+    var canvas = document
+    replace(in: &canvas.root)
+    return canvas
+  }
+
   static func targets(in resolution: Skin2Resolution) -> [Self] {
     resolution.controls.compactMap { control in
-      guard control.node.kind == .trigger, let rect = control.hitFrame,
-            case .control(.axisButton(let axis))? = SkinInputMap.action(
-              for: control.node.inputNames, padKind: .gameCube), isTrigger(axis) else { return nil }
+      guard let rect = control.hitFrame, let axis = axis(for: control.node) else { return nil }
       return Self(id: control.pointer, axis: axis,
                   frame: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height))
     }
