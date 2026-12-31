@@ -6309,3 +6309,5 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "General styling keeps standard controls. Choose custom controls for pause or throughout the app." = "基本スタイルでは標準の操作パネルを使います。カスタム操作パネルはポーズメニューのみ、またはアプリ全体に適用できます。";
 
 "Custom Controls" = "カスタム操作パネル";
+"Bind Missing Clicks to Analog Triggers" = "Bind Missing Clicks to Analog Triggers";
+"GameCube Triggers…" = "GameCube Triggers…";

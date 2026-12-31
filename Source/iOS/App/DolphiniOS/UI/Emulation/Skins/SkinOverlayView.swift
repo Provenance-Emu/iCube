@@ -89,6 +89,12 @@ private struct SkinOverlayContent: View {
                          controlOpacity: opacity, onAction: onAction)
             // A new layout (rotation, resize) starts with nothing pressed; the old layer releases what it held.
             .id(LayoutIdentity(canvas: canvas, orientation: orientation, skinID: skin.id, padKind: padKind))
+          if previewDevice == nil, padKind == .gameCube {
+            GameCubeTriggerLayer(deviceId: deviceId) { input.triggerTargets }
+              .frame(width: canvas.width, height: canvas.height)
+              .opacity(opacity)
+              .id(deviceId)
+          }
           // Only a real game has a pointer: a preview (the gallery, the picker's thumbnails) never mounts it, nor does a
           // pointer mode of "none" (the gyro pointer drives the axes itself).
           if previewDevice == nil, pointerMode != .gyro, let pointer = input.pointerSurface() {

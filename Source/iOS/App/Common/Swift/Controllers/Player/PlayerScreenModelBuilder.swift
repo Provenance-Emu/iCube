@@ -18,6 +18,16 @@ import SwiftUI
 /// Pure: state and actions in, `MenuModel` out, no bridge calls, like `ControllerHubModelBuilder`.
 /// Rows that open something push (`.destination`); nothing here presents.
 enum PlayerScreenModelBuilder {
+  static func triggerRepairs(_ rows: [RemapControlRow]) -> [(RemapControlRow, String)] {
+    let triggers = rows.filter { $0.owner == .gcPad && $0.groupId == 4 }
+    return triggers.compactMap { button in
+      guard button.index < 2, button.editableExpression.isEmpty,
+            let analog = triggers.first(where: { $0.index == button.index + 2 }),
+            !analog.editableExpression.isEmpty else { return nil }
+      return (button, analog.editableExpression)
+    }
+  }
+
   static func make(state: PlayerScreenState, actions: PlayerScreenActions, platform: PlatformKind) -> MenuModel {
     var sections = [deviceSection(state: state, actions: actions), profileSection(state: state, actions: actions, platform: platform)]
     if let inputs = inputsSection(state: state, actions: actions, platform: platform) { sections.append(inputs) }
@@ -218,7 +228,22 @@ enum PlayerScreenModelBuilder {
           onCustomActivate: { actions.toggleCapture(row) })
       }
       let help = helpCaption(id: helpID(category), PlayerScreenHelp.category(category, onTouchscreen: state.isTouchscreen))
-      sections.append(MenuSection(id: "buttons-\(category.id)", header: category.title, items: [help] + captureRows))
+      var items = [help] + captureRows
+      if state.player.kind == .gameCube, category == .triggers {
+        items.insert(MenuItem(id: "gc-trigger-settings", title: L("GameCube Triggers…"), icon: "slider.horizontal.3",
+                              role: .destination(AnyView(GameCubeTriggerSettings(
+                                player: state.player, settings: state.advanced.filter { $0.groupId == 4 }.flatMap(\.settings),
+                                setValue: actions.setNumericSetting)))), at: 1)
+        // Older profiles deliberately survive upgrades. Offer to fill only missing digital rows.
+        if state.canCapture {
+          let repairs = triggerRepairs(rows)
+          if !repairs.isEmpty {
+            items.insert(MenuItem(id: "gc-trigger-repair", title: L("Bind Missing Clicks to Analog Triggers"),
+                                  role: .action({ for (row, expression) in repairs { actions.setBinding(row, expression) } })), at: 2)
+          }
+        }
+      }
+      sections.append(MenuSection(id: "buttons-\(category.id)", header: category.title, items: items))
     }
     return sections
   }

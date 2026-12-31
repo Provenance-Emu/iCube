@@ -124,6 +124,17 @@ struct SkinOverlayInput {
     }
   }
 
+  // Only single-purpose L/R controls. Preserve macros and menu actions.
+  var triggerTargets: [GameCubeTriggerTarget] {
+    guard padKind == .gameCube else { return [] }
+    return controls.indices.compactMap { index in
+      guard case .buttons(let kinds, let actions)? = controls[index], actions.isEmpty,
+            kinds.count == 1, case .axisButton(let axis) = kinds[0],
+            GameCubeTriggerTarget.isTrigger(axis) else { return nil }
+      return GameCubeTriggerTarget(id: String(index), axis: axis, frame: items[index].drawFrame)
+    }
+  }
+
   // MARK: Pointer
 
   /// The Wii IR pointer's touch surface: where it sits on the skin, and the regions inside it that belong to skin items.

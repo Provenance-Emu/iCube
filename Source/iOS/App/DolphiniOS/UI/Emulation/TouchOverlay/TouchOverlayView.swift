@@ -95,6 +95,14 @@ struct TouchOverlayView: View {
           DefaultSkin2Canvas(document: renderingDocument, environment: environment, edits: edits,
                              padKind: padKind, deviceId: deviceId, inputEnabled: !editMode.inputSuppressed)
             .id("\(padKind.rawValue).\(deviceId)")
+          if padKind == .gameCube, !editMode.inputSuppressed, previewSafeArea == nil {
+            GameCubeTriggerLayer(deviceId: deviceId) {
+              let current = edits.isEmpty ? resolution : Skin2Resolver.resolve(renderingDocument, in: environment, edits: edits)
+              return GameCubeTriggerTarget.targets(in: current)
+            }
+            .opacity(opacity)
+            .id(deviceId)
+          }
           // Keep the IR mode/gain/recenter tracker, using the document's migrated surface rectangle.
           ForEach(layouts.filter(Self.isIRSurfaceLayout), id: \.group) { layout in
             groupView(layout: layout, bounds: geometry.bounds, orientation: geometry.orientation, opacity: opacity,
