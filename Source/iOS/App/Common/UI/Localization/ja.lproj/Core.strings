@@ -4634,6 +4634,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Transferred. Starting where the other device left off." = "Transferred. Starting where the other device left off.";
 "Transient status overlays drawn over the game (save-state notices, performance toggles)." = "Transient status overlays drawn over the game (save-state notices, performance toggles).";
 "Transparency of the on-screen touch controls." = "Transparency of the on-screen touch controls.";
+"Metal Drawable Management" = "Metal の描画バッファ管理";
+"Applies Triple Buffering when setting up the display and allows drawable waits to time out. Off restores per-frame requests for three buffers. Restart the game to compare." = "画面の設定時にトリプルバッファリングを適用し、描画バッファの待ち時間に上限を設けます。オフにすると毎フレーム 3 枚を要求します。ゲームを再起動して比較してください。";
+
 "Triple Buffering" = "Triple Buffering";
 "Try Again" = "Try Again";
 "Turn Off" = "Turn Off";
