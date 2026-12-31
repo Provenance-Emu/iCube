@@ -63,7 +63,8 @@ final class MetricKitCrashReportTests: XCTestCase {
   // Reduced ICUBE-19N stack. The same binary faults and enters UIKit from LiveContainer.
   private func hostedReport(
     guest: String = "OtherGuest", host: String = "LiveContainerShared",
-    extraThread: String = "libsystem_pthread.dylib", attributed: Bool = true, otherAttributed: Bool = false,
+    backgroundRoot: [String: Any] = ["binaryName": "libsystem_pthread.dylib"],
+    attributed: Bool = true, otherAttributed: Bool = false,
     entryUUID: String = "0D388A00-F125-3217-9604-6AA682B79B1A", fault: String? = nil,
     emptyThread: Bool = false
   ) throws -> MetricKitCrashReport {
@@ -77,7 +78,7 @@ final class MetricKitCrashReportTests: XCTestCase {
     }
     var stacks: [[String: Any]] = [
       ["threadAttributed": attributed, "callStackRootFrames": callers],
-      ["threadAttributed": otherAttributed, "callStackRootFrames": [["binaryName": extraThread]]],
+      ["threadAttributed": otherAttributed, "callStackRootFrames": [backgroundRoot]],
     ]
     if emptyThread {
       stacks.insert(["threadAttributed": false, "callStackRootFrames": []], at: 1)
@@ -98,10 +99,30 @@ final class MetricKitCrashReportTests: XCTestCase {
       XCTAssertFalse(try hostedReport(guest: guest, entryUUID: uuid, fault: "iCube").isUnrelatedLiveContainerCrash)
       for name in ["iCube", "PVlibDolphin-ios", "SkinKit", "??"] {
         let crash = try hostedReport(
-          guest: guest, extraThread: name, entryUUID: uuid, fault: "UIKitCore", emptyThread: true)
+          guest: guest, backgroundRoot: ["binaryName": name], entryUUID: uuid, fault: "UIKitCore", emptyThread: true)
         XCTAssertFalse(crash.isUnrelatedLiveContainerCrash, name)
       }
     }
+  }
+
+  func testKeepsActionKartUIKitFaultWithUnnamedZeroUUIDFrame() throws {
+    // ICUBE-15M: this background root has no binaryName key, even though its caller is known.
+    let unnamed: [String: Any] = [
+      "binaryUUID": "00000000-0000-0000-0000-000000000000",
+      "address": 6_758_696_656,
+      "offsetIntoBinaryTextSegment": 6_758_696_656,
+      "sampleCount": 1,
+      "subFrames": [[
+        "binaryName": "AXCoreUtilities",
+        "binaryUUID": "B9F0A80C-4867-3175-BD7B-C7C0302D49D4",
+        "offsetIntoBinaryTextSegment": 187_132,
+      ]],
+    ]
+    let crash = try hostedReport(
+      guest: "ActionKart", backgroundRoot: unnamed, entryUUID: "4C4C4416-5555-3144-A1A2-E1A4BA31C5EF",
+      fault: "UIKitCore", emptyThread: true)
+    XCTAssertNil(crash.parseError)
+    XCTAssertFalse(crash.isUnrelatedLiveContainerCrash)
   }
 
   func testOnlyDropsAnIdentifiedForeignGuest() throws {
@@ -114,7 +135,7 @@ final class MetricKitCrashReportTests: XCTestCase {
     XCTAssertFalse(try hostedReport(entryUUID: UUID().uuidString).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(entryUUID: "").isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(attributed: false).isUnrelatedLiveContainerCrash)
-    XCTAssertFalse(try hostedReport(extraThread: "??").isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(backgroundRoot: ["binaryName": "??"]).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(report(json: Data()).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(report(build: "3.8.0").isUnrelatedLiveContainerCrash)
   }
@@ -122,7 +143,7 @@ final class MetricKitCrashReportTests: XCTestCase {
   func testKeepsAppAndCoreEvidenceOnAnyThreadUnderLiveContainer() throws {
     for name in ["iCube", "custom-iCube", "PVlibDolphin-ios", "Dolphin", "libDolphin", "SkinKit"] {
       XCTAssertFalse(try hostedReport(guest: name).isUnrelatedLiveContainerCrash, name)
-      XCTAssertFalse(try hostedReport(extraThread: name).isUnrelatedLiveContainerCrash, name)
+      XCTAssertFalse(try hostedReport(backgroundRoot: ["binaryName": name]).isUnrelatedLiveContainerCrash, name)
     }
   }
 
