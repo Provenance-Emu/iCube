@@ -431,7 +431,9 @@ static inline float TCCombineSplitAxes(float negativeValue, float positiveValue)
   {
     float t = (v * 2.f) - 1.f;
     [DSUServerBridge setAxis:(axis == 20 ? 4 : 5) controller:controllerId value:t];
-    BOOL pressed = v > 0.7f;
+    // Exact (digital) writers reserve 1 for the click. Slide can exceed 0.7 while
+    // still below the calibrated click. Preserve the legacy analog mirror otherwise.
+    BOOL pressed = digital ? v >= 1.f : v > 0.7f;
     if (axis == 20)
     {
       [DSUServerBridge setShoulderL:controllerId state:pressed];

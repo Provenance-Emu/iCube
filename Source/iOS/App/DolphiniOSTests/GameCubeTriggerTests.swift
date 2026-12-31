@@ -44,6 +44,16 @@ final class GameCubeTriggerTests: XCTestCase {
     XCTAssertEqual(value(.split, 0.60, 0), 1)
   }
 
+  func testSlideReservesFullTravelForSharedShoulderClick() {
+    let config = GameCubeTriggers(threshold: 90, deadZone: 25)
+    func sample(_ drag: Double) -> Float {
+      Float(config.travel(mode: .slide, softPercent: 55, zone: 50, position: 0, inwardDrag: drag))
+    }
+    XCTAssertGreaterThan(sample(0.4), 0.7)
+    XCTAssertLessThan(sample(0.4), Float(config.click))
+    XCTAssertEqual(sample(0.5), 1)
+  }
+
   func testRepairOnlyFillsMissingClicks() {
     let rows = ["—", "`R Shoulder`", "`L Trigger`", "`R Trigger`"].enumerated().map {
       RemapControlRow(owner: .gcPad, groupId: 4, index: $0.offset, name: "", expression: $0.element)
