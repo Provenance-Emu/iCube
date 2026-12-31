@@ -226,7 +226,7 @@ void FrameDumper::FrameDumpThreadFunc()
     {
       std::lock_guard<std::mutex> lk(m_screenshot_lock);
 
-      if (DumpFrameToPNG(frame, m_screenshot_name))
+      if (DumpFrameToPNG(frame, m_screenshot_name) && m_screenshot_show_notification)
         OSD::AddMessage("Screenshot saved to " + m_screenshot_name);
 
       // Reset settings
@@ -338,10 +338,11 @@ void FrameDumper::DumpFrameToImage(const FrameData& frame)
   m_frame_dump_image_counter++;
 }
 
-void FrameDumper::SaveScreenshot(std::string filename)
+void FrameDumper::SaveScreenshot(std::string filename, bool show_notification)
 {
   std::lock_guard<std::mutex> lk(m_screenshot_lock);
   m_screenshot_name = std::move(filename);
+  m_screenshot_show_notification = show_notification;
   m_screenshot_request.Set();
 }
 

@@ -209,8 +209,11 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 // Dolphin's FrameDumper, not the Metal layer). ASYNCHRONOUS and non-blocking:
 // the capture lands on the next presented frame, so if emulation is paused or
 // stopping there may be no frame and no file is written (callers must tolerate a
-// missing thumbnail). Used to capture save-state thumbnails at save time.
+// missing thumbnail).
 + (void)captureScreenshotToPath:(NSString*)path;
+// Internal thumbnails should not announce a temporary path over the game on resume.
++ (void)captureScreenshotToPath:(NSString*)path showNotification:(BOOL)showNotification
+    NS_SWIFT_NAME(captureScreenshot(toPath:showNotification:));
 
 // Overscan compensation (external display on iOS, main TV on tvOS)
 + (BOOL)isOverscanCompensationApplicable;
