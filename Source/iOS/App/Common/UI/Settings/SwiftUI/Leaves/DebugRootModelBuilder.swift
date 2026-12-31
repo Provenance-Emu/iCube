@@ -140,6 +140,7 @@ enum DebugRootModelBuilder {
                                     set: { apply(.stallMetrics($0)) }))
     items.append(SettingsRow.toggle("frame-hitch-timing", L("Frame Hitch Timing"), state.frameHitchTiming,
                                     L("Show controller polling, first-use shader work and Metal drawable waits separately in Stall Metrics. Requires Stall Metrics. Changes take effect in the next sample window."),
+                                    enabled: state.stallMetrics, disabledReason: L("Enable Stall Metrics to measure frame hitches."),
                                     set: { apply(.frameHitchTiming($0)) }))
     if state.isIOS {
       items.append(SettingsRow.toggle("show-test-skins", L("Show Test Skins"), state.showTestSkins,

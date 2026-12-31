@@ -440,6 +440,17 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     }
   }
 
+  func testTimingRequiresStallMetricsAndPreservesThePlayerChoice() {
+    var settings = PerformanceTuningState()
+    XCTAssertTrue(settings.frameHitchTiming)
+    settings.stallMetrics = false
+    let timing = model(settings).item(id: "frame-hitch-timing")
+    XCTAssertEqual(timing?.isEnabled, false)
+    XCTAssertEqual(isOn(timing), true)
+    settings.stallMetrics = true
+    XCTAssertEqual(model(settings).item(id: "frame-hitch-timing")?.isEnabled, true)
+  }
+
   func test_flagKeyPaths_areDistinct() {
     var s = PerformanceTuningState()
     for flag in PerformanceTuningFlag.allCases { s[keyPath: flag.keyPath] = false }
