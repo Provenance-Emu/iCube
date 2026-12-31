@@ -145,6 +145,11 @@ public:
   static s32 PoisonCallback(PowerPC::PowerPCState& ppc_state, const void* operands);
   static s32 PoisonCallback(std::ostream& stream, const void* operands);
 
+protected:
+  // Blocks can be emitted into lower holes or rewound during fusion. The current
+  // cursor alone therefore cannot bound the stale callbacks on a cache clear.
+  u8* m_written_end = nullptr;
+
 private:
   void Write(AnyCallback callback, const void* operands, std::size_t size);
 
@@ -167,6 +172,13 @@ private:
 
 class CachedInterpreterCodeBlock : public Common::CodeBlock<CachedInterpreterEmitter, false>
 {
+public:
+  void AllocCodeSpace(std::size_t size)
+  {
+    m_written_end = nullptr;
+    Common::CodeBlock<CachedInterpreterEmitter, false>::AllocCodeSpace(size);
+  }
+
 private:
   void PoisonMemory() override;
 };

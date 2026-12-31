@@ -1004,7 +1004,15 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
               NSString* pathNow = [NSString stringWithUTF8String:filename.c_str()];
               if ([resolve(pathNow) isEqualToString:pathNow] &&
                   [TVEmulationBridge stateFileIsCompatibleAtPath:pathNow])
-                loaded = State::LoadAsAndWait(system, filename);
+              {
+                // The same .auto file can also be loaded manually during play.
+                const bool boot_resume =
+                    resolve == CheckedBootStatePath && s_resumeSettledSession.load() != session &&
+                    [pathNow isEqualToString:CheckedStateSavesPath(
+                                                 [TVEmulationBridge autoStateFilePath])];
+                loaded = boot_resume ? State::LoadBootResumeAndWait(system, filename) :
+                                       State::LoadAsAndWait(system, filename);
+              }
               else
                 NSLog(@"[StateLoad] refused: the file moved or was made by another core version");
             }

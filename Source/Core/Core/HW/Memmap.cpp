@@ -215,7 +215,6 @@ void MemoryManager::Init()
 #ifdef __APPLE__
 #if (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) || (defined(TARGET_OS_TV) && TARGET_OS_TV)
     // Provide paging hints to the kernel for unified memory on iOS/tvOS
-    madvise(*region.out_pointer, region.size, MADV_WILLNEED);
     madvise(*region.out_pointer, region.size, MADV_RANDOM);
 #endif
 #endif
@@ -233,10 +232,16 @@ void MemoryManager::Init()
   if (PhysicalViewsAlias())
     ERROR_LOG_FMT(MEMMAP, "Memory::Init(): views alias AFTER the paging hints ({} mode)", Common::MemArena::DarwinModeName());
 
+  // All three Darwin arena modes start with fresh zero-filled vm_allocate pages.
+  // The alias probes restore their markers. On mobile, leave unused guest pages
+  // demand-zero instead of dirtying the entire arena before the first frame.
+  // Explicit clears of existing memory still go through Clear().
+#if !defined(__APPLE__) || !(TARGET_OS_IPHONE || TARGET_OS_TV)
   Clear();
 
   if (PhysicalViewsAlias())
     ERROR_LOG_FMT(MEMMAP, "Memory::Init(): views alias AFTER Clear() ({} mode)", Common::MemArena::DarwinModeName());
+#endif
 
   INFO_LOG_FMT(MEMMAP, "Memory system initialized. RAM at {}", fmt::ptr(m_ram));
   m_is_initialized = true;

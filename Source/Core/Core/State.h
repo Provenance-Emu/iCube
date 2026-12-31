@@ -107,6 +107,9 @@ void LoadAs(Core::System& system, std::string filename);
 // Blocks with the CPU locked, restores prior pause state, and reports actual deserialization success.
 bool LoadAsAndWait(Core::System& system, std::string filename);
 
+// Only for the boot resume path. Manual loads retain undo even for the same file.
+bool LoadBootResumeAndWait(Core::System& system, std::string filename);
+
 void LoadLastSaved(Core::System& system, int i = 1);
 void SaveFirstSaved(Core::System& system);
 void UndoSaveState(Core::System& system);
