@@ -64,26 +64,51 @@ final class MetricKitCrashReportTests: XCTestCase {
   private func hostedReport(
     guest: String = "OtherGuest", host: String = "LiveContainerShared",
     extraThread: String = "libsystem_pthread.dylib", attributed: Bool = true, otherAttributed: Bool = false,
-    entryUUID: String = "0D388A00-F125-3217-9604-6AA682B79B1A"
+    entryUUID: String = "0D388A00-F125-3217-9604-6AA682B79B1A", fault: String? = nil,
+    emptyThread: Bool = false
   ) throws -> MetricKitCrashReport {
     let uuid = "0D388A00-F125-3217-9604-6AA682B79B1A"
     var callers: [[String: Any]] = []
-    let names = ["dyld", host, host, guest, "UIKitCore", "CoreFoundation", "UIKitCore", guest]
+    let names = ["dyld", host, host, guest, "UIKitCore", "CoreFoundation", "UIKitCore", fault ?? guest]
+    let uiKitUUID = UUID().uuidString
     for (index, name) in names.enumerated() {
       let image = index == 3 ? entryUUID : (name == guest ? uuid : UUID().uuidString)
-      callers = [["binaryName": name, "binaryUUID": image, "subFrames": callers]]
+      callers = [["binaryName": name, "binaryUUID": name == "UIKitCore" ? uiKitUUID : image, "subFrames": callers]]
     }
-    let stacks: [[String: Any]] = [
+    var stacks: [[String: Any]] = [
       ["threadAttributed": attributed, "callStackRootFrames": callers],
       ["threadAttributed": otherAttributed, "callStackRootFrames": [["binaryName": extraThread]]],
     ]
+    if emptyThread {
+      stacks.insert(["threadAttributed": false, "callStackRootFrames": []], at: 1)
+    }
     return report(json: try JSONSerialization.data(withJSONObject: ["callStacks": stacks]), build: "3.8.0")
+  }
+
+  // ICUBE-15M: UIKitCore faults above the guest that entered UIKit from LiveContainer.
+  func testUIKitFaultRequiresVerifiedForeignGuestImage() throws {
+    for (guest, uuid) in [
+      ("ActionKart", "4C4C4416-5555-3144-A1A2-E1A4BA31C5EF"),
+      ("YouTube", "01297087-97C4-33A2-B32B-C885E422F430"),
+    ] {
+      let verified = try hostedReport(guest: guest, entryUUID: uuid, fault: "UIKitCore", emptyThread: true)
+      XCTAssertTrue(verified.isUnrelatedLiveContainerCrash, guest)
+      XCTAssertFalse(try hostedReport(guest: guest, fault: "UIKitCore").isUnrelatedLiveContainerCrash)
+      XCTAssertFalse(try hostedReport(entryUUID: uuid, fault: "UIKitCore").isUnrelatedLiveContainerCrash)
+      XCTAssertFalse(try hostedReport(guest: guest, entryUUID: uuid, fault: "iCube").isUnrelatedLiveContainerCrash)
+      for name in ["iCube", "PVlibDolphin-ios", "SkinKit", "??"] {
+        let crash = try hostedReport(
+          guest: guest, extraThread: name, entryUUID: uuid, fault: "UIKitCore", emptyThread: true)
+        XCTAssertFalse(crash.isUnrelatedLiveContainerCrash, name)
+      }
+    }
   }
 
   func testOnlyDropsAnIdentifiedForeignGuest() throws {
     XCTAssertTrue(try hostedReport(guest: "KisakBlack").isUnrelatedLiveContainerCrash)
     XCTAssertTrue(try hostedReport().isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(guest: "UIKitCore").isUnrelatedLiveContainerCrash)
+    XCTAssertFalse(try hostedReport(emptyThread: true).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(otherAttributed: true).isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(host: "OtherFramework").isUnrelatedLiveContainerCrash)
     XCTAssertFalse(try hostedReport(entryUUID: UUID().uuidString).isUnrelatedLiveContainerCrash)

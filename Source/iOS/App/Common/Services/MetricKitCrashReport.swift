@@ -181,25 +181,43 @@ struct MetricKitCrashReport: Equatable, Sendable {
     return .success((frames, isForeignGuest(frames, stacks: stacks)))
   }
 
-  /// MetricKit can deliver a different guest's diagnostic on iCube's next launch. In the
-  /// observed stacks the faulting image also called UIApplicationMain on behalf of the host.
+  /// MetricKit can deliver a different guest's diagnostic on iCube's next launch.
   /// A host frame, bundle identifier or build version alone cannot identify the guest.
   private static func isForeignGuest(_ frames: [MetricKitCrashFrame], stacks: [[String: Any]]) -> Bool {
     guard let host = frames.firstIndex(where: { $0.binaryName == "LiveContainerShared" }),
           host >= 3, frames[host - 2].binaryName == "UIKitCore",
           frames.last?.binaryName == "dyld",
           frames[host...].dropLast().allSatisfy({ $0.binaryName == "LiveContainerShared" }),
-          let fault = frames.first, fault.binaryName == frames[host - 1].binaryName,
-          !["LiveContainer", "UIKitCore", "CoreFoundation", "dyld"].contains(fault.binaryName),
-          let uuid = UUID(uuidString: fault.binaryUUID), uuid == UUID(uuidString: frames[host - 1].binaryUUID),
+          let fault = frames.first, let uuid = UUID(uuidString: fault.binaryUUID),
           stacks.filter({ $0["threadAttributed"] as? Bool == true }).count == 1 else { return false }
+
+    let guest = frames[host - 1]
+    let uiKitFault = fault.binaryName == "UIKitCore"
+    if uiKitFault {
+      // ICUBE-15M: UIKit itself trapped. Only trust the exact guest images verified
+      // in the call trees, since a renamed iCube can also enter UIKit from this host.
+      guard uuid == UUID(uuidString: frames[host - 2].binaryUUID) else { return false }
+      switch (guest.binaryName, guest.binaryUUID.uppercased()) {
+      case ("ActionKart", "4C4C4416-5555-3144-A1A2-E1A4BA31C5EF"),
+           ("YouTube", "01297087-97C4-33A2-B32B-C885E422F430"):
+        break
+      default:
+        return false
+      }
+    } else {
+      guard fault.binaryName == guest.binaryName, uuid == UUID(uuidString: guest.binaryUUID),
+            !["LiveContainer", "CoreFoundation", "dyld"].contains(fault.binaryName) else { return false }
+    }
 
     // Never discard evidence of our app or core, even on another thread. Require complete,
     // linear stacks so flattening separate branches cannot manufacture a caller relationship.
     let executable = Bundle.main.object(forInfoDictionaryKey: "CFBundleExecutable") as? String
     for stack in stacks {
-      guard stack["threadAttributed"] is Bool,
-            let roots = stack["callStackRootFrames"] as? [[String: Any]], roots.count == 1 else { return false }
+      guard let attributed = stack["threadAttributed"] as? Bool,
+            let roots = stack["callStackRootFrames"] as? [[String: Any]] else { return false }
+      // Both verified UIKit guest images have empty, non-attributed threads.
+      if uiKitFault && !attributed && roots.isEmpty { continue }
+      guard roots.count == 1 else { return false }
       var node = roots[0]
       while true {
         guard let name = node["binaryName"] as? String, !name.isEmpty, name != "??",
