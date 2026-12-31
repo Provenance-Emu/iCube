@@ -3854,6 +3854,9 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Color-codes the speed readout (green = full speed, red = slow)." = "Color-codes the speed readout (green = full speed, red = slow).";
 "Compare (validate)" = "Compare (validate)";
 "Compatibility" = "Compatibility";
+"Precompile EFB Copies" = "Precompile EFB Copies";
+"With shader caching and compile before start enabled, prepare up to eight Metal copy pipelines that stalled an earlier session of this game. Restart the game to compare." = "With shader caching and compile before start enabled, prepare up to eight Metal copy pipelines that stalled an earlier session of this game. Restart the game to compare.";
+
 "Compile shaders before starting" = "Compile shaders before starting";
 "Compiler Threads" = "Compiler Threads";
 "Computes lighting per pixel for smoother shading, at a GPU cost. Off matches original hardware." = "Computes lighting per pixel for smoother shading, at a GPU cost. Off matches original hardware.";

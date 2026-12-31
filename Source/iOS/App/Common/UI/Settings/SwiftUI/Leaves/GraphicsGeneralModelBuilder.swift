@@ -64,6 +64,9 @@ enum GraphicsGeneralModelBuilder {
       SettingsRow.toggle("compile-before-start", L("Compile shaders before starting"), state.compileBeforeStart,
                          L("Before the game starts, builds the shaders it is known to have used on this device, which cuts hitching on later runs. The load is longer when there are many. Shaders the game hasn't shown yet still compile during play; Hybrid Ubershaders hide that. Recommended ON."),
                          set: { apply(.compileBeforeStart($0)) }),
+      SettingsRow.toggle("efb-prewarm", L("Precompile EFB Copies"), state.efbPrewarm,
+                         L("With shader caching and compile before start enabled, prepare up to eight Metal copy pipelines that stalled an earlier session of this game. Restart the game to compare."),
+                         set: { apply(.efbPrewarm($0)) }),
     ]))
 
     return MenuModel(sections: sections)

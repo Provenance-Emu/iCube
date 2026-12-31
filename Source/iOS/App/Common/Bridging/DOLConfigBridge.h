@@ -83,6 +83,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setGfxShaderCompilationMode:(NSInteger)mode;
 + (BOOL)gfxWaitForShadersBeforeStarting;
 + (void)setGfxWaitForShadersBeforeStarting:(BOOL)enabled;
++ (BOOL)gfxEFBPrewarm;
++ (void)setGfxEFBPrewarm:(BOOL)enabled;
 
 // Controllers (single page)
 + (BOOL)mainBackgroundInput;
@@ -154,6 +156,7 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setMainCpuCore:(NSInteger)core;
 /// Tests only: the CurrentRun engine a jitless boot sets for its run.
 + (void)setMainCpuCoreCurrentRunForTesting:(NSInteger)core;
++ (void)setEFBPrewarmCurrentRunForTesting:(BOOL)enabled;
 + (BOOL)mainMMU;
 + (void)setMainMMU:(BOOL)enabled;
 + (BOOL)mainPauseOnPanic;

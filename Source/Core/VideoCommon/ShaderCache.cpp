@@ -8,8 +8,10 @@
 #include <fmt/format.h>
 
 #include "Common/Assert.h"
+#include "Common/Config/Config.h"
 #include "Common/FileUtil.h"
 #include "Common/MsgHandler.h"
+#include "Core/Config/GraphicsSettings.h"
 #include "Core/ConfigManager.h"
 
 #include "VideoCommon/AbstractGfx.h"
@@ -70,6 +72,8 @@ void ShaderCache::InitializeShaderCache()
   if (g_ActiveConfig.UsingUberShaders())
     QueueUberShaderPipelines();
 
+  PrewarmEFBCopies();
+
   // Compile all known UIDs.
   CompileMissingPipelines();
   if (g_ActiveConfig.bWaitForShadersBeforeStarting)
@@ -79,8 +83,50 @@ void ShaderCache::InitializeShaderCache()
   m_async_shader_compiler->ResizeWorkerThreads(g_ActiveConfig.GetShaderCompilerThreads());
 }
 
+void ShaderCache::PrewarmEFBCopies()
+{
+  m_efb_history = {};
+  if (m_api_type != APIType::Metal || !g_ActiveConfig.bShaderCache ||
+      !g_ActiveConfig.bWaitForShadersBeforeStarting || !Config::Get(Config::GFX_EFB_PREWARM) ||
+      SConfig::GetInstance().GetGameID().empty())
+    return;
+
+  const auto path = GetDiskShaderCacheFileName(m_api_type, "efb-prewarm", true, true);
+  File::IOFile in(path, "rb");
+  if (in)
+  {
+    const u64 length = in.GetSize();
+    if (length >= 4 && length <= EFBCopyHistory::MaxBytes)
+    {
+      std::string bytes(static_cast<size_t>(length), 0);
+      if (in.ReadBytes(bytes.data(), bytes.size()))
+        m_efb_history.Decode(bytes);
+    }
+  }
+  const auto original = m_efb_history.Encode();
+  // Keep observation disabled until replay is complete. A speculative failure
+  // must not leave a cached null that prevents the normal first-use retry.
+  m_efb_history.Prewarm([this](const auto& uid) {
+    if (GetEFBCopyToVRAMPipeline(uid))
+      return true;
+    m_efb_copy_to_vram_pipelines.erase(uid);
+    return false;
+  });
+  // iOS may suspend the app without Shutdown. Checkpoint changed snapshots in order
+  // off the graphics thread. The worker owns the path and bytes, never the cache.
+  m_efb_writer.Reset("EFB cache writer", [path](std::string bytes) {
+    const auto temp = File::GetTempFilenameForAtomicWrite(path);
+    if (!File::WriteStringToFile(temp, bytes) || !File::Rename(temp, path))
+      File::Delete(temp);
+  });
+  if (auto bytes = m_efb_history.Encode(); bytes != original)
+    m_efb_writer.Push(std::move(bytes));
+}
+
 void ShaderCache::Reload()
 {
+  // Drain the previous title/configuration before reopening its hint file.
+  m_efb_writer.Shutdown();
   WaitForAsyncCompiler();
   // iCube: the UID cache file stays open. It is keyed on the game alone, nothing here reopened
   // it, and every pipeline first seen after a reload was missing from the next boot's precompile.
@@ -88,6 +134,8 @@ void ShaderCache::Reload()
 
   if (!CompileSharedPipelines())
     PanicAlertFmt("Failed to compile shared pipelines after reload.");
+  else
+    PrewarmEFBCopies();
 
   if (g_ActiveConfig.bShaderCache)
     LoadCaches();
@@ -145,6 +193,7 @@ void ShaderCache::RetrieveAsyncShaders()
 
 void ShaderCache::Shutdown()
 {
+  m_efb_writer.Shutdown();
   // This may leave shaders uncommitted to the cache, but it's better than blocking shutdown
   // until everything has finished compiling.
   if (m_async_shader_compiler)
@@ -1315,6 +1364,9 @@ ShaderCache::GetEFBCopyToVRAMPipeline(const TextureConversionShaderGen::TCShader
     return iter->second.get();
   StallMetrics::FrameWorkTimer<> timer(StallMetrics::Site::EFBCopyPipeline);
 
+  using Clock = std::chrono::steady_clock;
+  const bool observe = m_efb_writer.IsRunning();
+  const auto start = observe ? Clock::now() : Clock::time_point{};
   auto shader_code = TextureConversionShaderGen::GeneratePixelShader(m_api_type, uid.GetUidData());
   auto shader = g_gfx->CreateShaderFromSource(
       ShaderStage::Pixel, shader_code.GetBuffer(), nullptr,
@@ -1337,6 +1389,8 @@ ShaderCache::GetEFBCopyToVRAMPipeline(const TextureConversionShaderGen::TCShader
   config.framebuffer_state = RenderState::GetRGBA8FramebufferState();
   config.usage = AbstractPipelineUsage::Utility;
   auto iiter = m_efb_copy_to_vram_pipelines.emplace(uid, g_gfx->CreatePipeline(config));
+  if (iiter.first->second && observe && m_efb_history.Observe(uid, Clock::now() - start))
+    m_efb_writer.Push(m_efb_history.Encode());
   return iiter.first->second.get();
 }
 

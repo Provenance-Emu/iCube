@@ -37,6 +37,7 @@ struct GraphicsGeneralState: Equatable {
   // Placeholder until sync() reads Config (the iCube default is Hybrid Ubershaders; the old view's @State also started at Specialized).
   var shaderType = ShaderCompileType.specialized
   var compileBeforeStart = true
+  var efbPrewarm = true
   /// The frame cap and Recording rows are iOS only; the tvOS host leaves this false.
   var isIOS = true
 
@@ -80,4 +81,5 @@ enum GraphicsGeneralChange: Equatable {
   case clipSeconds(Int)
   case shaderType(ShaderCompileType)
   case compileBeforeStart(Bool)
+  case efbPrewarm(Bool)
 }
