@@ -2914,6 +2914,7 @@ static NSString* BaseLayerKeyName(const Config::Location& location)
     @"adaptive_clock_sweep_step",
     @"icube_vertex_loader_mode",
     @"gfx_triple_buffering",
+    @"gfx_managed_drawables",
     @"gfx_force_scale_one_non_promo",
     @"icube.presentationQuality",
     @"ui_frame_cap",

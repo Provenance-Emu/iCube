@@ -8,6 +8,7 @@ import Foundation
 enum GraphicsGeneralDefaultsKey {
   static let backend = "ui_gfx_backend"
   static let tripleBuffering = "gfx_triple_buffering"
+  static let managedDrawables = "gfx_managed_drawables"
   static let forceScaleOne = "gfx_force_scale_one_non_promo"
   static let overscanFullscreen = "gfx_overscan_fullscreen"
   static let frameCap = "ui_frame_cap"
@@ -24,6 +25,7 @@ struct GraphicsGeneralState: Equatable {
   var aspect = AspectRatio.auto
   var vSync = false
   var tripleBuffering = true
+  var managedDrawables = true
   var forceScaleOneNonProMotion = false
   var overscanFullscreen = false
   var asyncPresent = false
@@ -67,6 +69,7 @@ enum GraphicsGeneralChange: Equatable {
   case aspect(AspectRatio)
   case vSync(Bool)
   case tripleBuffering(Bool)
+  case managedDrawables(Bool)
   case forceScaleOneNonProMotion(Bool)
   case overscanFullscreen(Bool)
   case asyncPresent(Bool)
