@@ -1247,6 +1247,10 @@ struct TVLibraryView: View {
       metadataRevision: model.metadataRevision,
       cardSize: libraryArtworkSize(in: cardSize)
     )
+    #if os(iOS)
+    .modifier(LocalLibraryDrag(path: Self.localPath(for: item), selecting: isSelectionMode,
+                               rescanning: model.isRescanning))
+    #endif
   }
 
   private func libraryArtworkSize(in slot: CGSize) -> CGSize {
@@ -4438,19 +4442,15 @@ extension TVLibraryView {
   }
 
   private func handleDrop(providers: [NSItemProvider]) {
-    let wanted = UTType.fileURL.identifier
     var pendingURLs = [URL?](repeating: nil, count: providers.count)
     let group = DispatchGroup()
     for (index, provider) in providers.enumerated() {
-      if provider.hasItemConformingToTypeIdentifier(wanted) {
-        group.enter()
-        provider.loadItem(forTypeIdentifier: wanted, options: nil) { (item, error) in
-          let url = ImportableFileTypes.droppedFileURL(item)
-          // Providers finish concurrently. Preserve Finder order and publish on one queue.
-          DispatchQueue.main.async {
-            pendingURLs[index] = url
-            group.leave()
-          }
+      group.enter()
+      LibraryFileDrop.loadURL(from: provider) { url in
+        // Providers finish concurrently. Preserve Finder order and publish on one queue.
+        DispatchQueue.main.async {
+          pendingURLs[index] = url
+          group.leave()
         }
       }
     }
@@ -4588,3 +4588,179 @@ struct ScreenshotDemoUnavailableView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }
+
+#if os(iOS)
+/// Read file providers using Foundation's URL decoder before trying Finder's raw URL bytes.
+enum LibraryFileDrop {
+  static func loadURL(from provider: NSItemProvider, completion: @escaping (URL?) -> Void) {
+    let fileType = UTType.fileURL.identifier
+    guard provider.hasItemConformingToTypeIdentifier(fileType) else {
+      completion(nil)
+      return
+    }
+    // UIKit can encode a dragged file URL as a binary property list in loadItem.
+    _ = provider.loadObject(ofClass: URL.self) { url, _ in
+      if let url, url.isFileURL {
+        completion(url)
+        return
+      }
+      provider.loadItem(forTypeIdentifier: fileType, options: nil) { item, _ in
+        completion(ImportableFileTypes.droppedFileURL(item))
+      }
+    }
+  }
+}
+
+/// A library drag can provide only one file, so exclude images that require companion files.
+enum LibraryDragPolicy {
+  /// Without a name, Files can substitute the shared software type's display name and first extension (.iso).
+  static func provider(for file: URL) -> NSItemProvider {
+    let provider = NSItemProvider(contentsOf: file) ?? NSItemProvider(object: file as NSURL)
+    provider.suggestedName = file.lastPathComponent
+    return provider
+  }
+
+  static func canExport(_ file: URL, fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
+    let ext = file.pathExtension.lowercased()
+    guard ImportableFileTypes.softwareExtensions.contains(ext) else { return false }
+    let path = file.path
+    if ext == "wbfs" {
+      // WbfsFileReader changes only the last character. The volume decides case sensitivity.
+      return !fileExists(String(path.dropLast()) + "1")
+    }
+    if path.hasSuffix("/sys/main.dol") {
+      return !fileExists(file.deletingLastPathComponent().appendingPathComponent("boot.bin", isDirectory: false).path)
+    }
+    // SplitPlainFileReader starts at the literal .part0.iso and needs at least two parts.
+    if ext == "iso", path.hasSuffix(".iso") {
+      let stem = file.deletingPathExtension()
+      let suffix = stem.pathExtension
+      if suffix.hasPrefix("part"), let index = UInt(suffix.dropFirst(4)), suffix == "part\(index)" {
+        let base = String(path.dropLast(suffix.count + 4))
+        if index == 0 { return !fileExists(base + "part1.iso") }
+        if fileExists(base + "part0.iso") && (index == 1 || fileExists(base + "part1.iso")) { return false }
+      }
+    }
+    return true
+  }
+
+  static func available(_ file: URL) -> Bool {
+    let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+    return attributes?[.type] as? FileAttributeType == .typeRegular && canExport(file)
+  }
+}
+
+/// Observe each visible folder once, even when many cards share it. No polling or directory creation.
+actor LibraryDragFiles {
+  static let shared = LibraryDragFiles()
+
+  private struct Folder {
+    var source: DispatchSourceFileSystemObject?
+    var watchID: UUID?
+    var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
+  }
+
+  private var folders: [URL: Folder] = [:]
+
+  /// Watch the nearest existing parent while an import is replacing a game directory.
+  private func attach(_ directory: URL) {
+    folders[directory]?.source?.cancel()
+    folders[directory]?.source = nil
+    folders[directory]?.watchID = nil
+    var target = directory
+    var missingChild: URL?
+    var fd = open(target.path, O_EVTONLY | O_DIRECTORY)
+    while fd < 0 {
+      guard errno == ENOENT || errno == ENOTDIR, target.path != "/" else { return }
+      missingChild = target
+      target = target.deletingLastPathComponent()
+      fd = open(target.path, O_EVTONLY | O_DIRECTORY)
+    }
+
+    let id = UUID()
+    let watchingParent = target != directory
+    let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .global(qos: .utility))
+    source.setEventHandler { [weak self] in
+      let reattach = watchingParent || !source.data.isDisjoint(with: [.rename, .delete])
+      Task { await self?.changed(directory, watchID: id, reattach: reattach) }
+    }
+    source.setCancelHandler { [fd] in close(fd) }
+    folders[directory]?.watchID = id
+    folders[directory]?.source = source
+    source.resume()
+
+    // The missing child could have appeared before its parent was armed.
+    if let missingChild {
+      var isFolder: ObjCBool = false
+      if FileManager.default.fileExists(atPath: missingChild.path, isDirectory: &isFolder), isFolder.boolValue {
+        Task { changed(directory, watchID: id, reattach: true) }
+      }
+    }
+  }
+
+  func observe(_ file: URL, update: @escaping @MainActor @Sendable (Bool) -> Void) async {
+    let directory = file.deletingLastPathComponent()
+    if folders[directory] == nil { folders[directory] = Folder() }
+    if folders[directory]?.source == nil { attach(directory) }
+    let id = UUID()
+    let (events, listener) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    folders[directory]?.listeners[id] = listener
+    defer {
+      folders[directory]?.listeners[id] = nil
+      if folders[directory]?.listeners.isEmpty == true {
+        folders.removeValue(forKey: directory)?.source?.cancel()
+      }
+    }
+    listener.yield()
+    for await _ in events {
+      if Task.isCancelled { break }
+      await update(LibraryDragPolicy.available(file))
+    }
+  }
+
+  private func changed(_ directory: URL, watchID: UUID, reattach: Bool) {
+    guard let folder = folders[directory], folder.watchID == watchID else { return }
+    if reattach { attach(directory) }
+    for listener in folder.listeners.values {
+      listener.yield()
+    }
+  }
+}
+
+/// Only vend an existing local image. Remote catalogue items never start a download on drag.
+private struct LocalLibraryDrag: ViewModifier {
+  let path: String?
+  let selecting: Bool
+  let rescanning: Bool
+
+  @State private var availablePath: String?
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    // iCube's UIKit scene hosts this view with a SwiftUI phase of .background even on screen.
+    // Tie observation to the card's task, which is cancelled on disappearance or a path change.
+    if let path, !selecting, !rescanning {
+      let file = URL(fileURLWithPath: path, isDirectory: false)
+      Group {
+        if availablePath == path {
+          content.onDrag {
+            // The file or its companions may have changed since the last notification.
+            guard LibraryDragPolicy.available(file) else { return NSItemProvider() }
+            return LibraryDragPolicy.provider(for: file)
+          }
+        } else {
+          content
+        }
+      }
+      .task(id: path) {
+        await LibraryDragFiles.shared.observe(file) { eligible in
+          guard !Task.isCancelled else { return }
+          availablePath = eligible ? path : nil
+        }
+      }
+    } else {
+      content
+    }
+  }
+}
+#endif
