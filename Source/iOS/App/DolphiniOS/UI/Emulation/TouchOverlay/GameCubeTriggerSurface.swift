@@ -72,6 +72,7 @@ final class TriggerPressure {
 struct GameCubeTriggerLayer: View {
   let deviceId: Int
   var sharedPressure: TriggerPressure?
+  var artworkOpacity = 1.0
   @State private var localPressure = TriggerPressure()
   let targets: () -> [GameCubeTriggerTarget]
   @AppStorage(GameCubeTriggers.modeKey) private var mode = TriggerTouchMode.normal
@@ -81,7 +82,7 @@ struct GameCubeTriggerLayer: View {
     if mode != .normal {
       ForEach(targets()) { target in
         GameCubeTriggerSurface(label: target.axis == TouchOverlayButtonID.gcTriggerL ? "L" : "R",
-                               mode: mode, calibration: calibration, artwork: target.artwork,
+                               mode: mode, calibration: calibration, artworkOpacity: artworkOpacity, artwork: target.artwork,
                                acceptsPoint: target.acceptsPoint) { value in
           (sharedPressure ?? localPressure).send(value, from: .surface(target.id), axis: target.axis, device: deviceId)
         }
@@ -107,6 +108,7 @@ struct GameCubeTriggerSurface: View {
   let mode: TriggerTouchMode
   let calibration: GameCubeTriggers
   var isGameplay = true
+  var artworkOpacity = 1.0
   var artwork: CGRect?
   var acceptsPoint: ((CGPoint) -> Bool)?
   let write: (Double) -> Void
@@ -136,6 +138,7 @@ struct GameCubeTriggerSurface: View {
       .frame(width: art.width, height: art.height)
       .font(.headline.bold()).foregroundStyle(.white)
       .clipShape(Capsule())
+      .opacity(artworkOpacity)
       .position(x: art.midX, y: art.midY)
       .allowsHitTesting(false)
       TouchOverlaySurface(onTouches: { phase, touches in

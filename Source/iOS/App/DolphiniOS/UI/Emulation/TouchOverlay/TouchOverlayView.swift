@@ -101,11 +101,10 @@ struct TouchOverlayView: View {
             .id("\(padKind.rawValue).\(deviceId)")
             .overlay {
               if customTriggers {
-                GameCubeTriggerLayer(deviceId: deviceId) {
+                GameCubeTriggerLayer(deviceId: deviceId, artworkOpacity: opacity) {
                   let current = edits.isEmpty ? resolution : Skin2Resolver.resolve(renderingDocument, in: environment, edits: edits)
                   return GameCubeTriggerTarget.targets(in: current)
                 }
-                .opacity(opacity)
               }
             }
           // Keep the IR mode/gain/recenter tracker, using the document's migrated surface rectangle.
