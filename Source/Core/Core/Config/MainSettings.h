@@ -482,6 +482,7 @@ extern const Info<bool> MAIN_CIR_RECORD_CHAINING;
 extern const Info<bool> MAIN_CIR_LONG_BLOCKS;
 extern const Info<bool> MAIN_CIR_QUANTIZED_STORES;
 extern const Info<bool> MAIN_CIR_QUANTIZED_LOADS;
+extern const Info<bool> MAIN_CIR_POLL_COUNTERS;
 extern const Info<bool> MAIN_CIR_LOAD_COMPARE_FUSION;
 extern const Info<bool> MAIN_CIR_NARROW_LOAD_FUSION;
 extern const Info<bool> MAIN_CIR_COMPARE_RETURN_FUSION;

@@ -90,6 +90,13 @@ s32 CachedInterpreter::CheckIdle(std::ostream& stream, const CheckIdleOperands& 
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+s32 CachedInterpreter::UpdatePollCounter(std::ostream& stream,
+                                         const UpdatePollCounterOperands& operands)
+{
+  fmt::println(stream, "UpdatePollCounter(pc={:#010x})", operands.pc);
+  return sizeof(AnyCallback) + sizeof(operands);
+}
+
 s32 CachedInterpreter::FastForwardGprCountdown(std::ostream& stream,
                                                const GprCountdownOperands& operands)
 {
@@ -172,6 +179,7 @@ std::size_t CachedInterpreter::Disassemble(const JitBlock& block, std::ostream& 
       LOOKUP_KV(CachedInterpreter::CheckBreakpoint),
       LOOKUP_KV(CachedInterpreter::CheckIdle),
       LOOKUP_KV(CachedInterpreter::FastForwardGprCountdown),
+      LOOKUP_KV(CachedInterpreter::UpdatePollCounter),
       LOOKUP_KV(CachedInterpreter::FastForwardCtrIdle),
   });
 

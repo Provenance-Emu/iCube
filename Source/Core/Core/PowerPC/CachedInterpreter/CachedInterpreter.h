@@ -361,6 +361,7 @@ private:
   struct CheckIdleOperands;
   struct CheckCtrIdleOperands;
   struct GprCountdownOperands;
+  struct UpdatePollCounterOperands;
 
   static s32 StartProfiledBlock(PowerPC::PowerPCState& ppc_state,
                                 const StartProfiledBlockOperands& operands);
@@ -647,6 +648,9 @@ private:
   static s32 CheckBreakpoint(std::ostream& stream, const CheckHaltOperands& operands);
   static s32 CheckIdle(PowerPC::PowerPCState& ppc_state, const CheckIdleOperands& operands);
   static s32 CheckIdle(std::ostream& stream, const CheckIdleOperands& operands);
+  static s32 UpdatePollCounter(PowerPC::PowerPCState& ppc_state,
+                               const UpdatePollCounterOperands& operands);
+  static s32 UpdatePollCounter(std::ostream& stream, const UpdatePollCounterOperands& operands);
   static s32 FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
                                      const GprCountdownOperands& operands);
   static s32 FastForwardGprCountdown(std::ostream& stream, const GprCountdownOperands& operands);
@@ -944,6 +948,14 @@ struct CachedInterpreter::CheckIdleOperands
 {
   CoreTiming::CoreTimingManager& core_timing;
   u32 idle_pc;
+};
+
+struct CachedInterpreter::UpdatePollCounterOperands
+{
+  u32 pc;
+  u32 reg;
+  InterpretOperands load;
+  InterpretOperands store;
 };
 
 struct CachedInterpreter::GprCountdownOperands

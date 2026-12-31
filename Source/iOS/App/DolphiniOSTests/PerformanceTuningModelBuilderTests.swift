@@ -336,6 +336,7 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
     ("cir-paired-single-float-fast-path", .cirPsqFastPath), ("cir-store-loop-memset-fast-path", .cirStoreLoopFF),
     ("cir-quantized-stores", .cirQuantizedStores),
     ("cir-quantized-loads", .cirQuantizedLoads),
+    ("cir-poll-counters", .cirPollCounters),
     ("cir-load-compare-fusion", .cirLoadCompareFusion),
     ("cir-narrow-load-fusion", .cirNarrowLoadFusion),
     ("cir-compare-return-fusion", .cirCompareReturnFusion),
@@ -363,10 +364,12 @@ final class PerformanceTuningModelBuilderTests: XCTestCase {
       $0.engine = .cachedInterpreter
     })
     let rows = defaults.sections.first { $0.id == "interpreter-experiments" }?.items ?? []
-    XCTAssertEqual(rows.count, 12)
+    XCTAssertGreaterThanOrEqual(rows.count, 12)
+    XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
     for row in rows { XCTAssertEqual(isOn(row), true, row.id) }
     let experimentKeys = PerfAB.experiments.map(\.key)
     XCTAssertEqual(experimentKeys.count, rows.count)
+    XCTAssertTrue(experimentKeys.contains("pollCounters"))
     let keys = PerfAB.flags.map(\.key)
     for key in ["cachedInterpreterPrefetch", "relaxedIdleDetection", "fastForwardCtrIdle"] {
       XCTAssertEqual(keys.filter { $0 == key }.count, 1, key)

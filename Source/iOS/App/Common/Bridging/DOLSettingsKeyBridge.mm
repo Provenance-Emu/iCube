@@ -960,6 +960,17 @@ static DOLLayerGetterBlock MakeAnisotropySamplesLayerGetter()
         MakeLayerGetter(Config::MAIN_CIR_QUANTIZED_LOADS),
         MakeResetBlock(Config::MAIN_CIR_QUANTIZED_LOADS.GetLocation()));
 
+    t[@"cirPollCounters"] = mk(
+        DOLSettingTypeBool, NO,
+        ^id {
+          return @([DOLConfigBridge cirPollCounters]);
+        },
+        ^(id v) {
+          [DOLConfigBridge setCirPollCounters:CoerceBool(v)];
+        },
+        MakeLayerGetter(Config::MAIN_CIR_POLL_COUNTERS),
+        MakeResetBlock(Config::MAIN_CIR_POLL_COUNTERS.GetLocation()));
+
     t[@"cirLoadCompareFusion"] = mk(
         DOLSettingTypeBool, NO,
         ^id {
