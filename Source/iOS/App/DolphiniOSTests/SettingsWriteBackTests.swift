@@ -398,6 +398,15 @@ final class SettingsWriteBackTests: XCTestCase {
     XCTAssertTrue(DOLConfigBridge.audioMuteOnDisabledSpeedLimit())
   }
 
+  func testPrewarmEditSurvivesTemporaryProfileAndRestart() {
+    DOLConfigBridge.setGfxEFBPrewarm(true)
+    DOLConfigBridge.setEFBPrewarmCurrentRunForTesting(true)
+    DOLConfigBridge.setGfxEFBPrewarm(false)
+    XCTAssertFalse(DOLConfigBridge.gfxEFBPrewarm())
+    DOLConfigBridge.endRunForTesting()
+    XCTAssertFalse(DOLConfigBridge.gfxEFBPrewarm())
+  }
+
   func testAnInGameWidescreenHackEditSurvivesTheGameEnding() {
     DOLConfigBridge.setGfxWidescreenHack(false)
     DOLConfigBridge.setCurrentRunGfxWidescreenHack(false) // a game profile

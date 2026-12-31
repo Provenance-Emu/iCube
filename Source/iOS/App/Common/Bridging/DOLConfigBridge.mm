@@ -356,6 +356,10 @@ public:
 {
   Config::RemoveLayer(Config::LayerType::LocalGame);
 }
++ (void)setEFBPrewarmCurrentRunForTesting:(BOOL)enabled
+{
+  Config::SetCurrent(Config::GFX_EFB_PREWARM, (bool)enabled);
+}
 + (void)setMainCpuCoreCurrentRunForTesting:(NSInteger)core
 {
   if (Config::GetLayer(Config::LayerType::CurrentRun))
@@ -506,7 +510,7 @@ public:
 }
 + (void)setGfxEFBPrewarm:(BOOL)enabled
 {
-  Config::SetBaseOrCurrent(Config::GFX_EFB_PREWARM, (bool)enabled);
+  SetPlayerChoice(Config::GFX_EFB_PREWARM, (bool)enabled);
 }
 
 // Controllers
