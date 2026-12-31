@@ -5396,9 +5396,10 @@ s32 CachedInterpreter::FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
-s32 CachedInterpreter::LoadPsqMatrix(PowerPC::PowerPCState& ppc_state,
-                                     const LoadPsqMatrixOperands& operands)
+template <bool chain>
+s32 CachedInterpreter::LoadPsqMatrix(PowerPC::PowerPCState& ppc_state, const void* payload)
 {
+  const auto& operands = *static_cast<const LoadPsqMatrixOperands*>(payload);
   const UGeckoInstruction first{operands.loads[0]};
   const u32 base = ppc_state.gpr[first.RA];
 #if defined(__aarch64__)
@@ -5412,7 +5413,7 @@ s32 CachedInterpreter::LoadPsqMatrix(PowerPC::PowerPCState& ppc_state,
         ConvertToDouble);
     for (u32 i = 1; i < 8; ++i)
       ppc_state.gpr[UGeckoInstruction{operands.loads[i]}.RA] = base + i * 8;
-    return sizeof(AnyCallback) + sizeof(operands);
+    CI_CHAIN_EXIT(chain, payload, sizeof(operands));
   }
 #endif
   // The span can cross into another mapping or change GQR after compilation.
@@ -5422,11 +5423,11 @@ s32 CachedInterpreter::LoadPsqMatrix(PowerPC::PowerPCState& ppc_state,
     const UGeckoInstruction inst{operands.loads[i]};
     if (i)
       ppc_state.gpr[inst.RA] = base + i * 8;
-    const InterpretOperands load{operands.interpreter, Interpreter::GetInterpreterOp(inst),
-                                 operands.pc + i * 8, inst};
-    LoadStoreFast<CIMemKind::PSQL, false, false, false, false>(ppc_state, &load);
+    // A synthetic record on the stack has no tape-relative successor. Invoke the
+    // ordinary load directly and advance the chain once, from the matrix record.
+    Interpreter::GetInterpreterOp(inst)(operands.interpreter, inst);
   }
-  return sizeof(AnyCallback) + sizeof(operands);
+  CI_CHAIN_EXIT(chain, payload, sizeof(operands));
 }
 
 // Fast-forward CTR-only tight idle loops: when at the loop branch PC, charge only complete iterations within the current slice.
@@ -6190,7 +6191,9 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
             }
             if (k == 8)
             {
-              Write(LoadPsqMatrix, matrix);
+              static_assert(sizeof(matrix) % alignof(AnyCallback) == 0);
+              WriteChainable(AnyCallback{LoadPsqMatrix<false>}, AnyCallback{LoadPsqMatrix<true>},
+                             &matrix, sizeof(matrix));
               js.downcountAmount += extra_cycles;
               js.numLoadStoreInst += 7;
               js.numFloatingPointInst += 7;

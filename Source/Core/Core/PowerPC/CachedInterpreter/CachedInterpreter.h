@@ -651,8 +651,9 @@ private:
   static s32 FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
                                      const GprCountdownOperands& operands);
   static s32 FastForwardGprCountdown(std::ostream& stream, const GprCountdownOperands& operands);
-  static s32 LoadPsqMatrix(PowerPC::PowerPCState& ppc_state, const LoadPsqMatrixOperands& operands);
-  static s32 LoadPsqMatrix(std::ostream& stream, const LoadPsqMatrixOperands& operands);
+  template <bool chain>
+  static s32 LoadPsqMatrix(PowerPC::PowerPCState& ppc_state, const void* payload);
+  static s32 LoadPsqMatrix(std::ostream& stream, const void* payload);
   static s32 FastForwardCtrIdle(PowerPC::PowerPCState& ppc_state,
                                 const CheckCtrIdleOperands& operands);
   static s32 FastForwardCtrIdle(std::ostream& stream, const CheckCtrIdleOperands& operands);
