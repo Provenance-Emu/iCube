@@ -47,6 +47,7 @@ struct DebugRootState: Equatable {
   var fastmem = false
   var launchTimes = 0
   var stallMetrics = false
+  var frameHitchTiming = true
   var benchEnabled = false
   /// Read, never written here: DebugServerManager mints it on first LAN start. Empty on a DEBUG build, where the bench is loopback-only.
   var benchToken = ""
@@ -85,6 +86,7 @@ enum DebugRootChange: Equatable {
   case fastmem(Bool)
   case instantReplay(Bool)
   case stallMetrics(Bool)
+  case frameHitchTiming(Bool)
   case perfBench(Bool)
   case wireframe(Bool)
   case consoleLogging(Bool)

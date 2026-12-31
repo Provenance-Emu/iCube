@@ -279,6 +279,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setCirGatherPipeCopyFusion:(BOOL)enabled;
 + (BOOL)stallMetrics;  // CPU-thread stall instrumentation (default ON, <0.5% overhead)
 + (void)setStallMetrics:(BOOL)enabled;
++ (BOOL)frameHitchTiming;
++ (void)setFrameHitchTiming:(BOOL)enabled;
 + (BOOL)mainOverclockEnable;
 + (void)setMainOverclockEnable:(BOOL)enabled;
 + (NSInteger)mainOverclockPercent;

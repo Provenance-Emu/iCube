@@ -51,6 +51,7 @@ struct DebugRootView: View {
     s.fastmem = DOLConfigBridge.mainFastmem()
     s.launchTimes = defaults.integer(forKey: DebugDefaultsKey.launchTimes)
     s.stallMetrics = DOLConfigBridge.stallMetrics()
+    s.frameHitchTiming = DOLConfigBridge.frameHitchTiming()
     s.benchEnabled = defaults.bool(forKey: DebugDefaultsKey.benchEnabled)
     s.benchToken = defaults.string(forKey: DebugDefaultsKey.benchToken) ?? ""
     s.wireframe = DOLConfigBridge.gfxWireframe()
@@ -72,6 +73,8 @@ struct DebugRootView: View {
       defaults.set(v, forKey: DebugDefaultsKey.instantReplay)
     case .stallMetrics(let v): state.stallMetrics = v
       DOLConfigBridge.setStallMetrics(v)
+    case .frameHitchTiming(let v): state.frameHitchTiming = v
+      DOLConfigBridge.setFrameHitchTiming(v)
     case .perfBench(let v): state.benchEnabled = v
       defaults.set(v, forKey: DebugDefaultsKey.benchEnabled)
     case .wireframe(let v): state.wireframe = v

@@ -1278,6 +1278,14 @@ static bool IsGameOverride(const Config::Location& location)
 {
   Config::SetBaseOrCurrent(Config::MAIN_STALL_METRICS, (bool)enabled);
 }
++ (BOOL)frameHitchTiming
+{
+  return Config::Get(Config::MAIN_FRAME_HITCH_TIMING);
+}
++ (void)setFrameHitchTiming:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_FRAME_HITCH_TIMING, (bool)enabled);
+}
 // MANUAL CPU/VI clock setters: write the Base layer (resolver step #3 layer discipline). The
 // adaptive clock controller writes these same keys on the CurrentRun layer directly via
 // Config::SetCurrent (EmulationCoordinator.mm:484-489,584-593), NOT through these bridges, so
@@ -2599,6 +2607,7 @@ static bool IsGameOverride(const Config::Location& location)
   del(Config::MAIN_SYNC_GPU);
   del(Config::MAIN_ACCURATE_NANS);
   del(Config::MAIN_STALL_METRICS);
+  del(Config::MAIN_FRAME_HITCH_TIMING);
   // Every Cached Interpreter knob (optimizations, their Validate twins, the IR engine's, tape and
   // profiler knobs). A hand-kept list here missed the ones added after it (dynamic linking, micro
   // pairs, ...), so Reset left them pinned.

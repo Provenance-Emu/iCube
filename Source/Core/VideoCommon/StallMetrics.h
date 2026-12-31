@@ -19,6 +19,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -27,8 +28,6 @@
 
 #ifdef __APPLE__
 #include <mach/mach_time.h>
-#else
-#include <chrono>
 #endif
 
 namespace StallMetrics
@@ -45,6 +44,11 @@ enum class Site : int
   BlockingEvent,     // dual-core: CPU thread blocks on a video event (EFB peek / bbox / perfquery)
   BBoxFlushWait,     // single-core / Metal inline: bbox read waits for flushed encoders
   ThreadSleep,       // Common::SleepCurrentThread (peripheral/IO threads — see .cpp, signpost-only)
+  ControllerPoll,
+  GXPipeline,
+  UberPipeline,
+  EFBCopyPipeline,
+  DrawableAcquire,
   COUNT
 };
 
@@ -55,6 +59,65 @@ extern std::atomic<bool> s_enabled;
 // Accumulate one wait of `ns` nanoseconds into `site`. Cheap: early-out when disabled, then relaxed
 // adds plus a CAS to track the max. Safe from any thread.
 void Record(Site site, u64 ns);
+
+// Informational wall times can overlap CPU or GPU waits. Never add them to the
+// CPU-blocked total. One relaxed check and no clock reads when opted out.
+extern std::atomic<bool> s_frame_timing;
+
+template <typename Clock = std::chrono::steady_clock>
+class FrameWorkTimer
+{
+public:
+  explicit FrameWorkTimer(Site site)
+      : m_site(site), m_active(s_frame_timing.load(std::memory_order_relaxed))
+  {
+    if (m_active)
+      m_start = Clock::now();
+  }
+
+  ~FrameWorkTimer()
+  {
+    if (!m_active)
+      return;
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - m_start);
+    const auto ns = static_cast<u64>(elapsed.count());
+    Record(m_site, ns);
+    if (ns >= 1000000)
+    {
+      // Mark only work lasting at least a millisecond. The window includes shorter
+      // samples too. Values are nanoseconds, aligned with the present points.
+      switch (m_site)
+      {
+      case Site::ControllerPoll:
+        ICUBE_STALL_POINT("si.poll", ns);
+        break;
+      case Site::GXPipeline:
+        ICUBE_STALL_POINT("shader.gx.sync", ns);
+        break;
+      case Site::UberPipeline:
+        ICUBE_STALL_POINT("shader.uber.sync", ns);
+        break;
+      case Site::EFBCopyPipeline:
+        ICUBE_STALL_POINT("shader.efb.sync", ns);
+        break;
+      case Site::DrawableAcquire:
+        ICUBE_STALL_POINT("metal.drawable", ns);
+        break;
+      default:
+        break;
+      }
+    }
+  }
+
+  FrameWorkTimer(const FrameWorkTimer&) = delete;
+  FrameWorkTimer& operator=(const FrameWorkTimer&) = delete;
+
+private:
+  const Site m_site;
+  const bool m_active;
+  typename Clock::time_point m_start{};
+};
 
 // RAII timer paired with the signpost guard via the ICUBE_SCOPED_STALL macro below. Times with the
 // monotonic clock on the calling thread and Records on destruction. Header-inline so it costs a

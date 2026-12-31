@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "VideoBackends/Metal/MTLGfx.h"
+#include "VideoCommon/StallMetrics.h"
 
 #include "VideoBackends/Metal/MTLBoundingBox.h"
 #include "VideoBackends/Metal/MTLObjectCache.h"
@@ -572,15 +573,18 @@ bool Metal::Gfx::BindBackbuffer(const ClearColor& clear_color)
   {
     CheckForSurfaceChange();
     CheckForSurfaceResize();
-    // iCube async present: configure the layer to fail fast instead of blocking the
-    // CPU thread when a drawable isn't ready, then skip the frame if none is available.
-    // Matches feature/icube-testflight. Default on Apple ARM via GFX_ASYNC_PRESENT.
+    // A layer may manage these preferences itself. NO disables the timeout,
+    // so measure acquisition independently of asynchronous presentation.
     CAMetalLayer* layer = m_layer;
     if ([layer respondsToSelector:@selector(setAllowsNextDrawableTimeout:)])
       layer.allowsNextDrawableTimeout = NO;
     if ([layer respondsToSelector:@selector(setMaximumDrawableCount:)])
       layer.maximumDrawableCount = 3;
-    id<CAMetalDrawable> next = [layer nextDrawable];
+    id<CAMetalDrawable> next;
+    {
+      StallMetrics::FrameWorkTimer<> timer(StallMetrics::Site::DrawableAcquire);
+      next = [layer nextDrawable];
+    }
     if (!next)
     {
       // Without a drawable there is no backbuffer to bind or post-process.
@@ -725,6 +729,8 @@ void Metal::Gfx::PresentBackbuffer()
         }
       }
 
+      if (StallMetrics::s_frame_timing.load(std::memory_order_relaxed))
+        ICUBE_STALL_POINT("metal.present.request", 0);
       // PresentDrawable refuses to allow Dolphin to present faster than the display's refresh rate
       // when windowed (or fullscreen with vsync enabled, but that's more understandable).
       // On the other hand, it helps Xcode's GPU captures start and stop on frame boundaries

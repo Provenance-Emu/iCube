@@ -21,6 +21,7 @@
 namespace StallMetrics
 {
 std::atomic<bool> s_enabled{true};
+std::atomic<bool> s_frame_timing{false};
 
 namespace
 {
@@ -187,6 +188,8 @@ void OnWindowBoundary(u64 window_wall_ns, u64 throttle_sleep_ns)
   // Config; the hot path only sees the cached atomic).
   const bool enabled = Config::Get(Config::MAIN_STALL_METRICS);
   s_enabled.store(enabled, std::memory_order_relaxed);
+  s_frame_timing.store(enabled && Config::Get(Config::MAIN_FRAME_HITCH_TIMING),
+                       std::memory_order_relaxed);
 
   // Exchange the live accumulators out regardless, so a disable->enable transition starts clean.
   std::array<SiteSnapshot, kNumSites> sites{};
@@ -264,8 +267,9 @@ std::string FormatReport()
 
   // Per-site label table, indexed by Site. Fixed width so captures diff row-for-row.
   static constexpr const char* kSiteName[kNumSites] = {
-      "gpu.flush.wait", "gpu.sync.wait", "gpu.det.wait",
-      "video.blocking", "bbox.flush",    "thread.sleep",
+      "gpu.flush.wait",   "gpu.sync.wait",   "gpu.det.wait",   "video.blocking",
+      "bbox.flush",       "thread.sleep",    "si.poll",        "shader.gx.sync",
+      "shader.uber.sync", "shader.efb.sync", "metal.drawable",
   };
   // Sites that count toward the CPU-thread blocked headline (the dual-core CPU-thread waits +
   // the single-core bbox inline wait). ThreadSleep (peripheral IO) and throttle (intentional
@@ -277,6 +281,11 @@ std::string FormatReport()
       true,   // BlockingEvent
       true,   // BBoxFlushWait
       false,  // ThreadSleep
+      false,  // ControllerPoll
+      false,  // GXPipeline
+      false,  // UberPipeline
+      false,  // EFBCopyPipeline
+      false,  // DrawableAcquire
   };
 
   const char* bound_str = "unknown";
@@ -321,6 +330,9 @@ std::string FormatReport()
   for (std::size_t i = 0; i < kNumSites; ++i)
   {
     const auto& s = w.sites[i];
+    if (i >= static_cast<std::size_t>(Site::ControllerPoll) &&
+        !s_frame_timing.load(std::memory_order_relaxed))
+      continue;
     const double total_ms = s.total_ns / 1.0e6;
     const double max_us = s.max_ns / 1.0e3;
     const double pct = 100.0 * static_cast<double>(s.total_ns) / wall_ns_d;
