@@ -1,5 +1,6 @@
 @preconcurrency import CoreSpotlight
 import Foundation
+import OSLog
 import PVLibrarySnapshot
 
 final class IndexRequestHandler: CSIndexExtensionRequestHandler {
@@ -23,7 +24,12 @@ final class IndexRequestHandler: CSIndexExtensionRequestHandler {
         do {
           try await index.indexSearchableItems(items)
         } catch {
-          return
+          // Retry once, then continue so a failed batch cannot starve later games.
+          do {
+            try await index.indexSearchableItems(items)
+          } catch {
+            Logger().error("Spotlight reindex skipped batch at offset \(start), error code \((error as NSError).code)")
+          }
         }
       }
     }

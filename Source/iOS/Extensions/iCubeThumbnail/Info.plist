@@ -17,6 +17,12 @@
 				<string>me.oatmealdome.dolphinios.wia-image</string>
 				<string>me.oatmealdome.dolphinios.nkit-image</string>
 				<string>public.iso-image</string>
+				<string>public.aoshuang.game.ngc</string>
+				<string>public.aoshuang.game.wii</string>
+				<string>com.provenance.rom.gamecube</string>
+				<string>com.provenance.rom.wii</string>
+				<string>com.retroarch.rvz</string>
+				<string>com.retroarch.gcm</string>
 			</array>
 			<key>QLThumbnailMinimumDimension</key>
 			<integer>0</integer>
