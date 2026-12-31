@@ -1,4 +1,6 @@
 import SkinKitWidgets
+import PVOnboarding
+import PVOnboardingCore
 import SwiftUI
 import UIKit
 import GameController
@@ -810,7 +812,12 @@ struct TVLibraryView: View {
         .claimsController()
       }
 #endif
-      .onAppear { nearby.setLibraryVisible(true) }
+      .onAppear {
+        // This child can reappear without the library's setup check running again.
+        if setupEvaluated && (!showOnboarding || setupSession?.localNetworkAllowed == true) {
+          nearby.setLibraryVisible(true)
+        }
+      }
       .onDisappear { nearby.setLibraryVisible(false) }
   }
 
@@ -2896,9 +2903,9 @@ struct TVLibraryView: View {
     // DSU controller session (iOS only)
 #if os(iOS)
     .fullScreenCover(isPresented: Binding(
-      get: { phoneControllerSession.isRequested },
+      get: { phoneControllerSession.isRequested && !showOnboarding },
       set: { if !$0 { PhoneControllerSession.end() } }
-    )) {
+    ), onDismiss: presentSetupIfNeeded) {
       PhoneControllerSessionView()
         .claimsController()
     }
@@ -3005,13 +3012,7 @@ struct TVLibraryView: View {
       })
       // Requests made from the Mac menu bar before this window existed.
       LibraryObserverQueue.flush()
-      // First-run onboarding
-      if !UserDefaults.standard.bool(forKey: "onboarding_seen_v1"), !showsNearbyColumn,
-         !nearby.peers.contains(where: { $0.isServer && $0.serverConnected }) {
-        withAnimation { showOnboarding = true }
-      } else {
-        LibraryTipsState.welcomeFinished(choseAnAction: false)
-      }
+      presentSetupIfNeeded()
     }
     .onDisappear {
       for token in libraryObservers { NotificationCenter.default.removeObserver(token) }
@@ -3326,15 +3327,34 @@ struct TVLibraryView: View {
         }
 #endif
       }
-      .overlay(onboardingOverlay)
-#if os(tvOS)
       .fullScreenCover(isPresented: $showOnboarding, onDismiss: {
         finishOnboarding(chose: pendingWelcomeAction != nil)
         let action = pendingWelcomeAction
         pendingWelcomeAction = nil
         action?()
-      }) { welcomeCover() }
+      }) {
+        if let setupSession {
+          ICubeSetup(session: setupSession, discover: { nearby.setLibraryVisible(true) },
+                     onImport: {
+                       #if os(tvOS)
+                       pendingWelcomeAction = { showWebImportSheet = true }
+                       #else
+                       pendingWelcomeAction = { showImportSoftwarePicker = true }
+                       #endif
+                     },
+                     onSource: { pendingWelcomeAction = { showSources = true } },
+                     onFinish: { showOnboarding = false })
+#if os(iOS)
+          // A link received mid-setup presents from the visible cover, preserving progress.
+          .fullScreenCover(isPresented: Binding(
+            get: { phoneControllerSession.isRequested && showOnboarding },
+            set: { if !$0 { PhoneControllerSession.end() } }
+          )) {
+            PhoneControllerSessionView().claimsController()
+          }
 #endif
+        }
+      }
 #if os(iOS)
       .sheet(isPresented: Binding(get: { showGeckoEditorFor != nil }, set: { if !$0 { showGeckoEditorFor = nil } })) {
         if let item = showGeckoEditorFor { GeckoCodesModal(item: item).claimsController() }
@@ -3348,9 +3368,9 @@ struct TVLibraryView: View {
   @State private var snackbarText: String = ""
   @State private var snackbarVisible: Bool = false
   @State private var showOnboarding: Bool = false
-#if os(tvOS)
+  @State private var setupEvaluated = false
+  @State private var setupSession: FlowCoordinator?
   @State private var pendingWelcomeAction: (() -> Void)?
-#endif
   @StateObject private var storeForBanner = RemoteSourcesStore.shared
   @State private var offlineBannerDismissed: Bool = false
   // DSU approval banner state
@@ -3587,38 +3607,29 @@ struct TVLibraryView: View {
     }
   }
 
-  /// iOS: the first-run welcome fades in over the library. tvOS presents it as a full-screen cover instead, so
-  /// focus cannot wander to the library behind it and Menu dismisses it.
-  @ViewBuilder private var onboardingOverlay: some View {
-#if !os(tvOS)
-    if showOnboarding {
-      LibraryWelcomeView(
-        onImport: {
-          finishOnboarding(chose: true)
-          showImportSoftwarePicker = true
-        },
-        onAddSource: {
-          finishOnboarding(chose: true)
-          showSources = true
-        },
-        onDismiss: { finishOnboarding(chose: false) })
-      .transition(.opacity)
+  private func presentSetupIfNeeded() {
+#if os(iOS)
+    // A controller link has a short presentation deadline. Resume setup on dismissal.
+    guard !phoneControllerSession.isRequested, !phoneControllerSession.isActive else { return }
+#endif
+    if setupSession == nil, !showsNearbyColumn,
+       !nearby.peers.contains(where: { $0.isServer && $0.serverConnected }),
+       !EmulationState.shared.isActive, !TVEmulationBridge.isRunning(), FlowEngine.shouldPresentAutomatically() {
+      setupSession = ICubeSetup.makeSession(hasGames: !model.games.isEmpty)
     }
-#endif
+    setupEvaluated = true
+    if setupSession?.isPresenting == true {
+      showOnboarding = true
+    } else {
+      nearby.setLibraryVisible(true)
+      LibraryTipsState.welcomeFinished(choseAnAction: false)
+    }
   }
-
-#if os(tvOS)
-  /// The welcome's choice, run once its cover has finished dismissing (a sheet cannot present mid-dismiss).
-  private func welcomeCover() -> some View {
-    LibraryWelcomeView(
-      onImport: { pendingWelcomeAction = { showWebImportSheet = true }; showOnboarding = false },
-      onAddSource: { pendingWelcomeAction = { showSources = true }; showOnboarding = false },
-      onDismiss: { showOnboarding = false })
-  }
-#endif
 
   /// Records that the welcome was seen. The Import tip waits for this; it is spent if the user already chose a route.
   private func finishOnboarding(chose: Bool) {
+    setupSession?.skipAll()
+    nearby.setLibraryVisible(true)
     UserDefaults.standard.set(true, forKey: "onboarding_seen_v1")
     LibraryTipsState.welcomeFinished(choseAnAction: chose)
     withAnimation { showOnboarding = false }

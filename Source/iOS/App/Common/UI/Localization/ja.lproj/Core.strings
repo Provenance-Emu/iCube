@@ -4501,7 +4501,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Share" = "Share";
 "Share Again" = "Share Again";
 "Share Game?" = "Share Game?";
-"Share My Library" = "Share My Library";
+"Share My Library" = "ライブラリを共有";
 "Share This Library" = "Share This Library";
 "Share With Nearby Devices" = "Share With Nearby Devices";
 "Sharing its library" = "Sharing its library";
@@ -4665,7 +4665,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Waiting for client…" = "Waiting for client…";
 "Waiting for receiver…" = "Waiting for receiver…";
 "Web UI" = "Web UI";
-"Welcome to iCube" = "Welcome to iCube";
+"Welcome to iCube" = "iCube へようこそ";
 "What Is Synced" = "What Is Synced";
 "What JIT does, why iOS 26 needs a debugger to switch it on, and what to expect without it." = "What JIT does, why iOS 26 needs a debugger to switch it on, and what to expect without it.";
 "When This Device Asks" = "When This Device Asks";
@@ -4691,7 +4691,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "codes" = "codes";
 "found" = "found";
 "iCloud" = "iCloud";
-"iCloud Sync" = "iCloud Sync";
+"iCloud Sync" = "iCloud 同期";
 "iCube is a fork of DolphiniOS, based on the Dolphin emulator." = "iCube is a fork of DolphiniOS, based on the Dolphin emulator.";
 "iCube is a fork of OatmealDome's DolphiniOS, based on the Dolphin emulator." = "iCube is a fork of OatmealDome's DolphiniOS, based on the Dolphin emulator.";
 "new" = "new";
@@ -4854,7 +4854,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Couldn't save to Slot %d" = "Couldn't save to Slot %d";
 "Game isn't ready to load yet" = "Game isn't ready to load yet";
 "Pause Menu" = "Pause Menu";
-"Performance" = "Performance";
+"Performance" = "パフォーマンス";
 "Quick Load" = "Quick Load";
 "Quick Save" = "Quick Save";
 "Resume" = "Resume";
@@ -5036,7 +5036,7 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "RetroAchievements sign-in and hardcore mode." = "RetroAchievements sign-in and hardcore mode.";
 "Speed-for-accuracy trade-offs in the GPU pipeline." = "Speed-for-accuracy trade-offs in the GPU pipeline.";
 "Sync & Network" = "Sync & Network";
-"Sync saves, states and settings across your devices." = "Sync saves, states and settings across your devices.";
+"Sync saves, states and settings across your devices." = "セーブデータ、ステートセーブ、設定をデバイス間で同期します。";
 "System language, aspect, SD card and Wii-only options." = "System language, aspect, SD card and Wii-only options.";
 "Version, core, blog, help and Reset All Settings." = "Version, core, blog, help and Reset All Settings.";
 "Volume, DSP engine, stretching and effects." = "Volume, DSP engine, stretching and effects.";
@@ -6330,3 +6330,12 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Click" = "全押し";
 "GameCube Triggers" = "ゲームキューブのトリガー";
 "Click at %d%% travel including the dead zone." = "デッドゾーンを含め、%d%% 押し込むとクリックします。";
+"Add games" = "ゲームを追加";
+"Find libraries on your local network. Sharing lets paired devices browse and copy your games." = "ローカルネットワーク上のライブラリを検索します。共有をオンにすると、ペアリング済みのデバイスでゲームを閲覧、コピーできます。";
+"Keep your saves" = "セーブデータを保護";
+"Return to the library to add a remote source or upload games over Wi-Fi." = "ライブラリに戻ってリモートソースを追加するか、Wi-Fi 経由でゲームをアップロードしてください。";
+"Review saves and nearby sharing." = "セーブデータと近くのデバイスとの共有設定を確認します。";
+"Set up saves and nearby libraries, then add your first game." = "セーブデータと近くのライブラリを設定して、最初のゲームを追加しましょう。";
+"Setup Guide" = "セットアップガイド";
+"Start with the default graphics settings. If a game runs slowly, try lowering the internal resolution before changing other options." = "まずは標準のグラフィック設定を使用してください。ゲームの動作が遅い場合は、他の設定を変更する前に内部解像度を下げてみてください。";
+"Your devices" = "お使いのデバイス";

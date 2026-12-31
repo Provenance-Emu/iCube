@@ -1,6 +1,8 @@
 // Copyright 2026 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import PVOnboarding
+import PVOnboardingCore
 import SkinKitWidgets
 import SwiftUI
 
@@ -30,7 +32,6 @@ struct LibraryWelcomeView: View {
     }
     #if os(tvOS)
     .defaultFocus($focused, .importGame)
-    .onExitCommand(perform: onDismiss)
     #endif
   }
 
@@ -240,5 +241,112 @@ struct LibraryEmptyHeader: View {
         .fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: ICubeDesign.Welcome.columnWidth)
+  }
+}
+
+struct ICubeSetup: View {
+  let session: FlowCoordinator
+  let discover: () -> Void
+  let onImport: () -> Void
+  let onSource: () -> Void
+  let onFinish: () -> Void
+  var replay = false
+  @State var share = true
+  @State var sync = CloudSyncCoordinator.shared.isEnabled
+
+  static func makeSession(hasGames: Bool, replay: Bool = false) -> FlowCoordinator {
+    let cloud = CloudSyncCoordinator.shared.unavailableReason == nil && FileManager.default.ubiquityIdentityToken != nil
+    return FlowCoordinator(.setup(steps: [
+      FlowStep(id: "devices.upgrade", kind: .whatsNew(.running), condition: { $0.previousVersion == nil }),
+      FlowStep(id: "welcome", kind: .onboarding),
+      FlowStep(id: "saves", kind: .onboarding, condition: { _ in cloud }),
+      FlowStep(id: "devices", kind: .onboarding),
+      FlowStep(id: "performance", kind: .onboarding),
+      FlowStep(id: "games", kind: .onboarding, needsLocalNetwork: true)
+    ], prefix: "iCube.setup", legacyKey: "onboarding_seen_v1", hasPriorData: hasGames, replay: replay))
+  }
+
+  var body: some View {
+    FlowHost(session, onFinish: onFinish) { step, flow in
+      switch step.id {
+      case "welcome":
+        FlowPage(flow, symbol: "cube", title: L("Welcome to iCube"),
+                 detail: L("Set up saves and nearby libraries, then add your first game."))
+      case "saves":
+        FlowPage(flow, symbol: "icloud", title: L("Keep your saves"),
+                 detail: L("Sync saves, states and settings across your devices."),
+                 onContinue: { CloudSyncCoordinator.shared.isEnabled = sync }) {
+          Toggle(L("iCloud Sync"), isOn: $sync)
+        }
+      case "devices", "devices.upgrade":
+        FlowPage(flow, symbol: "network", title: L("Your devices"),
+                 detail: L("Find libraries on your local network. Sharing lets paired devices browse and copy your games."),
+                 onContinue: {
+                   let selection = share
+                   if selection {
+                     flow.allowLocalNetwork()
+                     discover()
+                   }
+                   if selection != ContinuityManager.shared.sharesLibrary {
+                     Task { await ContinuityManager.shared.setSharesLibrary(selection) }
+                   }
+                 }) {
+          Toggle(L("Share My Library"), isOn: $share)
+          Text(ContinuityManager.transportSecurityNotice)
+        }
+        .onAppear {
+          if step.id == "devices.upgrade" || replay {
+            share = ContinuityManager.shared.sharesLibrary
+          }
+        }
+      case "performance":
+        FlowPage(flow, symbol: "speedometer", title: L("Performance"),
+                 detail: L("Start with the default graphics settings. If a game runs slowly, try lowering the internal resolution before changing other options."))
+      case "games" where replay:
+        FlowPage(flow, symbol: "plus.circle", title: L("Add games"),
+                 detail: L("Return to the library to add a remote source or upload games over Wi-Fi."), primary: L("Done"))
+      default:
+        LibraryWelcomeView(onImport: {
+                             onImport()
+                             flow.next()
+                           },
+                           onAddSource: {
+                             onSource()
+                             flow.next()
+                           }, onDismiss: { flow.next() })
+          .onAppear(perform: discover)
+      }
+    }
+  }
+}
+
+struct ICubeSetupReplay: View {
+  @State private var session = ICubeSetup.makeSession(hasGames: false, replay: true)
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.settingsPaneBack) private var paneBack
+  @State private var finished = false
+
+  var body: some View {
+    if finished {
+      // A sidebar leaf stays mounted when focus returns to the sidebar.
+      Button(L("Setup Guide")) {
+        session = ICubeSetup.makeSession(hasGames: false, replay: true)
+        finished = false
+      }
+    } else {
+      ICubeSetup(session: session, discover: {}, onImport: {}, onSource: {},
+                 onFinish: finish, replay: true, share: ContinuityManager.shared.sharesLibrary)
+    }
+  }
+
+  private func finish() {
+    guard paneBack != nil else {
+      dismiss()
+      return
+    }
+    finished = true
+    #if os(tvOS)
+    paneBack?()
+    #endif
   }
 }

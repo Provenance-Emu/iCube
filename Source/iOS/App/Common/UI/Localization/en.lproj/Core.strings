@@ -6572,3 +6572,12 @@ Further errors will be sent to the Video Backend log and Dolphin will now likely
 "Click" = "Click";
 "GameCube Triggers" = "GameCube Triggers";
 "Click at %d%% travel including the dead zone." = "Click at %d%% travel including the dead zone.";
+"Add games" = "Add games";
+"Find libraries on your local network. Sharing lets paired devices browse and copy your games." = "Find libraries on your local network. Sharing lets paired devices browse and copy your games.";
+"Keep your saves" = "Keep your saves";
+"Return to the library to add a remote source or upload games over Wi-Fi." = "Return to the library to add a remote source or upload games over Wi-Fi.";
+"Review saves and nearby sharing." = "Review saves and nearby sharing.";
+"Set up saves and nearby libraries, then add your first game." = "Set up saves and nearby libraries, then add your first game.";
+"Setup Guide" = "Setup Guide";
+"Start with the default graphics settings. If a game runs slowly, try lowering the internal resolution before changing other options." = "Start with the default graphics settings. If a game runs slowly, try lowering the internal resolution before changing other options.";
+"Your devices" = "Your devices";

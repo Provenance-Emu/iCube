@@ -403,6 +403,8 @@ let iCube = Target.target(
         // every remote library shares.
         .package(product: "PVRemoteLibrary"),
         .package(product: "PVHelp"),
+        .package(product: "PVOnboarding"),
+        .package(product: "PVOnboardingCore"),
         // Synthesized extended gamepad for pads the system exposes without one.
         .package(product: "GamepadKit"),
         .package(product: "PVSlangRuntime"),
@@ -654,6 +656,8 @@ let iCubeTests = Target.target(
         // RemoteLibrarySourceTests reads `LibraryGame` values and drives the shared cover cache.
         .package(product: "PVRemoteLibrary"),
         .package(product: "PVHelp"),
+        .package(product: "PVOnboarding"),
+        .package(product: "PVOnboardingCore"),
         .package(product: "GamepadKit"),
         .package(product: "PVSlangRuntime"),
         .package(product: "PVJITLinks"),
@@ -929,6 +933,7 @@ let project = Project(
         // Shared with Provenance and iFly; 0.x: a minor may break. Resolves to prebuilt frameworks.
         .remote(url: "https://github.com/Provenance-Emu/PVRemoteLibrary.git", requirement: .exact("0.3.8")),
         .remote(url: "https://github.com/Provenance-Emu/PVSyncRules.git", requirement: .exact("1.0.7")),
+        .remote(url: "https://github.com/Provenance-Emu/PVOnboarding.git", requirement: .exact("1.0.0")),
         .remote(url: "https://github.com/Provenance-Emu/PVHelp.git", requirement: .upToNextMajor(from: "1.0.3")),
         // Shared with Provenance and iFly; iCube's choices are in
         // Common/Swift/Controllers/PhysicalProfile/ICubePhysicalProfile.swift.

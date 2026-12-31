@@ -144,6 +144,7 @@ enum SettingsRootModelBuilder {
                           makeModel: { ConfigPrivacyModelBuilder.make(crashReports: TelemetryConsent.isEnabled(), apply: { _ in }) }) { ConfigPrivacyView() },
       ]),
       SettingsRootSection(id: "about", header: L("About"), entries: [
+        SettingsLeafEntry(id: "setup-guide", title: L("Setup Guide"), icon: "sparkles", description: L("Review saves and nearby sharing.")) { ICubeSetupReplay() },
         SettingsLeafEntry(id: "about", title: L("About"), icon: "info.circle", description: L("Version, core, blog, help and Reset All Settings.")) { AboutView() },
       ]),
     ]
