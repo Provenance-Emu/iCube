@@ -2903,9 +2903,9 @@ struct TVLibraryView: View {
     // DSU controller session (iOS only)
 #if os(iOS)
     .fullScreenCover(isPresented: Binding(
-      get: { phoneControllerSession.isRequested },
+      get: { phoneControllerSession.isRequested && !showOnboarding },
       set: { if !$0 { PhoneControllerSession.end() } }
-    )) {
+    ), onDismiss: presentSetupIfNeeded) {
       PhoneControllerSessionView()
         .claimsController()
     }
@@ -3012,19 +3012,7 @@ struct TVLibraryView: View {
       })
       // Requests made from the Mac menu bar before this window existed.
       LibraryObserverQueue.flush()
-      // First-run onboarding
-      if setupSession == nil, !showsNearbyColumn,
-         !nearby.peers.contains(where: { $0.isServer && $0.serverConnected }),
-         !EmulationState.shared.isActive, !TVEmulationBridge.isRunning(), FlowEngine.shouldPresentAutomatically() {
-        setupSession = ICubeSetup.makeSession(hasGames: !model.games.isEmpty)
-      }
-      setupEvaluated = true
-      if setupSession?.isPresenting == true {
-        showOnboarding = true
-      } else {
-        nearby.setLibraryVisible(true)
-        LibraryTipsState.welcomeFinished(choseAnAction: false)
-      }
+      presentSetupIfNeeded()
     }
     .onDisappear {
       for token in libraryObservers { NotificationCenter.default.removeObserver(token) }
@@ -3356,6 +3344,15 @@ struct TVLibraryView: View {
                      },
                      onSource: { pendingWelcomeAction = { showSources = true } },
                      onFinish: { showOnboarding = false })
+#if os(iOS)
+          // A link received mid-setup presents from the visible cover, preserving progress.
+          .fullScreenCover(isPresented: Binding(
+            get: { phoneControllerSession.isRequested && showOnboarding },
+            set: { if !$0 { PhoneControllerSession.end() } }
+          )) {
+            PhoneControllerSessionView().claimsController()
+          }
+#endif
         }
       }
 #if os(iOS)
@@ -3607,6 +3604,25 @@ struct TVLibraryView: View {
       }
       .transition(.opacity)
       .zIndex(10)
+    }
+  }
+
+  private func presentSetupIfNeeded() {
+#if os(iOS)
+    // A controller link has a short presentation deadline. Resume setup on dismissal.
+    guard !phoneControllerSession.isRequested, !phoneControllerSession.isActive else { return }
+#endif
+    if setupSession == nil, !showsNearbyColumn,
+       !nearby.peers.contains(where: { $0.isServer && $0.serverConnected }),
+       !EmulationState.shared.isActive, !TVEmulationBridge.isRunning(), FlowEngine.shouldPresentAutomatically() {
+      setupSession = ICubeSetup.makeSession(hasGames: !model.games.isEmpty)
+    }
+    setupEvaluated = true
+    if setupSession?.isPresenting == true {
+      showOnboarding = true
+    } else {
+      nearby.setLibraryVisible(true)
+      LibraryTipsState.welcomeFinished(choseAnAction: false)
     }
   }
 
