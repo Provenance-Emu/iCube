@@ -152,6 +152,9 @@ bool MemArena::EntryMirrorsSegment(mach_port_t entry, vm_address_t base, size_t 
   {
     volatile u32* through_base = reinterpret_cast<volatile u32*>(base + offset);
     volatile u32* through_view = reinterpret_cast<volatile u32*>(view + offset);
+    // A rejected view can address a different word in this same segment.
+    // Restore both words before retrying another entry on the fresh allocation.
+    const u32 saved_view = *through_view;
     const u32 saved = *through_base;
     *through_base = ++marker;
     if (*through_view != marker)
@@ -159,6 +162,7 @@ bool MemArena::EntryMirrorsSegment(mach_port_t entry, vm_address_t base, size_t 
     *through_view = ++marker;
     if (*through_base != marker)
       ok = false;
+    *through_view = saved_view;
     *through_base = saved;
   }
   vm_deallocate(mach_task_self(), view, size);

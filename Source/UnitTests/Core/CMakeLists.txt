@@ -5,6 +5,9 @@ add_dolphin_test(PatchAllowlistTest PatchAllowlistTest.cpp)
 add_dolphin_test(RemoteCacheSourceIDTest RemoteCacheSourceIDTest.cpp)
 add_dolphin_test(StateFileTransactionTest StateFileTransactionTest.cpp)
 add_dolphin_test(CachedInterpreterEmitterTest CachedInterpreterEmitterTest.cpp)
+if(APPLE)
+  add_dolphin_test(DarwinGuestMemoryTest DarwinGuestMemoryTest.cpp)
+endif()
 
 add_dolphin_test(DSPAcceleratorTest DSP/DSPAcceleratorTest.cpp)
 add_dolphin_test(DSPAssemblyTest
