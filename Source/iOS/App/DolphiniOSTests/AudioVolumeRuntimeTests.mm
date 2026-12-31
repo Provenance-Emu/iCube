@@ -18,6 +18,7 @@
 #include <vector>
 #import "../Common/Bridging/AudioVolumeRuntime.h"
 #include "AudioCommon/CoreAudioSoundStream.h"
+#include "AudioCommon/SavedEffects.h"
 #include "Common/Config/Config.h"
 #include "Core/Config/MainSettings.h"
 #include "Core/Config/iOSSettings.h"
@@ -88,6 +89,18 @@ struct AudioFixture
 @end
 
 @implementation AudioVolumeRuntimeTests
+
+- (void)testSavingLiveEffectsPreservesUnavailableSlots
+{
+  using AudioCommon::MergeSavedEffects;
+  const std::string missing = "type:1 sub:2 manu:3|1|AQI=";
+  const std::vector<std::string> saved = {"", missing, "", missing};
+  XCTAssertTrue(MergeSavedEffects({"new|0|"}, {missing}) == missing + ";new|0|");
+  XCTAssertTrue(MergeSavedEffects({"A", "B"}, saved) == "A;" + missing + ";B;" + missing);
+  XCTAssertTrue(MergeSavedEffects({}, saved) == missing + ";" + missing);
+  XCTAssertTrue(MergeSavedEffects({"B", "A"}, {"", ""}) == "B;A");
+}
+
 - (void)setUp
 {
   [super setUp];
