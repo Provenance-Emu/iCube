@@ -1,7 +1,7 @@
 import ProjectDescription
 
 // The Live Activity / widget appex (Live Activity, RecentGamesWidget, Resume Last Game control)
-// is embedded into the iOS app only (not tvOS, not Catalyst: ActivityKit is compiled out there).
+// ships on iOS and Catalyst. Only iOS includes the Live Activity.
 // It used to be OFF because the original pbxproj never embedded it and the appex could not build
 // standalone (GameActivityAttributes lives in GameActivity.swift, which the original excluded);
 // that file is now a source of the appex, its bundle id follows the per-configuration
@@ -471,11 +471,12 @@ let iCube = Target.target(
         // after every snapshot write. iOS/Catalyst only — RecentGamesWidget doesn't exist on tvOS.
         .sdk(name: "WidgetKit", type: .framework, condition: .when([.ios, .catalyst])),
     ] + (APP_EMBEDS_APPEX ? [
-        .target(name: "LiveActivityExtension", condition: .when([.ios])),
+        .target(name: "LiveActivityExtension", condition: .when([.ios, .catalyst])),
         // Embed the widget's binary frameworks in the containing app's Frameworks directory.
-        .package(product: "PVWidgets", type: .runtime, condition: .when([.ios])),
+        .package(product: "PVWidgets", type: .runtime, condition: .when([.ios, .catalyst])),
     ] : [])
       + [.target(name: "iCubeTopShelf", condition: .when([.tvos]))]
+      + [.target(name: "iCubeSpotlight", condition: .when([.catalyst]))]
       + [.target(name: "iCubeThumbnail", condition: .when([.ios, .catalyst]))]
       + [.target(name: "iCubeQuickLookPreview", condition: .when([.ios, .catalyst]))],
     settings: .settings(
@@ -562,7 +563,7 @@ let iCube = Target.target(
 // Signed with the shared extension entitlements (sandbox + App Group), like the other extensions.
 let liveActivity = Target.target(
     name: "LiveActivityExtension",
-    destinations: [.iPhone, .iPad],
+    destinations: [.iPhone, .iPad, .macCatalyst],
     product: .appExtension,
     bundleId: "com.joemattiello.iCube.Live-Activity", // placeholder; real per-config ids in extensionConfigs
     // 17.0 like the app: it starts the Live Activity on iOS 17. The Resume Last Game control is
@@ -603,6 +604,7 @@ let liveActivity = Target.target(
             "SWIFT_VERSION": "5.0",
             "CODE_SIGN_STYLE": "Automatic",
             "DEVELOPMENT_TEAM": "S32Z3HMYVQ",
+            "CODE_SIGN_IDENTITY[sdk=macosx*]": "Apple Development",
             "ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME": "WidgetBackground",
             "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
             "INFOPLIST_FILE": "Live Activity/Info.plist",
@@ -611,6 +613,7 @@ let liveActivity = Target.target(
             "MARKETING_VERSION": "1.0.0",
             "CURRENT_PROJECT_VERSION": "13",
             "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"],
+            "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": ["$(inherited)", "@executable_path/../../../../Frameworks"],
             // The appex must NOT inherit the app's ObjC bridging header (it pulls in
             // AudioSessionManager.h and the whole Dolphin core header tree). GameActivity.swift
             // only needs Foundation + ActivityKit.
@@ -755,6 +758,7 @@ func extensionTarget(
                 "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
                 "TARGETED_DEVICE_FAMILY": .string(deviceFamily),
                 "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"],
+                "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": ["$(inherited)", "@executable_path/../../../../Frameworks"],
                 "MARKETING_VERSION": "1.0.0",
                 "CURRENT_PROJECT_VERSION": "13",
                 // DEVIATION from brief: without this, Tuist does NOT merge the partial
@@ -785,6 +789,18 @@ let topShelf = extensionTarget(
     // TVServices does not exist on the iOS slice; the source imports it under
     // `#if os(tvOS)` and Xcode auto-links Swift-imported frameworks, so link nothing here.
     frameworks: []
+)
+
+let spotlight = extensionTarget(
+    name: "iCubeSpotlight",
+    suffix: "spotlight",
+    destinations: [.iPhone, .iPad, .macCatalyst],
+    deploymentTargets: .multiplatform(iOS: "17.0"),
+    infoPlist: .file(path: "../Extensions/iCubeSpotlight/Info.plist"),
+    sources: ["../Extensions/iCubeSpotlight/**/*.swift", "Common/Services/SpotlightSnapshotIndexer.swift"],
+    resources: ["../Extensions/iCubeSpotlight/PrivacyInfo.xcprivacy"],
+    deviceFamily: "1,2",
+    frameworks: ["CoreSpotlight"]
 )
 
 let thumbnail = extensionTarget(
@@ -993,6 +1009,6 @@ let project = Project(
         configurations: projectConfigs,
         defaultSettings: .recommended
     ),
-    targets: [iCube, liveActivity, iCubeTests, topShelf, thumbnail, preview],
+    targets: [iCube, liveActivity, iCubeTests, topShelf, thumbnail, preview, spotlight],
     schemes: schemes
 )

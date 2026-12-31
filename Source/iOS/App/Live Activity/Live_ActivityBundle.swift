@@ -12,7 +12,9 @@ struct Live_ActivityBundle: WidgetBundle {
   }
 
   var body: some Widget {
+    #if !targetEnvironment(macCatalyst)
     Live_ActivityLiveActivity()
+    #endif
     RecentGamesWidget()
     if #available(iOS 18.0, *) {
       ResumeLastGameControl()

@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst)
 // Copyright 2025 iCube Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -92,4 +93,6 @@ struct Live_ActivityLiveActivity: Widget {
   GameActivityAttributes.ContentState(title: "Mario Kart Wii", subtitle: "Nintendo", isPaused: false, elapsedSeconds: 125)
   GameActivityAttributes.ContentState(title: "Mario Kart Wii", subtitle: "Nintendo", isPaused: true, elapsedSeconds: 125)
 }
+#endif
+
 #endif
