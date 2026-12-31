@@ -105,7 +105,7 @@ private:
 
   bool instantiateEffect(const std::string& identifier, AVAudioUnit** out_unit);
   std::string serializeEffectChainLocked() const;
-  void restoreEffectChainLocked();
+  std::vector<AVAudioUnit*> restoreEffectChainLocked();
 
   void registerObservers();
   void unregisterObservers();
@@ -120,6 +120,8 @@ private:
   AVAudioFormat* m_chain_format = nullptr;
   CMHeadphoneMotionManager* m_headphone_motion = nullptr;
   std::vector<AVAudioUnit*> m_fx_units;
+  // Original serialized slots, cleared where a live node supplies the current state.
+  std::vector<std::string> m_unavailable_fx;
 
   std::atomic<Mode> m_mode{Mode::Stereo};
   /// chooseMode()'s answer when the graph was built. Compared against a fresh chooseMode() so a

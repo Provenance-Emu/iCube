@@ -24,6 +24,7 @@
 #include "AudioCommon/Enums.h"
 #include "AudioCommon/IOSAudioSession.h"
 #include "AudioCommon/Mixer.h"
+#include "AudioCommon/SavedEffects.h"
 #include "Common/Logging/Log.h"
 #include "Common/StringUtil.h"
 #include "Common/Thread.h"
@@ -239,7 +240,7 @@ bool AVAudioEngineSound::buildGraphLocked()
   m_dsp.Configure(m_mixer->GetSampleRate(), mode == Mode::Stereo ? 2 : kSurroundChannels);
   m_mode.store(mode);
 
-  restoreEffectChainLocked();
+  const auto restored = restoreEffectChainLocked();
   reconnectGraphLocked();
   m_engine.mainMixerNode.outputVolume = m_volume_percent / 100.0f;
   applyHeadTrackingLocked();
@@ -250,6 +251,14 @@ bool AVAudioEngineSound::buildGraphLocked()
 
   if (!startEngineLocked())
     return false;
+  // Only retire an archived slot once its exact instance has survived format negotiation
+  // and engine startup. A timeout, missing extension or incompatible route is temporary.
+  for (size_t i = 0; i < restored.size(); ++i)
+  {
+    if (restored[i] &&
+        std::find(m_fx_units.begin(), m_fx_units.end(), restored[i]) != m_fx_units.end())
+      m_unavailable_fx[i].clear();
+  }
   s_active = this;
   return true;
 }
@@ -304,6 +313,7 @@ void AVAudioEngineSound::teardownGraphLocked()
     [m_players removeAllObjects];
     [m_buffer_pools removeAllObjects];
     m_fx_units.clear();
+    m_unavailable_fx.clear();
     m_environment = nil;
     m_player_format = nil;
     m_chain_format = nil;
@@ -767,14 +777,11 @@ bool AVAudioEngineSound::instantiateEffect(const std::string& identifier, AVAudi
 
 std::string AVAudioEngineSound::serializeEffectChainLocked() const
 {
-  std::ostringstream out;
-  bool first = true;
+  std::vector<std::string> entries;
   for (AVAudioUnit* unit : m_fx_units)
   {
+    std::ostringstream out;
     const AudioComponentDescription d = unit.audioComponentDescription;
-    if (!first)
-      out << ';';
-    first = false;
     out << "type:" << (unsigned)d.componentType << " sub:" << (unsigned)d.componentSubType
         << " manu:" << (unsigned)d.componentManufacturer << '|' << (unit.AUAudioUnit.shouldBypassEffect ? 1 : 0)
         << '|';
@@ -788,17 +795,21 @@ std::string AVAudioEngineSound::serializeEffectChainLocked() const
       if (data && !err)
         out << Base64(data).UTF8String;
     }
+    entries.push_back(out.str());
   }
-  return out.str();
+  return AudioCommon::MergeSavedEffects(std::move(entries), m_unavailable_fx);
 }
 
-void AVAudioEngineSound::restoreEffectChainLocked()
+std::vector<AVAudioUnit*> AVAudioEngineSound::restoreEffectChainLocked()
 {
   const std::string stored = Config::Get(Config::MAIN_AUDIO_AU_CHAIN);
   if (stored.empty() || !m_engine)
-    return;
-  for (const std::string& entry : SplitString(stored, ';'))
+    return {};
+  m_unavailable_fx = SplitString(stored, ';');
+  std::vector<AVAudioUnit*> restored(m_unavailable_fx.size());
+  for (size_t i = 0; i < m_unavailable_fx.size(); ++i)
   {
+    const auto& entry = m_unavailable_fx[i];
     const std::vector<std::string> fields = SplitString(entry, '|');
     if (fields.empty() || fields[0].empty())
       continue;
@@ -830,7 +841,9 @@ void AVAudioEngineSound::restoreEffectChainLocked()
       }
     }
     m_fx_units.push_back(unit);
+    restored[i] = unit;
   }
+  return restored;
 }
 
 void AVAudioEngineSound::saveEffectChainLocked()
