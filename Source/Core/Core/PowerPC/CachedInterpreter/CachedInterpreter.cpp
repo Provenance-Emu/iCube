@@ -3,9 +3,8 @@
 
 #include "Core/PowerPC/CachedInterpreter/CachedInterpreter.h"
 
-#include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
-#include "Core/PowerPC/CachedInterpreter/CIRMatrix.h"
 #include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
+#include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
 
 #include <algorithm>
 #include <array>
@@ -37,6 +36,7 @@
 #include "Core/HW/GPFifo.h"
 #include "Core/HW/Memmap.h"
 #include "Core/Host.h"
+#include "Core/PowerPC/CachedInterpreter/CIRMatrix.h"
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/Interpreter/Interpreter.h"
 #include "Core/PowerPC/Interpreter/Interpreter_FPUtils.h"
@@ -5396,7 +5396,6 @@ s32 CachedInterpreter::FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
-// Fast-forward CTR-only tight idle loops: when at the loop branch PC, charge only complete iterations within the current slice.
 s32 CachedInterpreter::LoadPsqMatrix(PowerPC::PowerPCState& ppc_state,
                                      const LoadPsqMatrixOperands& operands)
 {
@@ -5430,6 +5429,7 @@ s32 CachedInterpreter::LoadPsqMatrix(PowerPC::PowerPCState& ppc_state,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+// Fast-forward CTR-only tight idle loops: when at the loop branch PC, charge only complete iterations within the current slice.
 s32 CachedInterpreter::FastForwardCtrIdle(PowerPC::PowerPCState& ppc_state,
                                           const CheckCtrIdleOperands& operands)
 {
