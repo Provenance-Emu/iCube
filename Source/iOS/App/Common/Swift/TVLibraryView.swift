@@ -812,7 +812,12 @@ struct TVLibraryView: View {
         .claimsController()
       }
 #endif
-      .onAppear { if setupSession?.localNetworkAllowed == true { nearby.setLibraryVisible(true) } }
+      .onAppear {
+        // This child can reappear without the library's setup check running again.
+        if setupEvaluated && (!showOnboarding || setupSession?.localNetworkAllowed == true) {
+          nearby.setLibraryVisible(true)
+        }
+      }
       .onDisappear { nearby.setLibraryVisible(false) }
   }
 
@@ -3013,6 +3018,7 @@ struct TVLibraryView: View {
          !EmulationState.shared.isActive, !TVEmulationBridge.isRunning(), FlowEngine.shouldPresentAutomatically() {
         setupSession = ICubeSetup.makeSession(hasGames: !model.games.isEmpty)
       }
+      setupEvaluated = true
       if setupSession?.isPresenting == true {
         showOnboarding = true
       } else {
@@ -3365,6 +3371,7 @@ struct TVLibraryView: View {
   @State private var snackbarText: String = ""
   @State private var snackbarVisible: Bool = false
   @State private var showOnboarding: Bool = false
+  @State private var setupEvaluated = false
   @State private var setupSession: FlowCoordinator?
   @State private var pendingWelcomeAction: (() -> Void)?
   @StateObject private var storeForBanner = RemoteSourcesStore.shared
@@ -3605,6 +3612,7 @@ struct TVLibraryView: View {
 
   /// Records that the welcome was seen. The Import tip waits for this; it is spent if the user already chose a route.
   private func finishOnboarding(chose: Bool) {
+    setupSession?.skipAll()
     nearby.setLibraryVisible(true)
     UserDefaults.standard.set(true, forKey: "onboarding_seen_v1")
     LibraryTipsState.welcomeFinished(choseAnAction: chose)

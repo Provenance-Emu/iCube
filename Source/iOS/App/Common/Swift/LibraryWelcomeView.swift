@@ -283,7 +283,8 @@ struct ICubeSetup: View {
                  detail: L("Find libraries on your local network. Sharing lets paired devices browse and copy your games."),
                  onContinue: {
                    let selection = share
-                   if selection { flow.allowLocalNetwork()
+                   if selection {
+                     flow.allowLocalNetwork()
                      discover()
                    }
                    if selection != ContinuityManager.shared.sharesLibrary {
@@ -305,10 +306,12 @@ struct ICubeSetup: View {
         FlowPage(flow, symbol: "plus.circle", title: L("Add games"),
                  detail: L("Return to the library to add a remote source or upload games over Wi-Fi."), primary: L("Done"))
       default:
-        LibraryWelcomeView(onImport: { onImport()
+        LibraryWelcomeView(onImport: {
+                             onImport()
                              flow.next()
                            },
-                           onAddSource: { onSource()
+                           onAddSource: {
+                             onSource()
                              flow.next()
                            }, onDismiss: { flow.next() })
           .onAppear(perform: discover)
@@ -320,9 +323,30 @@ struct ICubeSetup: View {
 struct ICubeSetupReplay: View {
   @State private var session = ICubeSetup.makeSession(hasGames: false, replay: true)
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.settingsPaneBack) private var paneBack
+  @State private var finished = false
 
   var body: some View {
-    ICubeSetup(session: session, discover: {}, onImport: {}, onSource: {},
-               onFinish: { dismiss() }, replay: true, share: ContinuityManager.shared.sharesLibrary)
+    if finished {
+      // A sidebar leaf stays mounted when focus returns to the sidebar.
+      Button(L("Setup Guide")) {
+        session = ICubeSetup.makeSession(hasGames: false, replay: true)
+        finished = false
+      }
+    } else {
+      ICubeSetup(session: session, discover: {}, onImport: {}, onSource: {},
+                 onFinish: finish, replay: true, share: ContinuityManager.shared.sharesLibrary)
+    }
+  }
+
+  private func finish() {
+    guard paneBack != nil else {
+      dismiss()
+      return
+    }
+    finished = true
+    #if os(tvOS)
+    paneBack?()
+    #endif
   }
 }
