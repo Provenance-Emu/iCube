@@ -33,11 +33,21 @@ int main() {
     }
   }
   h = {};
-  h.Observe(Make(4), 999us);
+  // Model an interrupted session: the next boot sees only the immutable
+  // checkpoint, without any call to the cache shutdown or reload path.
+  assert(!h.Observe(Make(4), 999us));
+  assert(!h.Observe(Make(13), 2ms));
   assert(h.Encode() == "EFB1");
-  h.Observe(Make(4), 1ms);
-  h.Observe(Make(4), 5ms);
-  assert(h.Encode().size() == 6);
+  assert(h.Observe(Make(4), 1ms));
+  const auto checkpoint = h.Encode();
+  assert(!h.Observe(Make(4), 5ms));
+  assert(h.Observe(Make(5), 1ms));
+  History interrupted;
+  assert(interrupted.Decode(checkpoint));
+  assert(interrupted.Encode().size() == 6);
+  assert(!interrupted.Observe(Make(4), 1ms));
+  assert(interrupted.Observe(Make(5), 1ms));
+  assert(interrupted.Encode() == h.Encode());
   for (unsigned i = 0; i < 10; ++i)
     h.Observe(Make(i), 2ms);
   const auto saved = h.Encode();

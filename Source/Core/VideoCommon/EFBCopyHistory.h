@@ -25,18 +25,20 @@ public:
 
   static bool Valid(u32 format) { return format <= 12 || format == 15; }
 
-  void Observe(const UID& uid, std::chrono::steady_clock::duration elapsed)
+  // Only a newly learned key needs a disk checkpoint.
+  bool Observe(const UID& uid, std::chrono::steady_clock::duration elapsed)
   {
     if (elapsed < Threshold || !Valid(static_cast<u32>(uid.GetUidData()->dst_format)))
-      return;
+      return false;
     if (std::find(m_entries.begin(), m_entries.begin() + m_size, uid) != m_entries.begin() + m_size)
-      return;
+      return false;
     if (m_size == Capacity)
     {
       std::move(m_entries.begin() + 1, m_entries.end(), m_entries.begin());
       --m_size;
     }
     m_entries[m_size++] = uid;
+    return true;
   }
 
   std::string Encode() const

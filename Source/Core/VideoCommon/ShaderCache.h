@@ -17,6 +17,7 @@
 #include "Common/CommonTypes.h"
 #include "Common/IOFile.h"
 #include "Common/LinearDiskCache.h"
+#include "Common/WorkQueueThread.h"
 
 #include "VideoCommon/AbstractPipeline.h"
 #include "VideoCommon/AbstractShader.h"
@@ -136,7 +137,6 @@ private:
   void ClosePipelineUIDCache();
   void CompileMissingPipelines();
   void PrewarmEFBCopies();
-  void SaveEFBCopies();
   void QueueUberShaderPipelines();
   bool CompileSharedPipelines();
 
@@ -209,8 +209,7 @@ private:
   // Configuration bits.
   APIType m_api_type;
   EFBCopyHistory m_efb_history;
-  std::string m_efb_history_path;
-  std::string m_efb_history_original;
+  Common::WorkQueueThreadSP<std::string> m_efb_writer;
   ShaderHostConfig m_host_config = {};
   std::unique_ptr<AsyncShaderCompiler> m_async_shader_compiler;
 

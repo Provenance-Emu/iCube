@@ -724,3 +724,6 @@ with tempfile.TemporaryDirectory() as tmp:
     for args in [["-O1","-DCHECK_ONLY","-fsanitize=address,undefined","-fno-sanitize-recover=all"], ["-O3"]]:
         sp.run(["xcrun","clang++","-std=c++23","-fno-access-control","-ISource/Core","-IExternals/fmt/fmt/include",*args,str(cpp),"-o",str(exe)],check=True)
         sp.run([str(exe)],check=True)
+        sp.run(["xcrun", "clang++", "-std=c++23", "-ISource/Core", "-IExternals/fmt/fmt/include",
+                *args, "Tools/jitless-cpu/efb-prewarm.cpp", "-o", str(exe)], check=True)
+        sp.run([str(exe)], check=True)
