@@ -128,9 +128,10 @@ public enum SaveStateService {
   @MainActor
   static func stopForUserAsync(savedStatePath: String? = nil, expectedGameID: String, expectedSessionIdentifier: UInt64? = nil) async -> Bool {
     let session = expectedSessionIdentifier ?? TVEmulationBridge.currentSessionIdentifier()
+    DOLSentryTelemetryBridge.recordExitStage(savedStatePath == nil ? .quitRequested : .retryRequested)
     return await withCheckedContinuation { continuation in
       saveQueue.async {
-        continuation.resume(returning: TVEmulationBridge.stopForUser(savedStatePath: savedStatePath, expectedGameID: expectedGameID, expectedSessionIdentifier: session))
+        continuation.resume(returning: finalizeQuit(savedStatePath, expectedGameID, session))
       }
     }
   }
@@ -200,9 +201,11 @@ public enum SaveStateService {
     let session = expectedSessionIdentifier ?? TVEmulationBridge.currentSessionIdentifier()
     let effectiveMode = QuickSaveActions.effectiveMode(mode, modded: ModdedBoot.isCurrentBootModded)
     let requested = ProcessInfo.processInfo.systemUptime
+    DOLSentryTelemetryBridge.recordExitStage(.saveRequested)
     return await withCheckedContinuation { continuation in
       saveQueue.async {
         let started = ProcessInfo.processInfo.systemUptime
+        DOLSentryTelemetryBridge.recordExitStage(.saveStarted)
         var outcome = UserQuitAttemptResult.failed(.savingState)
         var sidecarFailed = false
         UserStopRequest.saveAndQuit(save: {
@@ -219,12 +222,13 @@ public enum SaveStateService {
         }, quit: { path in
           let saved = ProcessInfo.processInfo.systemUptime
           DispatchQueue.main.async { ExitWatchdog.shared.didSave(at: saved) }
-          outcome = TVEmulationBridge.stopForUser(savedStatePath: path, expectedGameID: expectedGameID, expectedSessionIdentifier: session)
+          DOLSentryTelemetryBridge.recordExitStage(.saveCommitted)
+          outcome = finalizeQuit(path, expectedGameID, session)
             ? .stopped : .failed(.finalizing(savedStatePath: path))
           NSLog("[UserStop] queue %.0f ms, save %.0f ms, finalize and enqueue %.0f ms",
                 (started - requested) * 1000, (saved - started) * 1000,
                 (ProcessInfo.processInfo.systemUptime - saved) * 1000)
-        }, failed: {})
+        }, failed: { DOLSentryTelemetryBridge.recordExitStage(.saveFailed) })
         let result = outcome, warn = sidecarFailed
         DispatchQueue.main.async {
           reportQuitSave(result, sidecarFailed: warn) {
@@ -234,6 +238,15 @@ public enum SaveStateService {
         continuation.resume(returning: outcome)
       }
     }
+  }
+
+  // Record the bridge result after its CPU guards have been released. A fast host
+  // can run the queued stop before the caller sees acceptance.
+  private static func finalizeQuit(_ path: String?, _ gameID: String, _ session: UInt64) -> Bool {
+    DOLSentryTelemetryBridge.recordExitStage(.finalizeStarted)
+    let accepted = TVEmulationBridge.stopForUser(savedStatePath: path, expectedGameID: gameID, expectedSessionIdentifier: session)
+    DOLSentryTelemetryBridge.recordExitStage(accepted ? .stopAccepted : .stopRefused)
+    return accepted
   }
 
   private static func performSaveSlot(_ slot: Int, title: String?, gameTitle: String?,

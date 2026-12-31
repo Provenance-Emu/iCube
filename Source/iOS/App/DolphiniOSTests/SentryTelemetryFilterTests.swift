@@ -24,6 +24,28 @@ final class SentryBuildEnvironmentTests: XCTestCase {
 }
 
 final class SentryBreadcrumbFilterTests: XCTestCase {
+  func testExitBreadcrumbsHaveOnlyKnownStageNamesAndSurviveGameplayFiltering() throws {
+    let suite = "ExitBreadcrumbTests.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    TelemetryConsent.set(false, defaults: defaults)
+    XCTAssertTrue(DOLExitStage.allCases.allSatisfy { $0.messageIfConsented(defaults) == nil })
+    TelemetryConsent.set(true, defaults: defaults)
+    let expected = [
+      "saveRequested", "saveStarted", "saveCommitted", "saveFailed", "quitRequested",
+      "retryRequested", "discardRequested", "finalizeStarted", "resumeSkippedDuringBoot",
+      "resumeSaved", "resumeFailed", "stopAccepted", "stopRefused", "hostJobRunning",
+      "hostJobSuperseded", "hostStopReturned", "teardownStarted", "teardownFinished",
+      "watchdogArmed", "timeoutPresented", "keepWaiting", "closeSelected",
+    ]
+    let names = DOLExitStage.allCases.compactMap { $0.messageIfConsented(defaults) }
+    XCTAssertEqual(names, expected)
+    for name in names {
+      XCTAssertTrue(SentryBreadcrumbFilter.shouldKeep(category: "emulation.exit", message: name,
+                                                      url: nil, emulationActive: true))
+    }
+  }
+
   func testDropsTouchControlSpamWhileEmulating() {
     for selector in SentryBreadcrumbFilter.touchControlSelectors {
       XCTAssertFalse(

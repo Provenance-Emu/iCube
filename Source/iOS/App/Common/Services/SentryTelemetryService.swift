@@ -523,6 +523,44 @@ enum SentryTelemetryService {
   }
 }
 
+/// Closed vocabulary shared with the host thread. No paths, game IDs, or session values.
+@objc enum DOLExitStage: Int, CaseIterable {
+  case saveRequested, saveStarted, saveCommitted, saveFailed
+  case quitRequested, retryRequested, discardRequested
+  case finalizeStarted, resumeSkippedDuringBoot, resumeSaved, resumeFailed
+  case stopAccepted, stopRefused
+  case hostJobRunning, hostJobSuperseded, hostStopReturned, teardownStarted, teardownFinished
+  case watchdogArmed, timeoutPresented, keepWaiting, closeSelected
+
+  func messageIfConsented(_ defaults: UserDefaults = .standard) -> String? {
+    guard TelemetryConsent.isEnabled(defaults) else { return nil }
+    switch self {
+    case .saveRequested: return "saveRequested"
+    case .saveStarted: return "saveStarted"
+    case .saveCommitted: return "saveCommitted"
+    case .saveFailed: return "saveFailed"
+    case .quitRequested: return "quitRequested"
+    case .retryRequested: return "retryRequested"
+    case .discardRequested: return "discardRequested"
+    case .finalizeStarted: return "finalizeStarted"
+    case .resumeSkippedDuringBoot: return "resumeSkippedDuringBoot"
+    case .resumeSaved: return "resumeSaved"
+    case .resumeFailed: return "resumeFailed"
+    case .stopAccepted: return "stopAccepted"
+    case .stopRefused: return "stopRefused"
+    case .hostJobRunning: return "hostJobRunning"
+    case .hostJobSuperseded: return "hostJobSuperseded"
+    case .hostStopReturned: return "hostStopReturned"
+    case .teardownStarted: return "teardownStarted"
+    case .teardownFinished: return "teardownFinished"
+    case .watchdogArmed: return "watchdogArmed"
+    case .timeoutPresented: return "timeoutPresented"
+    case .keepWaiting: return "keepWaiting"
+    case .closeSelected: return "closeSelected"
+    }
+  }
+}
+
 /// Objective-C entry points for EmulationCoordinator and GameFileCacheManager.
 @objc(DOLSentryTelemetryBridge)
 @objcMembers
@@ -540,6 +578,14 @@ final class DOLSentryTelemetryBridge: NSObject {
   @objc(recordEmulationBootWithJitMode:cpuCore:gfxBackend:)
   static func recordEmulationBoot(jitMode: String, cpuCore: Int, gfxBackend: String) {
     SentryTelemetryService.recordEmulationBoot(jitMode: jitMode, cpuCore: cpuCore, gfxBackend: gfxBackend)
+  }
+
+  @objc(recordExitStage:)
+  static func recordExitStage(_ stage: DOLExitStage) {
+    guard let message = stage.messageIfConsented(), SentrySDK.isEnabled else { return }
+    let crumb = Breadcrumb(level: .info, category: "emulation.exit")
+    crumb.message = message
+    SentrySDK.addBreadcrumb(crumb)
   }
 
   @objc(recordJitStep:data:)
