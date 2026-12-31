@@ -16,6 +16,9 @@ void CachedInterpreterEmitter::Write(AnyCallback callback, const void* operands,
     m_write_failed = true;
     return;
   }
+  u8* const end = m_code + sizeof(callback) + size;
+  if (!m_written_end || end > m_written_end)
+    m_written_end = end;
   std::memcpy(m_code, &callback, sizeof(callback));
   m_code += sizeof(callback);
   if (size == 0)
@@ -56,8 +59,14 @@ s32 CachedInterpreterEmitter::PoisonCallback(PowerPC::PowerPCState& ppc_state, c
 
 void CachedInterpreterCodeBlock::PoisonMemory()
 {
+  // A state load clears the cache even at boot. Filling the untouched tail
+  // would commit the full 128 MiB allocation just to invalidate a few records.
+  if (!m_written_end)
+    return;
   DEBUG_ASSERT(reinterpret_cast<std::uintptr_t>(region) % alignof(AnyCallback) == 0);
-  DEBUG_ASSERT(region_size % sizeof(AnyCallback) == 0);
+  DEBUG_ASSERT(m_written_end >= region && m_written_end <= region + region_size);
+  DEBUG_ASSERT((m_written_end - region) % sizeof(AnyCallback) == 0);
   std::fill(reinterpret_cast<AnyCallback*>(region),
-            reinterpret_cast<AnyCallback*>(region + region_size), AnyCallbackCast(PoisonCallback));
+            reinterpret_cast<AnyCallback*>(m_written_end), AnyCallbackCast(PoisonCallback));
+  m_written_end = nullptr;
 }
