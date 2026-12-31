@@ -61,7 +61,7 @@ class SpotlightIndexService: UIResponder, UIApplicationDelegate {
 /// Indexes the live library (`TVLibraryBridge.currentGames()`) in Spotlight for
 /// `SpotlightIndexService`, on a utility queue: a pass builds a `TVGameItem` and PNG-encodes a cover
 /// for every game, so on the main thread it was a hang that grew with the library. Kept out of that
-/// class for the same reason as `SpotlightSnapshotIndexer` below: its members are all `@MainActor`.
+/// class for the same reason as `SpotlightSnapshotIndexer` in its own file: its members are all `@MainActor`.
 final class SpotlightLibraryIndexer: @unchecked Sendable {
   static let shared = SpotlightLibraryIndexer()
 
