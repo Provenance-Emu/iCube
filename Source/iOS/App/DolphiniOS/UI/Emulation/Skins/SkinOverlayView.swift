@@ -191,7 +191,7 @@ private struct SkinTouchLayer: View {
     let _ = TouchOverlayRenderProbe.body(.skinTouchLayer)
     ZStack(alignment: .topLeading) {
       TouchOverlayCluster<SkinOverlayInput.Hit>(
-        hitTest: { location, _ in input.hits(at: location, previous: pressed) },
+        hitTest: { location, _ in input.hits(at: location, previous: pressed, excludingTriggers: customTriggers) },
         onChange: { _, _ in
           // Transitions are applied together in `apply`, once per touch event, so an id shared by two
           // items is never released while the other still holds it.

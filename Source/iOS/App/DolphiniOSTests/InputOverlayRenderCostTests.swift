@@ -174,6 +174,11 @@ final class TouchOverlayRenderCountTests: XCTestCase {
           let combo = surface.convert(CGPoint(x: surface.bounds.width * 190 / 115, y: surface.bounds.midY), to: cluster)
           send(cluster, .began, combo)
           XCTAssertEqual(value(axis), 1)
+          let shoulder = surface.convert(soft, to: cluster)
+          send(cluster, .moved, shoulder)
+          XCTAssertEqual(value(axis), partial, "The cluster must not click when sliding onto a soft trigger")
+          send(cluster, .moved, combo)
+          XCTAssertEqual(value(axis), 1)
           send(cluster, .ended, combo)
           XCTAssertEqual(value(axis), partial)
         }
