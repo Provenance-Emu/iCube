@@ -93,13 +93,14 @@ final class SpotlightLibraryIndexer: @unchecked Sendable {
     queue.async { [self] in
       // Clear before reading the library, so a request that arrives mid-pass queues a fresh one.
       fullPassQueued.withLock { $0 = false }
-      submit(games().map(Self.searchableItem(for:)))
+      // Mirror LibrarySnapshotWriter: demo tiles are not launchable library entries.
+      submit(games().filter { !$0.isDemoItem }.map(Self.searchableItem(for:)))
     }
   }
 
   func reindex(filePath: String) {
     queue.async { [self] in
-      submit(games().filter { $0.filePath == filePath }.map(Self.searchableItem(for:)))
+      submit(games().filter { !$0.isDemoItem && $0.filePath == filePath }.map(Self.searchableItem(for:)))
     }
   }
 

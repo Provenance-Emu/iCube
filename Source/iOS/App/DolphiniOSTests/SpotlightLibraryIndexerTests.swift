@@ -42,7 +42,10 @@ final class SpotlightLibraryIndexerTests: XCTestCase {
         builtOnMain.withLock { $0 = Thread.isMainThread }
         return [Self.demoGame()]
       },
-      submit: { _ in submitted.fulfill() })
+      submit: { items in
+        XCTAssertTrue(items.isEmpty, "Demo tiles must not leak into Spotlight")
+        submitted.fulfill()
+      })
 
     indexer.reindexAll()
 
