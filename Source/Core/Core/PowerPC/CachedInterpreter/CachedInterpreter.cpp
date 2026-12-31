@@ -5388,9 +5388,10 @@ s32 CachedInterpreter::CheckIdle(PowerPC::PowerPCState& ppc_state,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
-s32 CachedInterpreter::UpdatePollCounter(PowerPC::PowerPCState& ppc_state,
-                                         const UpdatePollCounterOperands& operands)
+template <bool chain>
+s32 CachedInterpreter::UpdatePollCounter(PowerPC::PowerPCState& ppc_state, const void* payload)
 {
+  const auto& operands = *static_cast<const UpdatePollCounterOperands*>(payload);
   const u32 ea = ppc_state.gpr[1] + s32{operands.load.inst.SIMM_16};
   u32& reg = ppc_state.gpr[operands.reg];
   if (ppc_state.msr.LE || ppc_state.Exceptions || CI_IsWriteInhibitedPage(ppc_state, ea) ||
@@ -5401,7 +5402,7 @@ s32 CachedInterpreter::UpdatePollCounter(PowerPC::PowerPCState& ppc_state,
     ++reg;
     LoadStoreFast<CIMemKind::STW, false, false, false, false>(ppc_state, &operands.store);
   }
-  return sizeof(AnyCallback) + sizeof(operands);
+  CI_CHAIN_EXIT(chain, payload, sizeof(operands));
 }
 
 s32 CachedInterpreter::FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
@@ -6147,12 +6148,13 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
               !HLE::TryReplaceFunction(m_ppc_symbol_db, add.address, PowerPC::CoreMode::JIT) &&
               !HLE::TryReplaceFunction(m_ppc_symbol_db, store.address, PowerPC::CoreMode::JIT))
           {
-            Write(UpdatePollCounter,
-                  {op.address,
-                   op.inst.RD,
-                   {interpreter, Interpreter::GetInterpreterOp(op.inst), op.address, op.inst},
-                   {interpreter, Interpreter::GetInterpreterOp(store.inst), store.address,
-                    store.inst}});
+            const UpdatePollCounterOperands counter{
+                op.address, op.inst.RD,
+                {interpreter, Interpreter::GetInterpreterOp(op.inst), op.address, op.inst},
+                {interpreter, Interpreter::GetInterpreterOp(store.inst), store.address, store.inst}};
+            static_assert(sizeof(counter) % alignof(AnyCallback) == 0);
+            WriteChainable(AnyCallback{UpdatePollCounter<false>}, AnyCallback{UpdatePollCounter<true>},
+                           &counter, sizeof(counter));
             js.downcountAmount += add.opinfo->num_cycles + store.opinfo->num_cycles;
             ++js.numLoadStoreInst;
             last_micro_record = nullptr;

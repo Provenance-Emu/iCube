@@ -648,9 +648,9 @@ private:
   static s32 CheckBreakpoint(std::ostream& stream, const CheckHaltOperands& operands);
   static s32 CheckIdle(PowerPC::PowerPCState& ppc_state, const CheckIdleOperands& operands);
   static s32 CheckIdle(std::ostream& stream, const CheckIdleOperands& operands);
-  static s32 UpdatePollCounter(PowerPC::PowerPCState& ppc_state,
-                               const UpdatePollCounterOperands& operands);
-  static s32 UpdatePollCounter(std::ostream& stream, const UpdatePollCounterOperands& operands);
+  template <bool chain>
+  static s32 UpdatePollCounter(PowerPC::PowerPCState& ppc_state, const void* payload);
+  static s32 UpdatePollCounter(std::ostream& stream, const void* payload);
   static s32 FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
                                      const GprCountdownOperands& operands);
   static s32 FastForwardGprCountdown(std::ostream& stream, const GprCountdownOperands& operands);
