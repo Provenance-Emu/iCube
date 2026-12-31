@@ -73,13 +73,14 @@ void compare(const char* name, int rounds, A a, B b)
 #include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
+#include "Core/PowerPC/CachedInterpreter/CIRPollCounter.h"
 #include "Core/PowerPC/ConditionRegister.h"
 namespace PowerPC {
 struct PowerPCState {
   u32 gpr[32]{}, pc=0, npc=0, lr=0, so=0, ctr=0, Exceptions=0;
   s32 downcount=0;
   bool m_enable_dcache=false, monitor=false;
-  struct {bool PR=false;} msr;
+  struct {bool PR=false, LE=false;} msr;
   ConditionRegister cr{};
   u32 GetXER_SO() const { return so; }
 };
@@ -669,7 +670,52 @@ void test_address_pair() {
     s.gpr[9]=u32(i); start(s,packed.data()); return probe.address;
   });
 }
-int main() { test_address_pair(); test_branches(); test_cache(); test_transfers(); test_psq(); }
+// Exercise both production chain exits. Only the two displaced memory handlers are
+// probes, so the test can distinguish an ordered fallback from a direct RAM access.
+namespace PollFixture {
+""" + record("UpdatePollCounterOperands") + r"""
+u32 slow_word=0;
+template<CIMemKind kind, bool, bool, bool, bool>
+void LoadStoreFast(State& state, const InterpretOperands* op) {
+  ++slow_calls;
+  if constexpr(kind==CIMemKind::LWZ) {
+    assert(op->current_pc==0x1000);
+    state.gpr[op->inst.RD]=slow_word;
+  } else {
+    assert(op->current_pc==0x1008);
+    slow_word=state.gpr[op->inst.RS];
+  }
+}
+template<bool chain>
+""" + function(cpp,"s32 CachedInterpreter::UpdatePollCounter(PowerPC::PowerPCState&") + r"""
+void test() {
+  Interpreter interpreter;
+  struct Tape {
+    UpdatePollCounterOperands counter;
+    std::uintptr_t next;
+  } tape{{0x1000,9,{interpreter,nullptr,0x1000,0x8121000c},
+                  {interpreter,nullptr,0x1008,0x9121000c}},
+         reinterpret_cast<std::uintptr_t>(&taken_exit)+CHAIN_TAG};
+  s_chain_base=reinterpret_cast<const u8*>(&tape);
+  for (bool chain:{false,true}) {
+    for (u32 scenario=0;scenario<5;++scenario) {
+      State s{};
+      s.gpr[1]=scenario==1?sizeof(ram):scenario==2?1:0;
+      s.msr.LE=scenario==3;
+      s.Exceptions=scenario==4;
+      slow_calls=0;
+      slow_word=0xffffffff;
+      ram[3]=Common::swap32(255u);
+      const s32 advance=(chain?UpdatePollCounter<true>:UpdatePollCounter<false>)(s,&tape.counter);
+      assert(advance==(chain?1:s32(sizeof(tape.counter))));
+      assert(s.gpr[9]==(scenario?0:256));
+      assert(Common::swap32(ram[3])==(scenario?255:256));
+      assert(slow_calls==(scenario?2:0) && slow_word==(scenario?0:0xffffffff));
+    }
+  }
+}
+}
+int main() { PollFixture::test(); test_address_pair(); test_branches(); test_cache(); test_transfers(); test_psq(); }
 """
 with tempfile.TemporaryDirectory() as tmp:
     cpp = Path(tmp) / "test.cpp"

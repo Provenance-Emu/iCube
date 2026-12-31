@@ -403,6 +403,7 @@ public:
   check(@"cirStoreLoopFFValidate", Config::MAIN_CIR_STORE_LOOP_FF_VALIDATE);
   check(@"cirQuantizedStores", Config::MAIN_CIR_QUANTIZED_STORES);
   check(@"cirQuantizedLoads", Config::MAIN_CIR_QUANTIZED_LOADS);
+  check(@"cirPollCounters", Config::MAIN_CIR_POLL_COUNTERS);
   check(@"cirLoadCompareFusion", Config::MAIN_CIR_LOAD_COMPARE_FUSION);
   check(@"cirNarrowLoadFusion", Config::MAIN_CIR_NARROW_LOAD_FUSION);
   check(@"cirCompareReturnFusion", Config::MAIN_CIR_COMPARE_RETURN_FUSION);
@@ -1165,6 +1166,14 @@ static bool IsGameOverride(const Config::Location& location)
 + (void)setCirQuantizedLoads:(BOOL)enabled
 {
   Config::SetBaseOrCurrent(Config::MAIN_CIR_QUANTIZED_LOADS, (bool)enabled);
+}
++ (BOOL)cirPollCounters
+{
+  return Config::Get(Config::MAIN_CIR_POLL_COUNTERS);
+}
++ (void)setCirPollCounters:(BOOL)enabled
+{
+  Config::SetBaseOrCurrent(Config::MAIN_CIR_POLL_COUNTERS, (bool)enabled);
 }
 + (BOOL)cirLoadCompareFusion
 {

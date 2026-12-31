@@ -250,6 +250,8 @@ typedef NS_ENUM(NSInteger, DOLConfigOverride) {
 + (void)setCirQuantizedStores:(BOOL)enabled;
 + (BOOL)cirQuantizedLoads;
 + (void)setCirQuantizedLoads:(BOOL)enabled;
++ (BOOL)cirPollCounters;
++ (void)setCirPollCounters:(BOOL)enabled;
 + (BOOL)cirLoadCompareFusion;
 + (void)setCirLoadCompareFusion:(BOOL)enabled;
 + (BOOL)cirNarrowLoadFusion;

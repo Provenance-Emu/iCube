@@ -72,6 +72,7 @@ struct PerformanceTuningState: Equatable {
   var cirStoreLoopFFValidate = false
   var cirQuantizedStores = true
   var cirQuantizedLoads = true
+  var cirPollCounters = true
   var cirLoadCompareFusion = true
   var cirNarrowLoadFusion = true
   var cirCompareReturnFusion = true
@@ -142,6 +143,7 @@ enum PerformanceTuningFlag: String, CaseIterable {
   case cirStoreLoopFF, cirStoreLoopFFValidate
   case cirQuantizedStores
   case cirQuantizedLoads
+  case cirPollCounters
   case cirLoadCompareFusion
   case cirNarrowLoadFusion
   case cirCompareReturnFusion
@@ -196,6 +198,7 @@ enum PerformanceTuningFlag: String, CaseIterable {
     case .cirStoreLoopFFValidate: return \.cirStoreLoopFFValidate
     case .cirQuantizedStores: return \.cirQuantizedStores
     case .cirQuantizedLoads: return \.cirQuantizedLoads
+    case .cirPollCounters: return \.cirPollCounters
     case .cirLoadCompareFusion: return \.cirLoadCompareFusion
     case .cirNarrowLoadFusion: return \.cirNarrowLoadFusion
     case .cirCompareReturnFusion: return \.cirCompareReturnFusion

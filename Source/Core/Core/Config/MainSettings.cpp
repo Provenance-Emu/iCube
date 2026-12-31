@@ -1093,6 +1093,7 @@ const Info<bool> MAIN_CIR_MICRO_PAIRS{{System::Main, "Core", "CIRMicroPairs"}, t
 // Sampled once per cached interpreter startup. Disable one at a time for same-build comparisons.
 const Info<bool> MAIN_CIR_QUANTIZED_STORES{{System::Main, "Core", "CIRQuantizedStores"}, true};
 const Info<bool> MAIN_CIR_QUANTIZED_LOADS{{System::Main, "Core", "CIRQuantizedLoads"}, true};
+const Info<bool> MAIN_CIR_POLL_COUNTERS{{System::Main, "Core", "CIRPollCounters"}, true};
 const Info<bool> MAIN_CIR_LOAD_COMPARE_FUSION{{System::Main, "Core", "CIRLoadCompareFusion"}, true};
 const Info<bool> MAIN_CIR_NARROW_LOAD_FUSION{{System::Main, "Core", "CIRNarrowLoadFusion"}, true};
 const Info<bool> MAIN_CIR_COMPARE_RETURN_FUSION{{System::Main, "Core", "CIRCompareReturnFusion"}, true};

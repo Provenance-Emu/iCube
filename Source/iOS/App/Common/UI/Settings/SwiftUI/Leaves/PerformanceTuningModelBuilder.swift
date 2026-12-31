@@ -156,6 +156,8 @@ enum PerformanceTuningModelBuilder {
               L("Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path.")),
       flagRow("cir-quantized-loads", L("PSQ Integer Loads"), .cirQuantizedLoads, state, apply,
               L("Read signed and unsigned 8-bit and 16-bit pairs directly from eligible RAM using the current quantization scale.")),
+      flagRow("cir-poll-counters", L("Poll Counter Fusion"), .cirPollCounters, state, apply,
+              L("Combine stack counter updates in polling loops without skipping reads, calls or timeouts. Requires Fast Integer Load/Store. Restart the game to compare.")),
       flagRow("cir-load-compare-fusion", L("Word Load and Branch Fusion"), .cirLoadCompareFusion, state, apply,
               L("Combine a word load, an immediate comparison and an equality branch when Micro-Op Fusion is active.")),
       flagRow("cir-narrow-load-fusion", L("Byte and Halfword Branch Fusion"), .cirNarrowLoadFusion, state, apply,

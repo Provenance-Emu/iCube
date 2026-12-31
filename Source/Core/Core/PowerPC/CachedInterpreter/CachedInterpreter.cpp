@@ -3,8 +3,9 @@
 
 #include "Core/PowerPC/CachedInterpreter/CachedInterpreter.h"
 
-#include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
 #include "Core/PowerPC/CachedInterpreter/CIRDelay.h"
+#include "Core/PowerPC/CachedInterpreter/CIRPollCounter.h"
+#include "Core/PowerPC/CachedInterpreter/CIRRegisterTransfer.h"
 
 #include <algorithm>
 #include <array>
@@ -76,6 +77,7 @@ static bool s_long_blocks = true;
 // Each experiment can be isolated without disabling the rest of the memory/branch dispatcher.
 static bool s_quantized_stores = true;
 static bool s_quantized_loads = true;
+static bool s_poll_counters = true;
 struct CI_LoadFusionOptions
 {
   bool words = false;
@@ -1805,6 +1807,7 @@ void CachedInterpreter::Init()
   s_long_blocks = Config::Get(Config::MAIN_CIR_LONG_BLOCKS);
   s_quantized_stores = Config::Get(Config::MAIN_CIR_QUANTIZED_STORES);
   s_quantized_loads = Config::Get(Config::MAIN_CIR_QUANTIZED_LOADS);
+  s_poll_counters = Config::Get(Config::MAIN_CIR_POLL_COUNTERS);
   s_load_fusion.words = Config::Get(Config::MAIN_CIR_LOAD_COMPARE_FUSION);
   s_load_fusion.narrow = Config::Get(Config::MAIN_CIR_NARROW_LOAD_FUSION);
   s_compare_return_fusion = Config::Get(Config::MAIN_CIR_COMPARE_RETURN_FUSION);
@@ -5388,6 +5391,23 @@ s32 CachedInterpreter::CheckIdle(PowerPC::PowerPCState& ppc_state,
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+template <bool chain>
+s32 CachedInterpreter::UpdatePollCounter(PowerPC::PowerPCState& ppc_state, const void* payload)
+{
+  const auto& operands = *static_cast<const UpdatePollCounterOperands*>(payload);
+  const u32 ea = ppc_state.gpr[1] + s32{operands.load.inst.SIMM_16};
+  u32& reg = ppc_state.gpr[operands.reg];
+  if (ppc_state.msr.LE || ppc_state.Exceptions || CI_IsWriteInhibitedPage(ppc_state, ea) ||
+      !CIR::IncrementPollCounter(CI_PagePtr(ppc_state, ea), ea & CI_PAGE_OFFSET_MASK, reg))
+  {
+    // Preserve the ordinary unchecked handlers, including any MMIO and cold paths.
+    LoadStoreFast<CIMemKind::LWZ, false, false, false, false>(ppc_state, &operands.load);
+    ++reg;
+    LoadStoreFast<CIMemKind::STW, false, false, false, false>(ppc_state, &operands.store);
+  }
+  CI_CHAIN_EXIT(chain, payload, sizeof(operands));
+}
+
 s32 CachedInterpreter::FastForwardGprCountdown(PowerPC::PowerPCState& ppc_state,
                                                const GprCountdownOperands& operands)
 {
@@ -6152,6 +6172,34 @@ bool CachedInterpreter::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
       }
       else
       {
+        // The NFS retrace and draw-done loops have live stack counters. Coalesce one update
+        // only. Still execute every getter, synchronization, retry limit and branch.
+        if (s_poll_counters && load_store_fast && !observable && op.inst.OPCD == 32 &&
+            !op.canEndBlock && i + 2 < code_block.m_num_instructions)
+        {
+          const auto& add = m_code_buffer[i + 1];
+          const auto& store = m_code_buffer[i + 2];
+          if (!add.skip && !store.skip && !add.canEndBlock && !store.canEndBlock &&
+              add.address == op.address + 4 && store.address == op.address + 8 &&
+              CIR::IsPollCounter(op.inst.hex, add.inst.hex, store.inst.hex) &&
+              !HLE::TryReplaceFunction(m_ppc_symbol_db, add.address, PowerPC::CoreMode::JIT) &&
+              !HLE::TryReplaceFunction(m_ppc_symbol_db, store.address, PowerPC::CoreMode::JIT))
+          {
+            const UpdatePollCounterOperands counter{
+                op.address, op.inst.RD,
+                {interpreter, Interpreter::GetInterpreterOp(op.inst), op.address, op.inst},
+                {interpreter, Interpreter::GetInterpreterOp(store.inst), store.address, store.inst}};
+            static_assert(sizeof(counter) % alignof(AnyCallback) == 0);
+            WriteChainable(AnyCallback{UpdatePollCounter<false>}, AnyCallback{UpdatePollCounter<true>},
+                           &counter, sizeof(counter));
+            js.downcountAmount += add.opinfo->num_cycles + store.opinfo->num_cycles;
+            ++js.numLoadStoreInst;
+            last_micro_record = nullptr;
+            i += 2;
+            continue;
+          }
+        }
+
         // iCube WIN#2: micro-op fusion + CONST32 folding (MAIN_CIR_MICROOP_FUSION). Tried FIRST, gated
         // entirely on the flag — when OFF this whole block is skipped and DoJit is byte-identical to
         // upstream. Recognizes (a) the addis/ori CONST32 idiom and (b) runs of fusable pure-register

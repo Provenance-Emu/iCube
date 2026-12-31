@@ -53,6 +53,7 @@ enum PerfAB {
   static let experiments: [Flag] = [
     Flag(key: "quantizedStores", get: { DOLConfigBridge.cirQuantizedStores() }, set: { DOLConfigBridge.setCirQuantizedStores($0) }),
     Flag(key: "quantizedLoads", get: { DOLConfigBridge.cirQuantizedLoads() }, set: { DOLConfigBridge.setCirQuantizedLoads($0) }),
+    Flag(key: "pollCounters", get: { DOLConfigBridge.cirPollCounters() }, set: { DOLConfigBridge.setCirPollCounters($0) }),
     Flag(key: "loadCompareFusion", get: { DOLConfigBridge.cirLoadCompareFusion() }, set: { DOLConfigBridge.setCirLoadCompareFusion($0) }),
     Flag(key: "narrowLoadFusion", get: { DOLConfigBridge.cirNarrowLoadFusion() }, set: { DOLConfigBridge.setCirNarrowLoadFusion($0) }),
     Flag(key: "compareReturnFusion", get: { DOLConfigBridge.cirCompareReturnFusion() }, set: { DOLConfigBridge.setCirCompareReturnFusion($0) }),

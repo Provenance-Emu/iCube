@@ -90,6 +90,13 @@ s32 CachedInterpreter::CheckIdle(std::ostream& stream, const CheckIdleOperands& 
   return sizeof(AnyCallback) + sizeof(operands);
 }
 
+s32 CachedInterpreter::UpdatePollCounter(std::ostream& stream, const void* payload)
+{
+  const auto& operands = *static_cast<const UpdatePollCounterOperands*>(payload);
+  fmt::println(stream, "UpdatePollCounter(pc={:#010x})", operands.pc);
+  return sizeof(AnyCallback) + sizeof(operands);
+}
+
 s32 CachedInterpreter::FastForwardGprCountdown(std::ostream& stream,
                                                const GprCountdownOperands& operands)
 {
@@ -216,6 +223,8 @@ std::size_t CachedInterpreter::Disassemble(const JitBlock& block, std::ostream& 
 #endif
     add(PsqAddressCallback<false>(), static_cast<ErasedDisassemble>(PsqAddressLoad));
     add(PsqAddressCallback<true>(), static_cast<ErasedDisassemble>(PsqAddressLoad));
+    add(AnyCallback{UpdatePollCounter<false>}, static_cast<ErasedDisassemble>(UpdatePollCounter));
+    add(AnyCallback{UpdatePollCounter<true>}, static_cast<ErasedDisassemble>(UpdatePollCounter));
     for (const AnyCallback handler : GetMicroOpCallbacks())
       add(handler, static_cast<ErasedDisassemble>(MicroOpRecord));
     for (const AnyCallback pair : GetMicroOpPairCallbacks())

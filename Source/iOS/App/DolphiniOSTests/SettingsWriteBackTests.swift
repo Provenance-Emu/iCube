@@ -446,6 +446,7 @@ final class SettingsWriteBackTests: XCTestCase {
     XCTAssertTrue(DOLConfigBridge.cirPsqAddressFusion())
     XCTAssertTrue(DOLConfigBridge.cirMatrixLoads())
     XCTAssertTrue(DOLConfigBridge.cirDynLinking())
+    XCTAssertTrue(DOLConfigBridge.cirPollCounters())
     XCTAssertTrue(DOLConfigBridge.cirPsNeon())
     XCTAssertFalse(DOLConfigBridge.cirSpecializedOpsValidate())
     let leftover = DOLConfigBridge.baseLayerSnapshot().keys.filter { $0.lowercased().hasPrefix("dolphin.core.cir") }
