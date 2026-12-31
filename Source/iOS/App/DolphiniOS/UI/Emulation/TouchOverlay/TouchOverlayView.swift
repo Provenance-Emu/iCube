@@ -62,6 +62,8 @@ struct TouchOverlayView: View {
     self.previewIsPad = previewIsPad
   }
 
+  @AppStorage(GameCubeTriggers.modeKey) private var triggerMode = TriggerTouchMode.normal
+
   var body: some View {
     GeometryReader { geo in
       let geometry = TouchOverlayCanvas(hostSize: geo.size, hostInsets: UIEdgeInsets(geo.safeAreaInsets),
@@ -83,6 +85,8 @@ struct TouchOverlayView: View {
         let renderingDocument = DefaultSkin2Pad.documentForRendering(document, unit: resolution.unit,
                                                                      edits: edits, opacity: opacity)
 
+        let customTriggers = padKind == .gameCube && triggerMode != .normal && !editMode.inputSuppressed && previewSafeArea == nil
+        let canvas = customTriggers ? GameCubeTriggerTarget.canvasWithoutTriggers(renderingDocument) : renderingDocument
         let foreground = layouts.filter { !Self.isIRSurfaceLayout($0) }
         let exclusions = foreground.map {
           store.resolvedBox(for: $0, padKind: padKind, orientation: geometry.orientation, in: geometry.bounds)
@@ -92,9 +96,17 @@ struct TouchOverlayView: View {
             guard editMode == .none else { return }
             NotificationCenter.default.post(name: .DOLEditTouchLayout, object: nil)
           }
-          DefaultSkin2Canvas(document: renderingDocument, environment: environment, edits: edits,
+          DefaultSkin2Canvas(document: canvas, environment: environment, edits: edits,
                              padKind: padKind, deviceId: deviceId, inputEnabled: !editMode.inputSuppressed)
             .id("\(padKind.rawValue).\(deviceId)")
+            .overlay {
+              if customTriggers {
+                GameCubeTriggerLayer(deviceId: deviceId, artworkOpacity: opacity) {
+                  let current = edits.isEmpty ? resolution : Skin2Resolver.resolve(renderingDocument, in: environment, edits: edits)
+                  return GameCubeTriggerTarget.targets(in: current)
+                }
+              }
+            }
           // Keep the IR mode/gain/recenter tracker, using the document's migrated surface rectangle.
           ForEach(layouts.filter(Self.isIRSurfaceLayout), id: \.group) { layout in
             groupView(layout: layout, bounds: geometry.bounds, orientation: geometry.orientation, opacity: opacity,

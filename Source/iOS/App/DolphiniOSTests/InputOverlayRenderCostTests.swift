@@ -119,6 +119,81 @@ final class TouchOverlayRenderCountTests: XCTestCase {
     settle()
   }
 
+  func testGameCubeSwiftUITriggers() throws {
+    try checkTriggerTravel(TouchOverlayView(padKind: .gameCube, deviceId: deviceId, irMode: TCWiiTouchIRMode.gyro.rawValue))
+  }
+
+  func testGameCubeImportedSkinTriggers() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let json = """
+    {
+      "name": "Shoulders", "identifier": "test.shoulders", "gameTypeIdentifier": "public.aoshuang.game.ngc",
+      "representations": {"iphone": {"edgeToEdge": {"portrait": {
+        "assets": {}, "mappingSize": {"width": 390, "height": 844},
+        "items": [
+          {"inputs": ["l"], "extendedEdges": {"left": 15}, "frame": {"x": 20, "y": 400, "width": 100, "height": 50}},
+          {"inputs": ["l", "a"], "frame": {"x": 150, "y": 400, "width": 90, "height": 50}},
+          {"inputs": ["r"], "frame": {"x": 270, "y": 400, "width": 100, "height": 50}}
+        ]
+      }}}}
+    }
+    """
+    try Data(json.utf8).write(to: folder.appendingPathComponent("info.json"))
+    let info = try SkinInfo.load(directory: folder)
+    let skin = InstalledSkin(id: info.identifier, name: info.name, gameType: info.gameType, directory: folder)
+    try checkTriggerTravel(SkinOverlayView(skin: skin, padKind: .gameCube, deviceId: deviceId, onAction: { _ in }), imported: true)
+  }
+
+  private func checkTriggerTravel(_ overlay: some View, imported: Bool = false) throws {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    for mode in [TriggerTouchMode.slide, .split] {
+      defaults.set(mode.rawValue, forKey: GameCubeTriggers.modeKey)
+      let views = try host(overlay.defaultAppStorage(defaults), size: CGSize(width: 390, height: 844))
+      let triggers = views.filter { $0.bounds.width < 300 }.sorted {
+        $0.convert($0.bounds, to: window).midX < $1.convert($1.bounds, to: window).midX
+      }
+      XCTAssertEqual(triggers.count, 2, mode.rawValue)
+      for (axis, surface) in zip([20, 21], triggers) {
+        let soft = CGPoint(x: imported && axis == 20 ? 1 : surface.bounds.width * 0.25, y: surface.bounds.height * 0.2)
+        let hard = CGPoint(x: surface.bounds.width * 0.8, y: surface.bounds.height * 0.85)
+        let hostWindow = try XCTUnwrap(window)
+        XCTAssertTrue(hostWindow.hitTest(surface.convert(soft, to: hostWindow), with: nil) === surface)
+        func value(_ id: Int) -> Float { TCManagerInterface.axisValue(for: id, controller: deviceId) }
+        send(surface, .began, soft)
+        let partial = value(axis)
+        XCTAssertGreaterThan(partial, 0)
+        XCTAssertLessThan(partial, 1)
+        XCTAssertEqual(value(axis == 20 ? 21 : 20), 0)
+        if imported, axis == 20 {
+          // Hold the left extended edge while a second finger taps L+A.
+          let cluster = try XCTUnwrap(views.max { $0.bounds.width < $1.bounds.width })
+          let combo = surface.convert(CGPoint(x: surface.bounds.width * 190 / 115, y: surface.bounds.midY), to: cluster)
+          send(cluster, .began, combo)
+          XCTAssertEqual(value(axis), 1)
+          let shoulder = surface.convert(soft, to: cluster)
+          send(cluster, .moved, shoulder)
+          XCTAssertEqual(value(axis), partial, "The cluster must not click when sliding onto a soft trigger")
+          send(cluster, .moved, combo)
+          XCTAssertEqual(value(axis), 1)
+          send(cluster, .ended, combo)
+          XCTAssertEqual(value(axis), partial)
+        }
+        send(surface, .moved, hard)
+        XCTAssertEqual(value(axis), 1)
+        send(surface, .moved, soft)
+        XCTAssertEqual(value(axis), partial)
+        send(surface, .cancelled, soft)
+        XCTAssertEqual(value(axis), 0)
+      }
+      window?.isHidden = true
+      window = nil
+    }
+  }
+
   func testSlidingInsideAButtonDoesNotReRenderTheCluster() throws {
     let controls = [
       TouchOverlayControl(id: "gc.a", kind: .button(id: 0), frame: CGRect(x: 0, y: 0, width: 60, height: 60)),
