@@ -96,6 +96,7 @@ final class ExitWatchdog {
       self?.arm()
     })
     alert.addAction(UIAlertAction(title: L("Close iCube"), style: .destructive) { _ in
+      TVEmulationBridge.recordShutdownStage()
       DOLSentryTelemetryBridge.recordExitStage(.closeSelected)
       NSLog("[UserStop] closing iCube: the game never stopped")
       // exit() runs ExitWithoutStaticDestructors (DolphinCoreService), which gives the final writes a
@@ -103,7 +104,10 @@ final class ExitWatchdog {
       exit(0)
     })
     alert.applyConsoleTint(ConsoleStyle(preference: UserDefaults.standard.string(forKey: PauseTileStyle.key) ?? ""))
-    host.present(alert, animated: true) { DOLSentryTelemetryBridge.recordExitStage(.timeoutPresented) }
+    host.present(alert, animated: true) {
+      TVEmulationBridge.recordShutdownStage()
+      DOLSentryTelemetryBridge.recordExitStage(.timeoutPresented)
+    }
     self.alert = alert
   }
 

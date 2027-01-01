@@ -34,6 +34,8 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 
 + (void)runWithBootParameter:(EmulationBootParameter*)param;
 + (void)stop;
+/// Sample only when the exit UI needs diagnostics. Never waits for the host queue.
++ (void)recordShutdownStage;
 /// User Quit: a failed enabled auto-save leaves the session running and returns NO.
 /// A nonnil path must come from a successful save snapshot; it is copied to auto instead of
 /// serialized twice.

@@ -154,6 +154,20 @@ void SetState(Core::System& system, State state, bool report_state_change = true
               bool override_achievement_restrictions = false);
 State GetState(Core::System& system);
 
+// Last checkpoint reached by the emulation thread. Idle outside teardown.
+// Diagnostic only: never use this snapshot for synchronization or lifecycle decisions.
+enum class ShutdownStage : unsigned char
+{
+  Idle,
+  CpuLoopReturned,
+  FifoDrainStarted,
+  GpuJoinStarted,
+  HardwareShutdownStarted,
+  HardwareShutdownFinished,
+  UninitializedPublished,
+};
+ShutdownStage GetShutdownStage();
+
 void SaveScreenShot();
 void SaveScreenShot(std::string_view name);
 

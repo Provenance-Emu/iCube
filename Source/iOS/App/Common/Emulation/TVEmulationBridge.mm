@@ -228,6 +228,33 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 @implementation TVEmulationBridge
 
++ (void)recordShutdownStage
+{
+  switch (Core::GetShutdownStage())
+  {
+  case Core::ShutdownStage::Idle:
+    return;
+  case Core::ShutdownStage::CpuLoopReturned:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageCpuLoopReturned];
+    return;
+  case Core::ShutdownStage::FifoDrainStarted:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageFifoDrainStarted];
+    return;
+  case Core::ShutdownStage::GpuJoinStarted:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageGpuJoinStarted];
+    return;
+  case Core::ShutdownStage::HardwareShutdownStarted:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageHardwareShutdownStarted];
+    return;
+  case Core::ShutdownStage::HardwareShutdownFinished:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageHardwareShutdownFinished];
+    return;
+  case Core::ShutdownStage::UninitializedPublished:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageUninitializedPublished];
+    return;
+  }
+}
+
 + (void)runWithBootParameter:(EmulationBootParameter*)param
 {
   [[EmulationCoordinator shared] runEmulationWithBootParameter:param];
