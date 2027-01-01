@@ -24,7 +24,11 @@ class ShutdownStageTest(unittest.TestCase):
         code = code.replace("// STORAGE", section("static_assert(std::atomic<ShutdownStage>", "\n#ifdef"))
         code = code.replace("// RESET", section("MarkShutdownStage(ShutdownStage::CpuLoopPending)",
                                                 "s_state.store(State::Starting)"))
-        code = code.replace("// CPU", section("cpu_thread_func(system,", "\n}"))
+        # Each path has its own cleanup immediately after the CPU loop.
+        paths = re.findall(r"system\.GetCPU\(\)\.Run\(\);\s*"
+                           r"MarkShutdownStage\(ShutdownStage::CpuLoopReturned\);", source)
+        self.assertEqual(len(paths), 2)
+        code = code.replace("// CPU", f"if (dual) {{ {paths[0]} }} else {{ {paths[1]} }}")
         code = code.replace("// GPU", section("MarkShutdownStage(ShutdownStage::FifoDrainStarted)",
                                                'INFO_LOG_FMT'))
         code = code.replace("// HW", section("MarkShutdownStage(ShutdownStage::HardwareShutdownStarted)",
@@ -118,6 +122,8 @@ PROBE = r"""
 // STORAGE
 using S = ShutdownStage;
 struct System {
+  System& GetCPU() { return *this; }
+  void Run() { assert(DOLGetShutdownStageV1() == S::CpuLoopPending); }
   System& GetFifo() { return *this; }
   void ExitGpuLoop() { assert(DOLGetShutdownStageV1() == S::FifoDrainStarted); }
 };
@@ -131,9 +137,6 @@ enum class State { Uninitialized };
 void NotifyStateChanged(State) { assert(DOLGetShutdownStageV1() == S::UninitializedPublished); }
 int main() {
   System system;
-  const int savestate_path = 0;
-  const bool delete_savestate = false;
-  auto cpu_thread_func = [](System&, int, bool) { assert(DOLGetShutdownStageV1() == S::CpuLoopPending); };
   GPU gpu_thread;
   for (int dual = 0; dual < 2; ++dual) {
     // RESET

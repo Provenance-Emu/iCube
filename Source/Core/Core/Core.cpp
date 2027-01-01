@@ -483,6 +483,7 @@ static void CpuThread(Core::System& system, const std::optional<std::string>& sa
 
   // Enter CPU run loop. When we leave it - we are done.
   system.GetCPU().Run();
+  MarkShutdownStage(ShutdownStage::CpuLoopReturned);
 
 #ifdef USE_MEMORYWATCHER
   s_memory_watcher.reset();
@@ -528,6 +529,7 @@ static void FifoPlayerThread(Core::System& system, const std::optional<std::stri
     CPUSetInitialExecutionState(system);
 
     system.GetCPU().Run();
+    MarkShutdownStage(ShutdownStage::CpuLoopReturned);
 
     system.GetPowerPC().InjectExternalCPUCore(nullptr);
     system.GetFifoPlayer().Close();
@@ -782,7 +784,6 @@ static void EmuThread(Core::System& system, std::unique_ptr<BootParameters> boot
 
   // Become the CPU thread.
   cpu_thread_func(system, savestate_path, delete_savestate);
-  MarkShutdownStage(ShutdownStage::CpuLoopReturned);
 }
 
 // Set or get the running state
