@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <dlfcn.h>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -244,7 +245,16 @@ static NSString* s_shutdownBootID;
     [DOLSentryTelemetryBridge recordExitStage:DOLExitStageBootPending];
     return;
   }
-  switch (Core::GetShutdownStage())
+  // The UI-only scheme can use a pinned framework older than this optional diagnostic.
+  // Resolve on the alert path only, with no link-time reference to the new symbol.
+  const auto snapshot = reinterpret_cast<decltype(&Core::DOLGetShutdownStageV1)>(
+      dlsym(RTLD_DEFAULT, "DOLGetShutdownStageV1"));
+  if (!snapshot)
+  {
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageSnapshotUnavailable];
+    return;
+  }
+  switch (snapshot())
   {
   case Core::ShutdownStage::CpuLoopPending:
     [DOLSentryTelemetryBridge recordExitStage:DOLExitStageCpuLoopPending];

@@ -167,7 +167,7 @@ enum class ShutdownStage : unsigned char
   UninitializedPublished,
   UninitializedNotified,
 };
-ShutdownStage GetShutdownStage();
+extern "C" ShutdownStage DOLGetShutdownStageV1();
 
 void SaveScreenShot();
 void SaveScreenShot(std::string_view name);

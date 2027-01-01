@@ -135,7 +135,7 @@ static void MarkShutdownStage(ShutdownStage stage)
   s_shutdown_stage.store(stage, std::memory_order_relaxed);
 }
 
-ShutdownStage GetShutdownStage()
+extern "C" ShutdownStage DOLGetShutdownStageV1()
 {
   return s_shutdown_stage.load(std::memory_order_relaxed);
 }

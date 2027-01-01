@@ -531,7 +531,7 @@ enum SentryTelemetryService {
   case stopAccepted, stopRefused
   case hostJobRunning, hostJobSuperseded, hostStopReturned, teardownStarted, teardownFinished
   case watchdogArmed, timeoutPresented, keepWaiting, closeSelected
-  case bootPending, cpuLoopPending, cpuLoopReturned, fifoDrainStarted, gpuJoinStarted
+  case snapshotUnavailable, bootPending, cpuLoopPending, cpuLoopReturned, fifoDrainStarted, gpuJoinStarted
   case hardwareShutdownStarted, hardwareShutdownFinished, uninitializedPublished, uninitializedNotified
 
   func messageIfConsented(_ defaults: UserDefaults = .standard) -> String? {
@@ -559,6 +559,7 @@ enum SentryTelemetryService {
     case .timeoutPresented: return "timeoutPresented"
     case .keepWaiting: return "keepWaiting"
     case .closeSelected: return "closeSelected"
+    case .snapshotUnavailable: return "snapshotUnavailable"
     case .bootPending: return "bootPending"
     case .cpuLoopPending: return "cpuLoopPending"
     case .cpuLoopReturned: return "cpuLoopReturned"

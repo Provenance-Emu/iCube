@@ -37,7 +37,7 @@ final class SentryBreadcrumbFilterTests: XCTestCase {
       "resumeSaved", "resumeFailed", "stopAccepted", "stopRefused", "hostJobRunning",
       "hostJobSuperseded", "hostStopReturned", "teardownStarted", "teardownFinished",
       "watchdogArmed", "timeoutPresented", "keepWaiting", "closeSelected",
-      "bootPending", "cpuLoopPending", "cpuLoopReturned", "fifoDrainStarted", "gpuJoinStarted",
+      "snapshotUnavailable", "bootPending", "cpuLoopPending", "cpuLoopReturned", "fifoDrainStarted", "gpuJoinStarted",
       "hardwareShutdownStarted", "hardwareShutdownFinished", "uninitializedPublished", "uninitializedNotified",
     ]
     let names = DOLExitStage.allCases.compactMap { $0.messageIfConsented(defaults) }

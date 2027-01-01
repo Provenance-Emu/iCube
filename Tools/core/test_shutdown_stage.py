@@ -20,7 +20,7 @@ class ShutdownStageTest(unittest.TestCase):
 
         # Execute the same fragments in guard destruction order. No device, renderer or SDK.
         code = PROBE.replace("// ENUM", header[header.index("enum class ShutdownStage"):
-                                              header.index("ShutdownStage GetShutdownStage();")])
+                                              header.index("void SaveScreenShot();")])
         code = code.replace("// STORAGE", section("static_assert(std::atomic<ShutdownStage>", "\n#ifdef"))
         code = code.replace("// RESET", section("MarkShutdownStage(ShutdownStage::CpuLoopPending)",
                                                 "s_state.store(State::Starting)"))
@@ -47,22 +47,28 @@ class ShutdownStageTest(unittest.TestCase):
         names = sorted(set(re.findall(r"DOLExitStage\w+", methods)))
         code = BRIDGE.replace("// METHODS", methods).replace("// NAMES", ", ".join(names))
         code = code.replace("// ENUM", header[header.index("enum class ShutdownStage"):
-                                              header.index("ShutdownStage GetShutdownStage();")])
+                                              header.index("void SaveScreenShot();")])
         with tempfile.TemporaryDirectory() as temp:
             exe = Path(temp) / "bridge"
-            subprocess.run(["clang++", "-std=c++20", "-x", "objective-c++", "-fobjc-arc",
-                            "-Werror=switch", "-framework", "Foundation", "-", "-o", str(exe)],
-                           input=code, text=True, check=True)
-            subprocess.run([exe], check=True, timeout=10)
+            for has_snapshot in (0, 1):
+                with self.subTest(has_snapshot=has_snapshot):
+                    subprocess.run(["clang++", "-std=c++20", "-x", "objective-c++", "-fobjc-arc",
+                                    f"-DHAS_SNAPSHOT={has_snapshot}", "-Wl,-export_dynamic",
+                                    "-Werror=switch", "-framework", "Foundation", "-", "-o", str(exe)],
+                                   input=code, text=True, check=True)
+                    subprocess.run([exe], check=True, timeout=10)
 
 
 BRIDGE = r"""
 #import <Foundation/Foundation.h>
+#include <dlfcn.h>
 #include <cassert>
 namespace Core {
 // ENUM
 ShutdownStage stage;
-ShutdownStage GetShutdownStage() { return stage; }
+#if HAS_SNAPSHOT
+ShutdownStage DOLGetShutdownStageV1() { return stage; }
+#endif
 }
 enum Stage { Missing,
 // NAMES
@@ -87,6 +93,10 @@ int main() {
   using S = Core::ShutdownStage;
   Check(nil, DOLExitStageBootPending);
   [TVEmulationBridge trackShutdownForBootID:@"first"];
+#if !HAS_SNAPSHOT
+  Check(@"first", DOLExitStageSnapshotUnavailable);
+  return 0;
+#endif
   Core::stage = S::CpuLoopPending;
   Check(@"first", DOLExitStageCpuLoopPending);
   Core::stage = S::GpuJoinStarted;
@@ -109,34 +119,34 @@ PROBE = r"""
 using S = ShutdownStage;
 struct System {
   System& GetFifo() { return *this; }
-  void ExitGpuLoop() { assert(GetShutdownStage() == S::FifoDrainStarted); }
+  void ExitGpuLoop() { assert(DOLGetShutdownStageV1() == S::FifoDrainStarted); }
 };
 struct GPU {
-  void join() { assert(GetShutdownStage() == S::GpuJoinStarted); }
+  void join() { assert(DOLGetShutdownStageV1() == S::GpuJoinStarted); }
 };
 namespace HW {
-void Shutdown(System&) { assert(GetShutdownStage() == S::HardwareShutdownStarted); }
+void Shutdown(System&) { assert(DOLGetShutdownStageV1() == S::HardwareShutdownStarted); }
 }
 enum class State { Uninitialized };
-void NotifyStateChanged(State) { assert(GetShutdownStage() == S::UninitializedPublished); }
+void NotifyStateChanged(State) { assert(DOLGetShutdownStageV1() == S::UninitializedPublished); }
 int main() {
   System system;
   const int savestate_path = 0;
   const bool delete_savestate = false;
-  auto cpu_thread_func = [](System&, int, bool) { assert(GetShutdownStage() == S::CpuLoopPending); };
+  auto cpu_thread_func = [](System&, int, bool) { assert(DOLGetShutdownStageV1() == S::CpuLoopPending); };
   GPU gpu_thread;
   for (int dual = 0; dual < 2; ++dual) {
     // RESET
-    assert(GetShutdownStage() == S::CpuLoopPending);
+    assert(DOLGetShutdownStageV1() == S::CpuLoopPending);
     // CPU
-    assert(GetShutdownStage() == S::CpuLoopReturned);
+    assert(DOLGetShutdownStageV1() == S::CpuLoopReturned);
     if (dual) {
       // GPU
     }
     // HW
-    assert(GetShutdownStage() == S::HardwareShutdownFinished);
+    assert(DOLGetShutdownStageV1() == S::HardwareShutdownFinished);
     // NOTIFY
-    assert(GetShutdownStage() == S::UninitializedNotified);
+    assert(DOLGetShutdownStageV1() == S::UninitializedNotified);
   }
 }
 """
