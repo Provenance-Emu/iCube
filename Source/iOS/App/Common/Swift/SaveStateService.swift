@@ -316,7 +316,7 @@ public enum SaveStateService {
     previewRequestedAt = sessionFirstRequest(known: previewRequestedAt, knownSession: previewSessionIdentifier, session: session, now: Date())
     previewSessionIdentifier = session
     previewSessionLock.unlock()
-    TVEmulationBridge.captureScreenshot(toPath: pausePreviewURL.path)
+    TVEmulationBridge.captureScreenshot(toPath: pausePreviewURL.path, showNotification: false)
   }
 
   /// The pause preview's file and when it was written, when it is a frame of the game now running
@@ -355,7 +355,7 @@ public enum SaveStateService {
     adoptPausePreviewIfFresh(into: thumbURL, sessionIdentifier: sessionIdentifier)
     DispatchQueue.main.async {
       guard TVEmulationBridge.currentSessionIdentifier() == sessionIdentifier else { return }
-      TVEmulationBridge.captureScreenshot(toPath: thumbURL.path)
+      TVEmulationBridge.captureScreenshot(toPath: thumbURL.path, showNotification: false)
     }
   }
 

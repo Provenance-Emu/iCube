@@ -1077,11 +1077,16 @@ static std::atomic<uint64_t> s_resumeHeldSession{0};
 
 + (void)captureScreenshotToPath:(NSString*)path
 {
+  [self captureScreenshotToPath:path showNotification:YES];
+}
+
++ (void)captureScreenshotToPath:(NSString*)path showNotification:(BOOL)showNotification
+{
   if (path.length == 0)
     return;
   // Non-blocking request; FrameDumper writes the PNG on the next presented frame.
   if (g_frame_dumper)
-    g_frame_dumper->SaveScreenshot(std::string(path.UTF8String));
+    g_frame_dumper->SaveScreenshot(std::string(path.UTF8String), showNotification);
 }
 
 + (BOOL)isOverscanCompensationApplicable
