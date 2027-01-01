@@ -2685,6 +2685,8 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
       const auto cache = overrideShader(Config::GFX_SHADER_CACHE, false);
 #endif
       bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
+      if (bootAccepted)
+        [TVEmulationBridge trackShutdownForBootID:bootInfo[@"bootID"]];
       if (!bootAccepted)
       {
 #if TARGET_OS_SIMULATOR

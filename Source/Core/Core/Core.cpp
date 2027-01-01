@@ -126,9 +126,9 @@ static std::recursive_mutex s_core_mutex;
 // the Paused state if this variable is Running and the CPU reports that it's stepping.
 static std::atomic<State> s_state = State::Uninitialized;
 
-// Only the emulation thread writes. No telemetry calls, allocations or locks on that thread.
+// Init resets before spawn, then only the emulation thread writes. No telemetry calls, allocations or locks on that thread.
 static_assert(std::atomic<ShutdownStage>::is_always_lock_free);
-static std::atomic<ShutdownStage> s_shutdown_stage{ShutdownStage::Idle};
+static std::atomic<ShutdownStage> s_shutdown_stage{ShutdownStage::CpuLoopPending};
 
 static void MarkShutdownStage(ShutdownStage stage)
 {
@@ -273,6 +273,7 @@ bool Init(Core::System& system, std::unique_ptr<BootParameters> boot, const Wind
   g_video_backend->PrepareWindow(prepared_wsi);
 
   // Start the emu thread
+  MarkShutdownStage(ShutdownStage::CpuLoopPending);
   s_state.store(State::Starting);
   s_emu_thread = std::thread(EmuThread, std::ref(system), std::move(boot), prepared_wsi);
   return true;
@@ -623,7 +624,7 @@ static void EmuThread(Core::System& system, std::unique_ptr<BootParameters> boot
 
     MarkShutdownStage(ShutdownStage::UninitializedPublished);
     NotifyStateChanged(State::Uninitialized);
-    MarkShutdownStage(ShutdownStage::Idle);
+    MarkShutdownStage(ShutdownStage::UninitializedNotified);
 
     INFO_LOG_FMT(CONSOLE, "Stop\t\t---- Shutdown complete ----");
   }};

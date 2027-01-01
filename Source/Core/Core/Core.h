@@ -154,17 +154,18 @@ void SetState(Core::System& system, State state, bool report_state_change = true
               bool override_achievement_restrictions = false);
 State GetState(Core::System& system);
 
-// Last checkpoint reached by the emulation thread. Idle outside teardown.
+// Last checkpoint of the most recently admitted core. Reset after joining the previous thread.
 // Diagnostic only: never use this snapshot for synchronization or lifecycle decisions.
 enum class ShutdownStage : unsigned char
 {
-  Idle,
+  CpuLoopPending,
   CpuLoopReturned,
   FifoDrainStarted,
   GpuJoinStarted,
   HardwareShutdownStarted,
   HardwareShutdownFinished,
   UninitializedPublished,
+  UninitializedNotified,
 };
 ShutdownStage GetShutdownStage();
 

@@ -63,7 +63,7 @@ final class EmulationState {
   }
 
   private var launchPath: String?
-  private var bootID: String?
+  private(set) var bootID: String?
 
   func matchesBoot(_ notification: Notification) -> Bool {
     guard let id = notification.userInfo?["bootID"] as? String else { return true }

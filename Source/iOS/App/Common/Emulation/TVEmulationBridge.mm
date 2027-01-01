@@ -228,11 +228,26 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 
 @implementation TVEmulationBridge
 
-+ (void)recordShutdownStage
+// Both the BootCore result and watchdog UI are on main. WillStart can replace the
+// active screen before the outgoing core finishes, so a reset in Init alone is insufficient.
+static NSString* s_shutdownBootID;
+
++ (void)trackShutdownForBootID:(NSString*)bootID
 {
+  s_shutdownBootID = bootID;
+}
+
++ (void)recordShutdownStageForBootID:(NSString*)bootID
+{
+  if (![s_shutdownBootID isEqualToString:bootID])
+  {
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageBootPending];
+    return;
+  }
   switch (Core::GetShutdownStage())
   {
-  case Core::ShutdownStage::Idle:
+  case Core::ShutdownStage::CpuLoopPending:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageCpuLoopPending];
     return;
   case Core::ShutdownStage::CpuLoopReturned:
     [DOLSentryTelemetryBridge recordExitStage:DOLExitStageCpuLoopReturned];
@@ -251,6 +266,9 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
     return;
   case Core::ShutdownStage::UninitializedPublished:
     [DOLSentryTelemetryBridge recordExitStage:DOLExitStageUninitializedPublished];
+    return;
+  case Core::ShutdownStage::UninitializedNotified:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageUninitializedNotified];
     return;
   }
 }
