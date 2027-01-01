@@ -348,9 +348,14 @@ jobs:
           LOG_FILE: ${{ runner.temp }}/iCubeTests.log
         run: |
           set -o pipefail
+          # Limit compiler fan-out and simulator clones on shared Studio hosts.
+          test_args="-resultBundlePath $RESULT_BUNDLE"
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then
+            test_args+=" -jobs 4 -parallel-testing-enabled NO"
+          fi
           rm -rf "$RESULT_BUNDLE" "$LOG_FILE"
           "$GITHUB_WORKSPACE/Tools/ci/xcodebuild-filtered.sh" "$LOG_FILE" \
-            make test DEST="$DEST" TEST_ARGS="-resultBundlePath $RESULT_BUNDLE"
+            make test DEST="$DEST" TEST_ARGS="$test_args"
 
       # The job log loses lines under xcodebuild's output volume (a failing run named no failing
       # test), so read the result bundle and the tee'd raw log, both still on the runner: list
