@@ -212,7 +212,8 @@ typedef NS_ENUM(NSInteger, TVDiscChangeResult) {
 // missing thumbnail).
 + (void)captureScreenshotToPath:(NSString*)path;
 // Internal thumbnails should not announce a temporary path over the game on resume.
-+ (void)captureScreenshotToPath:(NSString*)path showNotification:(BOOL)showNotification
++ (void)captureScreenshotToPath:(NSString*)path
+               showNotification:(BOOL)showNotification
     NS_SWIFT_NAME(captureScreenshot(toPath:showNotification:));
 
 // Overscan compensation (external display on iOS, main TV on tvOS)
