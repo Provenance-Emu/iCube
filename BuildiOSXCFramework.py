@@ -114,9 +114,11 @@ def _safe_job_count():
         ram_bytes = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
         ram_gb = ram_bytes / (1024 ** 3)
         mem_cap = max(2, int(ram_gb // 4))
-        return max(2, min(cores, mem_cap))
+        jobs = max(2, min(cores, mem_cap))
     except (ValueError, OSError, AttributeError):
-        return max(2, cores // 2)
+        jobs = max(2, cores // 2)
+    # Three Studio runners share one machine with ECS. Each sees the full CPU and RAM.
+    return min(4, jobs) if os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted" else jobs
 
 
 def xcrun_find(tool: str) -> str:
