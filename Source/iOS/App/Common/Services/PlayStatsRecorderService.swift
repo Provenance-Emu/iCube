@@ -49,21 +49,25 @@ final class PlayStatsRecorderService: NSObject, UIApplicationDelegate {
         object: nil, queue: .main
       ) { [weak self] _ in
         // Stop timing the prior game during preflight. A cancelled BIOS prompt never starts a game.
-        self?.sessionEnded()
+        MainActor.assumeIsolated { self?.sessionEnded() }
       },
       center.addObserver(
         forName: Notification.Name("DOLEmulationDidStartNotification"),
         object: nil, queue: .main
       ) { [weak self] note in
-        guard EmulationState.shared.matchesBoot(note) else { return }
-        self?.sessionStarted(note)
+        MainActor.assumeIsolated {
+          guard EmulationState.shared.matchesBoot(note) else { return }
+          self?.sessionStarted(note)
+        }
       },
       center.addObserver(
         forName: Notification.Name("DOLEmulationDidEndNotification"),
         object: nil, queue: .main
       ) { [weak self] note in
-        guard EmulationState.shared.matchesBoot(note) else { return }
-        self?.sessionEnded()
+        MainActor.assumeIsolated {
+          guard EmulationState.shared.matchesBoot(note) else { return }
+          self?.sessionEnded()
+        }
       }
     ]
   }

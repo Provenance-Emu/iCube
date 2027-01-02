@@ -26,8 +26,10 @@ final class LibrarySnapshotService: UIResponder, UIApplicationDelegate {
     LibrarySnapshotScheduler.shared.installEmulationGate()
     let nc = NotificationCenter.default
     observers.append(nc.addObserver(forName: NSNotification.Name("DOLEmulationDidStartNotification"), object: nil, queue: .main) { [weak self] note in
-      guard EmulationState.shared.matchesBoot(note) else { return }
-      self?.emulationDidStart(note)
+      MainActor.assumeIsolated {
+        guard EmulationState.shared.matchesBoot(note) else { return }
+        self?.emulationDidStart(note)
+      }
     })
     for name in ["FavoritesChanged", "RemoteLibraryUpdated", "GameFileMetadataUpdated"] {
       observers.append(nc.addObserver(forName: NSNotification.Name(name), object: nil, queue: .main) { [weak self] _ in
