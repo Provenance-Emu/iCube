@@ -34,6 +34,8 @@ NSString* const DOLExternalDisplayDidChangeNotification =
 #import "Common/MemoryUtil.h"
 #import "Common/WindowSystemInfo.h"
 
+#include <optional>
+
 #include "Common/Version.h"
 #import "Core/Boot/Boot.h"
 #import "Core/BootManager.h"
@@ -903,6 +905,37 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   [window.rootViewController presentViewController:alert animated:YES completion:nil];
 }
 
+// BootCore installs these layers after preflight. Read only the IPL keys here so a
+// lookup cannot install a game layer or trigger controller profile alerts.
+static bool GameSkipsIPL(const DiscIO::Volume& volume)
+{
+  const auto active = Config::GetActiveLayerForConfig(Config::MAIN_SKIP_IPL);
+  if (active == Config::LayerType::CurrentRun || active == Config::LayerType::Netplay ||
+      active == Config::LayerType::Movie)
+    return Config::Get(Config::MAIN_SKIP_IPL);
+
+  const auto readSkip = [](const Common::IniFile& ini) -> std::optional<bool> {
+    std::optional<bool> result;
+    for (const auto& section : ini.GetSections())
+    {
+      const auto& name = section.GetName();
+      if (name != "Core" && name != "Main.Core")
+        continue;
+      bool skip;
+      if (name == "Core" && section.Get("HLE_BS2", &skip))
+        result = skip;
+      if (section.Get("SkipIPL", &skip))
+        result = skip;
+    }
+    return result;
+  };
+  const auto id = volume.GetGameID();
+  const auto revision = volume.GetRevision().value_or(0);
+  if (const auto local = readSkip(SConfig::LoadLocalGameIni(id, revision)))
+    return *local;
+  return readSkip(SConfig::LoadDefaultGameIni(id, revision)).value_or(false);
+}
+
 - (void)runEmulationWithBootParameter:(EmulationBootParameter*)bootParameter
 {
   if ([DOLHomebrewSDCard missingPinballDataAtPath:bootParameter.path])
@@ -949,6 +982,8 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
             return File::Exists(BootParameters::IPL{region}.path);
           };
           missingIPL = !installed();
+          if (missingIPL && GameSkipsIPL(*disc->volume))
+            missingIPL = false;
           if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
             missingIPL = !installed();
         }

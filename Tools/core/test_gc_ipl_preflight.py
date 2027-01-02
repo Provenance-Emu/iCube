@@ -41,6 +41,9 @@ class IPLPreflightTest(unittest.TestCase):
         override = section(COORDINATOR, "const auto iplLayer =", "if (bootAccepted)")
         code = code.replace("// OVERRIDE", override.replace(
             "BootManager::BootCore(system, std::move(local_boot), wsi)", "boot()"))
+        helper = section(COORDINATOR, "static bool GameSkipsIPL", "- (void)runEmulationWithBootParameter:")
+        code = code.replace("// HELPER", helper)
+        self.assertIn("HLE_BS2 = True", (ROOT / "Data/Sys/GameSettings/GC3.ini").read_text())
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "probe"
             subprocess.run(["c++", "-std=c++20", "-x", "c++", "-", "-o", exe],
@@ -54,6 +57,7 @@ PROBE = r"""
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <vector>
 #include <variant>
 #define DIR_SEP "/"
 #define GC_IPL "IPL.bin"
@@ -74,7 +78,8 @@ namespace Config {
 struct Key {
   int GetLocation() const { return 0; }
 } MAIN_SKIP_IPL;
-enum class LayerType { CurrentRun };
+enum class LayerType { Base, CurrentRun, Netplay, Movie };
+LayerType GetActiveLayerForConfig(Key) { return LayerType::Base; }
 struct Layer {
   std::optional<bool> value;
   template<class T> auto Get(int) { return value; }
@@ -95,9 +100,30 @@ bool HasIPLDump() { return File::Exists("User/GC/USA/IPL.bin"); }
 struct Volume {
   Platform platform = Platform::GameCubeDisc;
   Region region = Region::PAL;
+  std::string GetGameID() const { return "GC3P78"; }
+  std::optional<unsigned> GetRevision() const { return {}; }
   Platform GetVolumeType() const { return platform; }
   Region GetRegion() const { return region; }
 } volume;
+namespace DiscIO { using Volume = ::Volume; }
+namespace Common {
+struct IniFile {
+  struct Section {
+    std::string name, key;
+    bool value;
+    auto GetName() const { return name; }
+    bool Get(std::string k, bool* v) const { *v = value; return key == k; }
+  };
+  std::vector<Section> entries;
+  auto GetSections() const { return entries; }
+};
+}
+namespace SConfig {
+Common::IniFile local, global;
+auto LoadLocalGameIni(std::string, unsigned) { return local; }
+auto LoadDefaultGameIni(std::string, unsigned) { return global; }
+}
+// HELPER
 struct BootParameters {
   struct Disc { Volume* volume; };
   struct IPL { explicit IPL(Region); std::string path; Region region; };
@@ -145,6 +171,12 @@ int main() {
   check(); assert(prompt);
   install("User/GC/USA");
   check(); assert(prompt && "USA BIOS cannot boot PAL disc");
+  SConfig::global.entries = {{"Core", "HLE_BS2", true}};
+  check(); assert(!prompt);
+  SConfig::local.entries = {{"Main.Core", "SkipIPL", false}};
+  check(); assert(prompt);
+  SConfig::global.entries.clear();
+  SConfig::local.entries.clear();
   volume.region = Region::USA;
   check(); assert(!prompt);
   volume.region = Region::Unknown;
