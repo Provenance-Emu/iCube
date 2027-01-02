@@ -20,6 +20,10 @@ class IPLPreflightTest(unittest.TestCase):
     def test_actions(self):
         alert = section(COORDINATOR, "- (void)presentMissingGCIPLAlert", "- (void)startAdaptiveClock")
         self.assertNotIn("setMainSkipIPL", alert)
+        before_window = alert.split("UIWindow* window")[0]
+        self.assertIn("!mainScene ||", before_window)
+        self.assertIn("completion(NO)", before_window)
+        self.assertNotIn("completion(YES)", before_window)
         direct = alert.split('@"Boot Game Directly"')[1].split('@"Learn More"')[0]
         self.assertIn("completion(YES)", direct)
         cancel = alert.split('@"Cancel"')[1]

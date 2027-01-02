@@ -1008,13 +1008,7 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
     if (![ICubeCloudSyncBootGate isCurrentEmulation:generation])
       return;
     UIWindowScene* mainScene = [MainSceneCoordinator shared].mainScene;
-    if (mainScene == nil)
-    {
-      completion(YES);
-      return;
-    }
-
-    if (mainScene.activationState == UISceneActivationStateUnattached)
+    if (!mainScene || mainScene.activationState == UISceneActivationStateUnattached)
     {
       completion(NO);
       return;
