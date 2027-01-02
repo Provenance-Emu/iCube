@@ -935,21 +935,25 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
       for (const auto& section : ini->GetSections())
       {
         const auto& name = section.GetName();
-        // GetSystemFromName requires exact casing, but Location compares sections
-        // case-insensitively after the system prefix has been resolved.
-        const bool qualified =
-            name.starts_with("Dolphin.") && strcasecmp(name.c_str(), "Dolphin.Core") == 0;
+        // MapINIToRealLocation uses the first two components of qualified names.
+        // Its legacy aliases are exact, while Location compares section/key ignoring case.
+        constexpr std::string_view prefix = "Dolphin.";
+        const bool qualified = name.starts_with(prefix) &&
+                               strncasecmp(name.c_str() + prefix.size(), "Core", 4) == 0 &&
+                               (name.size() == prefix.size() + 4 || name[prefix.size() + 4] == '.');
         if (name != "Core" && !qualified)
           continue;
-        // A malformed value still shadows lower layers. Dolphin uses the setting's
-        // compiled default in that case (not the current global preference).
-        const char* candidate = key;
-        if (name == "Core" && std::string_view(key) == "SkipIPL" && !section.Exists(key))
-          candidate = "HLE_BS2";
-        if (section.Exists(candidate))
+        for (const auto& entry : section.GetValues())
         {
-          section.Get(candidate, &value, setting.GetDefaultValue());
-          found = true;
+          const auto& candidate = entry.first;
+          const bool legacy =
+              name == "Core" && candidate == "HLE_BS2" && std::string_view(key) == "SkipIPL";
+          if (legacy || strcasecmp(candidate.c_str(), key) == 0)
+          {
+            // A malformed key shadows lower layers with the compiled default.
+            section.Get(candidate, &value, setting.GetDefaultValue());
+            found = true;
+          }
         }
       }
       if (found)

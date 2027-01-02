@@ -140,6 +140,7 @@ struct IniFile {
     int value;
     auto GetName() const { return name; }
     bool Exists(std::string k) const { return k == key; }
+    auto GetValues() const { return std::vector{std::pair{key, value}}; }
     template<class T> void Get(std::string k, T* v, T fallback) const {
       assert(Exists(k));
       *v = value < 0 ? fallback : static_cast<T>(value);
@@ -219,6 +220,10 @@ int main() {
   check(); assert(prompt && "local menu override wins over global direct boot");
   SConfig::local.entries = {{"Dolphin.core", "SkipIPL", false}};
   check(); assert(prompt);
+  SConfig::local.entries = {{"Dolphin.Core.extra", "SkipIPL", false}};
+  check(); assert(prompt);
+  SConfig::local.entries = {{"Core", "hle_bs2", false}};
+  check(); assert(!prompt);
   SConfig::local.entries = {{"dolphin.Core", "SkipIPL", false}};
   check(); assert(!prompt);
   Config::layer->value.reset();
