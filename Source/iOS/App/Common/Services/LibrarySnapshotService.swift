@@ -25,8 +25,9 @@ final class LibrarySnapshotService: UIResponder, UIApplicationDelegate {
     SharedDefaults.migrateIfNeeded()
     LibrarySnapshotScheduler.shared.installEmulationGate()
     let nc = NotificationCenter.default
-    observers.append(nc.addObserver(forName: NSNotification.Name("DOLEmulationWillStartNotification"), object: nil, queue: .main) { [weak self] note in
-      self?.emulationWillStart(note)
+    observers.append(nc.addObserver(forName: NSNotification.Name("DOLEmulationDidStartNotification"), object: nil, queue: .main) { [weak self] note in
+      guard EmulationState.shared.matchesBoot(note) else { return }
+      self?.emulationDidStart(note)
     })
     for name in ["FavoritesChanged", "RemoteLibraryUpdated", "GameFileMetadataUpdated"] {
       observers.append(nc.addObserver(forName: NSNotification.Name(name), object: nil, queue: .main) { [weak self] _ in
@@ -56,7 +57,7 @@ final class LibrarySnapshotService: UIResponder, UIApplicationDelegate {
   /// Stamps last-played now, but does not write the snapshot: the write used to land 0.5 s after
   /// boot, in the middle of shader compilation. `LibrarySnapshotScheduler` writes it when the
   /// session ends, so the widget and Top Shelf pick up the new last-played then.
-  private func emulationWillStart(_ note: Notification) {
+  private func emulationDidStart(_ note: Notification) {
     if let path = note.userInfo?["path"] as? String,
        let item = TVLibraryBridge.currentGames().first(where: { $0.filePath == path }) {
       LastPlayedStore.record(gameID: item.gameID)
