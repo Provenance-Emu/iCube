@@ -76,6 +76,7 @@ using DiscIO::Region;
 using DiscIO::Platform;
 namespace Config {
 struct Key {
+  bool GetDefaultValue() const { return true; }
   int GetLocation() const { return 0; }
 } MAIN_SKIP_IPL;
 enum class LayerType { Base, CurrentRun, Netplay, Movie };
@@ -89,8 +90,8 @@ auto GetLayer(LayerType) { return layer; }
 void SetCurrent(Key, bool value) { layer->value = value; }
 void DeleteKey(LayerType, Key) { layer->value.reset(); }
 bool Get(Key) { return layer->value.value_or(false); }
-Region MAIN_FALLBACK_REGION = Region::PAL;
-template<class T> T Get(T value) { return value; }
+struct Fallback { Region GetDefaultValue() const { return Region::USA; } } MAIN_FALLBACK_REGION;
+Region Get(Fallback) { return Region::PAL; }
 std::string GetDirectoryForRegion(Region r) { return r == Region::PAL ? "EUR" : "USA"; }
 // LOOKUP
 }
@@ -112,7 +113,11 @@ struct IniFile {
     std::string name, key;
     int value;
     auto GetName() const { return name; }
-    template<class T> bool Get(std::string k, T* v) const { *v = static_cast<T>(value); return key == k; }
+    bool Exists(std::string k) const { return k == key; }
+    template<class T> void Get(std::string k, T* v, T fallback) const {
+      assert(Exists(k));
+      *v = value < 0 ? fallback : static_cast<T>(value);
+    }
   };
   std::vector<Section> entries;
   auto GetSections() const { return entries; }
@@ -176,6 +181,8 @@ int main() {
   SConfig::local.entries = {{"Dolphin.Core", "SkipIPL", false}};
   check(); assert(prompt);
   SConfig::global.entries.clear();
+  SConfig::local.entries = {{"Core", "SkipIPL", -1}};
+  check(); assert(!prompt);
   SConfig::local.entries.clear();
   volume.region = Region::USA;
   check(); assert(!prompt);

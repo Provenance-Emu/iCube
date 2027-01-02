@@ -936,12 +936,15 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
         const auto& name = section.GetName();
         if (name != "Core" && name != "Dolphin.Core")
           continue;
-        auto parsed = current;
-        if (section.Get(key, &parsed) || (name == "Core" && std::string_view(key) == "SkipIPL" &&
-                                          section.Get("HLE_BS2", &parsed)))
+        // A malformed value still shadows lower layers. Dolphin uses the setting's
+        // compiled default in that case (not the current global preference).
+        const char* candidate = key;
+        if (name == "Core" && std::string_view(key) == "SkipIPL" && !section.Exists(key))
+          candidate = "HLE_BS2";
+        if (section.Exists(candidate))
         {
+          section.Get(candidate, &value, setting.GetDefaultValue());
           found = true;
-          value = parsed;
         }
       }
       if (found)
