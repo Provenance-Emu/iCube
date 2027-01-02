@@ -907,33 +907,55 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
 
 // BootCore installs these layers after preflight. Read only the IPL keys here so a
 // lookup cannot install a game layer or trigger controller profile alerts.
-static bool GameSkipsIPL(const DiscIO::Volume& volume)
+static bool MissingDiscIPL(const DiscIO::Volume& volume)
 {
-  const auto active = Config::GetActiveLayerForConfig(Config::MAIN_SKIP_IPL);
-  if (active == Config::LayerType::CurrentRun || active == Config::LayerType::Netplay ||
-      active == Config::LayerType::Movie)
-    return Config::Get(Config::MAIN_SKIP_IPL);
-
-  const auto readSkip = [](const Common::IniFile& ini) -> std::optional<bool> {
-    std::optional<bool> result;
-    for (const auto& section : ini.GetSections())
-    {
-      const auto& name = section.GetName();
-      if (name != "Core" && name != "Main.Core")
-        continue;
-      bool skip;
-      if (name == "Core" && section.Get("HLE_BS2", &skip))
-        result = skip;
-      if (section.Get("SkipIPL", &skip))
-        result = skip;
-    }
-    return result;
+  const auto installed = [](DiscIO::Region region) {
+    return File::Exists(BootParameters::IPL{region}.path);
   };
+  auto region = volume.GetRegion();
+  if (region != DiscIO::Region::Unknown && installed(region))
+    return false;
+
   const auto id = volume.GetGameID();
   const auto revision = volume.GetRevision().value_or(0);
-  if (const auto local = readSkip(SConfig::LoadLocalGameIni(id, revision)))
-    return *local;
-  return readSkip(SConfig::LoadDefaultGameIni(id, revision)).value_or(false);
+  const auto local = SConfig::LoadLocalGameIni(id, revision);
+  const auto bundled = SConfig::LoadDefaultGameIni(id, revision);
+  const auto effective = [&](const auto& setting, const char* key) {
+    const auto active = Config::GetActiveLayerForConfig(setting);
+    const auto current = Config::Get(setting);
+    if (active == Config::LayerType::CurrentRun || active == Config::LayerType::Netplay ||
+        active == Config::LayerType::Movie)
+      return current;
+
+    for (const auto* ini : {&local, &bundled})
+    {
+      auto value = current;
+      bool found = false;
+      for (const auto& section : ini->GetSections())
+      {
+        const auto& name = section.GetName();
+        if (name != "Core" && name != "Main.Core")
+          continue;
+        auto parsed = current;
+        if ((name == "Core" && std::string_view(key) == "SkipIPL" &&
+             section.Get("HLE_BS2", &parsed)) ||
+            section.Get(key, &parsed))
+        {
+          found = true;
+          value = parsed;
+        }
+      }
+      if (found)
+        return value;
+    }
+    return current;
+  };
+
+  if (effective(Config::MAIN_SKIP_IPL, "SkipIPL"))
+    return false;
+  if (region == DiscIO::Region::Unknown)
+    region = effective(Config::MAIN_FALLBACK_REGION, "FallbackRegion");
+  return !installed(region);
 }
 
 - (void)runEmulationWithBootParameter:(EmulationBootParameter*)bootParameter
@@ -963,9 +985,10 @@ static bool GameSkipsIPL(const DiscIO::Volume& volume)
   if (!hadDump)
     [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder];
 
+  std::unique_ptr<BootParameters> boot;
   if (!Config::Get(Config::MAIN_SKIP_IPL))
   {
-    std::unique_ptr<BootParameters> boot = [bootParameter generateDolphinBootParameter];
+    boot = [bootParameter generateDolphinBootParameter];
     bool missingIPL = false;
     if (boot)
     {
@@ -973,19 +996,9 @@ static bool GameSkipsIPL(const DiscIO::Volume& volume)
       {
         if (disc->volume && disc->volume->GetVolumeType() == DiscIO::Platform::GameCubeDisc)
         {
-          // HasIPLDump accepts any region. Match SetPathsAndGameMetadata and BootManager:
-          // a different region's dump cannot satisfy this disc's IPL path.
-          auto region = disc->volume->GetRegion();
-          if (region == DiscIO::Region::Unknown)
-            region = Config::Get(Config::MAIN_FALLBACK_REGION);
-          const auto installed = [region] {
-            return File::Exists(BootParameters::IPL{region}.path);
-          };
-          missingIPL = !installed();
-          if (missingIPL && GameSkipsIPL(*disc->volume))
-            missingIPL = false;
+          missingIPL = MissingDiscIPL(*disc->volume);
           if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
-            missingIPL = !installed();
+            missingIPL = MissingDiscIPL(*disc->volume);
         }
       }
       else if (std::holds_alternative<BootParameters::IPL>(boot->parameters))
@@ -1000,11 +1013,14 @@ static bool GameSkipsIPL(const DiscIO::Volume& volume)
     }
   }
 
-  [self startCheckedBoot:bootParameter skipIPLOnce:NO];
+  [self startCheckedBoot:bootParameter skipIPLOnce:NO prepared:std::move(boot)];
 }
 
-- (void)startCheckedBoot:(EmulationBootParameter*)bootParameter skipIPLOnce:(BOOL)skipIPLOnce
+- (void)startCheckedBoot:(EmulationBootParameter*)bootParameter
+             skipIPLOnce:(BOOL)skipIPLOnce
+                prepared:(std::unique_ptr<BootParameters>)prepared
 {
+  __block auto checked = std::move(prepared);
   NSMutableDictionary* willStartInfo = [@{@"bootID" : NSUUID.UUID.UUIDString} mutableCopy];
   if (bootParameter.path)
     willStartInfo[@"path"] = bootParameter.path;
@@ -1016,6 +1032,7 @@ static bool GameSkipsIPL(const DiscIO::Volume& volume)
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     [self emulationLoopWithBootParameter:bootParameter
                              skipIPLOnce:skipIPLOnce
+                                prepared:std::move(checked)
                           syncGeneration:syncGeneration
                                 bootInfo:willStartInfo];
   });
@@ -1032,7 +1049,7 @@ static bool GameSkipsIPL(const DiscIO::Volume& volume)
     UIWindowScene* mainScene = [MainSceneCoordinator shared].mainScene;
     if (mainScene == nil)
     {
-      [self startCheckedBoot:bootParameter skipIPLOnce:YES];
+      [self startCheckedBoot:bootParameter skipIPLOnce:YES prepared:nullptr];
       return;
     }
 
@@ -1060,7 +1077,9 @@ static bool GameSkipsIPL(const DiscIO::Volume& volume)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction* action) {
                                               finish();
-                                              [self startCheckedBoot:bootParameter skipIPLOnce:YES];
+                                              [self startCheckedBoot:bootParameter
+                                                         skipIPLOnce:YES
+                                                            prepared:nullptr];
                                             }]];
 
     [alert addAction:[UIAlertAction
@@ -2399,6 +2418,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 
 - (void)emulationLoopWithBootParameter:(EmulationBootParameter*)bootParameter
                            skipIPLOnce:(BOOL)skipIPLOnce
+                              prepared:(std::unique_ptr<BootParameters>)prepared
                         syncGeneration:(uint64_t)syncGeneration
                               bootInfo:(NSDictionary*)bootInfo
 {
@@ -2650,7 +2670,8 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                cpuCore:(NSInteger)Config::Get(Config::MAIN_CPU_CORE)
                             gfxBackend:@(Config::Get(Config::MAIN_GFX_BACKEND).c_str())];
 
-    __block std::unique_ptr<BootParameters> boot = [bootParameter generateDolphinBootParameter];
+    __block std::unique_ptr<BootParameters> boot =
+        prepared ? std::move(prepared) : [bootParameter generateDolphinBootParameter];
 
     // Important: Renderer initialization may mutate CAMetalLayer properties.
     // UIKit requires layer mutations on the main thread. Run BootCore on main.

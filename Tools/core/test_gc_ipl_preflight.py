@@ -21,7 +21,7 @@ class IPLPreflightTest(unittest.TestCase):
         alert = section(COORDINATOR, "- (void)presentMissingGCIPLAlert", "- (void)startAdaptiveClock")
         self.assertNotIn("setMainSkipIPL", alert)
         direct = alert.split('@"Boot Game Directly"')[1].split('@"Learn More"')[0]
-        self.assertIn("startCheckedBoot:bootParameter skipIPLOnce:YES", direct)
+        self.assertIn("skipIPLOnce:YES", "".join(direct.split()))
         cancel = alert.split('@"Cancel"')[1]
         self.assertIn("finish();", cancel)
         self.assertIn("DOLEmulationDidEndNotification", cancel)
@@ -30,7 +30,7 @@ class IPLPreflightTest(unittest.TestCase):
 
     def test_disc_region(self):
         guard = section(COORDINATOR,
-                        "// iCube: pre-detect the", "[self startCheckedBoot:bootParameter skipIPLOnce:NO]")
+                        "// iCube: pre-detect the", "[self startCheckedBoot:bootParameter skipIPLOnce:NO")
         guard = guard.replace("[bootParameter generateDolphinBootParameter]", "generate()")
         guard = guard.replace("[self presentMissingGCIPLAlertForBootParameter:bootParameter]",
                               "prompt = true")
@@ -41,7 +41,7 @@ class IPLPreflightTest(unittest.TestCase):
         override = section(COORDINATOR, "const auto iplLayer =", "if (bootAccepted)")
         code = code.replace("// OVERRIDE", override.replace(
             "BootManager::BootCore(system, std::move(local_boot), wsi)", "boot()"))
-        helper = section(COORDINATOR, "static bool GameSkipsIPL", "- (void)runEmulationWithBootParameter:")
+        helper = section(COORDINATOR, "static bool MissingDiscIPL", "- (void)runEmulationWithBootParameter:")
         code = code.replace("// HELPER", helper)
         self.assertIn("HLE_BS2 = True", (ROOT / "Data/Sys/GameSettings/GC3.ini").read_text())
         with tempfile.TemporaryDirectory() as tmp:
@@ -79,7 +79,7 @@ struct Key {
   int GetLocation() const { return 0; }
 } MAIN_SKIP_IPL;
 enum class LayerType { Base, CurrentRun, Netplay, Movie };
-LayerType GetActiveLayerForConfig(Key) { return LayerType::Base; }
+template<class T> LayerType GetActiveLayerForConfig(T) { return LayerType::Base; }
 struct Layer {
   std::optional<bool> value;
   template<class T> auto Get(int) { return value; }
@@ -110,9 +110,9 @@ namespace Common {
 struct IniFile {
   struct Section {
     std::string name, key;
-    bool value;
+    int value;
     auto GetName() const { return name; }
-    bool Get(std::string k, bool* v) const { *v = value; return key == k; }
+    template<class T> bool Get(std::string k, T* v) const { *v = static_cast<T>(value); return key == k; }
   };
   std::vector<Section> entries;
   auto GetSections() const { return entries; }
@@ -181,6 +181,9 @@ int main() {
   check(); assert(!prompt);
   volume.region = Region::Unknown;
   check(); assert(prompt);
+  SConfig::local.entries = {{"Core", "FallbackRegion", static_cast<int>(Region::USA)}};
+  check(); assert(!prompt);
+  SConfig::local.entries.clear();
   install("Sys/GC/EUR");
   check(); assert(!prompt);
   std::filesystem::remove("Sys/GC/EUR/IPL.bin");
