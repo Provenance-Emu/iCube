@@ -28,6 +28,13 @@ class IPLPreflightTest(unittest.TestCase):
         self.assertNotIn("startCheckedBoot", cancel)
 
 
+    def test_worker_ownership(self):
+        worker = section(COORDINATOR, "- (void)emulationLoopWithBootParameter:", "auto local_boot =")
+        setup, host = worker.split("DOLHostQueueRunSync(^{")
+        self.assertIn("__block std::unique_ptr<BootParameters> boot = std::move(prepared)", setup)
+        self.assertNotIn("std::move(prepared)", host)
+        self.assertIn("if (!boot)", host)
+
     def test_disc_region(self):
         guard = section(COORDINATOR,
                         "// iCube: pre-detect the", "[self startCheckedBoot:bootParameter skipIPLOnce:NO")

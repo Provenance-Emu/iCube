@@ -2504,6 +2504,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 
   __block BOOL supersededBoot = NO;
   __block bool bootAccepted = false;
+  __block std::unique_ptr<BootParameters> boot = std::move(prepared);
   DOLHostQueueRunSync(^{
     if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
     {
@@ -2672,8 +2673,8 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                cpuCore:(NSInteger)Config::Get(Config::MAIN_CPU_CORE)
                             gfxBackend:@(Config::Get(Config::MAIN_GFX_BACKEND).c_str())];
 
-    __block std::unique_ptr<BootParameters> boot =
-        prepared ? std::move(prepared) : [bootParameter generateDolphinBootParameter];
+    if (!boot)
+      boot = [bootParameter generateDolphinBootParameter];
 
     // Important: Renderer initialization may mutate CAMetalLayer properties.
     // UIKit requires layer mutations on the main thread. Run BootCore on main.
