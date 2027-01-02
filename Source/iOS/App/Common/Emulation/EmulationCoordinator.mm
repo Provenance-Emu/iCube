@@ -2417,6 +2417,28 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
     return;
 
+  // A launcher/WAD or the Wii Menu mounts MAIN_DEFAULT_ISO through Boot.cpp. Ordinary disc
+  // boots remain usable even when an unrelated saved Default ISO has moved or been removed.
+  const BOOL defaultISOReady = [DOLConfigBridge prepareDefaultISOForBoot];
+  if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
+    return;
+  NSString* extension = bootParameter.path.pathExtension.lowercaseString;
+  const BOOL needsDefaultISO = bootParameter.bootType == EmulationBootTypeSystemMenu ||
+                               (bootParameter.bootType == EmulationBootTypeFile &&
+                                [@[ @"dol", @"elf", @"wad" ] containsObject:extension]);
+  if (!defaultISOReady && needsDefaultISO)
+  {
+    PanicAlertFmt("{}",
+                  [DOLCoreLocalizedString(
+                      @"The selected Default ISO is missing or unreadable. Select its new location "
+                      @"in the library or clear it in General settings.") UTF8String]);
+    [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
+                                                        object:self
+                                                      userInfo:bootInfo];
+    _mainDisplayView = nil;
+    return;
+  }
+
   // Read the disc and its GameINI off main, after admitted downloads finish. Transfer
   // this same boot to the host queue (or to the one-shot retry) without reopening it.
   __block std::unique_ptr<BootParameters> boot = std::move(prepared);
@@ -2426,7 +2448,13 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder];
 
   bool missingIPL = false;
-  if (!skipIPLOnce && !Config::Get(Config::MAIN_SKIP_IPL))
+  // A local GameINI can request the menu even when the global setting skips it.
+  // Keep WAD, executable and Wii menu generation in the normal host setup.
+  const bool checkFile = bootParameter.bootType == EmulationBootTypeFile && !needsDefaultISO;
+  const bool checkMenu =
+      bootParameter.bootType == EmulationBootTypeGCIPL && !Config::Get(Config::MAIN_SKIP_IPL);
+  const bool preflight = !skipIPLOnce && (checkFile || checkMenu);
+  if (preflight)
   {
     boot = [bootParameter generateDolphinBootParameter];
     if (boot)
@@ -2477,28 +2505,6 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                                                          bootInfo:bootInfo];
                                            });
                                      }];
-    return;
-  }
-
-  // A launcher/WAD or the Wii Menu mounts MAIN_DEFAULT_ISO through Boot.cpp. Ordinary disc
-  // boots remain usable even when an unrelated saved Default ISO has moved or been removed.
-  const BOOL defaultISOReady = [DOLConfigBridge prepareDefaultISOForBoot];
-  if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
-    return;
-  NSString* extension = bootParameter.path.pathExtension.lowercaseString;
-  const BOOL needsDefaultISO = bootParameter.bootType == EmulationBootTypeSystemMenu ||
-                               (bootParameter.bootType == EmulationBootTypeFile &&
-                                [@[ @"dol", @"elf", @"wad" ] containsObject:extension]);
-  if (!defaultISOReady && needsDefaultISO)
-  {
-    PanicAlertFmt("{}",
-                  [DOLCoreLocalizedString(
-                      @"The selected Default ISO is missing or unreadable. Select its new location "
-                      @"in the library or clear it in General settings.") UTF8String]);
-    [[NSNotificationCenter defaultCenter] postNotificationName:DOLEmulationDidEndNotification
-                                                        object:self
-                                                      userInfo:bootInfo];
-    _mainDisplayView = nil;
     return;
   }
 
@@ -2683,7 +2689,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                cpuCore:(NSInteger)Config::Get(Config::MAIN_CPU_CORE)
                             gfxBackend:@(Config::Get(Config::MAIN_GFX_BACKEND).c_str())];
 
-    if (!boot)
+    if (!preflight && !boot)
       boot = [bootParameter generateDolphinBootParameter];
 
     // Important: Renderer initialization may mutate CAMetalLayer properties.

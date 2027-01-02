@@ -25,7 +25,7 @@ class IPLPreflightTest(unittest.TestCase):
         cancel = alert.split('@"Cancel"')[1]
         self.assertIn("finish();", cancel)
         self.assertIn("completion(NO)", cancel)
-        decision = section(COORDINATOR, "if (!direct)", "// A launcher/WAD")
+        decision = section(COORDINATOR, "if (!direct)", "__block CGFloat renderSurfaceScale")
         cancel, retry = decision.split("dispatch_async")
         self.assertIn("DOLEmulationDidEndNotification", cancel)
         self.assertIn("finishCoreDrain:syncGeneration", cancel)
@@ -39,11 +39,15 @@ class IPLPreflightTest(unittest.TestCase):
         self.assertIn("__block std::unique_ptr<BootParameters> boot = std::move(prepared)", setup)
         self.assertLess(setup.index("waitForLocalIO"), setup.index("MissingDiscIPL"))
         self.assertNotIn("std::move(prepared)", host)
-        self.assertIn("if (!boot)", host)
+        self.assertIn("if (!preflight && !boot)", host)
 
     def test_disc_region(self):
         guard = section(COORDINATOR, "// A BIOS imported", "if (![ICubeCloudSyncBootGate")
-        guard = "std::unique_ptr<BootParameters> boot; bool skipIPLOnce = false;\n" + guard
+        guard = """std::unique_ptr<BootParameters> boot;
+        bool skipIPLOnce = false, needsDefaultISO = false;
+        enum { EmulationBootTypeFile, EmulationBootTypeGCIPL };
+        struct { int bootType = EmulationBootTypeFile; } bootParameter;
+        """ + guard
         guard = guard.replace("[bootParameter generateDolphinBootParameter]", "generate()")
         guard += "prompt = missingIPL;"
         guard = guard.replace("[DOLGameCubeBIOSInstaller adoptFromSoftwareFolder]", "adopt()")
@@ -193,6 +197,9 @@ int main() {
   SConfig::local.entries = {{"Dolphin.Core", "SkipIPL", false}};
   check(); assert(prompt);
   SConfig::global.entries.clear();
+  Config::layer->value = true;
+  check(); assert(prompt && "local menu override wins over global direct boot");
+  Config::layer->value.reset();
   SConfig::local.entries = {{"Core", "SkipIPL", -1}};
   check(); assert(!prompt);
   SConfig::local.entries.clear();
@@ -213,7 +220,7 @@ int main() {
   check(); assert(!prompt && File::Exists("User/GC/EUR/IPL.bin"));
   Config::layer->value = true;
   reads = 0;
-  check(); assert(!prompt && reads == 0);
+  check(); assert(!prompt && reads == 1);
 }
 """
 
