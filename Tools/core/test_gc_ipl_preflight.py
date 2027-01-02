@@ -75,6 +75,7 @@ PROBE = r"""
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <strings.h>
 #include <vector>
 #include <variant>
 #define DIR_SEP "/"
@@ -204,6 +205,10 @@ int main() {
   SConfig::global.entries.clear();
   Config::layer->value = "True";
   check(); assert(prompt && "local menu override wins over global direct boot");
+  SConfig::local.entries = {{"Dolphin.core", "SkipIPL", false}};
+  check(); assert(prompt);
+  SConfig::local.entries = {{"dolphin.Core", "SkipIPL", false}};
+  check(); assert(!prompt);
   Config::layer->value.reset();
   SConfig::local.entries = {{"Core", "SkipIPL", -1}};
   check(); assert(!prompt);

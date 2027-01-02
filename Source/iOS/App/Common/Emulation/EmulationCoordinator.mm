@@ -35,6 +35,7 @@ NSString* const DOLExternalDisplayDidChangeNotification =
 #import "Common/WindowSystemInfo.h"
 
 #include <optional>
+#include <strings.h>
 
 #include "Common/Version.h"
 #import "Core/Boot/Boot.h"
@@ -934,7 +935,11 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
       for (const auto& section : ini->GetSections())
       {
         const auto& name = section.GetName();
-        if (name != "Core" && name != "Dolphin.Core")
+        // GetSystemFromName requires exact casing, but Location compares sections
+        // case-insensitively after the system prefix has been resolved.
+        const bool qualified =
+            name.starts_with("Dolphin.") && strcasecmp(name.c_str(), "Dolphin.Core") == 0;
+        if (name != "Core" && !qualified)
           continue;
         // A malformed value still shadows lower layers. Dolphin uses the setting's
         // compiled default in that case (not the current global preference).
