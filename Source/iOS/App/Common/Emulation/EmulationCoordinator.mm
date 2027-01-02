@@ -2544,11 +2544,11 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                            dispatch_get_global_queue(
                                                DISPATCH_QUEUE_PRIORITY_DEFAULT, 0),
                                            ^{
-                [self emulationLoopWithBootParameter:bootParameter
-                                         skipIPLOnce:YES
-                                            prepared:std::move(boot)
-                                      syncGeneration:syncGeneration
-                                            bootInfo:bootInfo];
+                                             [self emulationLoopWithBootParameter:bootParameter
+                                                                      skipIPLOnce:YES
+                                                                         prepared:std::move(boot)
+                                                                   syncGeneration:syncGeneration
+                                                                         bootInfo:bootInfo];
                                            });
                                      }];
     return;
