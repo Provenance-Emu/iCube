@@ -1002,6 +1002,7 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
 // Presented via the MainSceneCoordinator scene so it works on both iOS and tvOS (same pattern as
 // MsgAlertManager).
 - (void)presentMissingGCIPLAlertForGeneration:(uint64_t)generation
+                                  canBootDisc:(BOOL)canBootDisc
                                    completion:(void (^)(BOOL))completion
 {
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -1020,14 +1021,17 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
     UIWindow* topWindow = mainScene.windows.lastObject;
     window.windowLevel = topWindow.windowLevel + 1;
 
+    NSString* message =
+        canBootDisc ?
+            DOLCoreLocalizedString(@"This game is set to boot to the GameCube menu, but the "
+                                   @"required GameCube BIOS (IPL) for this region is missing. You "
+                                   @"can boot the game directly without the menu, or install a "
+                                   @"GameCube BIOS dump. Learn More explains how.") :
+            DOLCoreLocalizedString(@"The GameCube menu requires a GameCube BIOS (IPL) for the "
+                                   @"requested region. Learn More explains how to install it.");
     UIAlertController* alert = [UIAlertController
         alertControllerWithTitle:DOLCoreLocalizedString(@"GameCube BIOS not found")
-                         message:
-                             DOLCoreLocalizedString(
-                                 @"This game is set to boot to the GameCube menu, but the "
-                                 @"required GameCube BIOS (IPL) for this region is missing. You "
-                                 @"can boot the game directly without the menu, or install a "
-                                 @"GameCube BIOS dump. Learn More explains how.")
+                         message:message
                   preferredStyle:UIAlertControllerStyleAlert];
 
     // The prompt owns a pending boot. Losing its scene cancels that boot. A new
@@ -1060,13 +1064,16 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
                                     finish();
                                   }];
 
-    [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Boot Game Directly")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction* action) {
-                                              if (!finish())
-                                                return;
-                                              completion(YES);
-                                            }]];
+    if (canBootDisc)
+    {
+      [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Boot Game Directly")
+                                                style:UIAlertActionStyleDefault
+                                              handler:^(UIAlertAction* action) {
+                                                if (!finish())
+                                                  return;
+                                                completion(YES);
+                                              }]];
+    }
 
     [alert addAction:[UIAlertAction
                          actionWithTitle:DOLCoreLocalizedString(@"Learn More")
@@ -2484,8 +2491,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   // A local GameINI can request the menu even when the global setting skips it.
   // Keep WAD, executable and Wii menu generation in the normal host setup.
   const bool checkFile = bootParameter.bootType == EmulationBootTypeFile && !needsDefaultISO;
-  const bool checkMenu =
-      bootParameter.bootType == EmulationBootTypeGCIPL && !Config::Get(Config::MAIN_SKIP_IPL);
+  const bool checkMenu = bootParameter.bootType == EmulationBootTypeGCIPL;
   const bool preflight = !skipIPLOnce && (checkFile || checkMenu);
   if (preflight)
   {
@@ -2501,9 +2507,15 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
             missingIPL = MissingDiscIPL(*disc->volume);
         }
       }
-      else if (std::holds_alternative<BootParameters::IPL>(boot->parameters))
+      else if (const auto* menu = std::get_if<BootParameters::IPL>(&boot->parameters))
       {
-        missingIPL = !ExpansionInterface::CEXIIPL::HasIPLDump();
+        // Explicit menu boots require this region even if disc boots skip the IPL.
+        missingIPL = !File::Exists(menu->path);
+        if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
+        {
+          boot = [bootParameter generateDolphinBootParameter];
+          missingIPL = !boot || !File::Exists(std::get<BootParameters::IPL>(boot->parameters).path);
+        }
       }
     }
   }
@@ -2514,6 +2526,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
     // This generation owns sync admission until Cancel or the retry worker drains it.
     syncDrain.Dismiss();
     [self presentMissingGCIPLAlertForGeneration:syncGeneration
+                                    canBootDisc:checkFile
                                      completion:^(BOOL direct) {
                                        if (![ICubeCloudSyncBootGate
                                                isCurrentEmulation:syncGeneration])
@@ -2531,11 +2544,11 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                            dispatch_get_global_queue(
                                                DISPATCH_QUEUE_PRIORITY_DEFAULT, 0),
                                            ^{
-                                             [self emulationLoopWithBootParameter:bootParameter
-                                                                      skipIPLOnce:YES
-                                                                         prepared:std::move(boot)
-                                                                   syncGeneration:syncGeneration
-                                                                         bootInfo:bootInfo];
+                [self emulationLoopWithBootParameter:bootParameter
+                                         skipIPLOnce:YES
+                                            prepared:std::move(boot)
+                                      syncGeneration:syncGeneration
+                                            bootInfo:bootInfo];
                                            });
                                      }];
     return;

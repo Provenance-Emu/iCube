@@ -20,6 +20,7 @@ class IPLPreflightTest(unittest.TestCase):
     def test_actions(self):
         alert = section(COORDINATOR, "- (void)presentMissingGCIPLAlert", "- (void)startAdaptiveClock")
         self.assertNotIn("setMainSkipIPL", alert)
+        self.assertIn("if (canBootDisc)", alert.split('@"Boot Game Directly"')[0])
         before_window = alert.split("UIWindow* window")[0]
         self.assertIn("!mainScene ||", before_window)
         self.assertIn("completion(NO)", before_window)
@@ -53,6 +54,7 @@ class IPLPreflightTest(unittest.TestCase):
         bool skipIPLOnce = false, needsDefaultISO = false;
         enum { EmulationBootTypeFile, EmulationBootTypeGCIPL };
         struct { int bootType = EmulationBootTypeFile; } bootParameter;
+        if (menuBoot) bootParameter.bootType = EmulationBootTypeGCIPL;
         """ + guard
         guard = guard.replace("[bootParameter generateDolphinBootParameter]", "generate()")
         guard += "prompt = missingIPL;"
@@ -161,7 +163,13 @@ struct BootParameters {
 // HELPER
 int reads = 0;
 bool prompt = false;
-auto generate() { ++reads; return std::make_unique<BootParameters>(); }
+bool menuBoot = false;
+auto generate() {
+  ++reads;
+  auto result = std::make_unique<BootParameters>();
+  if (menuBoot) result->parameters = BootParameters::IPL{Region::PAL};
+  return result;
+}
 bool available = false;
 void install(std::string dir);
 bool adopt() {
@@ -227,11 +235,19 @@ int main() {
   install("Sys/GC/EUR");
   check(); assert(!prompt);
   std::filesystem::remove("Sys/GC/EUR/IPL.bin");
+  menuBoot = true;
+  Config::layer->value = "True";
+  check(); assert(prompt);
+  Config::layer->value.reset();
+  menuBoot = false;
   volume.platform = Platform::WiiDisc;
   check(); assert(!prompt);
   volume.platform = Platform::GameCubeDisc;
   available = true;
   check(); assert(!prompt && File::Exists("User/GC/EUR/IPL.bin"));
+  menuBoot = true;
+  check(); assert(!prompt);
+  menuBoot = false;
   Config::layer->value = "True";
   reads = 0;
   check(); assert(!prompt && reads == 1);
