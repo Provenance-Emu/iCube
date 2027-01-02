@@ -63,6 +63,9 @@ final class LibrarySnapshotService: UIResponder, UIApplicationDelegate {
     if let path = note.userInfo?["path"] as? String,
        let item = TVLibraryBridge.currentGames().first(where: { $0.filePath == path }) {
       LastPlayedStore.record(gameID: item.gameID)
+      // A background flush during preflight may have consumed the WillStart request.
+      // The scheduler holds this new request until the session ends.
+      Self.requestWrite()
     }
   }
 }
@@ -132,7 +135,7 @@ final class LibrarySnapshotScheduler {
     state.addTransitionHandler { [weak self] active in
       guard let self else { return }
       if active {
-        // Last-played changed at boot, so a write is owed at the end even if none was pending.
+        // Hold snapshot work from WillStart. DidStart refreshes it after stamping last-played.
         self.pending?.cancel()
         self.pending = nil
         self.markOwed()

@@ -80,7 +80,8 @@ final class PlayStatsRecorderService: NSObject, UIApplicationDelegate {
     guard !id.isEmpty else { return }
     LibraryStateStore.shared.recordLaunch(gameID: id)
     gameID = id
-    sessionStart = Date()
+    // Boot can finish after the app backgrounds. Resume the clock on the next activation.
+    sessionStart = UIApplication.shared.applicationState == .background ? nil : Date()
   }
 
   private func sessionEnded() {
