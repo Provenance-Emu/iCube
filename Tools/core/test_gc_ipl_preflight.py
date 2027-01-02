@@ -21,26 +21,31 @@ class IPLPreflightTest(unittest.TestCase):
         alert = section(COORDINATOR, "- (void)presentMissingGCIPLAlert", "- (void)startAdaptiveClock")
         self.assertNotIn("setMainSkipIPL", alert)
         direct = alert.split('@"Boot Game Directly"')[1].split('@"Learn More"')[0]
-        self.assertIn("skipIPLOnce:YES", "".join(direct.split()))
+        self.assertIn("completion(YES)", direct)
         cancel = alert.split('@"Cancel"')[1]
         self.assertIn("finish();", cancel)
+        self.assertIn("completion(NO)", cancel)
+        decision = section(COORDINATOR, "if (!direct)", "// A launcher/WAD")
+        cancel, retry = decision.split("dispatch_async")
         self.assertIn("DOLEmulationDidEndNotification", cancel)
-        self.assertNotIn("startCheckedBoot", cancel)
+        self.assertIn("finishCoreDrain:syncGeneration", cancel)
+        self.assertIn("skipIPLOnce:YES", retry)
+        self.assertIn("prepared:std::move(boot)", retry)
 
 
     def test_worker_ownership(self):
         worker = section(COORDINATOR, "- (void)emulationLoopWithBootParameter:", "auto local_boot =")
         setup, host = worker.split("DOLHostQueueRunSync(^{")
         self.assertIn("__block std::unique_ptr<BootParameters> boot = std::move(prepared)", setup)
+        self.assertLess(setup.index("waitForLocalIO"), setup.index("MissingDiscIPL"))
         self.assertNotIn("std::move(prepared)", host)
         self.assertIn("if (!boot)", host)
 
     def test_disc_region(self):
-        guard = section(COORDINATOR,
-                        "// iCube: pre-detect the", "[self startCheckedBoot:bootParameter skipIPLOnce:NO")
+        guard = section(COORDINATOR, "// A BIOS imported", "if (![ICubeCloudSyncBootGate")
+        guard = "std::unique_ptr<BootParameters> boot; bool skipIPLOnce = false;\n" + guard
         guard = guard.replace("[bootParameter generateDolphinBootParameter]", "generate()")
-        guard = guard.replace("[self presentMissingGCIPLAlertForBootParameter:bootParameter]",
-                              "prompt = true")
+        guard += "prompt = missingIPL;"
         guard = guard.replace("[DOLGameCubeBIOSInstaller adoptFromSoftwareFolder]", "adopt()")
         lookup = section("Core/Core/Config/MainSettings.cpp", "std::string GetBootROMPath(", "\n}")
         constructor = section("Core/Core/Boot/Boot.cpp", "BootParameters::IPL::IPL(", "\n}")

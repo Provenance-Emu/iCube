@@ -974,55 +974,6 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
     return;
   }
 
-  // iCube: pre-detect the "boot to GameCube menu but no BIOS/IPL installed" dead launch.
-  // A GameCube disc boot is silently re-routed through the GC IPL by BootManager::BootCore exactly
-  // when (!Wii && !MAIN_SKIP_IPL && Disc); if no IPL dump is present that boot fails with a generic
-  // "Cannot find the GC IPL" panic and the game just never starts. Catch it here at the single
-  // launch chokepoint (covers iOS EmulationViewController AND the tvOS TVLibrary/TVEmulation
-  // bridges) and offer a one-tap "Boot Game Directly" (enable skip-IPL) + a Learn More link
-  // instead.
-  //
-  // A BIOS imported like a game may still be in Software. Menu boots need it even with skip-IPL.
-  const bool hadDump = ExpansionInterface::CEXIIPL::HasIPLDump();
-  if (!hadDump)
-    [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder];
-
-  std::unique_ptr<BootParameters> boot;
-  if (!Config::Get(Config::MAIN_SKIP_IPL))
-  {
-    boot = [bootParameter generateDolphinBootParameter];
-    bool missingIPL = false;
-    if (boot)
-    {
-      if (const auto* disc = std::get_if<BootParameters::Disc>(&boot->parameters))
-      {
-        if (disc->volume && disc->volume->GetVolumeType() == DiscIO::Platform::GameCubeDisc)
-        {
-          missingIPL = MissingDiscIPL(*disc->volume);
-          if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
-            missingIPL = MissingDiscIPL(*disc->volume);
-        }
-      }
-      else if (std::holds_alternative<BootParameters::IPL>(boot->parameters))
-      {
-        missingIPL = !ExpansionInterface::CEXIIPL::HasIPLDump();
-      }
-    }
-    if (missingIPL)
-    {
-      [self presentMissingGCIPLAlertForBootParameter:bootParameter];
-      return;
-    }
-  }
-
-  [self startCheckedBoot:bootParameter skipIPLOnce:NO prepared:std::move(boot)];
-}
-
-- (void)startCheckedBoot:(EmulationBootParameter*)bootParameter
-             skipIPLOnce:(BOOL)skipIPLOnce
-                prepared:(std::unique_ptr<BootParameters>)prepared
-{
-  __block auto checked = std::move(prepared);
   NSMutableDictionary* willStartInfo = [@{@"bootID" : NSUUID.UUID.UUIDString} mutableCopy];
   if (bootParameter.path)
     willStartInfo[@"path"] = bootParameter.path;
@@ -1033,8 +984,8 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
   const uint64_t syncGeneration = [ICubeCloudSyncBootGate currentGeneration];
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     [self emulationLoopWithBootParameter:bootParameter
-                             skipIPLOnce:skipIPLOnce
-                                prepared:std::move(checked)
+                             skipIPLOnce:NO
+                                prepared:nullptr
                           syncGeneration:syncGeneration
                                 bootInfo:willStartInfo];
   });
@@ -1045,13 +996,16 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
 // without the menu); "Learn More" opens the GameCube BIOS help page; "Cancel" abandons the launch.
 // Presented via the MainSceneCoordinator scene so it works on both iOS and tvOS (same pattern as
 // MsgAlertManager).
-- (void)presentMissingGCIPLAlertForBootParameter:(EmulationBootParameter*)bootParameter
+- (void)presentMissingGCIPLAlertForGeneration:(uint64_t)generation
+                                   completion:(void (^)(BOOL))completion
 {
   dispatch_async(dispatch_get_main_queue(), ^{
+    if (![ICubeCloudSyncBootGate isCurrentEmulation:generation])
+      return;
     UIWindowScene* mainScene = [MainSceneCoordinator shared].mainScene;
     if (mainScene == nil)
     {
-      [self startCheckedBoot:bootParameter skipIPLOnce:YES prepared:nullptr];
+      completion(YES);
       return;
     }
 
@@ -1079,9 +1033,7 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction* action) {
                                               finish();
-                                              [self startCheckedBoot:bootParameter
-                                                         skipIPLOnce:YES
-                                                            prepared:nullptr];
+                                              completion(YES);
                                             }]];
 
     [alert addAction:[UIAlertAction
@@ -1089,9 +1041,7 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
                                    style:UIAlertActionStyleDefault
                                  handler:^(UIAlertAction* action) {
                                    finish();
-                                   [[NSNotificationCenter defaultCenter]
-                                       postNotificationName:DOLEmulationDidEndNotification
-                                                     object:nil];
+                                   completion(NO);
                                    NSURL* url = [NSURL
                                        URLWithString:@"https://icube-emu.com/help/gamecube-bios"];
                                    [UIApplication.sharedApplication openURL:url
@@ -1104,9 +1054,7 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
                                            style:UIAlertActionStyleCancel
                                          handler:^(UIAlertAction* action) {
                                            finish();
-                                           [[NSNotificationCenter defaultCenter]
-                                               postNotificationName:DOLEmulationDidEndNotification
-                                                             object:nil];
+                                           completion(NO);
                                          }]];
 
     [window makeKeyAndVisible];
@@ -2469,6 +2417,69 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
   if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
     return;
 
+  // Read the disc and its GameINI off main, after admitted downloads finish. Transfer
+  // this same boot to the host queue (or to the one-shot retry) without reopening it.
+  __block std::unique_ptr<BootParameters> boot = std::move(prepared);
+  // A BIOS imported like a game may still be in Software. Menu boots need it even with skip-IPL.
+  const bool hadDump = ExpansionInterface::CEXIIPL::HasIPLDump();
+  if (!hadDump)
+    [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder];
+
+  bool missingIPL = false;
+  if (!skipIPLOnce && !Config::Get(Config::MAIN_SKIP_IPL))
+  {
+    boot = [bootParameter generateDolphinBootParameter];
+    if (boot)
+    {
+      if (const auto* disc = std::get_if<BootParameters::Disc>(&boot->parameters))
+      {
+        if (disc->volume && disc->volume->GetVolumeType() == DiscIO::Platform::GameCubeDisc)
+        {
+          missingIPL = MissingDiscIPL(*disc->volume);
+          if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
+            missingIPL = MissingDiscIPL(*disc->volume);
+        }
+      }
+      else if (std::holds_alternative<BootParameters::IPL>(boot->parameters))
+      {
+        missingIPL = !ExpansionInterface::CEXIIPL::HasIPLDump();
+      }
+    }
+  }
+  if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
+    return;
+  if (missingIPL)
+  {
+    // This generation owns sync admission until Cancel or the retry worker drains it.
+    syncDrain.Dismiss();
+    [self presentMissingGCIPLAlertForGeneration:syncGeneration
+                                     completion:^(BOOL direct) {
+                                       if (![ICubeCloudSyncBootGate
+                                               isCurrentEmulation:syncGeneration])
+                                         return;
+                                       if (!direct)
+                                       {
+                                         [[NSNotificationCenter defaultCenter]
+                                             postNotificationName:DOLEmulationDidEndNotification
+                                                           object:self
+                                                         userInfo:bootInfo];
+                                         [ICubeCloudSyncBootGate finishCoreDrain:syncGeneration];
+                                         return;
+                                       }
+                                       dispatch_async(
+                                           dispatch_get_global_queue(
+                                               DISPATCH_QUEUE_PRIORITY_DEFAULT, 0),
+                                           ^{
+                                             [self emulationLoopWithBootParameter:bootParameter
+                                                                      skipIPLOnce:YES
+                                                                         prepared:std::move(boot)
+                                                                   syncGeneration:syncGeneration
+                                                                         bootInfo:bootInfo];
+                                           });
+                                     }];
+    return;
+  }
+
   // A launcher/WAD or the Wii Menu mounts MAIN_DEFAULT_ISO through Boot.cpp. Ordinary disc
   // boots remain usable even when an unrelated saved Default ISO has moved or been removed.
   const BOOL defaultISOReady = [DOLConfigBridge prepareDefaultISOForBoot];
@@ -2504,7 +2515,6 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 
   __block BOOL supersededBoot = NO;
   __block bool bootAccepted = false;
-  __block std::unique_ptr<BootParameters> boot = std::move(prepared);
   DOLHostQueueRunSync(^{
     if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
     {
