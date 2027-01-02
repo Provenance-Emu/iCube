@@ -13,10 +13,24 @@ def section(path, start, end):
     return source[begin:source.index(end, begin)]
 
 
+COORDINATOR = "iOS/App/Common/Emulation/EmulationCoordinator.mm"
+
+
 class IPLPreflightTest(unittest.TestCase):
+    def test_actions(self):
+        alert = section(COORDINATOR, "- (void)presentMissingGCIPLAlert", "- (void)startAdaptiveClock")
+        self.assertNotIn("setMainSkipIPL", alert)
+        direct = alert.split('@"Boot Game Directly"')[1].split('@"Learn More"')[0]
+        self.assertIn("startCheckedBoot:bootParameter skipIPLOnce:YES", direct)
+        cancel = alert.split('@"Cancel"')[1]
+        self.assertIn("finish();", cancel)
+        self.assertIn("DOLEmulationDidEndNotification", cancel)
+        self.assertNotIn("startCheckedBoot", cancel)
+
+
     def test_disc_region(self):
-        guard = section("iOS/App/Common/Emulation/EmulationCoordinator.mm",
-                        "// iCube: pre-detect the", "NSMutableDictionary* willStartInfo")
+        guard = section(COORDINATOR,
+                        "// iCube: pre-detect the", "[self startCheckedBoot:bootParameter skipIPLOnce:NO]")
         guard = guard.replace("[bootParameter generateDolphinBootParameter]", "generate()")
         guard = guard.replace("[self presentMissingGCIPLAlertForBootParameter:bootParameter]",
                               "prompt = true")
@@ -24,6 +38,9 @@ class IPLPreflightTest(unittest.TestCase):
         lookup = section("Core/Core/Config/MainSettings.cpp", "std::string GetBootROMPath(", "\n}")
         constructor = section("Core/Core/Boot/Boot.cpp", "BootParameters::IPL::IPL(", "\n}")
         code = PROBE.replace("// LOOKUP", lookup + "\n}").replace("// IPL", constructor + "\n}")
+        override = section(COORDINATOR, "const auto iplLayer =", "if (bootAccepted)")
+        code = code.replace("// OVERRIDE", override.replace(
+            "BootManager::BootCore(system, std::move(local_boot), wsi)", "boot()"))
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "probe"
             subprocess.run(["c++", "-std=c++20", "-x", "c++", "-", "-o", exe],
@@ -36,6 +53,7 @@ PROBE = r"""
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <variant>
 #define DIR_SEP "/"
 #define GC_IPL "IPL.bin"
@@ -53,7 +71,19 @@ enum class Platform { GameCubeDisc, WiiDisc };
 using DiscIO::Region;
 using DiscIO::Platform;
 namespace Config {
-bool MAIN_SKIP_IPL = false;
+struct Key {
+  int GetLocation() const { return 0; }
+} MAIN_SKIP_IPL;
+enum class LayerType { CurrentRun };
+struct Layer {
+  std::optional<bool> value;
+  template<class T> auto Get(int) { return value; }
+};
+auto layer = std::make_shared<Layer>();
+auto GetLayer(LayerType) { return layer; }
+void SetCurrent(Key, bool value) { layer->value = value; }
+void DeleteKey(LayerType, Key) { layer->value.reset(); }
+bool Get(Key) { return layer->value.value_or(false); }
 Region MAIN_FALLBACK_REGION = Region::PAL;
 template<class T> T Get(T value) { return value; }
 std::string GetDirectoryForRegion(Region r) { return r == Region::PAL ? "EUR" : "USA"; }
@@ -91,7 +121,27 @@ void install(std::string dir) {
   std::filesystem::create_directories(dir);
   std::ofstream(dir + "/IPL.bin").put('x');
 }
+void retry(bool skipIPLOnce, bool accepted, bool replaced) {
+  auto before = Config::layer->value;
+  bool bootAccepted = false;
+  auto boot = [&] {
+    assert(Config::Get(Config::MAIN_SKIP_IPL) == (skipIPLOnce || before.value_or(false)));
+    if (replaced) Config::layer = std::make_shared<Config::Layer>();
+    return accepted;
+  };
+  // OVERRIDE
+  assert(bootAccepted == accepted);
+  assert(Config::layer->value == (replaced ? std::nullopt : before));
+}
 int main() {
+  for (bool accepted : {false, true}) {
+    retry(false, accepted, false);
+    retry(true, accepted, false);
+    Config::layer->value = false;
+    retry(true, accepted, false);
+    Config::layer->value = true;
+    retry(true, accepted, true);
+  }
   check(); assert(prompt);
   install("User/GC/USA");
   check(); assert(prompt && "USA BIOS cannot boot PAL disc");
@@ -107,7 +157,7 @@ int main() {
   volume.platform = Platform::GameCubeDisc;
   available = true;
   check(); assert(!prompt && File::Exists("User/GC/EUR/IPL.bin"));
-  Config::MAIN_SKIP_IPL = true;
+  Config::layer->value = true;
   reads = 0;
   check(); assert(!prompt && reads == 0);
 }

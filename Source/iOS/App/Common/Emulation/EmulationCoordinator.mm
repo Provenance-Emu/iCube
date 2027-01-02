@@ -945,7 +945,9 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
           auto region = disc->volume->GetRegion();
           if (region == DiscIO::Region::Unknown)
             region = Config::Get(Config::MAIN_FALLBACK_REGION);
-          const auto installed = [region] { return File::Exists(BootParameters::IPL{region}.path); };
+          const auto installed = [region] {
+            return File::Exists(BootParameters::IPL{region}.path);
+          };
           missingIPL = !installed();
           if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
             missingIPL = !installed();
@@ -963,6 +965,11 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     }
   }
 
+  [self startCheckedBoot:bootParameter skipIPLOnce:NO];
+}
+
+- (void)startCheckedBoot:(EmulationBootParameter*)bootParameter skipIPLOnce:(BOOL)skipIPLOnce
+{
   NSMutableDictionary* willStartInfo = [@{@"bootID" : NSUUID.UUID.UUIDString} mutableCopy];
   if (bootParameter.path)
     willStartInfo[@"path"] = bootParameter.path;
@@ -973,13 +980,14 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   const uint64_t syncGeneration = [ICubeCloudSyncBootGate currentGeneration];
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     [self emulationLoopWithBootParameter:bootParameter
+                             skipIPLOnce:skipIPLOnce
                           syncGeneration:syncGeneration
                                 bootInfo:willStartInfo];
   });
 }
 
 // iCube: alert shown when a launch would boot through the GameCube menu/IPL but no IPL/BIOS dump is
-// installed. "Boot Game Directly" flips skip-IPL on and retries the launch (so the game boots
+// installed. "Boot Game Directly" skips the IPL once (so the game boots
 // without the menu); "Learn More" opens the GameCube BIOS help page; "Cancel" abandons the launch.
 // Presented via the MainSceneCoordinator scene so it works on both iOS and tvOS (same pattern as
 // MsgAlertManager).
@@ -989,11 +997,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     UIWindowScene* mainScene = [MainSceneCoordinator shared].mainScene;
     if (mainScene == nil)
     {
-      // No scene to present on: fall back to booting directly so the user isn't left with a dead
-      // launch (skip-IPL on, retry). This mirrors the "Boot Game Directly" action.
-      [DOLConfigBridge setMainSkipIPL:YES];
-      // Re-enter the common launch route so will-start closes sync admission before boot.
-      [self runEmulationWithBootParameter:bootParameter];
+      [self startCheckedBoot:bootParameter skipIPLOnce:YES];
       return;
     }
 
@@ -1005,11 +1009,12 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
 
     UIAlertController* alert = [UIAlertController
         alertControllerWithTitle:DOLCoreLocalizedString(@"GameCube BIOS not found")
-                         message:DOLCoreLocalizedString(
-                                     @"This game is set to boot to the GameCube menu, but the "
-                                     @"required GameCube BIOS (IPL) for this region is missing. You "
-                                     @"can boot the game directly without the menu, or install a "
-                                     @"GameCube BIOS dump. Learn More explains how.")
+                         message:
+                             DOLCoreLocalizedString(
+                                 @"This game is set to boot to the GameCube menu, but the "
+                                 @"required GameCube BIOS (IPL) for this region is missing. You "
+                                 @"can boot the game directly without the menu, or install a "
+                                 @"GameCube BIOS dump. Learn More explains how.")
                   preferredStyle:UIAlertControllerStyleAlert];
 
     void (^finish)(void) = ^{
@@ -1019,13 +1024,8 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Boot Game Directly")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction* action) {
-                                              // Enable skip-IPL (boot straight into the game, no
-                                              // menu) and retry the launch.
-                                              [DOLConfigBridge setMainSkipIPL:YES];
                                               finish();
-                                              // Re-enter the common launch route so will-start
-                                              // closes sync admission before boot.
-                                              [self runEmulationWithBootParameter:bootParameter];
+                                              [self startCheckedBoot:bootParameter skipIPLOnce:YES];
                                             }]];
 
     [alert addAction:[UIAlertAction
@@ -2363,6 +2363,7 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 }
 
 - (void)emulationLoopWithBootParameter:(EmulationBootParameter*)bootParameter
+                           skipIPLOnce:(BOOL)skipIPLOnce
                         syncGeneration:(uint64_t)syncGeneration
                               bootInfo:(NSDictionary*)bootInfo
 {
@@ -2685,7 +2686,23 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
       const auto wait = overrideShader(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, false);
       const auto cache = overrideShader(Config::GFX_SHADER_CACHE, false);
 #endif
+      // BootCore chooses the IPL synchronously. Restore the current-run key even on a
+      // rejected boot, unless teardown already replaced the layer. Never edit the base setting.
+      const auto iplLayer = skipIPLOnce ? Config::GetLayer(Config::LayerType::CurrentRun) : nullptr;
+      std::optional<bool> previousSkip;
+      if (iplLayer)
+      {
+        previousSkip = iplLayer->Get<bool>(Config::MAIN_SKIP_IPL.GetLocation());
+        Config::SetCurrent(Config::MAIN_SKIP_IPL, true);
+      }
       bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
+      if (iplLayer && Config::GetLayer(Config::LayerType::CurrentRun) == iplLayer)
+      {
+        if (previousSkip)
+          Config::SetCurrent(Config::MAIN_SKIP_IPL, *previousSkip);
+        else
+          Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_SKIP_IPL);
+      }
       if (bootAccepted)
         [TVEmulationBridge trackShutdownForBootID:bootInfo[@"bootID"]];
       if (!bootAccepted)
