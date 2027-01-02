@@ -934,12 +934,11 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
       for (const auto& section : ini->GetSections())
       {
         const auto& name = section.GetName();
-        if (name != "Core" && name != "Main.Core")
+        if (name != "Core" && name != "Dolphin.Core")
           continue;
         auto parsed = current;
-        if ((name == "Core" && std::string_view(key) == "SkipIPL" &&
-             section.Get("HLE_BS2", &parsed)) ||
-            section.Get(key, &parsed))
+        if (section.Get(key, &parsed) || (name == "Core" && std::string_view(key) == "SkipIPL" &&
+                                          section.Get("HLE_BS2", &parsed)))
         {
           found = true;
           value = parsed;

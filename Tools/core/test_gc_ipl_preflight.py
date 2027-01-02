@@ -123,13 +123,13 @@ Common::IniFile local, global;
 auto LoadLocalGameIni(std::string, unsigned) { return local; }
 auto LoadDefaultGameIni(std::string, unsigned) { return global; }
 }
-// HELPER
 struct BootParameters {
   struct Disc { Volume* volume; };
   struct IPL { explicit IPL(Region); std::string path; Region region; };
   std::variant<Disc, IPL> parameters{Disc{&volume}};
 };
 // IPL
+// HELPER
 int reads = 0;
 bool prompt = false;
 auto generate() { ++reads; return std::make_unique<BootParameters>(); }
@@ -173,7 +173,7 @@ int main() {
   check(); assert(prompt && "USA BIOS cannot boot PAL disc");
   SConfig::global.entries = {{"Core", "HLE_BS2", true}};
   check(); assert(!prompt);
-  SConfig::local.entries = {{"Main.Core", "SkipIPL", false}};
+  SConfig::local.entries = {{"Dolphin.Core", "SkipIPL", false}};
   check(); assert(prompt);
   SConfig::global.entries.clear();
   SConfig::local.entries.clear();
