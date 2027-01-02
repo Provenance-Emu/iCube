@@ -34,6 +34,9 @@ NSString* const DOLExternalDisplayDidChangeNotification =
 #import "Common/MemoryUtil.h"
 #import "Common/WindowSystemInfo.h"
 
+#include <optional>
+#include <strings.h>
+
 #include "Common/Version.h"
 #import "Core/Boot/Boot.h"
 #import "Core/BootManager.h"
@@ -903,6 +906,69 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   [window.rootViewController presentViewController:alert animated:YES completion:nil];
 }
 
+// BootCore installs these layers after preflight. Read only the IPL keys here so a
+// lookup cannot install a game layer or trigger controller profile alerts.
+static bool MissingDiscIPL(const DiscIO::Volume& volume)
+{
+  const auto installed = [](DiscIO::Region region) {
+    return File::Exists(BootParameters::IPL{region}.path);
+  };
+  auto region = volume.GetRegion();
+  if (region != DiscIO::Region::Unknown && installed(region))
+    return false;
+
+  const auto id = volume.GetGameID();
+  const auto revision = volume.GetRevision().value_or(0);
+  const auto local = SConfig::LoadLocalGameIni(id, revision);
+  const auto bundled = SConfig::LoadDefaultGameIni(id, revision);
+  const auto effective = [&](const auto& setting, const char* key) {
+    const auto active = Config::GetActiveLayerForConfig(setting);
+    const auto current = Config::Get(setting);
+    if (active == Config::LayerType::CurrentRun || active == Config::LayerType::Netplay ||
+        active == Config::LayerType::Movie)
+      return current;
+
+    for (const auto* ini : {&local, &bundled})
+    {
+      auto value = current;
+      bool found = false;
+      for (const auto& section : ini->GetSections())
+      {
+        const auto& name = section.GetName();
+        // MapINIToRealLocation uses the first two components of qualified names.
+        // Its legacy aliases are exact, while Location compares section/key ignoring case.
+        constexpr std::string_view prefix = "Dolphin.";
+        const bool qualified = name.starts_with(prefix) &&
+                               strncasecmp(name.c_str() + prefix.size(), "Core", 4) == 0 &&
+                               (name.size() == prefix.size() + 4 || name[prefix.size() + 4] == '.');
+        if (name != "Core" && !qualified)
+          continue;
+        for (const auto& entry : section.GetValues())
+        {
+          const auto& candidate = entry.first;
+          const bool legacy =
+              name == "Core" && candidate == "HLE_BS2" && std::string_view(key) == "SkipIPL";
+          if (legacy || strcasecmp(candidate.c_str(), key) == 0)
+          {
+            // A malformed key shadows lower layers with the compiled default.
+            section.Get(candidate, &value, setting.GetDefaultValue());
+            found = true;
+          }
+        }
+      }
+      if (found)
+        return value;
+    }
+    return current;
+  };
+
+  if (effective(Config::MAIN_SKIP_IPL, "SkipIPL"))
+    return false;
+  if (region == DiscIO::Region::Unknown)
+    region = effective(Config::MAIN_FALLBACK_REGION, "FallbackRegion");
+  return !installed(region);
+}
+
 - (void)runEmulationWithBootParameter:(EmulationBootParameter*)bootParameter
 {
   if ([DOLHomebrewSDCard missingPinballDataAtPath:bootParameter.path])
@@ -917,51 +983,6 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     return;
   }
 
-  // iCube: pre-detect the "boot to GameCube menu but no BIOS/IPL installed" dead launch.
-  // A GameCube disc boot is silently re-routed through the GC IPL by BootManager::BootCore exactly
-  // when (!Wii && !MAIN_SKIP_IPL && Disc); if no IPL dump is present that boot fails with a generic
-  // "Cannot find the GC IPL" panic and the game just never starts. Catch it here at the single
-  // launch chokepoint (covers iOS EmulationViewController AND the tvOS TVLibrary/TVEmulation
-  // bridges) and offer a one-tap "Boot Game Directly" (enable skip-IPL) + a Learn More link
-  // instead.
-  //
-  // Cheap guards first so a normal launch pays nothing: only when skip-IPL is OFF and there is no
-  // IPL dump do we generate the (disc-reading) boot parameters to confirm this is actually a GC
-  // disc boot.
-  // A BIOS dump imported like a game is still in the Software folder: file it before giving up.
-  // Not gated on skip-IPL: "Load GameCube Menu" needs the BIOS whatever that setting says.
-  if (!ExpansionInterface::CEXIIPL::HasIPLDump())
-    [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder];
-
-  if (!Config::Get(Config::MAIN_SKIP_IPL) && !ExpansionInterface::CEXIIPL::HasIPLDump())
-  {
-    std::unique_ptr<BootParameters> boot = [bootParameter generateDolphinBootParameter];
-    bool wouldBootGCIPL = false;
-    if (boot)
-    {
-      if (std::holds_alternative<BootParameters::Disc>(boot->parameters))
-      {
-        // Only GameCube discs route through the GC IPL; Wii discs ignore it. Mirror the IsWii()
-        // guard in BootManager::BootCore using the volume platform (the system isn't booted yet).
-        const auto& disc = std::get<BootParameters::Disc>(boot->parameters);
-        if (disc.volume && disc.volume->GetVolumeType() == DiscIO::Platform::GameCubeDisc)
-        {
-          wouldBootGCIPL = true;
-        }
-      }
-      else if (std::holds_alternative<BootParameters::IPL>(boot->parameters))
-      {
-        // Direct "Load GameCube Menu" action (EmulationBootTypeGCIPL) — always an IPL boot.
-        wouldBootGCIPL = true;
-      }
-    }
-    if (wouldBootGCIPL)
-    {
-      [self presentMissingGCIPLAlertForBootParameter:bootParameter];
-      return;
-    }
-  }
-
   NSMutableDictionary* willStartInfo = [@{@"bootID" : NSUUID.UUID.UUIDString} mutableCopy];
   if (bootParameter.path)
     willStartInfo[@"path"] = bootParameter.path;
@@ -972,27 +993,29 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   const uint64_t syncGeneration = [ICubeCloudSyncBootGate currentGeneration];
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     [self emulationLoopWithBootParameter:bootParameter
+                             skipIPLOnce:NO
+                                prepared:nullptr
                           syncGeneration:syncGeneration
                                 bootInfo:willStartInfo];
   });
 }
 
 // iCube: alert shown when a launch would boot through the GameCube menu/IPL but no IPL/BIOS dump is
-// installed. "Boot Game Directly" flips skip-IPL on and retries the launch (so the game boots
+// installed. "Boot Game Directly" skips the IPL once (so the game boots
 // without the menu); "Learn More" opens the GameCube BIOS help page; "Cancel" abandons the launch.
 // Presented via the MainSceneCoordinator scene so it works on both iOS and tvOS (same pattern as
 // MsgAlertManager).
-- (void)presentMissingGCIPLAlertForBootParameter:(EmulationBootParameter*)bootParameter
+- (void)presentMissingGCIPLAlertForGeneration:(uint64_t)generation
+                                  canBootDisc:(BOOL)canBootDisc
+                                   completion:(void (^)(BOOL))completion
 {
   dispatch_async(dispatch_get_main_queue(), ^{
+    if (![ICubeCloudSyncBootGate isCurrentEmulation:generation])
+      return;
     UIWindowScene* mainScene = [MainSceneCoordinator shared].mainScene;
-    if (mainScene == nil)
+    if (!mainScene || mainScene.activationState == UISceneActivationStateUnattached)
     {
-      // No scene to present on: fall back to booting directly so the user isn't left with a dead
-      // launch (skip-IPL on, retry). This mirrors the "Boot Game Directly" action.
-      [DOLConfigBridge setMainSkipIPL:YES];
-      // Re-enter the common launch route so will-start closes sync admission before boot.
-      [self runEmulationWithBootParameter:bootParameter];
+      completion(NO);
       return;
     }
 
@@ -1002,39 +1025,67 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
     UIWindow* topWindow = mainScene.windows.lastObject;
     window.windowLevel = topWindow.windowLevel + 1;
 
+    NSString* message =
+        canBootDisc ?
+            DOLCoreLocalizedString(@"This game is set to boot to the GameCube menu, but the "
+                                   @"required GameCube BIOS (IPL) for this region is missing. You "
+                                   @"can boot the game directly without the menu, or install a "
+                                   @"GameCube BIOS dump. Learn More explains how.") :
+            DOLCoreLocalizedString(@"The GameCube menu requires a GameCube BIOS (IPL) for the "
+                                   @"requested region. Learn More explains how to install it.");
     UIAlertController* alert = [UIAlertController
         alertControllerWithTitle:DOLCoreLocalizedString(@"GameCube BIOS not found")
-                         message:DOLCoreLocalizedString(
-                                     @"This game is set to boot to the GameCube menu, but the "
-                                     @"GameCube BIOS (IPL) isn't installed, so it can't start. You "
-                                     @"can boot the game directly without the menu, or install a "
-                                     @"GameCube BIOS dump. Learn More explains how.")
+                         message:message
                   preferredStyle:UIAlertControllerStyleAlert];
 
-    void (^finish)(void) = ^{
-      [window setHidden:YES];
+    // The prompt owns a pending boot. Losing its scene cancels that boot. A new
+    // WillStart owns its own drain, so only dismiss the old window on replacement.
+    NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
+    __block __weak id disconnect;
+    __block __weak id replacement;
+    __block BOOL finished = NO;
+    BOOL (^finish)(void) = ^BOOL {
+      if (finished)
+        return NO;
+      finished = YES;
+      [center removeObserver:disconnect];
+      [center removeObserver:replacement];
+      window.hidden = YES;
+      window.rootViewController = nil;
+      return YES;
     };
+    disconnect = [center addObserverForName:UISceneDidDisconnectNotification
+                                     object:mainScene
+                                      queue:NSOperationQueue.mainQueue
+                                 usingBlock:^(NSNotification* note) {
+                                   if (finish())
+                                     completion(NO);
+                                 }];
+    replacement = [center addObserverForName:DOLEmulationWillStartNotification
+                                      object:nil
+                                       queue:NSOperationQueue.mainQueue
+                                  usingBlock:^(NSNotification* note) {
+                                    finish();
+                                  }];
 
-    [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Boot Game Directly")
-                                              style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction* action) {
-                                              // Enable skip-IPL (boot straight into the game, no
-                                              // menu) and retry the launch.
-                                              [DOLConfigBridge setMainSkipIPL:YES];
-                                              finish();
-                                              // Re-enter the common launch route so will-start
-                                              // closes sync admission before boot.
-                                              [self runEmulationWithBootParameter:bootParameter];
-                                            }]];
+    if (canBootDisc)
+    {
+      [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Boot Game Directly")
+                                                style:UIAlertActionStyleDefault
+                                              handler:^(UIAlertAction* action) {
+                                                if (!finish())
+                                                  return;
+                                                completion(YES);
+                                              }]];
+    }
 
     [alert addAction:[UIAlertAction
                          actionWithTitle:DOLCoreLocalizedString(@"Learn More")
                                    style:UIAlertActionStyleDefault
                                  handler:^(UIAlertAction* action) {
-                                   finish();
-                                   [[NSNotificationCenter defaultCenter]
-                                       postNotificationName:DOLEmulationDidEndNotification
-                                                     object:nil];
+                                   if (!finish())
+                                     return;
+                                   completion(NO);
                                    NSURL* url = [NSURL
                                        URLWithString:@"https://icube-emu.com/help/gamecube-bios"];
                                    [UIApplication.sharedApplication openURL:url
@@ -1042,15 +1093,13 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
                                                           completionHandler:nil];
                                  }]];
 
-    [alert
-        addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
-                                           style:UIAlertActionStyleCancel
-                                         handler:^(UIAlertAction* action) {
-                                           finish();
-                                           [[NSNotificationCenter defaultCenter]
-                                               postNotificationName:DOLEmulationDidEndNotification
-                                                             object:nil];
-                                         }]];
+    [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction* action) {
+                                              if (!finish())
+                                                return;
+                                              completion(NO);
+                                            }]];
 
     [window makeKeyAndVisible];
     [window.rootViewController presentViewController:alert animated:YES completion:nil];
@@ -2362,6 +2411,8 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
 }
 
 - (void)emulationLoopWithBootParameter:(EmulationBootParameter*)bootParameter
+                           skipIPLOnce:(BOOL)skipIPLOnce
+                              prepared:(std::unique_ptr<BootParameters>)prepared
                         syncGeneration:(uint64_t)syncGeneration
                               bootInfo:(NSDictionary*)bootInfo
 {
@@ -2429,6 +2480,81 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                                         object:self
                                                       userInfo:bootInfo];
     _mainDisplayView = nil;
+    return;
+  }
+
+  // Read the disc and its GameINI off main, after admitted downloads finish. Transfer
+  // this same boot to the host queue (or to the one-shot retry) without reopening it.
+  __block std::unique_ptr<BootParameters> boot = std::move(prepared);
+  // A BIOS imported like a game may still be in Software. Menu boots need it even with skip-IPL.
+  const bool hadDump = ExpansionInterface::CEXIIPL::HasIPLDump();
+  if (!hadDump)
+    [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder];
+
+  bool missingIPL = false;
+  // A local GameINI can request the menu even when the global setting skips it.
+  // Keep WAD, executable and Wii menu generation in the normal host setup.
+  const bool checkFile = bootParameter.bootType == EmulationBootTypeFile && !needsDefaultISO;
+  const bool checkMenu = bootParameter.bootType == EmulationBootTypeGCIPL;
+  const bool preflight = !skipIPLOnce && (checkFile || checkMenu);
+  if (preflight)
+  {
+    boot = [bootParameter generateDolphinBootParameter];
+    if (boot)
+    {
+      if (const auto* disc = std::get_if<BootParameters::Disc>(&boot->parameters))
+      {
+        if (disc->volume && disc->volume->GetVolumeType() == DiscIO::Platform::GameCubeDisc)
+        {
+          missingIPL = MissingDiscIPL(*disc->volume);
+          if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
+            missingIPL = MissingDiscIPL(*disc->volume);
+        }
+      }
+      else if (const auto* menu = std::get_if<BootParameters::IPL>(&boot->parameters))
+      {
+        // Explicit menu boots require this region even if disc boots skip the IPL.
+        missingIPL = !File::Exists(menu->path);
+        if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
+        {
+          boot = [bootParameter generateDolphinBootParameter];
+          missingIPL = !boot || !File::Exists(std::get<BootParameters::IPL>(boot->parameters).path);
+        }
+      }
+    }
+  }
+  if (![ICubeCloudSyncBootGate isCurrentEmulation:syncGeneration])
+    return;
+  if (missingIPL)
+  {
+    // This generation owns sync admission until Cancel or the retry worker drains it.
+    syncDrain.Dismiss();
+    [self presentMissingGCIPLAlertForGeneration:syncGeneration
+                                    canBootDisc:checkFile
+                                     completion:^(BOOL direct) {
+                                       if (![ICubeCloudSyncBootGate
+                                               isCurrentEmulation:syncGeneration])
+                                         return;
+                                       if (!direct)
+                                       {
+                                         [[NSNotificationCenter defaultCenter]
+                                             postNotificationName:DOLEmulationDidEndNotification
+                                                           object:self
+                                                         userInfo:bootInfo];
+                                         [ICubeCloudSyncBootGate finishCoreDrain:syncGeneration];
+                                         return;
+                                       }
+                                       dispatch_async(
+                                           dispatch_get_global_queue(
+                                               DISPATCH_QUEUE_PRIORITY_DEFAULT, 0),
+                                           ^{
+                                             [self emulationLoopWithBootParameter:bootParameter
+                                                                      skipIPLOnce:YES
+                                                                         prepared:std::move(boot)
+                                                                   syncGeneration:syncGeneration
+                                                                         bootInfo:bootInfo];
+                                           });
+                                     }];
     return;
   }
 
@@ -2613,7 +2739,8 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
                                cpuCore:(NSInteger)Config::Get(Config::MAIN_CPU_CORE)
                             gfxBackend:@(Config::Get(Config::MAIN_GFX_BACKEND).c_str())];
 
-    __block std::unique_ptr<BootParameters> boot = [bootParameter generateDolphinBootParameter];
+    if (!preflight && !boot)
+      boot = [bootParameter generateDolphinBootParameter];
 
     // Important: Renderer initialization may mutate CAMetalLayer properties.
     // UIKit requires layer mutations on the main thread. Run BootCore on main.
@@ -2684,7 +2811,24 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
       const auto wait = overrideShader(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, false);
       const auto cache = overrideShader(Config::GFX_SHADER_CACHE, false);
 #endif
+      // BootCore chooses the IPL synchronously. Restore the current-run key even on a
+      // rejected boot, unless teardown already replaced the layer. Never edit the base setting.
+      const auto iplLayer = skipIPLOnce ? Config::GetLayer(Config::LayerType::CurrentRun) : nullptr;
+      std::optional<std::string> previousSkip;
+      if (iplLayer)
+      {
+        previousSkip = iplLayer->Get<std::string>(Config::MAIN_SKIP_IPL.GetLocation());
+        Config::SetCurrent(Config::MAIN_SKIP_IPL, true);
+      }
       bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
+      if (iplLayer && Config::GetLayer(Config::LayerType::CurrentRun) == iplLayer)
+      {
+        if (previousSkip)
+          Config::Set(Config::LayerType::CurrentRun, Config::MAIN_SKIP_IPL.GetLocation(),
+                      *previousSkip);
+        else
+          Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_SKIP_IPL);
+      }
       if (bootAccepted)
         [TVEmulationBridge trackShutdownForBootID:bootInfo[@"bootID"]];
       if (!bootAccepted)

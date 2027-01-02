@@ -6,7 +6,7 @@ import UIKit
 
 /// Records launches and play time into `LibraryStateStore`.
 ///
-/// A launch is counted on `DOLEmulationWillStartNotification`, resolving the
+/// A launch is counted on `DOLEmulationDidStartNotification`, resolving the
 /// GameID from the notification's `path` the same way `LibrarySnapshotService`
 /// does for last-played. Seconds are added when the session ends.
 ///
@@ -47,13 +47,27 @@ final class PlayStatsRecorderService: NSObject, UIApplicationDelegate {
       center.addObserver(
         forName: Notification.Name("DOLEmulationWillStartNotification"),
         object: nil, queue: .main
-      ) { [weak self] note in self?.sessionStarted(note) },
+      ) { [weak self] _ in
+        // Stop timing the prior game during preflight. A cancelled BIOS prompt never starts a game.
+        MainActor.assumeIsolated { self?.sessionEnded() }
+      },
+      center.addObserver(
+        forName: Notification.Name("DOLEmulationDidStartNotification"),
+        object: nil, queue: .main
+      ) { [weak self] note in
+        MainActor.assumeIsolated {
+          guard EmulationState.shared.matchesBoot(note) else { return }
+          self?.sessionStarted(note)
+        }
+      },
       center.addObserver(
         forName: Notification.Name("DOLEmulationDidEndNotification"),
         object: nil, queue: .main
       ) { [weak self] note in
-        guard EmulationState.shared.matchesBoot(note) else { return }
-        self?.sessionEnded()
+        MainActor.assumeIsolated {
+          guard EmulationState.shared.matchesBoot(note) else { return }
+          self?.sessionEnded()
+        }
       }
     ]
   }
@@ -66,7 +80,8 @@ final class PlayStatsRecorderService: NSObject, UIApplicationDelegate {
     guard !id.isEmpty else { return }
     LibraryStateStore.shared.recordLaunch(gameID: id)
     gameID = id
-    sessionStart = Date()
+    // Boot can finish after the app backgrounds. Resume the clock on the next activation.
+    sessionStart = UIApplication.shared.applicationState == .background ? nil : Date()
   }
 
   private func sessionEnded() {
