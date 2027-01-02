@@ -925,37 +925,38 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
   // bridges) and offer a one-tap "Boot Game Directly" (enable skip-IPL) + a Learn More link
   // instead.
   //
-  // Cheap guards first so a normal launch pays nothing: only when skip-IPL is OFF and there is no
-  // IPL dump do we generate the (disc-reading) boot parameters to confirm this is actually a GC
-  // disc boot.
-  // A BIOS dump imported like a game is still in the Software folder: file it before giving up.
-  // Not gated on skip-IPL: "Load GameCube Menu" needs the BIOS whatever that setting says.
-  if (!ExpansionInterface::CEXIIPL::HasIPLDump())
+  // A BIOS imported like a game may still be in Software. Menu boots need it even with skip-IPL.
+  const bool hadDump = ExpansionInterface::CEXIIPL::HasIPLDump();
+  if (!hadDump)
     [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder];
 
-  if (!Config::Get(Config::MAIN_SKIP_IPL) && !ExpansionInterface::CEXIIPL::HasIPLDump())
+  if (!Config::Get(Config::MAIN_SKIP_IPL))
   {
     std::unique_ptr<BootParameters> boot = [bootParameter generateDolphinBootParameter];
-    bool wouldBootGCIPL = false;
+    bool missingIPL = false;
     if (boot)
     {
-      if (std::holds_alternative<BootParameters::Disc>(boot->parameters))
+      if (const auto* disc = std::get_if<BootParameters::Disc>(&boot->parameters))
       {
-        // Only GameCube discs route through the GC IPL; Wii discs ignore it. Mirror the IsWii()
-        // guard in BootManager::BootCore using the volume platform (the system isn't booted yet).
-        const auto& disc = std::get<BootParameters::Disc>(boot->parameters);
-        if (disc.volume && disc.volume->GetVolumeType() == DiscIO::Platform::GameCubeDisc)
+        if (disc->volume && disc->volume->GetVolumeType() == DiscIO::Platform::GameCubeDisc)
         {
-          wouldBootGCIPL = true;
+          // HasIPLDump accepts any region. Match SetPathsAndGameMetadata and BootManager:
+          // a different region's dump cannot satisfy this disc's IPL path.
+          auto region = disc->volume->GetRegion();
+          if (region == DiscIO::Region::Unknown)
+            region = Config::Get(Config::MAIN_FALLBACK_REGION);
+          const auto installed = [region] { return File::Exists(BootParameters::IPL{region}.path); };
+          missingIPL = !installed();
+          if (missingIPL && hadDump && [DOLGameCubeBIOSInstaller adoptFromSoftwareFolder])
+            missingIPL = !installed();
         }
       }
       else if (std::holds_alternative<BootParameters::IPL>(boot->parameters))
       {
-        // Direct "Load GameCube Menu" action (EmulationBootTypeGCIPL) — always an IPL boot.
-        wouldBootGCIPL = true;
+        missingIPL = !ExpansionInterface::CEXIIPL::HasIPLDump();
       }
     }
-    if (wouldBootGCIPL)
+    if (missingIPL)
     {
       [self presentMissingGCIPLAlertForBootParameter:bootParameter];
       return;
@@ -1006,7 +1007,7 @@ static NSString* const kGfxOverscanFullscreenKey = @"gfx_overscan_fullscreen";
         alertControllerWithTitle:DOLCoreLocalizedString(@"GameCube BIOS not found")
                          message:DOLCoreLocalizedString(
                                      @"This game is set to boot to the GameCube menu, but the "
-                                     @"GameCube BIOS (IPL) isn't installed, so it can't start. You "
+                                     @"required GameCube BIOS (IPL) for this region is missing. You "
                                      @"can boot the game directly without the menu, or install a "
                                      @"GameCube BIOS dump. Learn More explains how.")
                   preferredStyle:UIAlertControllerStyleAlert];
