@@ -154,6 +154,21 @@ void SetState(Core::System& system, State state, bool report_state_change = true
               bool override_achievement_restrictions = false);
 State GetState(Core::System& system);
 
+// Last checkpoint of the most recently admitted core. Reset after joining the previous thread.
+// Diagnostic only: never use this snapshot for synchronization or lifecycle decisions.
+enum class ShutdownStage : unsigned char
+{
+  CpuLoopPending,
+  CpuLoopReturned,
+  FifoDrainStarted,
+  GpuJoinStarted,
+  HardwareShutdownStarted,
+  HardwareShutdownFinished,
+  UninitializedPublished,
+  UninitializedNotified,
+};
+extern "C" ShutdownStage DOLGetShutdownStageV1();
+
 void SaveScreenShot();
 void SaveScreenShot(std::string_view name);
 

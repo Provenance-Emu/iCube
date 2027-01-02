@@ -126,6 +126,20 @@ static std::recursive_mutex s_core_mutex;
 // the Paused state if this variable is Running and the CPU reports that it's stepping.
 static std::atomic<State> s_state = State::Uninitialized;
 
+// Init resets before spawn, then only the emulation thread writes. No telemetry calls, allocations or locks on that thread.
+static_assert(std::atomic<ShutdownStage>::is_always_lock_free);
+static std::atomic<ShutdownStage> s_shutdown_stage{ShutdownStage::CpuLoopPending};
+
+static void MarkShutdownStage(ShutdownStage stage)
+{
+  s_shutdown_stage.store(stage, std::memory_order_relaxed);
+}
+
+extern "C" ShutdownStage DOLGetShutdownStageV1()
+{
+  return s_shutdown_stage.load(std::memory_order_relaxed);
+}
+
 #ifdef USE_MEMORYWATCHER
 static std::unique_ptr<MemoryWatcher> s_memory_watcher;
 #endif
@@ -259,6 +273,7 @@ bool Init(Core::System& system, std::unique_ptr<BootParameters> boot, const Wind
   g_video_backend->PrepareWindow(prepared_wsi);
 
   // Start the emu thread
+  MarkShutdownStage(ShutdownStage::CpuLoopPending);
   s_state.store(State::Starting);
   s_emu_thread = std::thread(EmuThread, std::ref(system), std::move(boot), prepared_wsi);
   return true;
@@ -468,6 +483,7 @@ static void CpuThread(Core::System& system, const std::optional<std::string>& sa
 
   // Enter CPU run loop. When we leave it - we are done.
   system.GetCPU().Run();
+  MarkShutdownStage(ShutdownStage::CpuLoopReturned);
 
 #ifdef USE_MEMORYWATCHER
   s_memory_watcher.reset();
@@ -513,6 +529,7 @@ static void FifoPlayerThread(Core::System& system, const std::optional<std::stri
     CPUSetInitialExecutionState(system);
 
     system.GetCPU().Run();
+    MarkShutdownStage(ShutdownStage::CpuLoopReturned);
 
     system.GetPowerPC().InjectExternalCPUCore(nullptr);
     system.GetFifoPlayer().Close();
@@ -575,7 +592,9 @@ static void FifoPlayerThread(Core::System& system, const std::optional<std::stri
       // Return a scope guard that signals the GPU thread to stop then joins it.
       return std::make_unique<GuardType>([&, gpu_thread = std::move(gpu_thread)]() mutable {
         INFO_LOG_FMT(CONSOLE, "{}", StopMessage(true, "Wait for Video Loop to exit ..."));
+        MarkShutdownStage(ShutdownStage::FifoDrainStarted);
         system.GetFifo().ExitGpuLoop();
+        MarkShutdownStage(ShutdownStage::GpuJoinStarted);
         gpu_thread.join();
         INFO_LOG_FMT(CONSOLE, "{}", StopMessage(true, "GPU thread stopped."));
       });
@@ -605,7 +624,9 @@ static void EmuThread(Core::System& system, std::unique_ptr<BootParameters> boot
       s_state.store(State::Uninitialized);
     }
 
+    MarkShutdownStage(ShutdownStage::UninitializedPublished);
     NotifyStateChanged(State::Uninitialized);
+    MarkShutdownStage(ShutdownStage::UninitializedNotified);
 
     INFO_LOG_FMT(CONSOLE, "Stop\t\t---- Shutdown complete ----");
   }};
@@ -671,7 +692,9 @@ static void EmuThread(Core::System& system, std::unique_ptr<BootParameters> boot
 
   Common::ScopeGuard hw_guard{[&system] {
     INFO_LOG_FMT(CONSOLE, "{}", StopMessage(false, "Shutting down HW"));
+    MarkShutdownStage(ShutdownStage::HardwareShutdownStarted);
     HW::Shutdown(system);
+    MarkShutdownStage(ShutdownStage::HardwareShutdownFinished);
     INFO_LOG_FMT(CONSOLE, "{}", StopMessage(false, "HW shutdown"));
 
     // The config must be restored only after the whole HW has shut down,

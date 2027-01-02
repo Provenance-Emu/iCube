@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <dlfcn.h>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -227,6 +228,60 @@ static bool IsHistoryPathForGame(NSString* path, NSString* gameID)
 @end
 
 @implementation TVEmulationBridge
+
+// Both the BootCore result and watchdog UI are on main. WillStart can replace the
+// active screen before the outgoing core finishes, so a reset in Init alone is insufficient.
+static NSString* s_shutdownBootID;
+
++ (void)trackShutdownForBootID:(NSString*)bootID
+{
+  s_shutdownBootID = bootID;
+}
+
++ (void)recordShutdownStageForBootID:(NSString*)bootID
+{
+  if (![s_shutdownBootID isEqualToString:bootID])
+  {
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageBootPending];
+    return;
+  }
+  // The UI-only scheme can use a pinned framework older than this optional diagnostic.
+  // Resolve on the alert path only, with no link-time reference to the new symbol.
+  const auto snapshot = reinterpret_cast<decltype(&Core::DOLGetShutdownStageV1)>(
+      dlsym(RTLD_DEFAULT, "DOLGetShutdownStageV1"));
+  if (!snapshot)
+  {
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageSnapshotUnavailable];
+    return;
+  }
+  switch (snapshot())
+  {
+  case Core::ShutdownStage::CpuLoopPending:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageCpuLoopPending];
+    return;
+  case Core::ShutdownStage::CpuLoopReturned:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageCpuLoopReturned];
+    return;
+  case Core::ShutdownStage::FifoDrainStarted:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageFifoDrainStarted];
+    return;
+  case Core::ShutdownStage::GpuJoinStarted:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageGpuJoinStarted];
+    return;
+  case Core::ShutdownStage::HardwareShutdownStarted:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageHardwareShutdownStarted];
+    return;
+  case Core::ShutdownStage::HardwareShutdownFinished:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageHardwareShutdownFinished];
+    return;
+  case Core::ShutdownStage::UninitializedPublished:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageUninitializedPublished];
+    return;
+  case Core::ShutdownStage::UninitializedNotified:
+    [DOLSentryTelemetryBridge recordExitStage:DOLExitStageUninitializedNotified];
+    return;
+  }
+}
 
 + (void)runWithBootParameter:(EmulationBootParameter*)param
 {

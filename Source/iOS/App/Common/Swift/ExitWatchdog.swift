@@ -86,6 +86,11 @@ final class ExitWatchdog {
     }
     NSLog("[UserStop] the game did not stop within %d s; offering to close iCube",
           Int(Self.timeout.components.seconds))
+    let bootID = EmulationState.shared.bootID
+    let sampleShutdown = {
+      guard EmulationState.shared.bootID == bootID else { return }
+      TVEmulationBridge.recordShutdownStage(forBootID: bootID)
+    }
     let alert = UIAlertController(
       title: L("Game Not Responding"),
       message: L("The game didn't stop. Close iCube to get back to your library. Nothing more will be saved."),
@@ -96,6 +101,7 @@ final class ExitWatchdog {
       self?.arm()
     })
     alert.addAction(UIAlertAction(title: L("Close iCube"), style: .destructive) { _ in
+      sampleShutdown()
       DOLSentryTelemetryBridge.recordExitStage(.closeSelected)
       NSLog("[UserStop] closing iCube: the game never stopped")
       // exit() runs ExitWithoutStaticDestructors (DolphinCoreService), which gives the final writes a
@@ -103,7 +109,10 @@ final class ExitWatchdog {
       exit(0)
     })
     alert.applyConsoleTint(ConsoleStyle(preference: UserDefaults.standard.string(forKey: PauseTileStyle.key) ?? ""))
-    host.present(alert, animated: true) { DOLSentryTelemetryBridge.recordExitStage(.timeoutPresented) }
+    host.present(alert, animated: true) {
+      sampleShutdown()
+      DOLSentryTelemetryBridge.recordExitStage(.timeoutPresented)
+    }
     self.alert = alert
   }
 
