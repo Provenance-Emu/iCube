@@ -23,7 +23,9 @@ class IPLPreflightTest(unittest.TestCase):
         direct = alert.split('@"Boot Game Directly"')[1].split('@"Learn More"')[0]
         self.assertIn("completion(YES)", direct)
         cancel = alert.split('@"Cancel"')[1]
-        self.assertIn("finish();", cancel)
+        self.assertIn("if (!finish())", cancel)
+        self.assertIn("UISceneDidDisconnectNotification", alert)
+        self.assertIn("DOLEmulationWillStartNotification", alert)
         self.assertIn("completion(NO)", cancel)
         decision = section(COORDINATOR, "if (!direct)", "__block CGFloat renderSurfaceScale")
         cancel, retry = decision.split("dispatch_async")
@@ -98,14 +100,15 @@ struct Key {
 enum class LayerType { Base, CurrentRun, Netplay, Movie };
 template<class T> LayerType GetActiveLayerForConfig(T) { return LayerType::Base; }
 struct Layer {
-  std::optional<bool> value;
+  std::optional<std::string> value;
   template<class T> auto Get(int) { return value; }
 };
 auto layer = std::make_shared<Layer>();
 auto GetLayer(LayerType) { return layer; }
-void SetCurrent(Key, bool value) { layer->value = value; }
+void SetCurrent(Key, bool value) { layer->value = value ? "True" : "False"; }
+void Set(LayerType, int, std::string value) { layer->value = value; }
 void DeleteKey(LayerType, Key) { layer->value.reset(); }
-bool Get(Key) { return layer->value.value_or(false); }
+bool Get(Key) { return layer->value.value_or("False") != "False"; }
 struct Fallback { Region GetDefaultValue() const { return Region::USA; } } MAIN_FALLBACK_REGION;
 Region Get(Fallback) { return Region::PAL; }
 std::string GetDirectoryForRegion(Region r) { return r == Region::PAL ? "EUR" : "USA"; }
@@ -172,7 +175,7 @@ void retry(bool skipIPLOnce, bool accepted, bool replaced) {
   auto before = Config::layer->value;
   bool bootAccepted = false;
   auto boot = [&] {
-    assert(Config::Get(Config::MAIN_SKIP_IPL) == (skipIPLOnce || before.value_or(false)));
+    assert(Config::Get(Config::MAIN_SKIP_IPL) == (skipIPLOnce || before.value_or("False") != "False"));
     if (replaced) Config::layer = std::make_shared<Config::Layer>();
     return accepted;
   };
@@ -184,9 +187,11 @@ int main() {
   for (bool accepted : {false, true}) {
     retry(false, accepted, false);
     retry(true, accepted, false);
-    Config::layer->value = false;
+    Config::layer->value = "bad";
     retry(true, accepted, false);
-    Config::layer->value = true;
+    Config::layer->value = "False";
+    retry(true, accepted, false);
+    Config::layer->value = "True";
     retry(true, accepted, true);
   }
   check(); assert(prompt);
@@ -197,7 +202,7 @@ int main() {
   SConfig::local.entries = {{"Dolphin.Core", "SkipIPL", false}};
   check(); assert(prompt);
   SConfig::global.entries.clear();
-  Config::layer->value = true;
+  Config::layer->value = "True";
   check(); assert(prompt && "local menu override wins over global direct boot");
   Config::layer->value.reset();
   SConfig::local.entries = {{"Core", "SkipIPL", -1}};
@@ -218,7 +223,7 @@ int main() {
   volume.platform = Platform::GameCubeDisc;
   available = true;
   check(); assert(!prompt && File::Exists("User/GC/EUR/IPL.bin"));
-  Config::layer->value = true;
+  Config::layer->value = "True";
   reads = 0;
   check(); assert(!prompt && reads == 1);
 }

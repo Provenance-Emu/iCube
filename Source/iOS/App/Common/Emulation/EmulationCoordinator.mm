@@ -1009,6 +1009,12 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
       return;
     }
 
+    if (mainScene.activationState == UISceneActivationStateUnattached)
+    {
+      completion(NO);
+      return;
+    }
+
     UIWindow* window = [[UIWindow alloc] initWithWindowScene:mainScene];
     window.frame = UIScreen.mainScreen.bounds;
     window.rootViewController = [[UIViewController alloc] init];
@@ -1025,14 +1031,41 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
                                  @"GameCube BIOS dump. Learn More explains how.")
                   preferredStyle:UIAlertControllerStyleAlert];
 
-    void (^finish)(void) = ^{
-      [window setHidden:YES];
+    // The prompt owns a pending boot. Losing its scene cancels that boot. A new
+    // WillStart owns its own drain, so only dismiss the old window on replacement.
+    NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
+    __block __weak id disconnect;
+    __block __weak id replacement;
+    __block BOOL finished = NO;
+    BOOL (^finish)(void) = ^BOOL {
+      if (finished)
+        return NO;
+      finished = YES;
+      [center removeObserver:disconnect];
+      [center removeObserver:replacement];
+      window.hidden = YES;
+      window.rootViewController = nil;
+      return YES;
     };
+    disconnect = [center addObserverForName:UISceneDidDisconnectNotification
+                                     object:mainScene
+                                      queue:NSOperationQueue.mainQueue
+                                 usingBlock:^(NSNotification* note) {
+                                   if (finish())
+                                     completion(NO);
+                                 }];
+    replacement = [center addObserverForName:DOLEmulationWillStartNotification
+                                      object:nil
+                                       queue:NSOperationQueue.mainQueue
+                                  usingBlock:^(NSNotification* note) {
+                                    finish();
+                                  }];
 
     [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Boot Game Directly")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction* action) {
-                                              finish();
+                                              if (!finish())
+                                                return;
                                               completion(YES);
                                             }]];
 
@@ -1040,7 +1073,8 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
                          actionWithTitle:DOLCoreLocalizedString(@"Learn More")
                                    style:UIAlertActionStyleDefault
                                  handler:^(UIAlertAction* action) {
-                                   finish();
+                                   if (!finish())
+                                     return;
                                    completion(NO);
                                    NSURL* url = [NSURL
                                        URLWithString:@"https://icube-emu.com/help/gamecube-bios"];
@@ -1049,13 +1083,13 @@ static bool MissingDiscIPL(const DiscIO::Volume& volume)
                                                           completionHandler:nil];
                                  }]];
 
-    [alert
-        addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
-                                           style:UIAlertActionStyleCancel
-                                         handler:^(UIAlertAction* action) {
-                                           finish();
-                                           completion(NO);
-                                         }]];
+    [alert addAction:[UIAlertAction actionWithTitle:DOLCoreLocalizedString(@"Cancel")
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction* action) {
+                                              if (!finish())
+                                                return;
+                                              completion(NO);
+                                            }]];
 
     [window makeKeyAndVisible];
     [window.rootViewController presentViewController:alert animated:YES completion:nil];
@@ -2764,17 +2798,18 @@ static bool DOLWaitForCoreUninitialized(NSTimeInterval timeoutSeconds)
       // BootCore chooses the IPL synchronously. Restore the current-run key even on a
       // rejected boot, unless teardown already replaced the layer. Never edit the base setting.
       const auto iplLayer = skipIPLOnce ? Config::GetLayer(Config::LayerType::CurrentRun) : nullptr;
-      std::optional<bool> previousSkip;
+      std::optional<std::string> previousSkip;
       if (iplLayer)
       {
-        previousSkip = iplLayer->Get<bool>(Config::MAIN_SKIP_IPL.GetLocation());
+        previousSkip = iplLayer->Get<std::string>(Config::MAIN_SKIP_IPL.GetLocation());
         Config::SetCurrent(Config::MAIN_SKIP_IPL, true);
       }
       bootAccepted = BootManager::BootCore(system, std::move(local_boot), wsi);
       if (iplLayer && Config::GetLayer(Config::LayerType::CurrentRun) == iplLayer)
       {
         if (previousSkip)
-          Config::SetCurrent(Config::MAIN_SKIP_IPL, *previousSkip);
+          Config::Set(Config::LayerType::CurrentRun, Config::MAIN_SKIP_IPL.GetLocation(),
+                      *previousSkip);
         else
           Config::DeleteKey(Config::LayerType::CurrentRun, Config::MAIN_SKIP_IPL);
       }
